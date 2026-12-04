@@ -1,0 +1,39 @@
+{
+    "schemaVersion":  1,
+    "plugins":  [
+                    {
+                        "id":  "pdfium",
+                        "name":  "PDF 批注引擎",
+                        "version":  "157.0.8086.0",
+                        "kind":  0,
+                        "description":  "支持打开、高清渲染与批注 PDF 课件（PDFium 原生组件，按需下载）。",
+                        "minHostVersion":  "10.1.0",
+                        "sizeBytes":  3760229,
+                        "sha256":  "bbe20d32d78185dee3721577d46188d67ea1a48ba80995e4200dfa32c01c7843",
+                        "url":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-pdfium-157.0.8086.0-win-x64.zip",
+                        "cnUrl":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/inkteach-plugin-pdfium-157.0.8086.0-win-x64.zip",
+                        "entry":  "pdfium.dll",
+                        "capabilities":  [
+                                             "pdf.render"
+                                         ]
+                    },
+                    {
+                        "id":  "ai",
+                        "name":  "AI 助手与公式引擎",
+                        "version":  "1.0.0",
+                        "kind":  1,
+                        "description":  "支持 AI 题卡识别、LaTeX 公式高清渲染、识别作图与手写优化（按需下载）。",
+                        "minHostVersion":  "10.1.0",
+                        "sizeBytes":  6222119,
+                        "sha256":  "bb7a652cf2721aa5d3b2b5fc5701dc1ba8e87744b95f9fb84cbc8ac9a72401a3",
+                        "url":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-ai-1.0.0-win-x64.zip",
+                        "cnUrl":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/inkteach-plugin-ai-1.0.0-win-x64.zip",
+                        "entry":  "InkPlugin.Ai.exe",
+                        "capabilities":  [
+                                             "ai.ocr",
+                                             "ai.card",
+                                             "math.render"
+                                         ]
+                    }
+                ]
+}
