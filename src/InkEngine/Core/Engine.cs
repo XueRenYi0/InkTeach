@@ -231,20 +231,36 @@ public partial class InkEngine
     }
 
     /// <summary>
-    /// 板上内容的指纹（条数 + 总点数）。只用来判"值不值得再写一份"，不追求精确——
-    /// 增删一笔、擦掉一段都会变；真判错了最多多写一次（覆盖写，代价有界）。
+    /// 板上内容的指纹（条数 + 点数 + 对象身份/版本/变换/图片尺寸）。只用来判
+    /// "值不值得再写一份"，不追求精确——增删一笔、擦掉一段、移动或缩放一张白板图片
+    /// 都会变；真判错了最多多写一次（覆盖写，代价有界）。
+    /// 2026-12-03：加上 `Id` / `Revision` / `Transform` / 图片尺寸，否则**只移动或美化
+    /// 白板图片**时指纹不变，历史快照与自动存档都不触发，重开就回到旧图或丢图。
     /// </summary>
     private static long BoardFingerprint(List<Stroke> board)
     {
         if (board == null || board.Count == 0) return 0;
         long fp = board.Count;
-        foreach (var s in board) fp = fp * 131 + s.Points.Count;
+        foreach (var s in board)
+        {
+            if (s == null) continue;
+            fp = fp * 131 + s.Points.Count;
+            fp = fp * 131 + s.Id;
+            fp = fp * 131 + s.Revision;
+            fp = fp * 131 + BitConverter.SingleToInt32Bits(s.Transform.M11);
+            fp = fp * 131 + BitConverter.SingleToInt32Bits(s.Transform.M22);
+            fp = fp * 131 + BitConverter.SingleToInt32Bits(s.Transform.M31);
+            fp = fp * 131 + BitConverter.SingleToInt32Bits(s.Transform.M32);
+            fp = fp * 131 + (s.Image?.Width ?? 0);
+            fp = fp * 131 + (s.Image?.Height ?? 0);
+        }
         return fp;
     }
 
     /// <summary>
     /// 把**白板槽**写成一份历史快照（2026-10-16 起白板独立；桌面批注不进历史）。
-    /// **图片一律不要**：截图那种对象整条跳过（用户 2026-10-14 定）。
+    /// 2026-12-03 起**图片也进快照**：以前把 `IsImage` 整条跳过，用户反馈"白板上的
+    /// 图片重开就消失"。`BoardHistory` 自带 1GB 轮转上限，体积有界。
     /// 空板书且这一轮还没写过 → 不留空文件（免得开一下软件就多一份空的）。
     /// `sync`（2026-10-15）：周期快照走**后台写**（false）；退出前那份必须落完（true）。
     /// </summary>
@@ -253,7 +269,7 @@ public partial class InkEngine
         var list = new List<Stroke>();
         if (board != null)
             foreach (var s in board)
-                if (!s.IsImage) list.Add(s);
+                if (s != null) list.Add(s);
 
         if (list.Count == 0 && !BoardHistory.HasSession) return false;
         try
@@ -1865,7 +1881,7 @@ public partial class InkEngine
     private void SetDocZoomCore(float zoom, float minZoom, float anchorScreenX, float anchorScreenY,
                                 bool quiet = false)
     {
-        if (!DocView.IsOpen) return;
+        if (!DocView.IsOpen || BoardOn) return;
         if (float.IsNaN(zoom) || float.IsInfinity(zoom)) return;
         zoom = Math.Clamp(zoom, minZoom, DocZoomMax);
         if (MathF.Abs(zoom - ViewScale) < 0.0005f) { DocZoom = zoom; return; }
@@ -1967,7 +1983,7 @@ public partial class InkEngine
     /// <summary>执行"适合整页"（围绕视口中心缩放，保证整页都看得见）。</summary>
     internal void FitDocPageToView()
     {
-        if (!DocView.IsOpen) return;
+        if (!DocView.IsOpen || BoardOn) return;
         SetDocZoomCore(DocFitPageZoom(), DocZoomFitMin,
             _virtualX + _virtualW * 0.5f, _virtualY + _virtualH * 0.5f);
     }

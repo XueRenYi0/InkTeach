@@ -479,6 +479,22 @@ public partial class InkEngine
     /// <summary>进白板前待在哪一页；关白板回哪（默认 0 = 桌面）。</summary>
     private int _boardReturnKey = 0;
 
+    /// <summary>进白板前（文档槽）的缩放倍率与横向偏移；白板恒 100%，关白板回文档时原样恢复。</summary>
+    private float _boardReturnViewScale = 1f;
+    private float _boardReturnViewOffsetX = 0f;
+
+    /// <summary>切进白板槽前记下原槽的缩放与横向偏移，并将白板视图归回 100%。</summary>
+    private void EnterBoardCameraFrom(int fromKey)
+    {
+        if (fromKey != InkDocument.BoardPageKey)
+        {
+            _boardReturnViewScale = ViewScale;
+            _boardReturnViewOffsetX = ViewOffsetX;
+        }
+        ViewScale = 1f;
+        ViewOffsetX = 0f;
+    }
+
     /// <summary>
     /// 打开白板前冻结当前文档页：白板是独立画布，但半透明时露出的 PDF/图片页
     /// 必须停在**打开那一刻**的那一页，不能跟着白板相机回到第 1 页。
@@ -543,7 +559,10 @@ public partial class InkEngine
             if (Doc.SwitchPage(InkDocument.BoardPageKey))
             {
                 // 相机"每页一个数"（同 Ppt.GotoPage）：切回来还停在原来看的位置。
+                // 白板独立于文档缩放（Engine.cs: "只缩文档，白板不缩"）：记下文档倍率/横向偏移，
+                // 进白板归回 100%，避免在放大的 PDF 里贴图或开白板时整块白板也跟着放大。
                 _pageScroll[from] = ViewOffsetY;
+                EnterBoardCameraFrom(from);
                 ViewOffsetY = _pageScroll.TryGetValue(InkDocument.BoardPageKey, out var v) ? v : 0f;
                 ClampViewOffset();
                 _camAnimating = false;
@@ -590,6 +609,16 @@ public partial class InkEngine
         if (Doc.SwitchPage(_boardReturnKey))
         {
             _pageScroll[from] = ViewOffsetY;
+            if (_boardReturnKey != InkDocument.BoardPageKey && DocView.IsOpen)
+            {
+                ViewScale = _boardReturnViewScale > 0.1f ? _boardReturnViewScale : 1f;
+                ViewOffsetX = _boardReturnViewOffsetX;
+            }
+            else
+            {
+                ViewScale = 1f;
+                ViewOffsetX = 0f;
+            }
             ViewOffsetY = _pageScroll.TryGetValue(_boardReturnKey, out var v) ? v : 0f;
             ClampViewOffset();
             _camAnimating = false;

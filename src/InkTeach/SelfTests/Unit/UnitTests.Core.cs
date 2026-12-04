@@ -332,4 +332,206 @@ internal static class UnitTestsCore
         InkEngine.DocColorInvert.ApplyInPlace(new byte[3], 3);
         InkEngine.DocColorInvert.ApplyInPlace(null);
     }
+
+    // ---- 锁定对象不参与框选 / 套索 / 全选，也不与未锁定对象混选（2026-12-03）----
+
+    /// <summary>造一条水平线段（自由笔迹），已入册。</summary>
+    private static Stroke DocLine(InkDocument doc, float x0, float y, float x1, bool locked = false)
+    {
+        var s = new Stroke
+        {
+            Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+            Color = new Color4(0f, 0f, 0f, 1f), Width = 4f, Locked = locked,
+        };
+        s.AddPoint(x0, y, 1f, 0);
+        s.AddPoint(x1, y, 1f, 8);
+        doc.AddStroke(s);
+        return s;
+    }
+
+    [UnitTest]
+    internal static void LockedObjects_ExcludedFromMarqueeLasso_AndNeverMixedInSelection()
+    {
+        var doc = new InkDocument();
+        // 先放未锁定那条，再放锁定那条：锁定对象在 Z 序更上面，两张都在 (150,150)，
+        // 才能真正验证"锁定在上面时也不遮挡下面的未锁定对象"。
+        var free = DocLine(doc, 100f, 150f, 200f);
+        var locked = DocLine(doc, 100f, 150f, 200f, locked: true);
+        // 另一条未锁定的，用来验"两条未锁定可以正常加选"。
+        var free2 = DocLine(doc, 400f, 150f, 500f);
+        // 单独一条锁定的，验"该处没有未锁定对象时点得中"。
+        var loneLocked = DocLine(doc, 600f, 600f, 700f, locked: true);
+
+        // ---- 框选：只选未锁定的两条 ----
+        doc.ApplyMarquee(new RectF { MinX = 50f, MinY = 100f, MaxX = 550f, MaxY = 200f });
+        Check.Equal(2, doc.Selected.Count, file: "锁定-框选");
+        Check.True(!doc.Selected.Contains(locked), "锁定对象不能进框选", file: "锁定-框选");
+
+        // ---- 套索：同样只选未锁定的 ----
+        var path = new List<System.Numerics.Vector2>
+        {
+            new(50f, 100f), new(550f, 100f), new(550f, 200f), new(50f, 200f),
+        };
+        var visible = new RectF { MinX = 0f, MinY = 0f, MaxX = 1600f, MaxY = 900f };
+        int lassoed = doc.ApplyLasso(path, visible, 8f);
+        Check.Equal(2, lassoed, file: "锁定-套索");
+        Check.True(!doc.Selected.Contains(locked), "锁定对象不能进套索", file: "锁定-套索");
+
+        // ---- 点选：锁定与未锁定重叠时，优先命中未锁定的 ----
+        Check.True(ReferenceEquals(free, doc.HitObjectAt(150f, 150f, 6f)),
+                   "重叠处必须优先命中未锁定对象", file: "锁定-点选");
+
+        // ---- 直接点锁定对象（该处没有未锁定）→ 能单选，以便解锁 ----
+        doc.Selected.Clear();
+        var hitLone = doc.SelectAt(650f, 600f, 6f);
+        Check.True(ReferenceEquals(loneLocked, hitLone), "单独锁定对象要能点中", file: "锁定-点选");
+        Check.Equal(1, doc.Selected.Count, file: "锁定-点选");
+        Check.True(doc.Selected.Contains(loneLocked), "点中的锁定对象要进选区", file: "锁定-点选");
+
+        // ---- Shift 加选：绝不把锁定对象混进未锁定选区 ----
+        doc.Selected.Clear();
+        doc.Selected.Add(free);
+        doc.SelectAt(650f, 600f, 6f, additive: true);
+        Check.Equal(1, doc.Selected.Count, file: "锁定-加选");
+        Check.True(doc.Selected.Contains(free) && !doc.Selected.Contains(loneLocked),
+                   "未锁定选区里不能塞进锁定对象", file: "锁定-加选");
+
+        // ---- 反过来：选区里只有锁定对象时加选未锁定 → 先清空，再只留未锁定 ----
+        doc.Selected.Clear();
+        doc.Selected.Add(loneLocked);
+        doc.SelectAt(150f, 150f, 6f, additive: true);
+        Check.Equal(1, doc.Selected.Count, file: "锁定-加选2");
+        Check.True(doc.Selected.Contains(free) && !doc.Selected.Contains(loneLocked),
+                   "锁定选区不能和未锁定对象混在一起", file: "锁定-加选2");
+
+        // ---- 两条未锁定之间加选仍然正常（没被上面的规则误伤）----
+        doc.SelectAt(450f, 150f, 6f, additive: true);
+        Check.Equal(2, doc.Selected.Count, file: "锁定-加选3");
+        Check.True(doc.Selected.Contains(free) && doc.Selected.Contains(free2),
+                   "未锁定之间加选照常", file: "锁定-加选3");
+    }
+
+    // ---- Clone / 反序列化：压感保留 + 包围盒重算（2026-12-03）----
+
+    [UnitTest]
+    internal static void StrokeCloneAndDeserialize_PreservePressureAndRecomputeBounds()
+    {
+        // ① 压感标记要跟着 Clone 走（丢了就变成等宽描边）。
+        var pen = new Stroke
+        {
+            Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+            Color = new Color4(0f, 0f, 0f, 1f), Width = 4f, HasPressure = true,
+        };
+        pen.AddPoint(10f, 10f, 0.3f, 0);
+        pen.AddPoint(40f, 20f, 0.9f, 8);
+        Check.True(pen.Clone().HasPressure, "Clone 必须保留 HasPressure", file: "Clone-压感");
+
+        // ② 棱柱（六边形）：顶面顶点会伸到底面外接框之外，包围盒必须按真实顶点算。
+        var prism = new Stroke
+        {
+            Tool = Tool.Pen, Kind = StrokeKind.Prism, PrismSides = 6,
+            Color = new Color4(0f, 0f, 0f, 1f), Width = 3f,
+        };
+        prism.SetPrismBase(0f, 0f, 200f, 100f);
+        prism.SetPrismApex(100f, -100f);
+        prism.RecomputeBounds();
+        float prismTop = prism.Bounds.MinY;
+        Check.True(prismTop < -100f, "六棱柱顶面应当高过顶点控制点", file: "棱柱包围盒");
+
+        var prismClone = prism.Clone();
+        Check.Equal(6, prismClone.PrismSides, file: "Clone-棱柱");
+        Check.Near(prismTop, prismClone.Bounds.MinY, 0.01f, file: "Clone-棱柱包围盒");
+
+        // ③ 长方体：背面左上角不是控制点，反序列化后同样不能漏。
+        var cuboid = new Stroke
+        {
+            Tool = Tool.Pen, Kind = StrokeKind.Cuboid,
+            Color = new Color4(0f, 0f, 0f, 1f), Width = 3f,
+        };
+        cuboid.SetCuboidFront(300f, 300f, 500f, 400f);
+        cuboid.SetCuboidDepth(560f, 340f);
+        cuboid.RecomputeBounds();
+        float cuboidTop = cuboid.Bounds.MinY;
+        // 正面 300..400 高，深度 d=|300−340|=40 → 背面左上角 y = 300−40 = 260。
+        Check.Near(260f, cuboidTop, 0.01f, file: "长方体包围盒");
+        Check.Near(cuboidTop, cuboid.Clone().Bounds.MinY, 0.01f, file: "Clone-长方体包围盒");
+
+        // ④ 存盘读回：Bounds 必须重算过（读回端以前只按控制点累加，顶部就少了）。
+        byte[] blob = InkSerializer.SaveStrokes(new[] { prism, cuboid });
+        var back = InkSerializer.LoadStrokes(blob, out _);
+        Check.Equal(2, back.Count, file: "反序列化");
+        var backPrism = back.Find(s => s.Kind == StrokeKind.Prism);
+        var backCuboid = back.Find(s => s.Kind == StrokeKind.Cuboid);
+        Check.True(backPrism != null && backCuboid != null, "两种图形都要读回来", file: "反序列化");
+        if (backPrism != null)
+            Check.Near(prismTop, backPrism.Bounds.MinY, 0.01f, file: "反序列化-棱柱包围盒");
+        if (backCuboid != null)
+            Check.Near(cuboidTop, backCuboid.Bounds.MinY, 0.01f, file: "反序列化-长方体包围盒");
+
+        // ⑤ 放大后的自由笔迹：PaddedBounds 外扩半笔宽必须随 Transform 放大，避免顶部描边被裁。
+        var scaledInk = new Stroke
+        {
+            Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+            Color = new Color4(0f, 0f, 0f, 1f), Width = 20f,
+            Transform = System.Numerics.Matrix3x2.CreateScale(3f),
+        };
+        scaledInk.AddPoint(100f, 100f, 1f, 0);
+        scaledInk.AddPoint(200f, 100f, 1f, 8);
+        // 中心线在 y=300，放大 3 倍后半笔宽 = 30，加上 2px 余量 → MinY <= 268。
+        Check.True(scaledInk.PaddedBounds.MinY <= 268.01f,
+                   $"放大 3 倍的 20px 墨迹 PaddedBounds.MinY 应 <= 268（实际 {scaledInk.PaddedBounds.MinY:F2}）",
+                   file: "放大墨迹包围盒");
+    }
+
+    // ---- 收藏贴图落点：顶部工具条 / 竖排工具条 / 超高内容 / 高DPI 都不许把顶部推出屏幕 ----
+
+    [UnitTest]
+    internal static void LibraryPlacement_DoesNotClipTop_WhenBarOnTopOrSideOrTallContent()
+    {
+        var vp = new RectF { MinX = 0f, MinY = 0f, MaxX = 1600f, MaxY = 900f };
+        var screen = new RectF { MinX = 0f, MinY = 0f, MaxX = 1920f, MaxY = 1080f };
+        static float Identity(float sy) => sy;
+
+        // ① 工具条在顶部（横条）：按屏幕顶端落点，墨迹顶边必须夹到工具条下沿以下。
+        var topBar = new RectF { MinX = 0f, MinY = 8f, MaxX = 1600f, MaxY = 64f };
+        var boxTop = new RectF { MinX = 0f, MinY = 0f, MaxX = 100f, MaxY = 50f };
+        var mTop = InkEngine.InkEngine.ComputeLibraryPlacementMatrix(
+            boxTop, vp, screen, topBar, 1f, 1f, placementMode: false, x: 300f, y: 0f,
+            screenToCanvasY: Identity);
+        float topEdge = boxTop.MinY + mTop.M32;
+        Check.True(topEdge >= topBar.MaxY - 0.01f, $"顶部工具条：墨迹顶边要压在条下面（{topEdge}）",
+                   file: "收藏落点-顶部条");
+        Check.True(topEdge >= vp.MinY, "顶部工具条：墨迹不能跑到屏幕上沿外", file: "收藏落点-顶部条");
+
+        // ② 左侧竖排工具条：不压低 bottom，屏幕中部落点保持准确。
+        var sideBar = new RectF { MinX = 8f, MinY = 100f, MaxX = 64f, MaxY = 700f };
+        var boxSide = new RectF { MinX = 0f, MinY = 0f, MaxX = 100f, MaxY = 100f };
+        var mSide = InkEngine.InkEngine.ComputeLibraryPlacementMatrix(
+            boxSide, vp, screen, sideBar, 1f, 1f, placementMode: false, x: 800f, y: 450f,
+            screenToCanvasY: Identity);
+        Check.Near(450f, (boxSide.MinY + boxSide.MaxY) * 0.5f + mSide.M32, 0.01f,
+                   file: "收藏落点-竖排条");
+
+        // ③ 内容比可用高度还高：保住顶部在 top 以内，绝不把顶部推出屏幕上沿外。
+        var boxTall = new RectF { MinX = 0f, MinY = 0f, MaxX = 200f, MaxY = 2000f };
+        var mTall = InkEngine.InkEngine.ComputeLibraryPlacementMatrix(
+            boxTall, vp, screen, RectF.Empty, 1f, 1f, placementMode: false, x: 800f, y: 900f,
+            screenToCanvasY: Identity);
+        float tallTop = boxTall.MinY + mTall.M32;
+        Check.True(tallTop >= vp.MinY, $"超高内容：顶部不能被推出屏幕上沿（{tallTop}）",
+                   file: "收藏落点-超高");
+        Check.Near(8f, tallTop, 0.01f, file: "收藏落点-超高");
+
+        // ④ 高 DPI（150%）：screen 与 ui 同为逻辑坐标（0..720），底部工具条不能被误判成顶部工具条。
+        var vp150 = new RectF { MinX = 0f, MinY = 0f, MaxX = 1920f, MaxY = 1080f };
+        var logical150 = new RectF { MinX = 0f, MinY = 0f, MaxX = 1280f, MaxY = 720f };
+        var bottomBar150 = new RectF { MinX = 240f, MinY = 660f, MaxX = 1040f, MaxY = 712f };
+        var boxSmall = new RectF { MinX = 0f, MinY = 0f, MaxX = 100f, MaxY = 100f };
+        var m150 = InkEngine.InkEngine.ComputeLibraryPlacementMatrix(
+            boxSmall, vp150, logical150, bottomBar150, uiUnit: 1.5f, viewScale: 1f,
+            placementMode: false, x: 500f, y: 100f, screenToCanvasY: Identity);
+        // 指针在 y=100（屏幕上部），底部工具条绝不能把 top 推到 712*1.5=1068 下面。
+        Check.Near(100f, (boxSmall.MinY + boxSmall.MaxY) * 0.5f + m150.M32, 0.01f,
+                   file: "收藏落点-150%DPI底条");
+    }
 }

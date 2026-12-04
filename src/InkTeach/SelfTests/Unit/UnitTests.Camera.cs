@@ -167,4 +167,31 @@ internal static class UnitTestsCamera
         Check.Equal(Tool.Pen, e.Tool);
         Check.Equal(swatchBefore, e.PenSwatchSelected);
     }
+
+    [UnitTest]
+    internal static void BoardSwitch_ResetsZoomTo100_AndRestoresDocZoom()
+    {
+        var e = new InkEngine.InkEngine();
+        e.DocView.Open(
+            new List<DocPages.Spec> { new() { OutW = 1200, OutH = 1600, Source = "mem.pdf" } },
+            "mem", 600f, 0f, 24f);
+        e.ViewScale = 2f;
+        e.DocZoom = 2f;
+        e.ViewOffsetX = -120f;
+
+        // 切进白板：白板必须回到 100%、横向偏移归零（不受 PDF 放大影响）。
+        e.SetBoardFromUi(true);
+        Check.True(e.BoardOn, "白板应已打开");
+        Check.Near(1f, e.ViewScale, 0.001f, file: "进白板-缩放归100%");
+        Check.Near(0f, e.ViewOffsetX, 0.001f, file: "进白板-横向归零");
+
+        // 白板开着时调用文档缩放不应改动白板倍率。
+        e.SetDocZoomFromUi(1.5f);
+        Check.Near(1f, e.ViewScale, 0.001f, file: "白板中不响应文档缩放");
+
+        // 关白板回 PDF：恢复离开前的 200% 倍率。
+        e.SetBoardFromUi(false);
+        Check.True(!e.BoardOn, "白板应已关闭");
+        Check.Near(2f, e.ViewScale, 0.001f, file: "回PDF-恢复200%");
+    }
 }

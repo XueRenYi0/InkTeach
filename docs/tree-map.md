@@ -1,6 +1,6 @@
 # 目录树（自动生成，勿手改）
 
-> 生成：2026-11-27 ／ 脚本：`tools/gen-tree-map.ps1`
+> 生成：2026-12-03 ／ 脚本：`tools/gen-tree-map.ps1`
 > 用途：目录 = 功能域、文件名 = 功能块；先看树定位目录，再看行数决定读哪一段。
 > 语义导航（“某个需求该看哪 1–2 个文件”）看 `docs/module-map.md`；段落行号看 `docs/section-map.md`。
 
@@ -22,24 +22,24 @@
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 157 行
       - `BoardHistory.cs` 170 行
-      - `Engine.cs` 3,002 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.cs` 3,018 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
       - `Engine.Host.cs` 2,681 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
-      - `Engine.Selection.Gesture.cs` 1,466 行 — 框选/套索/拖动/对齐吸附/美化入口。
+      - `Engine.Selection.Gesture.cs` 1,504 行 — 框选/套索/拖动/对齐吸附/美化入口。
       - `Engine.Selection.Vertex.cs` 1,052 行 — 图形端点编辑：起手/拖动/吸附/读数/提交。
       - `Engine.SelectionBar.Actions.cs` 180 行 — 操作条按钮动作分发（RunBarAction / RunBarButton）。
       - `Engine.SelectionBar.cs` 731 行 — 选中操作条的状态与动作：颜色/粗细/线型/锁定/层级/取色器/菜单。
-      - `InkFile.cs` 610 行 — .inkb 的保存 / 打开：异步读盘与解析（按代作废）、打开前备份与轮转、界面命令接线。
+      - `InkFile.cs` 611 行 — .inkb 的保存 / 打开：异步读盘与解析（按代作废）、打开前备份与轮转、界面命令接线。
       - `InkHistory.cs` 97 行
-      - `InkSerializer.cs` 938 行 — .inkb 序列化：笔画/图像/块格式。
+      - `InkSerializer.cs` 943 行 — .inkb 序列化：笔画/图像/块格式。
       - `Model.EditActions.cs` 920 行 — 撤销/重做动作（Add/Remove/Erase/Transform/SetProp 等）。
-      - `Model.InkDocument.cs` 2,063 行 — 文档/页/槽/撤销栈/空间索引。
+      - `Model.InkDocument.cs` 2,095 行 — 文档/页/槽/撤销栈/空间索引。
       - `Model.LaserTrail.cs` 185 行 — 激光笔轨迹（淡出、采样）。
       - `Model.Stroke.cs` 1,106 行 — Stroke 核心：点、颜色、粗细、变换、几何入口（含 InkPiece 嵌套类）。
       - `Model.Stroke.Curves.cs` 1,140 行 — 坐标系/数轴/四种曲线的几何构建。
       - `Model.Stroke.Solids.cs` 899 行 — 立体图形（圆柱/圆锥/球/棱柱等）的几何构建。
-      - `Model.Stroke.Tangent.cs` 2,824 行 — 正切曲线的几何构建。
+      - `Model.Stroke.Tangent.cs` 2,835 行 — 正切曲线的几何构建。
       - `Model.Types.cs` 853 行 — Tool / StrokeKind / CurveAxis / RectF / InkPoint 等基础类型。
       - `Recovery.cs` 182 行
       - `Selection.cs` 3,377 行 — 选择框、手柄、变换矩阵、紧框与命中。
@@ -76,7 +76,7 @@
       - `DwellAssist.cs` 122 行
       - `Engine.Capture.cs` 535 行 — 截图状态、确认/取消、手柄与读数。
       - `Engine.Clipboard.cs` 506 行
-      - `Engine.Input.cs` 2,070 行 — 指针输入、停顿成型、动态橡皮。
+      - `Engine.Input.cs` 2,072 行 — 指针输入、停顿成型、动态橡皮。
       - `Engine.TouchGestures.cs` 797 行 — 触摸手势：单指/双指/三指/长按/惯性。
       - `GoogleInkSlidingWindow.cs` 670 行 — Google Ink 滑动窗口输入。
       - `InkModel.cs` 285 行
@@ -104,7 +104,7 @@
       - `Engine.Hotkey.cs` 644 行 — 热键处理：WM_HOTKEY → 动作。
       - `Engine.Keyboard.cs` 641 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 711 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
-      - `Engine.Update.cs` 1,206 行 — 自动更新：检查/下载/换壳。
+      - `Engine.Update.cs` 1,235 行 — 自动更新：检查/下载/换壳。
       - `EraserTelemetry.cs` 329 行
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
       - `GcLatency.cs` 109 行
@@ -171,7 +171,7 @@
     **InkEngine/Shapes/**
       - `CollectionFingerprint.cs` 99 行
       - `Engine.Library.cs` 1,105 行 — 收藏库：面板开合/页签/分类/选择/落盘。
-      - `Engine.Library.Input.cs` 1,013 行 — 收藏库指针输入：拖拽/整理/排序/页签拖动。
+      - `Engine.Library.Input.cs` 1,050 行 — 收藏库指针输入：拖拽/整理/排序/页签拖动。
       - `Engine.Library.Layout.cs` 583 行 — 收藏面板插入/几何/尺寸/拖拽落位。
       - `Engine.Library.Menu.cs` 407 行 — 收藏库 ⋯ 菜单、过滤、滚动。
       - `Engine.Library.Pair.cs` 580 行 — 收藏库杂项：双支配对/隐藏配对/结束笔画。
@@ -279,7 +279,7 @@
         - `HandReplaceTest.cs` 124 行
         - `HandTextBoxTest.cs` 92 行
         - `Helpers.cs` 190 行
-        - `History.cs` 284 行
+        - `History.cs` 289 行
         - `ImageCardTest.cs` 418 行
         - `InkBeautify.cs` 82 行
         - `InkMotion.cs` 2,598 行 — 笔迹运动/平滑 E2E。
@@ -325,10 +325,10 @@
       - `TrayTest.cs` 338 行 — 「退出 PPT 后」工具栏状态机自检：三档落盘兼容、收球贴边两阶段、隐藏到托盘桌面零痕迹与托盘单击呼出/收起。
 
       **InkTeach/SelfTests/Unit/**
-        - `UnitTestRunner.cs` 187 行
+        - `UnitTestRunner.cs` 195 行
         - `UnitTests.Algo.cs` 161 行 — L1 纯逻辑测试：空闲瘦身状态机（IdleMemoryTrimmer）。
-        - `UnitTests.Camera.cs` 170 行
-        - `UnitTests.Core.cs` 335 行
+        - `UnitTests.Camera.cs` 197 行
+        - `UnitTests.Core.cs` 537 行
         - `UnitTests.Overlay.cs` 84 行
         - `UnitTests.Perf.cs` 557 行 — L1 纯逻辑测试：多屏跳帧判定 / 高压保险丝 / 三段式点抽稀 / 熔墨精确折线 / 顶点圆心吸附 + Shift 正比例。
         - `UnitTests.Ppt.cs` 68 行

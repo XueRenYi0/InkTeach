@@ -16,6 +16,9 @@ namespace InkEngine;
 
 public partial class InkEngine
 {
+    /// <summary>本次按下刚点中未选中的锁定对象：原地松手保持单选（便于解锁），拖出距离转入框选/套索。</summary>
+    private bool _lockedClickCanMarquee;
+
     /// <summary>被拖端点"走过的一小段"的脏矩形（两个端点位置取并集，再按半笔宽外扩）。</summary>
     private static RectF EndpointDirtyRect(Vector2 a, Vector2 b, float inflate)
     {
@@ -516,9 +519,15 @@ public partial class InkEngine
                         // 点在那儿仍然应该拖动整个形状（snaptest 里坐标轴的端点正好穿过
                         // 椭圆中心，旧写法会拒绝拖动，表现为"选框完全拖不动"）。
                         bool selectedTextBox = Doc.Selected.Count > 0;
+                        bool selectedAllLocked = Doc.Selected.Count > 0;
                         foreach (var sel in Doc.Selected)
-                            if (sel.Kind != StrokeKind.TextBox) { selectedTextBox = false; break; }
-                        if (selectedTextBox && under != null && !Doc.Selected.Contains(under)) move = false;
+                        {
+                            if (sel.Kind != StrokeKind.TextBox) selectedTextBox = false;
+                            if (!sel.Locked) selectedAllLocked = false;
+                        }
+                        if ((selectedTextBox || selectedAllLocked)
+                            && under != null && !Doc.Selected.Contains(under))
+                            move = false;
                         else _dragHitStroke = under;
                     }
                 }
@@ -526,6 +535,7 @@ public partial class InkEngine
         }
 
         // —— 4：点选（2026-09-15 新增）——
+        bool pickedLockedJustNow = false;
         if (h == SelHandle.None && !move)
         {
             var hit = Doc.SelectAt(x, y, ClickToleranceLogical * dpi,
@@ -537,6 +547,7 @@ public partial class InkEngine
             // 加选/减选时**不进拖动**：方便连着点几条攒出一个选择。
             if (shift || alt) return true;
 
+            pickedLockedJustNow = hit.Locked;
             // 无修饰键：选中它并**直接进入整体拖动**（点住就能拖，和 PPT 一样）。
             frame = SelectionHandles.FrameOf(Doc.Selected);
             move = true;
@@ -557,6 +568,7 @@ public partial class InkEngine
         _dragStartPoint = new Vector2(x, y);
         _selDragMatrix = Matrix3x2.Identity;
         _selDragMoved = false;
+        _lockedClickCanMarquee = false;
         _dragTargets = Doc.Selected.ToArray();
 
         // 锁定（用户 2026-09-16 定的 B 语义）：**能选中，但拖不动**。
@@ -573,6 +585,9 @@ public partial class InkEngine
                     // 锁图标本身就是状态指示）。
                     Console.WriteLine($"拖动：这 {lockedCount} 个对象已锁定，拖不动");
                     SelDragging = true;                 // 吃掉这次按下：别退化成重新框选
+                    // 刚点中一个原本未选中的锁定对象（例如锁定的背景大图）：原地松手=单选解锁，
+                    // 按住拖出距离=自动切入框选/套索，防止锁定大图挡住上面墨迹的框选。
+                    _lockedClickCanMarquee = pickedLockedJustNow && Tool == Tool.Marquee;
                     _dragTargets = Array.Empty<Stroke>();
                     _dragStartXform = Array.Empty<Matrix3x2>();
                     _dragHandle = SelHandle.None;
@@ -1216,6 +1231,28 @@ public partial class InkEngine
         // 拖端点：另一条路（改几何，模型不动），和"拖对象"分开走。
         if (_vertexDragging) { UpdateVertexDrag(x, y); return; }
 
+        // 刚点中未选中的锁定对象并拖出距离：切回框选/套索，不让锁定大图挡住框选。
+        if (_lockedClickCanMarquee && (_dragTargets == null || _dragTargets.Length == 0))
+        {
+            float dx = x - _dragStartPoint.X, dy = y - _dragStartPoint.Y;
+            float tol = ClickToleranceLogical * DpiScale;
+            if (dx * dx + dy * dy >= tol * tol)
+            {
+                SelDragging = false;
+                _lockedClickCanMarquee = false;
+                _dragTargets = null;
+                _dragStartXform = null;
+                _dragHitStroke = null;
+                Doc.Selected.Clear();
+                BeginMarqueeAt(_dragStartPoint.X, _dragStartPoint.Y,
+                    shift: (Native.GetAsyncKeyState(0x10 /* VK_SHIFT */) & 0x8000) != 0,
+                    alt: (Native.GetAsyncKeyState(0x12 /* VK_MENU */) & 0x8000) != 0);
+                ExtendMarqueeTo(x, y);
+                _dirty = true;
+            }
+            return;
+        }
+
         // 缩放 / 旋转不参与对象吸附：只清掉上一次可能留下的“吸住”状态。
         if (!_dragIsMove) ResetAlignSnapLatch();
 
@@ -1401,6 +1438,7 @@ public partial class InkEngine
         if (_textBoxResizing) { FinishTextBoxResize(); return; }
 
         SelDragging = false;
+        _lockedClickCanMarquee = false;
         SelRotating = false;            // 度数标签只在拖动中出现
         ResetAlignSnapLatch();          // 吸附只活在这一次拖动里；短亮自己淡出
         ClearAlignTargets();

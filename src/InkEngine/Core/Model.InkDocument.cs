@@ -1774,6 +1774,7 @@ internal sealed class InkDocument
         _grid.Query(r, _queryScratch);
         foreach (var s in _queryScratch)
         {
+            if (s.Locked) continue;                        // 锁定的不参与框选（2026-12-03）
             if (!s.PaddedBounds.Intersects(r)) continue;   // ① 粗筛
             if (!InkTouchesRect(s, r)) continue;           // ② 精确判交
             Selected.Add(s);
@@ -1924,6 +1925,7 @@ internal sealed class InkDocument
         var hit = new List<Stroke>();
         foreach (var s in _queryScratch)
         {
+            if (s.Locked) continue;                        // 锁定的不参与套索（2026-12-03）
             scratch.Clear();
             s.AppendRepresentativePoints(scratch);
             if (scratch.Count == 0) continue;
@@ -2002,6 +2004,10 @@ internal sealed class InkDocument
     ///
     /// 多条叠在一起时取列表里**下标最大**的（最后画的＝最上面）——和 InkClass 一致
     /// （那边是 `hitTestStrokes[^1]`）。
+    ///
+    /// **锁定对象不遮挡未锁定对象**（2026-12-03）：分别记未锁定 / 锁定的最优命中，
+    /// 优先返回未锁定的。这样一张锁定的大图压着笔迹时，点上去还是选中笔迹；
+    /// 只有该处确实没有未锁定对象时，才命中锁定的那个（用户仍能点中它来解锁）。
     /// </summary>
     public Stroke HitObjectAt(float x, float y, float tolerance)
     {
@@ -2015,8 +2021,8 @@ internal sealed class InkDocument
         _grid.Query(probe, _queryScratch);
         if (_queryScratch.Count == 0) return null;
 
-        Stroke best = null;
-        int bestIndex = -1;
+        Stroke bestUnlocked = null, bestLocked = null;
+        int bestUnlockedIndex = -1, bestLockedIndex = -1;
         foreach (var s in _queryScratch)
         {
             if (!s.PaddedBounds.Contains(x, y)) continue;
@@ -2027,9 +2033,13 @@ internal sealed class InkDocument
             if (!hit) continue;
 
             int idx = Strokes.IndexOf(s);
-            if (idx > bestIndex) { bestIndex = idx; best = s; }
+            if (s.Locked)
+            {
+                if (idx > bestLockedIndex) { bestLockedIndex = idx; bestLocked = s; }
+            }
+            else if (idx > bestUnlockedIndex) { bestUnlockedIndex = idx; bestUnlocked = s; }
         }
-        return best;
+        return bestUnlocked ?? bestLocked;
     }
 
     /// <summary>
@@ -2038,6 +2048,10 @@ internal sealed class InkDocument
     /// 修饰键（和主流一致）：<paramref name="additive"/>（Shift）= 加选，已经在选区里就
     /// **移出**（切换）；<paramref name="subtractive"/>（Alt）= 移出。加/减选时不动其它选中，
     /// 方便连着点几条攒出一个选择。
+    ///
+    /// **锁定与未锁定永不混选**（2026-12-03）：Shift 加选时，若点中的是锁定对象而选区里
+    /// 已有未锁定对象（或反之），则整片选区先清空再只留这一次点中的对象——混在一起会让
+    /// "拖一下"把锁定对象一起带走，等于锁定失效。
     /// </summary>
     public Stroke SelectAt(float x, float y, float tolerance,
                            bool additive = false, bool subtractive = false)
@@ -2045,9 +2059,27 @@ internal sealed class InkDocument
         var hit = HitObjectAt(x, y, tolerance);
         if (hit == null) return null;
 
-        if (subtractive) Selected.Remove(hit);
-        else if (additive) { if (!Selected.Remove(hit)) Selected.Add(hit); }
-        else { Selected.Clear(); Selected.Add(hit); }
+        if (subtractive) { Selected.Remove(hit); return hit; }
+        if (!additive) { Selected.Clear(); Selected.Add(hit); return hit; }
+
+        // 加选：先看当前选区是哪一类（锁定 / 未锁定）。
+        bool haveUnlocked = false, haveLocked = false;
+        foreach (var s in Selected)
+        {
+            if (s.Locked) haveLocked = true; else haveUnlocked = true;
+            if (haveUnlocked && haveLocked) break;
+        }
+
+        if (hit.Locked && haveUnlocked)
+            return hit;                    // 不把锁定对象加进未锁定选区
+        if (!hit.Locked && haveLocked)
+        {
+            Selected.Clear();              // 反过来也不混：清掉锁定的，只留这一条
+            Selected.Add(hit);
+            return hit;
+        }
+
+        if (!Selected.Remove(hit)) Selected.Add(hit);
         return hit;
     }
 

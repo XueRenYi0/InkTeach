@@ -688,7 +688,7 @@ public partial class InkEngine
     internal void SelectAll()
     {
         Doc.Selected.Clear();
-        foreach (var s in Doc.Strokes) Doc.Selected.Add(s);
+        foreach (var s in Doc.Strokes) if (!s.Locked) Doc.Selected.Add(s);   // 锁定的不参与全选
         Tool = Tool.Marquee;
         ExitDocPan("全选");
         NotifyUiStateChanged();

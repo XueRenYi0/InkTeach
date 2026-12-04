@@ -123,26 +123,60 @@ public partial class InkEngine
     {
         var box = EditRegion.Of(strokes);
         if (box.IsEmpty) return Matrix3x2.CreateTranslation(x, y);
+        return ComputeLibraryPlacementMatrix(
+            box, ViewportCanvas, UiLogicalScreen, UiBarBoundsNow(), UiUnit, ViewScale,
+            LibraryPlacementMode, x, y, ScreenToCanvasY);
+    }
+
+    /// <summary>
+    /// 收藏贴图的落点（纯函数，方便单测直接调）。
+    ///
+    /// 2026-12-03 修的真 bug（"收藏的墨迹贴出来顶部会消失一部分"）：
+    ///   · 以前上边界直接用 `vp.MinY + margin`，但内容比可用高度还高时取的是
+    ///     `(vp.MinY + bottom) / 2`——中心一压，**顶部就跑到屏幕外**去了；
+    ///     现在高内容一律保住顶部在 `top` 以内。
+    ///   · 以前把 `ui.MinY`（工具条上沿）无条件当 bottom，**顶部工具条 + 竖排工具条**
+    ///     都会被误判成"底部工具条"，把可放区压到屏幕上半甚至负数。
+    ///     现在只有横向工具条且其中心在屏幕下半时才算底部工具条；
+    ///     中心在上半时抬 `top`（贴到工具条下面）。
+    ///   · 边距按视图缩放换算到画布单位，缩小时不会留一条巨大的空。
+    /// </summary>
+    internal static Matrix3x2 ComputeLibraryPlacementMatrix(
+        RectF box, RectF vp, RectF screen, RectF ui, float uiUnit, float viewScale,
+        bool placementMode, float x, float y, Func<float, float> screenToCanvasY)
+    {
+        if (box.IsEmpty) return Matrix3x2.CreateTranslation(x, y);
 
         float halfW = (box.MaxX - box.MinX) * 0.5f;
         float halfH = (box.MaxY - box.MinY) * 0.5f;
-        float margin = 8f * UiUnit;
-        var vp = ViewportCanvas;
-        var ui = UiBarBoundsNow();
-        // 拿起卡片时工具栏暂时让位，所以下边界直接到屏幕底；
-        // 普通放置才夹在工具条上方，避免落进看不见的面板底下。
-        float bottom = LibraryPlacementMode ? vp.MaxY : vp.MaxY - margin;
-        // UiBarBounds 是**逻辑**坐标，这里要和 ViewportCanvas 的物理坐标对齐；
-        // 少乘一个 UiUnit 会把落点夹到屏幕上半（虚影和放置都只能到上半屏）。
-        if (!LibraryPlacementMode && !ui.IsEmpty)
-            bottom = MathF.Min(bottom, ScreenToCanvasY(ui.MinY * UiUnit) - margin);
+        float margin = 8f * uiUnit / MathF.Max(0.1f, viewScale);
+
+        float top = vp.MinY + margin;
+        float bottom = placementMode ? vp.MaxY : vp.MaxY - margin;
+
+        // 工具的界面矩形是**逻辑**坐标，视口是画布坐标：换算时统一乘 uiUnit 再走 screenToCanvasY。
+        if (!placementMode && !ui.IsEmpty && screenToCanvasY != null)
+        {
+            bool horizontalBar = (ui.MaxX - ui.MinX) >= (ui.MaxY - ui.MinY);
+            if (horizontalBar)
+            {
+                float midY = (screen.MinY + screen.MaxY) * 0.5f;
+                float uiMidY = (ui.MinY + ui.MaxY) * 0.5f;
+                if (uiMidY > midY)
+                    bottom = MathF.Min(bottom, screenToCanvasY(ui.MinY * uiUnit) - margin);
+                else
+                    top = MathF.Max(top, screenToCanvasY(ui.MaxY * uiUnit) + margin);
+            }
+            // 左右竖排工具条不动 bottom（横向占位，不压可用高度）。
+        }
 
         float minCx = vp.MinX + margin + halfW;
         float maxCx = vp.MaxX - margin - halfW;
-        float minCy = vp.MinY + margin + halfH;
+        float minCy = top + halfH;
         float maxCy = bottom - halfH;
         float cx = minCx > maxCx ? (vp.MinX + vp.MaxX) * 0.5f : Math.Clamp(x, minCx, maxCx);
-        float cy = minCy > maxCy ? (vp.MinY + bottom) * 0.5f : Math.Clamp(y, minCy, maxCy);
+        // 内容比可用高度还高：保住**顶部**在 top 处，绝不把顶部推出屏幕上沿外。
+        float cy = minCy > maxCy ? top + halfH : Math.Clamp(y, minCy, maxCy);
         return Matrix3x2.CreateTranslation(cx - (box.MinX + box.MaxX) * 0.5f,
                                            cy - (box.MinY + box.MaxY) * 0.5f);
     }
@@ -701,8 +735,11 @@ public partial class InkEngine
             Native.ReleaseCapture();
             if (dragged && entry != null && LibraryCanvasPointAllowed(x, y))
             {
-                LibraryUseSelected = null;
+                // 先落图再清 `LibraryUseSelected`：落点和拖出时的虚影必须用同一个
+                // `LibraryPlacementMode`（拖出是"拿起"态），否则松手瞬间模式翻转、
+                // 位置一跳，用户看到"贴出来和虚影不是一个地方"（2026-12-03 修）。
                 InsertLibraryGroupAt(new[] { entry }, x, y);
+                LibraryUseSelected = null;
             }
             else if (!dragged)
             {

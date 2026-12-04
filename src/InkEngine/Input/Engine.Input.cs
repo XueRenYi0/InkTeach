@@ -107,14 +107,16 @@ public partial class InkEngine
 
         // 使用态选中一张后，直接点画布 = 落点插入；面板保持打开。
         if (LibraryPanelVisibleNow && LibraryUseSelected != null
-            && !InUiPopup(x, y) && !UiContains(screenX, screenY)
+            && !InUiPopup(screenX, screenY) && !UiContains(screenX, screenY)
             && !PptBarContains(screenX, screenY)
             && !TimerCardContains(screenX, screenY)
             && !RollCardContains(screenX, screenY))
         {
             var picked = LibraryUseSelected;
-            LibraryUseSelected = null;
+            // 先按与虚影相同的 LibraryPlacementMode 落位，再清空 LibraryUseSelected，
+            // 避免点击落地的瞬间模式翻转导致落点跳变或顶部被夹偏。
             InsertLibraryGroupAt(new[] { picked }, x, y);
+            LibraryUseSelected = null;
             _dirty = true;
             ApplyCursor();
             return;

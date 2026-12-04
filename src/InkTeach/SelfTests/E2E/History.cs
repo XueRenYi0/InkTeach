@@ -37,7 +37,7 @@ internal sealed partial class App
             Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-44} {detail}");
         }
 
-        // ---------- ① 快照：只含笔迹（截图不进） ----------
+        // ---------- ① 快照：笔迹 + 图片都要在（2026-12-03 修"白板图片重开消失"） ----------
         Doc.Clear();
         Doc.ResetToSinglePage();
         Doc.SwitchPage(InkDocument.BoardPageKey);   // 内容写在白板槽（历史只认它，2026-10-16）
@@ -57,7 +57,7 @@ internal sealed partial class App
         pen2.AddPoint(600f, 500f, 1f, 0);
         pen2.AddPoint(700f, 560f, 1f, 8);
         Doc.AddStroke(pen2);
-        Doc.AddImage(MakeTestImage(64, 48), 900f, 700f, 1f);      // 截图：**不该进快照**
+        Doc.AddImage(MakeTestImage(64, 48), 900f, 700f, 1f);      // 截图：**要进快照**（白板图片重开不能消失）
         SettleFrames(120);
 
         Check("（准备）板上 3 个对象（2 笔 + 1 张图）", Doc.Strokes.Count == 3, $"{Doc.Strokes.Count} 个");
@@ -69,20 +69,21 @@ internal sealed partial class App
         var files = BoardHistory.List();
         string snap = files.Count > 0 ? files[0].Path : null;
         int loaded = -1;
+        bool imageBack = false;
         if (snap != null)
         {
             try
             {
                 var strokes = InkSerializer.LoadStrokes(System.IO.File.ReadAllBytes(snap), out _);
                 loaded = strokes.Count;
+                foreach (var s in strokes)
+                    if (s.IsImage && s.Image != null && s.Image.Width == 64 && s.Image.Height == 48)
+                        imageBack = true;
             }
             catch (Exception ex) { Console.WriteLine("    读回失败：" + ex.Message); }
         }
-        Check("快照内容：**只有 2 笔**（截图那条被丢掉）", loaded == 2, $"读回 {loaded} 条");
-        // 64×48 的截图 = 12KB 像素：阈值取 8KB，图片要是漏进去了这一条会红。
-        Check("快照体积：足够小（图片像素没进去）",
-              snap != null && new System.IO.FileInfo(snap).Length < 8 * 1024,
-              snap == null ? "没有文件" : $"{new System.IO.FileInfo(snap).Length} 字节");
+        Check("快照内容：**3 个对象全在**（2 笔 + 1 张图）", loaded == 3, $"读回 {loaded} 条");
+        Check("快照里的图片：宽高完整读回（64×48）", imageBack, imageBack ? "图片在" : "图片丢了");
 
         // ---- ①.5 桌面批注不进快照（2026-10-16 用户定：桌面不保存、不进历史）----
         {
@@ -103,7 +104,7 @@ internal sealed partial class App
                         System.IO.File.ReadAllBytes(snap), out _).Count;
             }
             catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
-            Check("桌面批注**不进快照**（白板独立槽）", wrote2 && loaded2 == 2, $"读回 {loaded2} 条");
+            Check("桌面批注**不进快照**（白板独立槽）", wrote2 && loaded2 == 3, $"读回 {loaded2} 条");
             Doc.SwitchPage(InkDocument.BoardPageKey);             // 回白板继续后面的用例
         }
 
@@ -145,8 +146,12 @@ internal sealed partial class App
 
         bool opened = snap != null && OpenInkFileForTest(snap);
         SettleFrames(150);
-        Check("找回：从历史载入 → 板书回来了（2 笔，且没有截图）",
-              opened && Doc.Strokes.Count == 2, $"载入={opened}，{Doc.Strokes.Count} 个");
+        Check("找回：从历史载入 → 板书回来了（2 笔 + 1 张图）",
+              opened && Doc.Strokes.Count == 3, $"载入={opened}，{Doc.Strokes.Count} 个");
+        Check("找回：图片也在（重开不再丢图）",
+              opened && Doc.Strokes.Count == 3
+                      && Doc.Strokes.Exists(s => s.IsImage && s.Image != null),
+              $"图片 {(opened && Doc.Strokes.Exists(s => s.IsImage) ? "在" : "丢了")}");
         Check("找回：载入前自动备份了当前（空）板书？→ 备份份数不减少",
               InkFileStore.BackupCount() >= backupsBefore,
               $"备份 {backupsBefore} → {InkFileStore.BackupCount()}");
@@ -269,7 +274,7 @@ internal sealed partial class App
 
         Console.WriteLine();
         Console.WriteLine(fail == 0
-            ? $"  PASS：板书历史正确（快照不含图 / 轮转 / 找回 / 清除可撤销 / 桌面不进快照）——共 {pass} 项"
+            ? $"  PASS：板书历史正确（快照含图 / 轮转 / 找回 / 清除可撤销 / 桌面不进快照）——共 {pass} 项"
             : $"  FAIL：{fail} 项不对（{pass} 项通过）");
 
         // 收尾：临时目录与记忆都放掉

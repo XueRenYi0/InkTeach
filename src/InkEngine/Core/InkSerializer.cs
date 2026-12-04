@@ -897,6 +897,11 @@ internal static class InkSerializer
             }
             s.SetPoint(1, new Vector2(o.X + 2f * a, o.Y + 2f * b));
         }
+
+        // 2026-12-03：读回来的 `Bounds` 不能只靠逐点累加——曲线 / 棱柱 / 长方体 /
+        // 坐标系的真实几何会伸出控制点外接框（见 RecomputeBounds）。不重算，
+        // 收藏贴出来顶部会被裁掉一截（用户报的"顶部消失一部分"）。
+        s.RecomputeBounds();
         return s;
     }
 

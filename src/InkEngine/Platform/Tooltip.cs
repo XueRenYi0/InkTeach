@@ -247,7 +247,7 @@ public partial class InkEngine
         {
             SelBarButton.Collapse => ("收起操作条", null, "之后只剩一颗圆钮，点它再展开"),
             SelBarButton.Color => ("颜色与粗细", null, "改选中对象的颜色 / 粗细 / 线型"),
-            SelBarButton.Lock => ("锁定", null, "锁定后拖不动，仍然能选中"),
+            SelBarButton.Lock => ("锁定", null, "锁定后不参与框选和全选；直接点击可单独选中解锁"),
             SelBarButton.Layer => ("层级", null, "置顶 / 置底"),
             SelBarButton.Export => ("导出", null, "存成图片文件（png / jpg）"),
             SelBarButton.Library => ("收藏", null, "把选中的内容存进「收藏」；已收过不会重复存"),

@@ -486,13 +486,14 @@ public partial class InkEngine
     {
         // 穿透里打开板书：先退出穿透（穿透下画布是让开的，"打开没反应"同样说不通）。
         if (PassThrough) SetPassThrough(false, restoreBoard: false);
-        _boardReturnKey = Doc.PageKey == InkDocument.BoardPageKey ? _boardReturnKey : Doc.PageKey;
+        int from = Doc.PageKey;
+        _boardReturnKey = from == InkDocument.BoardPageKey ? _boardReturnKey : from;
         Doc.SwitchPage(InkDocument.BoardPageKey);
         BoardOn = true;
         Doc.Selected.Clear();
+        EnterBoardCameraFrom(from);
         ViewOffsetY = 0f;
-        ViewOffsetX = 0f;
-        foreach (var w in _windows) { w.ViewOffsetX = 0f; w.ViewOffsetY = 0f; }
+        foreach (var w in _windows) { w.ViewScale = 1f; w.ViewOffsetX = 0f; w.ViewOffsetY = 0f; }
         _pageScroll.Clear();
         Doc.InvalidateAll();
         _dirty = true;

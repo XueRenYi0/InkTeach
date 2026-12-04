@@ -556,6 +556,11 @@ internal sealed partial class Stroke
             FocusPointU = FocusPointU,         // 焦点三角形的顶点 P 在椭圆上哪个位置（NaN = 还没定过）
             Transform = Transform,
             ExactPolyline = ExactPolyline, // 熔墨的身份：复制之后仍然按精确折线渲染（不再被平滑）
+            // 2026-12-03：这三个漏拷贝会让复制/收藏出来的对象"变细、变方、格距回自动"
+            // （压感丢失 → 全靠固定笔宽；棱柱底面边数回 4；坐标系格距回自动）。
+            HasPressure = HasPressure,
+            PrismSides = PrismSides,
+            AxisGridStep = AxisGridStep,
             TextBox = TextBox?.Clone(),   // 题卡内容也是"这一条的样子"，复制要独立一份
             // 交互矢量图：JSON 深拷贝一份，复制/收藏后改参数不会串到原对象。
             Figure = Figure == null ? null : PlotSpecJson.Read(PlotSpecJson.Write(Figure)),
@@ -571,6 +576,9 @@ internal sealed partial class Stroke
         c.Image = Image;
         // 擦除区间要跟着复制：不然"复制一份"会把已经擦掉的部分又画回来。
         c.Erased.AddRange(Erased);
+        // 逐点包围盒对曲线 / 棱柱 / 长方体 / 坐标系这些"几何超出控制点外接"的种类不够，
+        // 必须走一次真正的重算——否则收藏贴出来顶部会被裁掉一截（2026-12-03）。
+        c.RecomputeBounds();
         return c;
     }
 
@@ -788,9 +796,12 @@ internal sealed partial class Stroke
                 var r = TextBoxWorldRect();
                 if (!r.IsEmpty) return r.Inflate(2f);
             }
-            return IsParametricShape
-                ? WorldInkBounds.Inflate(2f)
-                : WorldBounds.Inflate(MaxHalfWidth + 2f);
+            if (IsParametricShape) return WorldInkBounds.Inflate(2f);
+            float scale = Transform.IsIdentity
+                ? 1f
+                : MathF.Max(MathF.Sqrt(Transform.M11 * Transform.M11 + Transform.M12 * Transform.M12),
+                            MathF.Sqrt(Transform.M21 * Transform.M21 + Transform.M22 * Transform.M22));
+            return WorldBounds.Inflate(MaxHalfWidth * MathF.Max(1f, scale) + 2f);
         }
     }
 

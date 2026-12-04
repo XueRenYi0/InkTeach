@@ -1,6 +1,6 @@
 # 段落地图（自动生成，勿手改）
 
-> 生成：2026-11-27 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
+> 生成：2026-12-03 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
 > 用法：``Read`` 大文件前先在这里找段落标题，再只读那一段（行号漂移后重跑脚本即可）。
 
 ## src/InkEngine/Ai/AiCard.cs（2,761 行）
@@ -94,48 +94,48 @@
 | 541 | 底行：名单 / 学号范围 |
 | 567 | 绘制小工具 |
 
-## src/InkEngine/Core/Engine.cs（3,002 行）
+## src/InkEngine/Core/Engine.cs（3,018 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 20 | `public enum SelectMode` |
 | 28 | `internal enum PassThroughMode` |
 | 45 | `public partial class InkEngine` |
-| 576 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
-| 2310 | `internal enum VertexReadoutKind` |
-| 2440 | `internal enum AlignSnapKind` |
-| 2449 | `private enum AlignLineRole` |
-| 2456 | `private struct AlignAxisCandidate` |
-| 2561 | `private enum FrameDrive` |
+| 592 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
+| 2326 | `internal enum VertexReadoutKind` |
+| 2456 | `internal enum AlignSnapKind` |
+| 2465 | `private enum AlignLineRole` |
+| 2472 | `private struct AlignAxisCandidate` |
+| 2577 | `private enum FrameDrive` |
 
 | 行 | 段落 |
 | --- | --- |
 | 47 | document / interaction state |
 | 141 | 自动存档（崩溃恢复） |
 | 191 | 板书历史（**白板槽**的快照；见 BoardHistory，2026-10-14 加、10-16 改槽） |
-| 335 | 历史清理（墨迹 B）：启动后**首个空闲帧**做一次 |
-| 434 | 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛） |
-| 629 | 白板底纹（方格 / 横线） |
-| 696 | 「非课件时工具栏」（沿用 "barOnlyPpt" 落盘键，默认 Off） |
-| 1177 | 选择手势（框选工具 = 选择工具） |
-| 1271 | 停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。 |
-| 1315 | armed（幽灵期）"按住拖动"的两件事（**只给直线用**，见 ArmedStrokeMove） |
-| 1393 | `--clean N`：入笔前的净化 |
-| 1408 | 湿墨档位（2026-10-13 新增；2026-10-15 精简为两档：应用湿墨层撤除） |
-| 1482 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
-| 1570 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
-| 1817 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
-| 2123 | 交互矢量图的参数滑杆（v2.1） |
-| 2171 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
-| 2429 | 对象吸附（2026-10-18） |
-| 2587 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
-| 2610 | 书写期间的分配 / GC 仪表（低配机排查用） |
-| 2693 | perf accounting |
-| 2706 | 界面接入口 |
-| 2714 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
-| 2743 | 荧光笔的 5 个色位 / 5 档浓度（2026-10-28） |
-| 2767 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
-| 2848 | 延时探针（见 Latency.cs） |
+| 351 | 历史清理（墨迹 B）：启动后**首个空闲帧**做一次 |
+| 450 | 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛） |
+| 645 | 白板底纹（方格 / 横线） |
+| 712 | 「非课件时工具栏」（沿用 "barOnlyPpt" 落盘键，默认 Off） |
+| 1193 | 选择手势（框选工具 = 选择工具） |
+| 1287 | 停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。 |
+| 1331 | armed（幽灵期）"按住拖动"的两件事（**只给直线用**，见 ArmedStrokeMove） |
+| 1409 | `--clean N`：入笔前的净化 |
+| 1424 | 湿墨档位（2026-10-13 新增；2026-10-15 精简为两档：应用湿墨层撤除） |
+| 1498 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
+| 1586 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
+| 1833 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
+| 2139 | 交互矢量图的参数滑杆（v2.1） |
+| 2187 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
+| 2445 | 对象吸附（2026-10-18） |
+| 2603 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
+| 2626 | 书写期间的分配 / GC 仪表（低配机排查用） |
+| 2709 | perf accounting |
+| 2722 | 界面接入口 |
+| 2730 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
+| 2759 | 荧光笔的 5 个色位 / 5 档浓度（2026-10-28） |
+| 2783 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
+| 2864 | 延时探针（见 Latency.cs） |
 
 ## src/InkEngine/Core/Engine.Host.cs（2,681 行）
 
@@ -167,12 +167,12 @@
 | 1626 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
 | 2214 | Window procedure |
 
-## src/InkEngine/Core/Engine.Selection.Gesture.cs（1,466 行）
+## src/InkEngine/Core/Engine.Selection.Gesture.cs（1,504 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 17 | `public partial class InkEngine` |
-| 227 | `private enum AutoSelZone` |
+| 230 | `private enum AutoSelZone` |
 
 ## src/InkEngine/Core/Engine.Selection.Vertex.cs（1,052 行）
 
@@ -198,7 +198,7 @@
 | 19 | 操作条（九格）+ 浮动面板 + 提示条：状态与动作 |
 | 412 | 自定义取色板（8.2.0：色相条 + 饱和度/明度方块 + 当前色预览） |
 
-## src/InkEngine/Core/InkFile.cs（610 行）
+## src/InkEngine/Core/InkFile.cs（611 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -210,9 +210,9 @@
 | 行 | 段落 |
 | --- | --- |
 | 314 | **异步"打开墨迹"**（2026-11-16）：大 .inkb 不再把界面卡死。 |
-| 566 | 「保存…」/「打开…」——2026-10-16 合并入口（原「保存墨迹」＋「保存图片」、 |
+| 567 | 「保存…」/「打开…」——2026-10-16 合并入口（原「保存墨迹」＋「保存图片」、 |
 
-## src/InkEngine/Core/InkSerializer.cs（938 行）
+## src/InkEngine/Core/InkSerializer.cs（943 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -277,7 +277,7 @@
 | 805 | `internal sealed class SetStrokeGeometryAction : EditAction` |
 | 889 | `internal sealed class SetFigureParamsAction : EditAction` |
 
-## src/InkEngine/Core/Model.InkDocument.cs（2,063 行）
+## src/InkEngine/Core/Model.InkDocument.cs（2,095 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -336,7 +336,7 @@
 | 164 | 四面体（两笔：底面三角形 → 顶点） |
 | 188 | 棱柱 / 棱锥 / 棱台（两笔：底面正 n 边形 → 顶上那个中心） |
 
-## src/InkEngine/Core/Model.Stroke.Tangent.cs（2,824 行）
+## src/InkEngine/Core/Model.Stroke.Tangent.cs（2,835 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -345,11 +345,11 @@
 | 行 | 段落 |
 | --- | --- |
 | 13 | **正切 y = tan x**（2026-09-20 第十五批） |
-| 1731 | 空间坐标系：三根从原点出发的轴（抬笔分段，避免连出假线） |
-| 2191 | 书写中：超长单笔的分段增量几何缓存（2026-11-25） |
-| 2527 | 空间直角坐标系：原点 → 三个正半轴端点，各带一个箭头 |
-| 2551 | 数轴：一条水平线 + 右端一个箭头 |
-| 2560 | 坐标系：十字轴 + 两个箭头 |
+| 1742 | 空间坐标系：三根从原点出发的轴（抬笔分段，避免连出假线） |
+| 2202 | 书写中：超长单笔的分段增量几何缓存（2026-11-25） |
+| 2538 | 空间直角坐标系：原点 → 三个正半轴端点，各带一个箭头 |
+| 2562 | 数轴：一条水平线 + 右端一个箭头 |
+| 2571 | 坐标系：十字轴 + 两个箭头 |
 
 ## src/InkEngine/Core/Model.Types.cs（853 行）
 
@@ -473,7 +473,7 @@
 | 903 | 墨迹文件（.inkb）的保存 / 打开（墨迹 A，2026-10-01） |
 | 1109 | "打开文档…"（图片批量 / PDF；2026-10-07，图片与 PDF 导入第一步） |
 
-## src/InkEngine/Input/Engine.Input.cs（2,070 行）
+## src/InkEngine/Input/Engine.Input.cs（2,072 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -482,9 +482,9 @@
 | 行 | 段落 |
 | --- | --- |
 | 18 | Pointer input |
-| 722 | 停顿成型：计时 / 触发 / 按住调整 / 定型（规格见 计划-图形工具.md §四十二） |
-| 1151 | 自检入口（`--dwelltest` 用；四条都是"薄封装"，不含任何逻辑） |
-| 1183 | 黑匣子（`--reclive` / `--replayinput`）用的薄钩子 |
+| 724 | 停顿成型：计时 / 触发 / 按住调整 / 定型（规格见 计划-图形工具.md §四十二） |
+| 1153 | 自检入口（`--dwelltest` 用；四条都是"薄封装"，不含任何逻辑） |
+| 1185 | 黑匣子（`--reclive` / `--replayinput`）用的薄钩子 |
 
 ## src/InkEngine/Input/Engine.TouchGestures.cs（797 行）
 
@@ -664,7 +664,7 @@
 | 20 | 来龙去脉：《调研-笔键方案.md》附录 C/D（键盘呼出版；笔身键版留待真机实测硬件）。 |
 | 465 | 呼出盘自检钩子（--radialtest / --radialshow） |
 
-## src/InkEngine/Platform/Engine.Update.cs（1,206 行）
+## src/InkEngine/Platform/Engine.Update.cs（1,235 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -674,8 +674,8 @@
 | --- | --- |
 | 18 | 自动更新（2026-09-29） |
 | 20 | 分工：**网络全在后台线程**，主线程只做两件事——把结果变成状态文字、 |
-| 745 | 面板的"接输入小窗"（方案 B） |
-| 747 | 界面回调的统一入口：**都是防弹的** |
+| 774 | 面板的"接输入小窗"（方案 B） |
+| 776 | 界面回调的统一入口：**都是防弹的** |
 
 ## src/InkEngine/Platform/Native.cs（1,652 行）
 
@@ -978,7 +978,7 @@
 | 203 | 触摸上下滚动（单指拖卡片区；点一下仍是选中） |
 | 212 | 页签拖动 / 滚动 |
 
-## src/InkEngine/Shapes/Engine.Library.Input.cs（1,013 行）
+## src/InkEngine/Shapes/Engine.Library.Input.cs（1,050 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -986,12 +986,12 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 453 | 整理模式 |
-| 490 | 回收站（使用态） |
-| 598 | 指针移动 / 抬起（整理、页签、滚动条） |
-| 777 | 页签拖动 / 点击 |
-| 845 | 整理模式：点击 / 框选 |
-| 906 | 整理模式：拖把手排序 |
+| 487 | 整理模式 |
+| 524 | 回收站（使用态） |
+| 632 | 指针移动 / 抬起（整理、页签、滚动条） |
+| 814 | 页签拖动 / 点击 |
+| 882 | 整理模式：点击 / 框选 |
+| 943 | 整理模式：拖把手排序 |
 
 ## src/InkEngine/Shapes/Engine.ShapeTools.cs（1,767 行）
 
