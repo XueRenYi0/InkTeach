@@ -1043,8 +1043,11 @@ public partial class InkEngine
             // "给真机看"的文件（2026-10-16：pressuretest 跑一下就混进来一行）。
             if (prod.Contains("Microsoft HID RID", StringComparison.OrdinalIgnoreCase)) return;
             if (!string.IsNullOrEmpty(prod)) sb.Append("  产品=").Append(prod);
-            System.IO.Directory.CreateDirectory("reports");
-            System.IO.File.AppendAllText(System.IO.Path.Combine("reports", "pen-devices.txt"),
+            // 2026-12-04：统一写进 %LOCALAPPDATA%\InkTeach\Logs（DiagLog.Dir），
+            // 绝不再用相对路径 "reports"——否则打开课件后会在用户课件目录里留下垃圾文件夹。
+            string logDir = DiagLog.Dir;
+            System.IO.Directory.CreateDirectory(logDir);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(logDir, "pen-devices.txt"),
                                          sb.ToString() + Environment.NewLine);
         }
         catch { /* 诊断而已，不能影响输入 */ }

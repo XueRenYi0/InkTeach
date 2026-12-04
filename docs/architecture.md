@@ -540,3 +540,46 @@ ADR-002 写"单类 partial ≤20"，`Engine` 已 24 个。本 ADR 明确：
 
 AOT 分析告警（IL2026/IL3050/IL2072、`Microsoft.DotNet.ILCompiler 10.0.12` 的 NU1903）
 均为存量，不是本次注册表改造引入；注册表是显式数组，未新增反射。
+
+## ADR-006 主程序极致瘦身与混合插件架构（2026-12-04）
+
+### 背景
+
+10.0.2 发布包解压后约 35.5 MB（安装包 13.39 MB / 绿色包 16.09 MB）：
+
+- `InkTeach.exe` 占 **19.06 MB**，其中约 **5.5 万行（约全仓 33%）** 是 `SelfTests/`、`DevTools/` 与 `Host/App.Modes.*` / `App.Dev.*` 自检与开发工具代码；因 `App.Modes.Catalog` 显式注册，NativeAOT 无法裁剪它们；
+- `libSkiaSharp.dll` 占 **8.98 MB**，经排查全部仅服务于 AI 套件（AI 题卡公式、AI 识别作图、AI 手写优化）；
+- `pdfium.dll` 占 **7.15 MB**，仅用于 PDF 批注。
+
+同时，产品后续需要扩展「真题库（纯结构化文本 + LaTeX，整卷 AI 自动拆题 + 批量审核入库）」等较重功能；如果继续全部打进主程序，会让核心批注软件越来越臃肿。
+
+### 决策
+
+1. **混合插件架构（保持 NativeAOT 单 exe）**：
+   采用 **「独立进程插件（Sidecar + 本地 IPC）+ 按需原生组件包」**。主程序继续走 NativeAOT（免装 .NET、冷启动快、低内存）；带表单/列表/复杂交互的功能做成独立小进程插件，纯原生能力库作为按需组件包动态加载。
+2. **正式发布剔除自检与开发工具（Step 1）**：
+   在 `src/InkTeach/InkTeach.csproj` 与 `publish.ps1` 增加 `IncludeSelfTests` 构建开关（开发与 AOT 冒烟默认或显式 `true`，正式发布默认 `false`），整块剔除 `SelfTests/`、`DevTools/`、`Host/App.Modes.*`、`Host/App.Dev.*`；保留用户排障与启动参数（`--doc`、`--lang`、`--reclive`、`--reclog`、`--recink`、`--tilesize`、`--board`、`--help` 等）。
+3. **一期主程序与拆出边界**：
+   - **主程序保留**：核心批注/覆盖层、白板、PPT 联动、22 种图形、收藏库、计时/点名、插件底座；
+   - **一期拆出**：① 发布版自检 ② `pdfium.dll` 改为按需原生组件包 ③ AI 全家桶 + 公式渲染（`SkiaSharp` / `CSharpMath`）拆为独立按需插件。
+4. **画布对象与旧 `.inkb` 兼容**：
+   插件生成的题卡/公式/作图等由插件自渲染高清图 + 附带 JSON 元数据经 IPC 交给主画布；主程序彻底清理旧 AI 题卡渲染与降级代码，旧 `.inkb` 遇到缺失 AI 插件的 AI 题卡时直接显示占位提示“请安装 AI 插件查看”。
+5. **独立进程插件 UI**：
+   采用轻量原生壳 + 系统 Edge WebView2 窗口（可悬浮置顶、同步主程序深浅色主题与缩放、内置 KaTeX 排版）。
+6. **插件进程生命周期**：
+   **懒启动 + 闲置自动休眠退出**。平时 0 插件常驻，不拖慢启动与基础内存；触发时拉起，关窗后短暂保活 3–5 分钟，超时自动退出释放内存。
+7. **分发与存放**：
+   - 官方插件清单（复用 GitHub + GitCode 国内镜像 + SHA-256 校验）+ 支持导入离线插件 `.zip` 包（无网教室 U 盘部署）；协议公开，暂不做第三方应用商店；
+   - 双目录查找：默认下载到 `%LOCALAPPDATA%\InkTeach\plugins\`（免 UAC、主程序更新不丢插件），同时自动识别 `InkTeach.exe` 同级 `plugins\` 支持绿色版便携。
+8. **入口与主界面洁净度**：
+   「更多」面板集中管理插件，支持用户把常用插件手动钉到主工具条；未安装某插件时主界面零痕迹（不留 AI 格/AI 设置页）；检测到老用户已有 `ai.json` 时升级首次给一次非阻塞轻提示；打开 `.pdf` 缺 `pdfium` 组件时就地提示一键下载。
+9. **同仓组织**：
+   插件放在 `src/Plugins/`（`InkPlugin.Sdk`、`InkPlugin.Ai`、二期 `InkPlugin.ExamBank`）+ 独立插件发布脚本，共享 IPC 协议且支持独立发版。
+
+### 分期路线
+
+1. **Step 1（本步）**：引入 `IncludeSelfTests` 开关并在正式发布版剔除自检与开发工具代码。
+2. **Step 2**：建设 `InkPlugin.Sdk`（清单/IPC/懒启动/双目录/校验与离线导入/插件管理 UI）并用 `pdfium` 按需组件包跑通闭环。
+3. **Step 3**：将 AI 套件与 `SkiaSharp` / `CSharpMath` 拆入 `InkPlugin.Ai`，清理主程序旧 AI 渲染代码。
+4. **双轨发布与老用户迁移**：`publish.ps1` 增加 NativeAOT Size 优化参数与 `-Edition Slim|Full` 开关（精简版核心安装包 + 预置官方插件进 `plugins\` 的全量离线版）；`Update.cs` 换壳脚本自动保留 `plugins\` 并将老版本根目录 `pdfium.dll` 平滑迁入 `plugins\pdfium\`。
+5. **二期**：在稳定底座上落地 `InkPlugin.ExamBank` 真题库插件。

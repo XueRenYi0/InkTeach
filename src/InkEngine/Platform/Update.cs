@@ -420,6 +420,100 @@ internal static class UpdateFeed
     }
 
     /// <summary>
+    /// 老版本（9.x / 10.0.2）自动更新到精简版时，旧换壳脚本尚未迁移 pdfium.dll / plugins\。
+    /// 新进程在 <see cref="CleanupOldBackups"/> 删掉 <c>.old-*</c> 备份前主动搬运一次，
+    /// 让老用户覆盖升级后打开 PDF 完全无感。
+    /// </summary>
+    public static int MigrateFromOldBackups(string appDir = null)
+    {
+        try
+        {
+            appDir ??= Path.GetDirectoryName(Environment.ProcessPath ?? "");
+            if (string.IsNullOrWhiteSpace(appDir)) return 0;
+            string current = Path.GetFullPath(appDir);
+            string parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrWhiteSpace(parent) || !Directory.Exists(parent)) return 0;
+
+            int migrated = 0;
+            foreach (string d in Directory.GetDirectories(parent))
+            {
+                if (string.Equals(Path.GetFullPath(d), current, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!Path.GetFileName(d).Contains(".old-", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!File.Exists(Path.Combine(d, "InkTeach.exe")))
+                    continue;
+
+                // 1) 保留旧备份里的便携 plugins\*
+                string oldPlugins = Path.Combine(d, "plugins");
+                if (Directory.Exists(oldPlugins))
+                {
+                    string dstPlugins = Path.Combine(current, "plugins");
+                    foreach (string sub in Directory.GetDirectories(oldPlugins))
+                    {
+                        string dstSub = Path.Combine(dstPlugins, Path.GetFileName(sub));
+                        if (Directory.Exists(dstSub)) continue;
+                        try { CopyDirectoryRecursive(sub, dstSub); migrated++; }
+                        catch { /* 有意忽略：迁移失败不影响主流程 */ }
+                    }
+                }
+
+                // 2) 老版根目录 pdfium.dll 迁入 plugins\pdfium\
+                string oldPdf = Path.Combine(d, "pdfium.dll");
+                string curPdfRoot = Path.Combine(current, "pdfium.dll");
+                string curPdfPlugin = Path.Combine(current, "plugins", "pdfium", "pdfium.dll");
+                if (File.Exists(oldPdf) && !File.Exists(curPdfRoot) && !File.Exists(curPdfPlugin))
+                {
+                    try
+                    {
+                        string dstPdfDir = Path.Combine(current, "plugins", "pdfium");
+                        Directory.CreateDirectory(dstPdfDir);
+                        File.Copy(oldPdf, curPdfPlugin, overwrite: false);
+                        string oldLic = Path.Combine(d, "pdfium-licenses");
+                        if (Directory.Exists(oldLic))
+                            CopyDirectoryRecursive(oldLic, Path.Combine(dstPdfDir, "pdfium-licenses"));
+                        string mf = "{\"id\":\"pdfium\",\"name\":\"PDF 批注引擎\",\"version\":\"migrated\",\"kind\":0,\"entry\":\"pdfium.dll\",\"capabilities\":[\"pdf.render\"]}";
+                        File.WriteAllText(Path.Combine(dstPdfDir, "plugin.json"), mf, new System.Text.UTF8Encoding(false));
+                        migrated++;
+                        Console.WriteLine("升级迁移：已将旧版 pdfium.dll 迁入 plugins\\pdfium");
+                    }
+                    catch { /* 有意忽略：迁移失败不影响主流程 */ }
+                }
+            }
+            return migrated;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>
+    /// 清理覆盖安装遗留在根目录的旧版 libSkiaSharp.dll（10.1.0 起主程序不再依赖 SkiaSharp；
+    /// AI 插件自带的 <c>plugins\ai\libSkiaSharp.dll</c> 不受影响）。
+    /// </summary>
+    public static bool CleanupStaleRootSkia(string appDir = null)
+    {
+        try
+        {
+            appDir ??= Path.GetDirectoryName(Environment.ProcessPath ?? "");
+            if (string.IsNullOrWhiteSpace(appDir)) return false;
+            string stale = Path.Combine(appDir, "libSkiaSharp.dll");
+            if (!File.Exists(stale)) return false;
+            File.Delete(stale);
+            Console.WriteLine("升级清理：已删除根目录旧版 libSkiaSharp.dll");
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static void CopyDirectoryRecursive(string srcDir, string dstDir)
+    {
+        Directory.CreateDirectory(dstDir);
+        foreach (string f in Directory.GetFiles(srcDir))
+            File.Copy(f, Path.Combine(dstDir, Path.GetFileName(f)), overwrite: true);
+        foreach (string sub in Directory.GetDirectories(srcDir))
+            CopyDirectoryRecursive(sub, Path.Combine(dstDir, Path.GetFileName(sub)));
+    }
+
+    /// <summary>
     /// 建一个取清单 / 下载用的 <see cref="HttpClient"/>。<paramref name="useProxy"/>=false
     /// 时**显式不走系统代理**。
     ///
@@ -898,6 +992,41 @@ internal static class UpdateFeed
                     } catch { Log ("keep failed " + $stamp + $ext + ": " + $_.Exception.Message) }
                 }
             }
+        }
+
+        # Preserve portable/full-edition plugins across auto-update swaps without overwriting newer bundled plugins.
+        $oldPlugins = Join-Path $bak 'plugins'
+        if (Test-Path -LiteralPath $oldPlugins) {
+            $dstPlugins = Join-Path $AppDir 'plugins'
+            New-Item -ItemType Directory -Path $dstPlugins -Force | Out-Null
+            Get-ChildItem -LiteralPath $oldPlugins -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                $dstSub = Join-Path $dstPlugins $_.Name
+                if (-not (Test-Path -LiteralPath $dstSub)) {
+                    try {
+                        Copy-Item -LiteralPath $_.FullName -Destination $dstSub -Recurse -Force -ErrorAction Stop
+                        Log ("kept plugin " + $_.Name)
+                    } catch { Log ("keep plugin failed " + $_.Name + ": " + $_.Exception.Message) }
+                }
+            }
+        }
+
+        # Migrate legacy root pdfium.dll (pre-slim installs) into plugins\pdfium so existing users keep PDF support seamlessly.
+        $oldPdfium = Join-Path $bak 'pdfium.dll'
+        $newPdfiumRoot = Join-Path $AppDir 'pdfium.dll'
+        $newPdfiumPlugin = Join-Path $AppDir 'plugins\pdfium\pdfium.dll'
+        if ((Test-Path -LiteralPath $oldPdfium) -and -not (Test-Path -LiteralPath $newPdfiumRoot) -and -not (Test-Path -LiteralPath $newPdfiumPlugin)) {
+            $dstPdfDir = Join-Path $AppDir 'plugins\pdfium'
+            try {
+                New-Item -ItemType Directory -Path $dstPdfDir -Force | Out-Null
+                Copy-Item -LiteralPath $oldPdfium -Destination $newPdfiumPlugin -Force -ErrorAction Stop
+                $oldLic = Join-Path $bak 'pdfium-licenses'
+                if (Test-Path -LiteralPath $oldLic) {
+                    Copy-Item -LiteralPath $oldLic -Destination (Join-Path $dstPdfDir 'pdfium-licenses') -Recurse -Force -ErrorAction SilentlyContinue
+                }
+                $mfJson = '{"id":"pdfium","name":"PDF 批注引擎","version":"migrated","kind":0,"entry":"pdfium.dll","capabilities":["pdf.render"]}'
+                [System.IO.File]::WriteAllText((Join-Path $dstPdfDir 'plugin.json'), $mfJson, (New-Object System.Text.UTF8Encoding($false)))
+                Log "migrated legacy pdfium.dll -> plugins\pdfium"
+            } catch { Log ("migrate pdfium failed: " + $_.Exception.Message) }
         }
 
         # Tell the next startup that this launch came from an auto-update: the app shows

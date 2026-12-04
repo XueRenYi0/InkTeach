@@ -2322,6 +2322,15 @@ internal static class SelectionHandles
         SelBarButton.More,
     };
 
+    private static readonly SelBarButton[] NormalBarOrderNoAi =
+    {
+        SelBarButton.Collapse,
+        SelBarButton.Color,
+        SelBarButton.Copy,
+        SelBarButton.Delete,
+        SelBarButton.More,
+    };
+
     /// <summary>
     /// 文本框操作条（2026-11-10）：**收起 / 字号 / 颜色 / 复制 / AI / 删除 / `⋯`**。
     /// AI 用于“识别作图”（文字/OCR 卡直接生成图），不再重复“识别文本”。
@@ -2340,6 +2349,16 @@ internal static class SelectionHandles
         SelBarButton.More,
     };
 
+    private static readonly SelBarButton[] TextBarOrderNoAi =
+    {
+        SelBarButton.Collapse,
+        SelBarButton.FontSize,
+        SelBarButton.Color,
+        SelBarButton.Copy,
+        SelBarButton.Delete,
+        SelBarButton.More,
+    };
+
     /// <summary>
     /// 图片：**收起 / 复制 / 美化 / AI / 删除 / `⋯`**。
     /// 2026-11-10 用户定：保存移进 `⋯`，把更常用的“美化”放到 AI 左边。
@@ -2350,6 +2369,15 @@ internal static class SelectionHandles
         SelBarButton.Copy,
         SelBarButton.Beautify,
         SelBarButton.Ai,
+        SelBarButton.Delete,
+        SelBarButton.More,
+    };
+
+    private static readonly SelBarButton[] ImageBarOrderNoAi =
+    {
+        SelBarButton.Collapse,
+        SelBarButton.Copy,
+        SelBarButton.Beautify,
         SelBarButton.Delete,
         SelBarButton.More,
     };
@@ -2417,13 +2445,19 @@ internal static class SelectionHandles
     public static int BarButtonCountFor(bool textBar)
         => BarButtonCountFor(textBar ? SelBarSurface.Text : SelBarSurface.Normal);
 
-    public static int BarButtonCountFor(SelBarSurface surface) => surface switch
+    public static int BarButtonCountFor(SelBarSurface surface) => BarOrder(surface).Length;
+
+    private static SelBarButton[] BarOrder(SelBarSurface surface)
     {
-        SelBarSurface.Text => TextBarButtonCount,
-        SelBarSurface.Image => ImageBarButtonCount,
-        SelBarSurface.Shape => ShapeBarButtonCount,
-        _ => BarButtonCount,
-    };
+        bool ai = PluginHost.Shared.IsInstalled("ai");
+        return surface switch
+        {
+            SelBarSurface.Text => ai ? TextBarOrder : TextBarOrderNoAi,
+            SelBarSurface.Image => ai ? ImageBarOrder : ImageBarOrderNoAi,
+            SelBarSurface.Shape => ShapeBarOrder,
+            _ => ai ? NormalBarOrder : NormalBarOrderNoAi,
+        };
+    }
 
     /// <summary>第 <paramref name="i"/> 格在这条上是什么语义（顺序表只此一份）。</summary>
     public static SelBarButton BarButtonOf(int i, bool textBar)
@@ -2431,13 +2465,7 @@ internal static class SelectionHandles
 
     public static SelBarButton BarButtonOf(int i, SelBarSurface surface)
     {
-        var order = surface switch
-        {
-            SelBarSurface.Text => TextBarOrder,
-            SelBarSurface.Image => ImageBarOrder,
-            SelBarSurface.Shape => ShapeBarOrder,
-            _ => NormalBarOrder,
-        };
+        var order = BarOrder(surface);
         return i >= 0 && i < order.Length ? order[i] : SelBarButton.Collapse;
     }
 
@@ -2447,13 +2475,7 @@ internal static class SelectionHandles
 
     public static int BarIndexOf(SelBarButton button, SelBarSurface surface)
     {
-        var order = surface switch
-        {
-            SelBarSurface.Text => TextBarOrder,
-            SelBarSurface.Image => ImageBarOrder,
-            SelBarSurface.Shape => ShapeBarOrder,
-            _ => NormalBarOrder,
-        };
+        var order = BarOrder(surface);
         for (int i = 0; i < order.Length; i++)
             if (order[i] == button) return i;
         return -1;
@@ -2844,7 +2866,7 @@ internal static class SelectionHandles
                  + (StyleColumns - 1) * FloatGapLogical) * dpi;
         float h = (FloatPadLogical * 2 + 4 * StyleRowHeightLogical
                  + 3 * FloatGapLogical) * dpi;
-        var bar = BarRect(sel, dpi, visible, TextBarButtonCount);
+        var bar = BarRect(sel, dpi, visible, BarButtonCountFor(SelBarSurface.Text));
         var btn = BarButtonRectIn(bar, BarIndexOf(SelBarButton.FontSize, true), dpi);
 
         float x = (btn.MinX + btn.MaxX) * 0.5f - w * 0.5f;

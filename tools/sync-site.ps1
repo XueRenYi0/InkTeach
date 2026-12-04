@@ -43,18 +43,24 @@ $ghRepo  = 'InkTeach'
 $gcOwner = 'XueRenYI0'
 $gcRepo  = 'InkTeach-Releases'
 
-$setupGh = "https://github.com/$ghOwner/$ghRepo/releases/latest/download/InkTeach-Setup.exe"
-$zipGh   = "https://github.com/$ghOwner/$ghRepo/releases/latest/download/InkTeach-win-x64.zip"
-$setupCn = "https://gitcode.com/$gcOwner/$gcRepo/releases/download/v$Version/InkTeach-Setup.exe"
-$zipCn   = "https://gitcode.com/$gcOwner/$gcRepo/releases/download/v$Version/InkTeach-win-x64.zip"
+$setupGh     = "https://github.com/$ghOwner/$ghRepo/releases/latest/download/InkTeach-Setup.exe"
+$zipGh       = "https://github.com/$ghOwner/$ghRepo/releases/latest/download/InkTeach-win-x64.zip"
+$setupCn     = "https://gitcode.com/$gcOwner/$gcRepo/releases/download/v$Version/InkTeach-Setup.exe"
+$zipCn       = "https://gitcode.com/$gcOwner/$gcRepo/releases/download/v$Version/InkTeach-win-x64.zip"
+$fullSetupGh = "https://github.com/$ghOwner/$ghRepo/releases/latest/download/InkTeach-Full-Setup.exe"
+$fullZipGh   = "https://github.com/$ghOwner/$ghRepo/releases/latest/download/InkTeach-full-win-x64.zip"
+$fullSetupCn = "https://gitcode.com/$gcOwner/$gcRepo/releases/download/v$Version/InkTeach-Full-Setup.exe"
+$fullZipCn   = "https://gitcode.com/$gcOwner/$gcRepo/releases/download/v$Version/InkTeach-full-win-x64.zip"
 
 # 大小：优先用 dist 里这次真打出来的文件；没有就留空（网页会隐藏"多大"那一句）。
 function Size-Mb([string]$path) {
     if (-not (Test-Path $path)) { return $null }
     return [math]::Round((Get-Item $path).Length / 1e6, 1)
 }
-$setupMb = Size-Mb (Join-Path $root "dist\InkTeach-Setup.exe")
-$zipMb   = Size-Mb (Join-Path $root "dist\InkTeach-win-x64.zip")
+$setupMb     = Size-Mb (Join-Path $root "dist\InkTeach-Setup.exe")
+$zipMb       = Size-Mb (Join-Path $root "dist\InkTeach-win-x64.zip")
+$fullSetupMb = Size-Mb (Join-Path $root "dist\InkTeach-Full-Setup.exe")
+$fullZipMb   = Size-Mb (Join-Path $root "dist\InkTeach-full-win-x64.zip")
 
 # 首页"最近更新"三张卡：默认沿用页面里原来那三张静态卡（历史版本说明，不用每版改）。
 $hl = @()
@@ -64,16 +70,18 @@ if ($Highlights) {
 }
 
 $json = [ordered]@{
-    version = $Version
-    date    = (Get-Date -Format 'yyyy-MM-dd')
-    setup   = [ordered]@{ gh = $setupGh; cn = $setupCn; mb = $setupMb }
-    zip     = [ordered]@{ gh = $zipGh;   cn = $zipCn;   mb = $zipMb }
+    version    = $Version
+    date       = (Get-Date -Format 'yyyy-MM-dd')
+    setup      = [ordered]@{ gh = $setupGh;     cn = $setupCn;     mb = $setupMb }
+    zip        = [ordered]@{ gh = $zipGh;       cn = $zipCn;       mb = $zipMb }
+    fullSetup  = [ordered]@{ gh = $fullSetupGh; cn = $fullSetupCn; mb = $fullSetupMb }
+    fullZip    = [ordered]@{ gh = $fullZipGh;   cn = $fullZipCn;   mb = $fullZipMb }
     highlights = $hl
 }
 $jsonPath = Join-Path $docs 'release.json'
 # **不带 BOM**：浏览器里 `JSON.parse()` 遇到 BOM 会直接抛（V8 不让），页面就永远读不到版本。
 [System.IO.File]::WriteAllText($jsonPath, (($json | ConvertTo-Json -Depth 5) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
-Write-Host "  已写 docs\release.json（$Version，安装包 $setupMb MB / 绿色包 $zipMb MB）" -ForegroundColor Green
+Write-Host "  已写 docs\release.json（$Version，精简 $setupMb/$zipMb MB；全量 $fullSetupMb/$fullZipMb MB）" -ForegroundColor Green
 
 if (-not $NoStamp) {
     # ---- JSON-LD / sitemap / 首屏兜底：这三处搜索引擎和首屏只认 HTML 里的字面值 ----
@@ -85,6 +93,8 @@ if (-not $NoStamp) {
     # 首屏兜底对象 window.INKTEACH_RELEASE_FALLBACK = { … }; 整段重写（见 docs\index.html 末尾）
     $mb = if ($null -eq $setupMb) { 'null' } else { $setupMb.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
     $zmb = if ($null -eq $zipMb) { 'null' } else { $zipMb.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
+    $fmb = if ($null -eq $fullSetupMb) { 'null' } else { $fullSetupMb.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
+    $fzmb = if ($null -eq $fullZipMb) { 'null' } else { $fullZipMb.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
     $fallback = @"
 window.INKTEACH_RELEASE_FALLBACK = {
   version: "$Version",
@@ -94,7 +104,13 @@ window.INKTEACH_RELEASE_FALLBACK = {
            mb: $mb },
   zip:   { gh: "$zipGh",
            cn: "$zipCn",
-           mb: $zmb }
+           mb: $zmb },
+  fullSetup: { gh: "$fullSetupGh",
+               cn: "$fullSetupCn",
+               mb: $fmb },
+  fullZip:   { gh: "$fullZipGh",
+               cn: "$fullZipCn",
+               mb: $fzmb }
 };
 "@
     $html = [regex]::Replace($html,

@@ -819,6 +819,14 @@ public partial class InkEngine
         // 现在：控制台只留一行指路；**键位表仍然写进日志**（排查要用，见 DiagLog.LogOnly）；
         // 完整参数表挪到 `InkTeach.exe --help`（见 App.RunModeDispatch）。
         Console.WriteLine($"InkTeach {ProductInfo.Version} 已启动（参数与快捷键：InkTeach.exe --help）");
+        PluginHost.Shared.EnsureInitialized();
+        PluginHost.Shared.SetUiWakeup(() => PostUi(() => { InvalidateUi(); NotifyUiStateChanged(); }));
+        if (!SelfCheckMode && !PluginHost.Shared.IsInstalled("ai")
+            && File.Exists(OcrClient.ConfigPath) && GetUiPref("plugin.aiHintShown") != "1")
+        {
+            ShowToast("AI 功能已升级为独立插件，请前往「更多 → 插件」一键安装", 5000);
+            SetUiPref("plugin.aiHintShown", "1");
+        }
         if (Keys.GlobalFailures.Count > 0)
         {
             Console.WriteLine("  ！这些全局键没注册上（被别的程序占了？换一个键）：");
@@ -1368,9 +1376,15 @@ public partial class InkEngine
             _oldBackupCleanupStarted = true;
             Task.Run(() =>
             {
+                if (UpdateFeed.MigrateFromOldBackups() > 0)
+                {
+                    Pdfium.ResetLoadState();
+                    PluginHost.Shared.RefreshInstalled();
+                }
                 Thread.Sleep(5000);
                 UpdateFeed.CleanupOldBackups();
                 UpdateFeed.CleanupStaleFonts();      // 旧版本留下的包内字体，升级后删掉
+                UpdateFeed.CleanupStaleRootSkia();   // 10.1.0 精简版覆盖老安装目录后的残留 libSkiaSharp.dll
             });
         }
 
@@ -1538,6 +1552,7 @@ public partial class InkEngine
     private void StepIdleMemoryTrim()
     {
         if (SelfCheckMode) return;
+        PluginHost.Shared.TickIdleReaper();
         var action = IdleMemoryTrimmer.Host.Step(NowMs, _lastActivityMs, IdleTrimBusy, PassThrough);
         if (action == IdleTrimAction.Light) RunLightIdleTrim();
         else if (action == IdleTrimAction.Deep) RunDeepIdleTrim();

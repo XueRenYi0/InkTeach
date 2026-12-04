@@ -1070,6 +1070,31 @@ internal static class ExportFileDialog
         return string.IsNullOrEmpty(path) ? null : path;
     }
 
+    /// <summary>选择本地离线插件包 (.zip)。返回 null = 取消。</summary>
+    public static string AskForPluginZipOpen(IntPtr owner)
+    {
+        StartDialogWatcher();
+        InstallDialogPositionHook();
+        var ofn = new OpenFileName
+        {
+            lStructSize = SizeOfOpenFileName,
+            hwndOwner = owner,
+            lpstrFilter = "插件离线包 (*.zip)\0*.zip\0",
+            nFilterIndex = 1,
+            lpstrFile = new string('\0', 512),
+            nMaxFile = 512,
+            lpstrTitle = Loc.Tr("导入离线插件包 (.zip)"),
+            lpstrDefExt = "zip",
+            Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST,
+        };
+        bool ok;
+        try { ok = GetOpenFileNameW(ofn); }
+        finally { RemoveDialogPositionHook(); }
+        if (!ok) return null;
+        var path = (ofn.lpstrFile ?? "").Trim().TrimEnd('\0');
+        return string.IsNullOrEmpty(path) ? null : path;
+    }
+
     /// <summary>
     /// 「保存…」（2026-10-16 合并入口：原「保存墨迹」＋「保存图片」）：一条"另存为"，
     /// 类型栏三条——图片 JPG（白底，默认，好发微信）/ 图片 PNG（白底）/ 板书文件 .inkb。

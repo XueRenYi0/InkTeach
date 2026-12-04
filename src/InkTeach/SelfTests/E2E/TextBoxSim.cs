@@ -36,14 +36,8 @@ internal sealed partial class App
                                      (int)_virtualW, (int)_virtualH)) return;
             try
             {
-                using var input = SkiaSharp.SKBitmap.Decode(bmp);
-                if (input != null)
-                {
-                    using var image = SkiaSharp.SKImage.FromBitmap(input);
-                    using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90);
-                    using var fs = System.IO.File.Create(png);
-                    data.SaveTo(fs);
-                }
+                using (var input = System.Drawing.Image.FromFile(bmp))
+                    input.Save(png, System.Drawing.Imaging.ImageFormat.Png);
                 System.IO.File.Delete(bmp);
             }
             catch

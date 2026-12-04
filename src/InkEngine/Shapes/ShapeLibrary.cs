@@ -112,7 +112,7 @@ internal static class ShapeLibrary
                 sb.Append(c.Id).Append('|').Append(Sanitize(c.Name)).Append('|')
                   .Append(c.Order.ToString(CultureInfo.InvariantCulture)).Append('|')
                   .Append(c.Pinned ? "1" : "0").Append('\n');
-            File.WriteAllText(Path.Combine(Dir, CategoriesFile), sb.ToString(), Encoding.UTF8);
+            BackgroundSaver.WriteTextAtomic(Path.Combine(Dir, CategoriesFile), sb.ToString(), Encoding.UTF8);
         }
         catch (Exception ex)
         {
@@ -496,9 +496,7 @@ internal static class ShapeLibrary
             byte[] bytes = ClipboardInk.Serialize(items);
             if (bytes == null || bytes.Length == 0) { result.Error = "内容序列化失败"; return result; }
 
-            string tmp = entry.Path + ".tmp";
-            File.WriteAllBytes(tmp, bytes);
-            File.Move(tmp, entry.Path, overwrite: true);
+            BackgroundSaver.WriteBytesAtomic(entry.Path, bytes);
 
             entry.Fingerprint = fingerprint;
             entry.Objects = items.Count;
@@ -553,7 +551,7 @@ internal static class ShapeLibrary
 
             string id = Guid.NewGuid().ToString("N");
             string file = Path.Combine(Dir, id + FileExt);
-            File.WriteAllBytes(file, bytes);
+            BackgroundSaver.WriteBytesAtomic(file, bytes);
 
             var e = new Entry
             {

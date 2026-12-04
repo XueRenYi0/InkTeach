@@ -39,6 +39,11 @@ foreach ($f in @($zip, $setup)) { if (-not (Test-Path $f)) { throw "缺文件：
 # 固定名副本（官网"永不失效"的免登录直链用，见 publish.ps1 同名区块）：有就一起传。
 $stableZip = Join-Path $root "dist\InkTeach-win-x64.zip"
 $stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
+$fullZip = Join-Path $root "dist\InkTeach-$Version-full-win-x64.zip"
+$fullSetup = Join-Path $root "dist\InkTeach-Setup-$Version-full.exe"
+$stableFullZip = Join-Path $root "dist\InkTeach-full-win-x64.zip"
+$stableFullSetup = Join-Path $root "dist\InkTeach-Full-Setup.exe"
+$pluginZips = @(Get-ChildItem (Join-Path $root 'dist\plugins') -Filter 'inkteach-plugin-*.zip' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 
 # JSON 一律**先落文件、再按 UTF-8 读**：PowerShell 5.1 的 `curl | ConvertFrom-Json`
 # 管道会把 UTF-8 中文/长 JSON 解错（2026-10-04 发 8.6.4 时真踩过：发行版都建出来了，
@@ -77,8 +82,8 @@ else {
 
 # ③ 附件：同名已在就跳过，缺的先取 upload_url 再 PUT（含固定名副本，有就传）
 $existing = @($rel.assets | Where-Object { $_.type -eq 'attach' } | ForEach-Object { $_.name })
-$uploads = @($zip, $setup) + @($stableZip, $stableSetup) |
-           Where-Object { Test-Path $_ } | Select-Object -Unique
+$uploads = @($zip, $setup, $stableZip, $stableSetup, $fullZip, $fullSetup, $stableFullZip, $stableFullSetup) + $pluginZips |
+           Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
 foreach ($f in $uploads) {
     $leaf = Split-Path $f -Leaf
     if ($existing -contains $leaf) { Write-Host "  附件已在：$leaf" -ForegroundColor DarkGray; continue }
@@ -129,6 +134,32 @@ if (Test-Path $localManifest) {
         Remove-Item $putFile -Force -ErrorAction SilentlyContinue
         if ($putOut -match '"commit"') { Write-Host "  镜像清单已更新（$Version）" -ForegroundColor Green }
         else { Write-Host "  ⚠ 镜像清单更新失败（不影响附件下载）：$($putOut.Substring(0, [Math]::Min(160, $putOut.Length)))" -ForegroundColor Yellow }
+    }
+}
+
+# ⑥ 同步插件清单 plugins.json 到 GitCode main 分支（国内免梯子拉取插件目录用）
+$localPluginsManifest = Join-Path $root 'plugins.json'
+if (Test-Path $localPluginsManifest) {
+    $pApi = "https://api.gitcode.com/api/v5/repos/$owner/$repo/contents/plugins.json"
+    $curP = $null
+    try { $curP = curl.exe -s --max-time 60 "$pApi`?ref=main&access_token=$tok" | ConvertFrom-Json } catch { }
+    $pb64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($localPluginsManifest))
+    if ($curP -and $curP.content -and ($curP.content -replace '\s', '') -eq $pb64) {
+        Write-Host "  插件清单已是最新（$Version）" -ForegroundColor DarkGray
+    } else {
+        $pBody = @{
+            message = "sync plugins.json $Version"
+            content = $pb64
+            branch  = 'main'
+        }
+        if ($curP -and $curP.sha) { $pBody.sha = $curP.sha }
+        $pFile = Join-Path $env:TEMP "inkteach-gc-plugins-$Version.json"
+        [System.IO.File]::WriteAllText($pFile, ($pBody | ConvertTo-Json -Compress),
+            (New-Object System.Text.UTF8Encoding($false)))
+        $pOut = curl.exe -s --max-time 60 -X PUT "$pApi`?access_token=$tok" -H 'Content-Type: application/json' --data-binary "@$pFile"
+        Remove-Item $pFile -Force -ErrorAction SilentlyContinue
+        if ($pOut -match '"commit"') { Write-Host "  GitCode 插件清单已更新（$Version）" -ForegroundColor Green }
+        else { Write-Host "  ⚠ GitCode 插件清单更新失败：$($pOut.Substring(0, [Math]::Min(160, $pOut.Length)))" -ForegroundColor Yellow }
     }
 }
 

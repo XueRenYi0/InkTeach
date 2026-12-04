@@ -569,6 +569,9 @@ public partial class InkEngine
     /// </summary>
     protected virtual void Shutdown()
     {
+        PluginHost.Shared.SetUiWakeup(null);
+        PluginHost.Shared.DisposeAll();
+
         // 托盘图标必须先删：NIM_DELETE 要一个还活着的 hwnd（下面那个 foreach 会销毁窗口）。
         _tray?.Dispose();
         _tray = null;

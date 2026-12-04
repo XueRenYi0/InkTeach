@@ -1490,9 +1490,11 @@ public sealed partial class FullUi
     {
         var targets = new List<FocusTarget>(SettingsCatNames.Length + Rows.Length);
         for (int c = 0; c < SettingsCatNames.Length; c++)
-            targets.Add(new FocusTarget(SettingsNavActionId(c), SettingsNavItemRect(c), true));
+            if (IsSettingsCategoryVisible((SettingsCategory)c))
+                targets.Add(new FocusTarget(SettingsNavActionId(c), SettingsNavItemRect(c), true));
         for (int i = 0; i < Rows.Length; i++)
-            targets.Add(new FocusTarget(RowActionId(Rows[i].Kind), MoreRowRect(i), !Rows[i].Gray));
+            if (Rows[i].Kind != Row.AiApi || IsSettingsCategoryVisible(SettingsCategory.Ai))
+                targets.Add(new FocusTarget(RowActionId(Rows[i].Kind), MoreRowRect(i), !Rows[i].Gray));
         _focusRing.SetTargets(targets, _settingsFocusId);
     }
 
@@ -2017,7 +2019,7 @@ public sealed partial class FullUi
                 Execute = () => ActivateHub(c),
             });
         }
-        foreach (int code in new[] { AiTileCode, HelpTileCode })
+        foreach (int code in new[] { AiTileCode, HelpTileCode, PluginsTileCode })
         {
             int c = code;
             var info = HubTileInfo(c);
@@ -2379,7 +2381,7 @@ public sealed partial class FullUi
     private bool _langMenuDragged;
 
     /// <summary>面板两页：启动器（主页）/ 设置子页。**没有页签**——底栏与返回箭头导航。</summary>
-    private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5 }
+    private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6 }
 
     // 尺度（逻辑像素）。tile 76、底栏同款；面板宽 = min(640, 55% 工作宽)。
     // 规矩见《规范-功能卡.md》§二/§3.4。
@@ -2489,6 +2491,7 @@ public sealed partial class FullUi
             MorePage.Settings => MoreSettingsH(),
             MorePage.Log => MoreLogH(),
             MorePage.Recent => MoreRecentPageH(),
+            MorePage.Plugins => 420f,
             _ => MoreHelpH(),
         };
     }
@@ -2517,6 +2520,7 @@ public sealed partial class FullUi
         MorePage.Log => "more.log",
         MorePage.Api => "more.api",
         MorePage.Recent => "more.recent",
+        MorePage.Plugins => "more.plugins",
         _ => "more.home",
     };
 
@@ -2558,6 +2562,7 @@ public sealed partial class FullUi
         "more.log" => MorePage.Log,
         "more.api" => MorePage.Api,
         "more.recent" => MorePage.Recent,
+        "more.plugins" => MorePage.Plugins,
         _ => MorePage.Home,
     };
 
@@ -2722,9 +2727,13 @@ public sealed partial class FullUi
     private float SettingsContentLeft() => MoreLeftX() + SettingsNavW + 16f;
     private float SettingsContentW() => MathF.Max(120f, MoreContentW() - SettingsNavW - 16f);
 
+    private bool IsSettingsCategoryVisible(SettingsCategory cat)
+        => cat != SettingsCategory.Ai || (_host?.State.AiPluginInstalled == true);
+
     /// <summary>每个分类在**连续内容**里的高度（含组头、行、组后距）。</summary>
     private float SettingsSectionH(SettingsCategory cat)
     {
+        if (!IsSettingsCategoryVisible(cat)) return 0f;
         if (cat == SettingsCategory.Toolbar)
             return MoreGroupHeadH + MoreProfileH + MoreChipTopGap
                    + (ChipsShown ? MoreChipBlockH : 42f) + MoreGroupGap;
@@ -2801,8 +2810,10 @@ public sealed partial class FullUi
             active = SettingsCategory.Toolbar;
             for (int c = 0; c < SettingsCatNames.Length; c++)
             {
-                if (SettingsSectionTop((SettingsCategory)c) > y) break;
-                active = (SettingsCategory)c;
+                var cat = (SettingsCategory)c;
+                if (!IsSettingsCategoryVisible(cat)) continue;
+                if (SettingsSectionTop(cat) > y) break;
+                active = cat;
             }
         }
         if (active != _settingsCat)
@@ -3034,15 +3045,21 @@ public sealed partial class FullUi
 
     private RectF SettingsNavItemRect(int i)
     {
+        var cat = (SettingsCategory)i;
+        if (!IsSettingsCategoryVisible(cat)) return RectF.Empty;
+        int slot = 0;
+        for (int c = 0; c < i; c++)
+            if (IsSettingsCategoryVisible((SettingsCategory)c)) slot++;
         float x = SettingsNavLeft();
-        float y = SettingsContentTop() + SettingsNavTop + i * (SettingsNavItemH + SettingsNavGap);
+        float y = SettingsContentTop() + SettingsNavTop + slot * (SettingsNavItemH + SettingsNavGap);
         return new RectF { MinX = x, MinY = y, MaxX = x + SettingsNavW, MaxY = y + SettingsNavItemH };
     }
 
     private int SettingsNavAt(float x, float y)
     {
         for (int i = 0; i < SettingsCatNames.Length; i++)
-            if (SettingsNavItemRect(i).Contains(x, y)) return i;
+            if (IsSettingsCategoryVisible((SettingsCategory)i) && SettingsNavItemRect(i).Contains(x, y))
+                return i;
         return -1;
     }
 

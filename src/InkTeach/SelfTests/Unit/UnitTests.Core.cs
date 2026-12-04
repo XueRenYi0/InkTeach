@@ -534,4 +534,38 @@ internal static class UnitTestsCore
         Check.Near(100f, (boxSmall.MinY + boxSmall.MaxY) * 0.5f + m150.M32, 0.01f,
                    file: "收藏落点-150%DPI底条");
     }
+
+    // ---- 原子写盘 + 杀软/句柄瞬态占用重试（2026-12-04）----
+
+    [UnitTest]
+    internal static void AtomicWrite_ReplacesCleanly_AndRecoversFromTransientLock()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "inkteach-atomic-ut-" + Guid.NewGuid().ToString("N")[..8]);
+        string path = Path.Combine(dir, "settings.json");
+        try
+        {
+            // ① 新建与覆写：内容准确且目录里不留 .tmp 残渣。
+            BackgroundSaver.WriteTextAtomic(path, "v1");
+            Check.Equal("v1", File.ReadAllText(path), file: "原子写-新建");
+            BackgroundSaver.WriteTextAtomic(path, "v2-updated");
+            Check.Equal("v2-updated", File.ReadAllText(path), file: "原子写-覆写");
+            Check.Equal(0, Directory.GetFiles(dir, "*.tmp").Length, file: "原子写-无临时残渣");
+
+            // ② 模拟杀软短暂独占目标文件（50ms 后释放）：重试窗口（30+80+150ms）必须自动写成功。
+            var holder = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                System.Threading.Thread.Sleep(50);
+                holder.Dispose();
+            });
+            BackgroundSaver.WriteTextAtomic(path, "v3-after-lock");
+            Check.Equal("v3-after-lock", File.ReadAllText(path), file: "原子写-瞬态锁重试");
+            Check.Equal(0, Directory.GetFiles(dir, "*.tmp").Length, file: "原子写-重试后无残渣");
+        }
+        finally
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            catch { /* 有意忽略：清理临时测试目录失败不影响断言结果（ADR-005 D5） */ }
+        }
+    }
 }

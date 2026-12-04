@@ -44,6 +44,9 @@
 #ifndef OutDir
   #define OutDir "..\dist"
 #endif
+#ifndef OutputBaseName
+  #define OutputBaseName "InkTeach-Setup-" + AppVersion
+#endif
 
 [Setup]
 ; AppId 是"同一个软件"的身份证：升级时按它找旧版本，不会装成两份。
@@ -74,7 +77,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir={#OutDir}
-OutputBaseFilename=InkTeach-Setup-{#AppVersion}
+OutputBaseFilename={#OutputBaseName}
 SetupIconFile=..\src\InkTeach\assets\InkTeach.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}

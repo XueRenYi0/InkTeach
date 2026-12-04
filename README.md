@@ -232,8 +232,8 @@
 - **页位图是独立的"文档页层"，不是笔迹**：不写进 `.inkb`、不进回放 / 导出、不占撤销栈；
   **只留视口附近的几页**（后台线程渲染，滚动不卡），内存不随页数涨——
   实测一份 122MB / 663 页的 PDF **1.5 秒内首页上屏**，后台渲一页时主线程一拍只花 0.2ms。
-- PDF 渲染用 **PDFium**（Chrome 的 PDF 引擎，BSD-3）。随包带 `pdfium.dll` 与它的
-  许可文本（`pdfium-licenses\`）；少了 dll 时 PDF 会提示缺库，**其它功能不受影响**。
+- PDF 渲染用 **PDFium**（Chrome 的 PDF 引擎，BSD-3），10.1.0 起作为**按需下载插件（3.6 MB）**独立分发；
+  精简版未安装时打开 PDF 会引导至「更多 → 插件」一键下载或导入离线 `.zip`（**其它功能不受影响**）；全量离线版已预置。
 
 > 有意留在下一步的：按页独立撤销 / 清空、重开文档自动读回批注、带批注导出 PDF、
 > 密码 PDF、拖拽导入、裁剪白边、缩略图导航。
@@ -370,22 +370,21 @@ Excalidraw 的相机处理、Windows Terminal 的后缓冲不变量**。能直�
 
 ## 轻量：Windows 10 / 11，免装 .NET
 
-- Native AOT 单 exe，约 **11MB**；9.4.0 安装包 **8.59MB**、绿色包 **9.57MB**。
-- **不用装 .NET、不弹 UAC、不需要管理员权限**；绿色版解压即用。
+- Native AOT 单 exe（11.4 MB），10.1.0 精简版安装包仅 **6.2 MB**、绿色包 **5.9 MB**（剔除自检代码，PDF / AI 改按需插件）。
+- **不用装 .NET、不弹 UAC、不需要管理员权限**；同时提供预置 PDF + AI 插件的**全量离线版**（安装包 15.8 MB），适合断网教室或 U 盘携带。
 - 针对 4GB 教室机，PDF 只缓存视口附近的页，翻页时后台渲染，不把内存越堆越高。
-- 底层是 Direct2D 自绘 + Native AOT；老师不用关心，能感知到的是工具栏跟手、笔迹顺滑、安装包小。
+- 底层是 Direct2D 自绘 + Native AOT；老师不用关心，能感知到的是工具栏跟手、笔迹顺滑、安装包极小。
 
 ## 下载与安装
 
-1. **安装包（推荐）**：`InkTeach-Setup-<版本>.exe` —— 双击 → 下一步 → 完事。
-   **不弹 UAC**：装到 `%LOCALAPPDATA%\Programs\InkTeach`（只给当前用户），
-   自动更新因此才能无感换壳。批量部署可静默安装：
+1. **标准精简版（推荐）**：`InkTeach-Setup.exe`（6.2 MB）或 `InkTeach-win-x64.zip`（5.9 MB）。
+   只含核心批注与插件中心，用到 PDF / AI 时在「更多 → 插件」一键按需下载或导入离线 `.zip`。
+   **不弹 UAC**：装到 `%LOCALAPPDATA%\Programs\InkTeach`（只给当前用户），自动更新因此才能无感换壳。批量部署可静默安装：
    ```powershell
-   .\InkTeach-Setup-<版本>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+   .\InkTeach-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
    ```
-2. **绿色版**：解压 `InkTeach-<版本>-win-x64.zip`，双击 `InkTeach.exe`。
-    ⚠ 解压出来的目录里**两个文件都要在**：`InkTeach.exe` ＋ `pdfium.dll`（PDF 渲染库；
-    少了它「打开文档」里的 PDF 会提示缺库，其它功能不受影响）。
+2. **全量离线版（断网教室 / U 盘便携）**：`InkTeach-Full-Setup.exe`（15.8 MB）或 `InkTeach-full-win-x64.zip`（18.9 MB）。
+   同级 `plugins\` 目录已预置 PDF 批注引擎与 AI 助手插件，解压或安装即可离线使用。
    拷给别人时只拷软件目录，不要把开发机的 `%APPDATA%\InkTeach` 一起带过去。
 
 **系统要求**：Windows 10 / 11，64 位。**不需要安装 .NET**（运行时随包发布）。
@@ -429,28 +428,26 @@ PPT 联动需要机器上装有 PowerPoint 或 WPS；没装也能正常批注，
 # 交互模式（需要 .NET 10 SDK）
 dotnet run --project src/InkTeach -c Release
 
-# 键位自检（含"文档与键位表是否一致"）
-dotnet run --project src/InkTeach -c Release -- --keytest
+# 门禁 + 单元测试（开发构建默认包含 SelfTests；正式发布默认剔除）
+powershell -ExecutionPolicy Bypass -File tools/check-all.ps1
+dotnet exec src\InkTeach\bin\Release\net10.0-windows\InkTeach.dll --unittest
 
-# 渲染验证 + 一万笔压力基准
-dotnet run --project src/InkTeach -c Release -- --selftest 8
-
-# 功能套件（逐条红绿）与性能套件（只看数字）
-pwsh -File tools/bench/Run-FuncSuite.ps1
-pwsh -File tools/bench/Run-PerfSuite.ps1
+# 打包发布：插件包 / 精简版 / 全量离线版
+powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin all -NoManifest
+powershell -ExecutionPolicy Bypass -File publish.ps1 -Edition Slim -NoManifest
+powershell -ExecutionPolicy Bypass -File publish.ps1 -Edition Full -NoManifest
 ```
 
-这套自检不靠肉眼：合成输入 + 截屏数像素，覆盖输入链路、橡皮、选中、截图、PPT、
-计时点名、导出、自动更新等 60+ 个开关；**每个数字都有断言**，FAIL 时退出码为 1。
-完整清单见 [开发笔记.md](开发笔记.md) 的「自动化测试」一节。
+开发构建自带合成输入与纯逻辑单元测试（发布版通过 `-p:IncludeSelfTests=false` 完整剔除，不进入用户安装包）。
 
 ## 架构
 
 ```
-InkTeach   宿主：命令行 / 自检 / 基准（发布版双击 InkTeach.exe）
-  ├ InkUi      产品界面：球 ↔ 工具带、中央「更多」面板、课堂窗（全自绘）
-  └ InkEngine  引擎：文档模型 · 输入 · 渲染 · 命中 · 存档 · Win32
-               唯一契约：IOverlayUi · IUiHost · IEngineCommands
+InkTeach   宿主：命令行 / 开发自检（发布版仅含精简入口 InkTeach.exe）
+  ├ InkUi          产品界面：球 ↔ 工具带、中央「更多」面板（含插件管理）、课堂窗（全自绘）
+  ├ InkEngine      引擎：文档模型 · 输入 · 渲染 · 命中 · 存档 · 插件底座 · Win32
+  │                唯一契约：IOverlayUi · IUiHost · IEngineCommands
+  └ src/Plugins/   独立插件与 SDK（InkPlugin.Sdk · InkPlugin.Ai · 后续扩展插件）
 ```
 
 - **窗口**：无边框、置顶、不抢焦点、不进任务栏的透明覆盖层；穿透用命中测试豁免

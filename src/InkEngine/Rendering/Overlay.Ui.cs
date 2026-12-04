@@ -992,9 +992,22 @@ internal sealed partial class OverlayWindow
         var card = s.TextBox;
         if (card == null) return;
         if (s.Points.Count == 0) return;
-        var lines = card.EnsureLayout();
         float u = MathF.Max(0.5f, card.Unit);
         Vector2 o = new(s.Points[0].X, s.Points[0].Y);
+        if (card.Role == TextBoxRole.AiQuestion && !PluginHost.Shared.IsInstalled("ai"))
+        {
+            float ph = MathF.Max(84f * u, card.LayoutHeight);
+            var phRect = new Vortice.RawRectF(o.X, o.Y, o.X + card.Width, o.Y + ph);
+            var phRr = new RoundedRectangle(phRect, 12f * u, 12f * u);
+            _ctx.FillRoundedRectangle(phRr, Brush(new Color4(0.96f, 0.97f, 0.98f, 0.96f)));
+            _ctx.DrawRoundedRectangle(phRr, Brush(new Color4(0.78f, 0.80f, 0.84f, 1f)), 1f);
+            _ctx.DrawText("AI 题卡（请前往「更多 → 插件」安装 AI 助手查看）",
+                AiTextFormat(13.5f * u, false, true),
+                new Rect(phRect.Left + 12f * u, phRect.Top, card.Width - 24f * u, ph),
+                Brush(AiMuted));
+            return;
+        }
+        var lines = card.EnsureLayout();
         var rect = new Vortice.RawRectF(o.X, o.Y, o.X + card.Width, o.Y + card.LayoutHeight);
         Color4 fill = card.Fill;
         Color4 border = card.Border;

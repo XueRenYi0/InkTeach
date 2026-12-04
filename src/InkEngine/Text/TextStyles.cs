@@ -119,17 +119,7 @@ internal static class TextBoxFaces
             ? IsFamily(box, info.DirectWrite)
             : IsFace(box, info.Face);
 
-    private static bool HasSystemFamily(string name)
-    {
-        try
-        {
-            foreach (string family in SkiaSharp.SKFontManager.Default.FontFamilies)
-                if (string.Equals(family, name, StringComparison.OrdinalIgnoreCase))
-                    return true;
-        }
-        catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
-        return false;
-    }
+    private static bool HasSystemFamily(string name) => HasFamily(name);
 
     // ---- 旧「手写」档 / 缺字体家族名的系统回退 ---------------------------
 
@@ -190,12 +180,6 @@ internal static class TextBoxFaces
                 if (_knownFamilies != null) return _knownFamilies;
                 var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string f in SystemFamilies) set.Add(f);
-                try
-                {
-                    foreach (string f in SkiaSharp.SKFontManager.Default.FontFamilies)
-                        if (!string.IsNullOrWhiteSpace(f)) set.Add(f);
-                }
-                catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
                 _knownFamilies = set;
                 return set;
             }
@@ -345,20 +329,6 @@ internal static class TextBoxFaces
                 }
             }
             catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
-            if (cn.Count == 0 && other.Count == 0)
-            {
-                // DirectWrite 枚举失败时退回 Skia（只是少见的兜底）。
-                try
-                {
-                    foreach (string family in SkiaSharp.SKFontManager.Default.FontFamilies)
-                        if (!string.IsNullOrWhiteSpace(family) && seen.Add(family))
-                        {
-                            (IsCjkName(family) ? cn : other).Add(family);
-                            _cjkFamilyList.Add(family);     // 兜底时按名字粗略当中文
-                        }
-                }
-                catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
-            }
             var zh = StringComparer.Create(new System.Globalization.CultureInfo("zh-CN"), false);
             cn.Sort(zh);                                     // 中文按拼音序
             other.Sort(StringComparer.OrdinalIgnoreCase);

@@ -216,7 +216,7 @@ internal static class InkSettings
                 sb.AppendLine("  }");
             }
             sb.AppendLine("}");
-            File.WriteAllText(path, sb.ToString());
+            BackgroundSaver.WriteTextAtomic(path, sb.ToString());
             map.Dirty = false;
         }
         catch (Exception ex)

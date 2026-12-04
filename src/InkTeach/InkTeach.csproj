@@ -37,7 +37,14 @@
 
     <ApplicationIcon>assets\InkTeach.ico</ApplicationIcon>
 
-    <Version>10.0.2</Version>
+    <!--
+      正式发布剔除自检/开发工具代码（ADR-006）：
+      开发期与 AOT 冒烟默认 true；publish.ps1 正式发布默认传 false，整块剔除 ~5.5 万行测试代码。
+    -->
+    <IncludeSelfTests Condition="'$(IncludeSelfTests)' == ''">true</IncludeSelfTests>
+    <DefineConstants Condition="'$(IncludeSelfTests)' == 'true'">$(DefineConstants);INCLUDE_SELFTESTS</DefineConstants>
+
+    <Version>10.1.0</Version>
     <!--
       ⚠ **不要再单独钉 `AssemblyVersion` / `FileVersion`**（2026-10-02 踩过）：
       这两个一旦和上面的 `<Version>` 分家，`UpdateFeed.CurrentVersion`（读程序集版本）
@@ -48,6 +55,13 @@
     <AssemblyTitle>InkTeach 批注</AssemblyTitle>
     <Description>屏幕批注工具：白板 / PPT 放映批注 / 图形与曲线 / 回放导出</Description>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(IncludeSelfTests)' == 'false'">
+    <Compile Remove="SelfTests\**\*.cs" />
+    <Compile Remove="DevTools\**\*.cs" />
+    <Compile Remove="Host\App.Modes.*.cs" />
+    <Compile Remove="Host\App.Dev.*.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\InkEngine\InkEngine.csproj" />
@@ -67,7 +81,7 @@
     不在也能编译（PDF 那条路会提示"缺 pdfium.dll"，其它功能一切照旧）。
     发布包由根目录 publish.ps1 负责把它放进 dist（那里缺了会直接报错，避免漏带）。
   -->
-  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\vendor\pdfium-win-x64\bin\pdfium.dll')">
+  <ItemGroup Condition="'$(BundlePdfium)' != 'false' And Exists('$(MSBuildThisFileDirectory)..\..\vendor\pdfium-win-x64\bin\pdfium.dll')">
     <None Include="$(MSBuildThisFileDirectory)..\..\vendor\pdfium-win-x64\bin\pdfium.dll"
           Link="pdfium.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

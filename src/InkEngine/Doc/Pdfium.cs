@@ -112,6 +112,19 @@ internal static class Pdfium
     private static bool _tried;
     private static string _loadError;
 
+    /// <summary>插件安装/卸载后重置加载状态，实现免重启热加载。</summary>
+    public static void ResetLoadState()
+    {
+        lock (Gate)
+        {
+            _tried = false;
+            _loadError = null;
+        }
+    }
+
+    /// <summary>不加载原生库，快速判断本地是否已有可用的 pdfium.dll。</summary>
+    public static bool IsLibraryPresent() => ResolveDllPath() != null;
+
     /// <summary>
     /// 确保 pdfium.dll 能加载（并初始化一次库）。返回 false 时 <paramref name="error"/>
     /// 是一句给用户看的提示。**懒加载**：第一次真要用 PDF 才走这里（不调用 = 零开销）。
@@ -126,6 +139,13 @@ internal static class Pdfium
 
             try
             {
+                if (!IsLibraryPresent())
+                {
+                    _loadError = "未安装 PDF 批注组件，请在「更多 → 插件」一键下载或导入离线包";
+                    error = _loadError;
+                    Console.WriteLine("    [文档] " + _loadError);
+                    return false;
+                }
                 PreloadIfNotBesideExe();
                 // 官方姿势（getting-started）：version = 2，其余全零。
                 // 老一点的构建没有 WithConfig 这个入口时才退回兼容壳。
@@ -142,7 +162,7 @@ internal static class Pdfium
             }
             catch (Exception ex)
             {
-                _loadError = "找不到 PDFium 原生库（跑 tools\\fetch-pdfium.ps1 取回，或重装本软件）：" + ex.Message;
+                _loadError = "未安装 PDF 批注组件，请在「更多 → 插件」一键下载或导入离线包：" + ex.Message;
                 error = _loadError;
                 Console.WriteLine("    [文档] " + _loadError);
                 return false;
@@ -151,26 +171,40 @@ internal static class Pdfium
     }
 
     /// <summary>
-    /// 开发兜底：exe 旁边没有 pdfium.dll 时，从 exe 往上找 `vendor\pdfium-win-x64\bin\pdfium.dll`
-    /// 手动 Load 一次——之后 `DllImport("pdfium")` 会命中这个已加载的模块。
-    /// （发布版由 publish.ps1 把 dll 放在 exe 旁边，这条路走不到。）
+    /// 按优先级定位 pdfium.dll：
+    /// 1. 插件目录（便携 plugins\pdfium → 用户 %LOCALAPPDATA%\InkTeach\plugins\pdfium）；
+    /// 2. 程序同目录 pdfium.dll（兼容旧版与开发输出目录）；
+    /// 3. 开发兜底 vendor\pdfium-win-x64\bin\pdfium.dll。
     /// </summary>
-    private static void PreloadIfNotBesideExe()
+    private static string ResolveDllPath()
     {
+        string pluginDll = PluginPaths.FindInstalledEntry("pdfium", "pdfium.dll");
+        if (!string.IsNullOrEmpty(pluginDll)) return pluginDll;
+
         string baseDir = AppContext.BaseDirectory;
-        if (File.Exists(Path.Combine(baseDir, "pdfium.dll"))) return;
+        string beside = Path.Combine(baseDir, "pdfium.dll");
+        if (File.Exists(beside)) return beside;
 
         var d = new DirectoryInfo(baseDir);
         for (int i = 0; i < 6 && d != null; i++, d = d.Parent)
         {
             string p = Path.Combine(d.FullName, "vendor", "pdfium-win-x64", "bin", "pdfium.dll");
-            if (File.Exists(p))
-            {
-                NativeLibrary.Load(p);
-                Console.WriteLine("    [文档] pdfium.dll 来自开发目录：" + p);
-                return;
-            }
+            if (File.Exists(p)) return p;
         }
+        return null;
+    }
+
+    private static void PreloadIfNotBesideExe()
+    {
+        string resolved = ResolveDllPath();
+        if (string.IsNullOrEmpty(resolved)) return;
+
+        string beside = Path.Combine(AppContext.BaseDirectory, "pdfium.dll");
+        if (string.Equals(Path.GetFullPath(resolved), Path.GetFullPath(beside), StringComparison.OrdinalIgnoreCase))
+            return;
+
+        NativeLibrary.Load(resolved);
+        Console.WriteLine("    [文档] pdfium.dll 来自：" + resolved);
     }
 
     /// <summary>UTF-8 + NUL 结尾（FPDF_LoadDocument 的文件名按 UTF-8 解释，中文路径必须这么传）。</summary>

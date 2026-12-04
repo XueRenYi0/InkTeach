@@ -19,12 +19,14 @@ namespace InkTeach;
 /// </summary>
 internal sealed partial class App : InkEngine.InkEngine
 {
+#if INCLUDE_SELFTESTS
     private IntPtr _clickTargetHwnd;
     private string _clickLogFile;
     private bool _panelShowMore;
     private bool _panelShowMini;
     private bool _panelShowBand;
     private bool _selfCheckMode;
+#endif
 
     /// <summary>
     /// `--doc <文件>`：启动后打开这份文档（图片 / PDF）。null = 没给。
@@ -33,8 +35,10 @@ internal sealed partial class App : InkEngine.InkEngine
     /// </summary>
     private string _startupDocPath;
 
+#if INCLUDE_SELFTESTS
     /// <summary>密集模式：所有笔画写在一小块区域里（量"同一页很多墨迹"）。</summary>
     private bool DenseWrite;
+#endif
 
     // =====================================================================
     //  Host hooks: everything here is a development tool, not engine code.
@@ -104,6 +108,7 @@ internal sealed partial class App : InkEngine.InkEngine
                 }
             }
 
+#if INCLUDE_SELFTESTS
         // A separate process that just sits there waiting to be clicked. The
         // pass-through test uses it as the window *underneath* the overlay, so
         // the test observes real cross-process mouse routing.
@@ -136,10 +141,52 @@ internal sealed partial class App : InkEngine.InkEngine
             exitCode = okShot ? 0 : 1;
             return true;
         }
+#endif
 
         return false;
     }
 
+#if !INCLUDE_SELFTESTS
+    /// <summary>精简发布版启动分发：仅保留产品启动与 --help（ADR-006）。</summary>
+    protected override int RunModeDispatch(string mode, string[] args) => RunProductStartup(mode, args);
+
+    private int RunProductStartup(string mode, string[] args)
+    {
+        DiagLog.EnvExtra = () => $"屏幕 {_virtualW}×{_virtualH} · 缩放 {DpiScale:0.00} · 窗口 {_windows.Count} 块"
+            + $" · GPU {DiagLog.GpuName} · {DiagLog.RefreshHz}Hz · 软件渲染 {(DiagLog.GpuSoftware ? "是" : "否")}";
+
+        string lid = GetUiPref("log.id");
+        if (string.IsNullOrEmpty(lid)) { lid = Guid.NewGuid().ToString("N"); SetUiPref("log.id", lid); }
+        DiagLog.DeviceId = lid;
+        string firstDay = GetUiPref("log.first");
+        if (string.IsNullOrEmpty(firstDay))
+        {
+            firstDay = DateTime.Now.ToString("yyyy-MM-dd");
+            SetUiPref("log.first", firstDay);
+        }
+        DiagLog.InstallFirstDay = firstDay;
+        Console.WriteLine($"[设备] {DiagLog.MachineModel} · {DiagLog.CpuName} · RAM {DiagLog.RamGb}G · id {(lid.Length >= 8 ? lid[..8] : lid)}");
+
+        if (mode == "--help")
+        {
+            PrintUsageHelp();
+            return 0;
+        }
+
+        SetUiFactory(() => new InkUi.FullUi());
+        if (args.Contains("--board"))
+        {
+            BoardOn = true;
+            Console.WriteLine("白板: 已打开");
+        }
+        if (_startupDocPath != null)
+        {
+            var err = OpenDocuments(new[] { _startupDocPath });
+            if (err != null) Console.WriteLine($"[文档] 打开失败：{err}");
+        }
+        return -1;
+    }
+#else
     /// <summary>测试模式分发。返回 -1 = 正常跑消息循环。</summary>
     protected override int RunModeDispatch(string mode, string[] args)
     {
@@ -262,7 +309,9 @@ internal sealed partial class App : InkEngine.InkEngine
         Shutdown();
         return 0;
     }
+#endif
 
+#if INCLUDE_SELFTESTS
     /// <summary>自检/出图：阅读位置改用临时根目录（不碰用户真实数据）。</summary>
     private static void ApplyDocResumeSelfCheckRoot()
     {
@@ -311,10 +360,12 @@ internal sealed partial class App : InkEngine.InkEngine
         result = Native.DefWindowProc(hWnd, msg, wParam, lParam);
         return true;
     }
+#endif
 
     protected override void PrintUsageHelp()
     {
         base.PrintUsageHelp();
+#if INCLUDE_SELFTESTS
         // 模式表由注册表生成（ADR-005 D2）；新增模式只改 App.Modes.*.cs，不再手写这份表。
         Console.WriteLine("开发期测试模式（不属于引擎；完整表：InkTeach.exe --help）：");
         foreach (var e in ModeEntries.OrderBy(e => e.Mode, StringComparer.Ordinal))
@@ -346,6 +397,23 @@ internal sealed partial class App : InkEngine.InkEngine
         Console.WriteLine("  --screenshot <路径> [x y w h]  截屏工具");
         Console.WriteLine("  --clicktarget <日志>           穿透测试用的下层窗口");
         Console.WriteLine("  自检取消：Ctrl+Alt+Shift+C（全局；UI 卡住也能停；终端 Ctrl+C 也行）");
+#else
+        PrintProductUsageSwitches();
+#endif
+    }
+
+    private static void PrintProductUsageSwitches()
+    {
+        Console.WriteLine("可用参数：");
+        Console.WriteLine("  --doc <文件>        启动后打开指定图片或 PDF 文档");
+        Console.WriteLine("  --lang <code>       界面语言：system|en|zh-CN|ja|ko|de|fr|es|pt-BR|ru|it");
+        Console.WriteLine("  --uiscale <档位>    界面缩放：0.8 | 0.9 | 1 | 1.15 | 1.3");
+        Console.WriteLine("  --board             启动时打开白板");
+        Console.WriteLine("  --warp              强制 WARP 软件渲染（无显卡/兼容兜底）");
+        Console.WriteLine("  --pdflowmem         强制 PDF 省内存档（适合 4GB 机器）");
+        Console.WriteLine("  --pdfhighmem        强制 PDF 高清档");
+        Console.WriteLine("  --notouch           本次运行临时关闭触摸手势");
+        Console.WriteLine("  --reclive <文件>    输入诊断日志（排障用）");
     }
 
     /// <summary>

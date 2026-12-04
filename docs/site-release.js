@@ -61,6 +61,8 @@
       "{V}": text(rel.version),
       "{SETUP_MB}": num(rel.setup && rel.setup.mb),
       "{ZIP_MB}": num(rel.zip && rel.zip.mb),
+      "{FULL_SETUP_MB}": num(rel.fullSetup && rel.fullSetup.mb),
+      "{FULL_ZIP_MB}": num(rel.fullZip && rel.fullZip.mb),
       "{DATE}": text(rel.date)
     };
     var nodes = document.querySelectorAll("[data-i18n],[data-i18n-html],.note,.pill,footer p");
@@ -82,7 +84,11 @@
       "setup": rel.setup && rel.setup.gh,
       "zip": rel.zip && rel.zip.gh,
       "setup-cn": rel.setup && rel.setup.cn,
-      "zip-cn": rel.zip && rel.zip.cn
+      "zip-cn": rel.zip && rel.zip.cn,
+      "full-setup": rel.fullSetup && rel.fullSetup.gh,
+      "full-zip": rel.fullZip && rel.fullZip.gh,
+      "full-setup-cn": rel.fullSetup && rel.fullSetup.cn,
+      "full-zip-cn": rel.fullZip && rel.fullZip.cn
     };
     var nodes = document.querySelectorAll("[data-href]");
     for (var i = 0; i < nodes.length; i++) {

@@ -579,10 +579,10 @@ public partial class InkEngine
         // 而下面 `doc.Size(i)` 也要读 PDFium——两条线程同时进原生库会崩（2026-11-16 评审 P0-1）。
         // 打开失败要把补丁**补回给还在开着的旧文档**（见 EnsureDocPatch）。
         DisposeDocPatch();
-
         if (!Pdfium.Open(path, out var doc, out string err))
         {
             EnsureDocPatch();          // 失败不动当前文档：旧文档的高清补丁照旧
+            if (!Pdfium.IsLibraryPresent()) ShowToast("未安装 PDF 批注组件，请在「更多 → 插件」下载安装", 4000);
             return err;
         }
 

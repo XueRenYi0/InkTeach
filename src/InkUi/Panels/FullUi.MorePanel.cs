@@ -1516,7 +1516,7 @@ public sealed partial class FullUi
         if (id >= 1000)
         {
             int hit = id - 1000;
-            if (hit >= MoreHitTile && hit <= MoreHitTile + HubTileTotal - 1)
+            if (hit >= MoreHitTile && hit < MoreHitBottom)
             {
                 var (label, hint, _, _) = HubTileInfo(hit - MoreHitTile);
                 return hint.Length == 0 ? default : (label, "", hint);
@@ -2021,7 +2021,7 @@ public sealed partial class FullUi
     /// <summary>自检/出图用：切到启动器（0）/ 设置子页（1）/ 最近文档（5）。</summary>
     internal void SetMorePageForTest(int i)
     {
-        SetMorePage((MorePage)Math.Clamp(i, 0, (int)MorePage.Recent), push: true);
+        SetMorePage((MorePage)Math.Clamp(i, 0, (int)MorePage.Plugins), push: true);
         _moreHover = MoreHitNone;
         _moreH.Jump(MoreTargetH());
         Invalidate();

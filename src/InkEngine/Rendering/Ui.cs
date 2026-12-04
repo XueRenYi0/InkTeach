@@ -864,6 +864,21 @@ public interface IEngineCommands
 
     /// <summary>「随机一人」：自动抽 1 人、出结果 1.5 秒后自动关（InkClass 快捷态）。</summary>
     void OpenRollOne();
+
+    /// <summary>「更多 → 插件」：刷新在线插件清单。</summary>
+    void RefreshPlugins() { }
+
+    /// <summary>「更多 → 插件」：下载并安装指定插件。</summary>
+    void InstallPlugin(string id) { }
+
+    /// <summary>「更多 → 插件」：卸载指定插件。</summary>
+    void UninstallPlugin(string id) { }
+
+    /// <summary>「更多 → 插件」：弹文件框选择本地离线插件包 (.zip) 并安装。</summary>
+    void ImportPluginZip() { }
+
+    /// <summary>「更多 → 插件」：拉起并显示已安装的独立进程插件。</summary>
+    void LaunchPlugin(string id) { }
 }
 
 /// <summary>课堂常用色。界面直接拿它画色板，保证多套界面配色一致。</summary>
@@ -1567,6 +1582,31 @@ public readonly struct UiState
     public bool LogNoteEditing { get; init; }
     /// <summary>是否已允许上传运行日志（设备统计已同意时也视为 true）。</summary>
     public bool LogUploadConsentOn { get; init; }
+
+    /// <summary>插件与按需组件清单快照（供「更多 → 插件」页展示）。</summary>
+    public IReadOnlyList<PluginUiItem> Plugins { get; init; }
+
+    /// <summary>插件中心底部状态提示文本。</summary>
+    public string PluginNotice { get; init; }
+
+    /// <summary>是否已安装 AI 助手插件（未安装时主界面隐藏 AI 入口与设置分类）。</summary>
+    public bool AiPluginInstalled { get; init; }
+}
+
+/// <summary>「更多 → 插件」页展示的单条插件/组件只读视图。</summary>
+public sealed class PluginUiItem
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Version { get; init; } = "";
+    public string InstalledVersion { get; init; } = "";
+    public string KindLabel { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string SizeText { get; init; } = "";
+    public int Status { get; init; }
+    public string StatusText { get; init; } = "";
+    public bool IsPortable { get; init; }
+    public bool CanLaunch { get; init; }
 }
 
 /// <summary>

@@ -36,12 +36,14 @@ public sealed partial class FullUi
         return Math.Max(1, (count + TileCols() - 1) / TileCols());
     }
 
+    private const int PluginsTileCode = 12;
+
     /// <summary>
     /// 每个分组的格子数：课堂 5 个（计时 / 点名 / 随机一人 / AI 出题 / 使用说明）；
-    /// 墨迹 **5 个**（保存… / 打开… / 墨迹回放 / 关闭文档 / 最近文档）。
+    /// 墨迹 **6 个**（保存… / 打开… / 墨迹回放 / 关闭文档 / 最近文档 / 插件）。
     /// 收藏只留在主工具条那一格，更多里不再放重复入口。
     /// </summary>
-    private int HubCount(int section) => 5;
+    private int HubCount(int section) => section == 0 ? 5 : 6;
 
     /// <summary>第 section 组的组头矩形。</summary>
     private RectF HubHeadRect(int section)
@@ -74,7 +76,8 @@ public sealed partial class FullUi
             if (index == 3) return AiTileCode;
             return HelpTileCode;
         }
-        // 3..7 = 保存/打开/回放/关文档/最近文档（原「历史板书」）；8 留给「使用说明」。
+        // 3..7 = 保存/打开/回放/关文档/最近文档（原「历史板书」）；8 留给「使用说明」；12 = 插件。
+        if (index == 5) return PluginsTileCode;
         return 3 + index;
     }
 
@@ -469,6 +472,7 @@ public sealed partial class FullUi
         }
         if (code == AiTileCode) return "more.home.ai";
         if (code == HelpTileCode) return "more.home.help";
+        if (code == PluginsTileCode) return "more.home.plugins";
         return $"more.home.tile{code}";
     }
 
@@ -606,6 +610,7 @@ public sealed partial class FullUi
             MorePage.Log => "日志与反馈",
             MorePage.Api => "AI 服务",
             MorePage.Recent => "最近文档",
+            MorePage.Plugins => "插件与组件",
             _ => "使用说明",
         };
         bool showBack = _morePage != MorePage.Home;
@@ -766,6 +771,9 @@ public sealed partial class FullUi
         HelpTileCode => ("使用说明",
               "4 步上手 / 手势 / 快捷键；F1 也能打开",
               true, false),
+        PluginsTileCode => ("插件",
+              "按需下载组件与扩展插件（支持导入离线 .zip）",
+              true, false),
         _ => ("", "", false, false),
     };
 
@@ -879,6 +887,7 @@ public sealed partial class FullUi
         var selBg = new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.08f);
         for (int i = 0; i < SettingsCatNames.Length; i++)
         {
+            if (!IsSettingsCategoryVisible((SettingsCategory)i)) continue;
             var r = SettingsNavItemRect(i);
             bool active = (int)_settingsCat == i;
             var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f);
@@ -1029,6 +1038,14 @@ public sealed partial class FullUi
                 _morePress = -1;
                 _helpScroll = 0f;
                 _moreH.To(MoreHelpH(), Tokens.MoreOpenMs);
+                Invalidate();
+                break;
+            case PluginsTileCode:                     // 插件与组件（ADR-006）
+                SetMorePage(MorePage.Plugins, push: true);
+                _moreHover = MoreHitNone;
+                _morePress = -1;
+                _moreH.To(MoreTargetH(), Tokens.MoreOpenMs);
+                _host?.Commands.RefreshPlugins();
                 Invalidate();
                 break;
         }
@@ -1405,6 +1422,11 @@ public sealed partial class FullUi
                 ApiPointerDown(hit, p.X, p.Y);
                 return true;
             }
+            if (_morePage == MorePage.Plugins && _pageHost?.Current is PluginsPage pluginsDown)
+            {
+                pluginsDown.PointerDown(e);
+                return true;
+            }
             if (hit >= MoreHitSettingsNav && hit < MoreHitSettingsNav + SettingsCatNames.Length)
             {
                 var cat = (SettingsCategory)(hit - MoreHitSettingsNav);
@@ -1441,7 +1463,7 @@ public sealed partial class FullUi
             bool pressRow = false;
             if (hit >= MoreHitRow && hit <= MoreHitRow + Rows.Length - 1)
             { _morePress = hit; pressRow = true; }
-            if (hit >= MoreHitTile && hit <= MoreHitTile + HubTileTotal - 1)
+            if (hit >= MoreHitTile && hit < MoreHitBottom)
             { _morePress = hit; pressRow = true; }
             if (hit >= MoreHitRecentPageRow && hit <= MoreHitRecentPageRow + RecentPageMax * RecentPageGroups - 1)
             { _morePress = hit; pressRow = true; }
@@ -1656,6 +1678,11 @@ public sealed partial class FullUi
                 ApiPointerMove(p.X, p.Y);
                 return true;
             }
+            if (_morePage == MorePage.Plugins && _pageHost?.Current is PluginsPage pluginsMove)
+            {
+                pluginsMove.PointerMove(e);
+                return true;
+            }
             if (_settingsScrollDrag && _morePage == MorePage.Settings)
             {
                 DragSettingsScrollbar(p.Y);
@@ -1764,6 +1791,8 @@ public sealed partial class FullUi
         }
         if (_morePage == MorePage.Help && MoreRect().Contains(x, y))
             ScrollHelp(-delta / 120f * 48f);
+        if (_morePage == MorePage.Plugins && _pageHost?.Current is PluginsPage pluginsWheel)
+            pluginsWheel.Wheel(x, y, delta);
         return true;
     }
 
@@ -1893,6 +1922,12 @@ public sealed partial class FullUi
             }
             if (SettingsTouchUp(e)) return true;
             if (_morePage == MorePage.Api) { _morePress = -1; return true; }
+            if (_morePage == MorePage.Plugins && _pageHost?.Current is PluginsPage pluginsUp)
+            {
+                _morePress = -1;
+                pluginsUp.PointerUp(e);
+                return true;
+            }
             if (_settingsScrollDrag)
             {
                 _settingsScrollDrag = false;
@@ -1914,7 +1949,7 @@ public sealed partial class FullUi
             _morePress = -1;
             if (pressed >= MoreHitRow && pressed <= MoreHitRow + Rows.Length - 1 && hit == pressed)
                 ActivateRow(pressed - MoreHitRow);
-            else if (pressed >= MoreHitTile && pressed <= MoreHitTile + HubTileTotal - 1 && hit == pressed)
+            else if (pressed >= MoreHitTile && pressed < MoreHitBottom && hit == pressed)
                 ActivateHub(pressed - MoreHitTile);
             else if (pressed >= MoreHitRecentPageRow
                      && pressed <= MoreHitRecentPageRow + RecentPageMax * RecentPageGroups - 1

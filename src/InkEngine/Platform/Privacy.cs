@@ -52,7 +52,7 @@ internal static class PrivacyStore
         try
         {
             string p = PathNow();
-            File.WriteAllText(p,
+            BackgroundSaver.WriteTextAtomic(p,
                 "ver=" + ver + "\n" +
                 "consent=" + (granted ? "granted" : "denied") + "\n" +
                 "at=" + (at ?? "") + "\n");

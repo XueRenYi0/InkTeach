@@ -1,3 +1,4 @@
+#if INCLUDE_SELFTESTS
 using System.Buffers;
 using System.Diagnostics;
 using System.Numerics;
@@ -6,10 +7,12 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Vortice.Direct2D1;
 using Vortice.Mathematics;
+#endif
 using InkEngine;
 
 namespace InkTeach;
 
+#if INCLUDE_SELFTESTS
 internal static class ScreenProbe
 {
     /// <summary>Grabs the whole virtual desktop into a 32-bit BMP. Used for
@@ -244,6 +247,7 @@ internal static class ScreenProbe
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 }
+#endif
 
 internal static class Program
 {
@@ -266,11 +270,13 @@ internal static class Program
         // 从 PowerShell 跑无参数的 exe，根本走不到 → 还是乱。见 SetupConsoleOutput。
         SetupConsoleOutput();
 
+#if INCLUDE_SELFTESTS
         // **L1 纯逻辑测试**（`--unittest [过滤词]`）：不建窗口、不装日志、不抢单实例。
         // 放在 DiagLog.Install 之前是故意的：测试绝不往用户日志目录写东西；
         // 隔离由 UnitTestRunner.ApplyIsolation 负责（临时 settings/板书/历史）。
         if (args.Length > 0 && args[0] == "--unittest")
             return UnitTestRunner.Run(args);
+#endif
 
         // **运行日志**（2026-10-16 用户定）：接住全仓的 Console 诊断输出、落
         // `%LOCALAPPDATA%\InkTeach\Logs`（限流 + 轮转，绝不拖慢书写）。
@@ -291,8 +297,12 @@ internal static class Program
         // GUI 版（没有控制台）直接静默消失。
         try
         {
+#if INCLUDE_SELFTESTS
             bool isHelper = Array.IndexOf(args, "--clicktarget") >= 0
                          || Array.IndexOf(args, "--help") >= 0;   // --help 随时能打（不抢单实例）
+#else
+            bool isHelper = Array.IndexOf(args, "--help") >= 0;   // --help 随时能打（不抢单实例）
+#endif
             if (!isHelper && !AcquireSingleInstance()) return 0;
             return new App().Run(args);
         }

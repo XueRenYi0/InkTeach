@@ -130,8 +130,7 @@ internal static class PptStore
         try
         {
             var dir = DirOf(key);
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, "Position"),
+            BackgroundSaver.WriteTextAtomic(Path.Combine(dir, "Position"),
                 slide.ToString(CultureInfo.InvariantCulture));
         }
         catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }

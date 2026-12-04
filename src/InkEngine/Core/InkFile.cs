@@ -27,15 +27,9 @@ internal static class InkFileStore
     /// <summary>保留几份"打开前备份"。5 份 ≈ 最近几次打开操作，够找回一次误点。</summary>
     public const int BackupKeep = 5;
 
-    /// <summary>写字节：先写 `.tmp` 再换名（目录不存在就建）。</summary>
+    /// <summary>写字节：唯一临时文件 + 换名 + 瞬态占用重试（目录不存在就建）。</summary>
     public static void WriteAtomic(string path, byte[] blob)
-    {
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        string tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, blob);
-        File.Move(tmp, path, overwrite: true);
-    }
+        => BackgroundSaver.WriteBytesAtomic(path, blob);
 
     /// <summary>把当前板书写成一份"打开前备份"，返回落盘路径；顺手轮转。</summary>
     public static string WriteBackup(byte[] blob)

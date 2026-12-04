@@ -15,6 +15,19 @@ public sealed partial class FullUi
     /// 这一版仍复用 FullUi 现有 Draw/Hit（不在一次改动里搬几千行绘制），
     /// 但 PageHost 栈里已经是具体页面，不再是一袋匿名回调；下一步再逐页搬内容。
     /// </summary>
+    internal IUiHost UiHostRef => _host;
+    internal Widgets UiWidgets => _widgets;
+    internal Color4 UiInkCol => InkCol;
+    internal Color4 UiMutedCol => MutedCol;
+    internal Color4 UiBorderCol => BorderCol;
+    internal Color4 UiHoverCol => HoverCol;
+    internal ID2D1SolidColorBrush UiBrush(ID2D1DeviceContext ctx, Color4 c) => Brush(ctx, c);
+    internal RectF UiMoreRect() => MoreRect();
+    internal RectF UiMoreHeaderRect() => MoreHeaderRect();
+    internal float UiMoreLeftX() => MoreLeftX();
+    internal float UiMoreContentW() => MoreContentW();
+    internal void UiInvalidate() => Invalidate();
+
     private IPage CreatePage(MorePage page) => page switch
     {
         MorePage.Settings => new SettingsPage(this),
@@ -22,6 +35,7 @@ public sealed partial class FullUi
         MorePage.Log => new LogPage(this),
         MorePage.Api => new ApiPage(this),
         MorePage.Recent => new RecentPage(this),
+        MorePage.Plugins => new PluginsPage(this),
         _ => new MoreHomePage(this),
     };
 
@@ -172,6 +186,7 @@ public sealed partial class FullUi
             for (int c = 0; c < SettingsCatNames.Length; c++)
             {
                 var cat = (SettingsCategory)c;
+                if (!Ui.IsSettingsCategoryVisible(cat)) continue;
                 float headY = Ui.SettingsY(Ui.SettingsSectionTop(cat));
                 var head = new RectF
                 {
@@ -264,7 +279,10 @@ public sealed partial class FullUi
                 }
 
             for (int i = 0; i < Rows.Length; i++)
+            {
+                if (Rows[i].Kind == Row.AiApi && !Ui.IsSettingsCategoryVisible(SettingsCategory.Ai)) continue;
                 if (Ui.MoreRowRect(i).Contains(x, y)) return MoreHitRow + i;
+            }
             return MoreHitInside;
         }
     }

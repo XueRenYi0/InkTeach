@@ -283,6 +283,9 @@ public partial class InkEngine
         LogNote = LogNoteText,
         LogNoteEditing = _logNoteEditing,
         LogUploadConsentOn = LogUploadConsentGranted,
+        Plugins = PluginHost.Shared.SnapshotItems(),
+        PluginNotice = PluginHost.Shared.Notice,
+        AiPluginInstalled = PluginHost.Shared.IsInstalled("ai"),
     };
 
     private void NotifyUiStateChanged()
@@ -939,6 +942,24 @@ public partial class InkEngine
     }
 
     internal void QuitFromUi() => _quit = true;
+
+    internal void ImportPluginZipFromUi()
+    {
+        if (!ExportDialogEnabled)
+        {
+            PluginHost.Shared.ImportOfflineZip("");
+            return;
+        }
+        BorrowFocusForDialog();
+        ExportDialogOpen = true;
+        string path = null;
+        try { path = ExportFileDialog.AskForPluginZipOpen(OwnerHwnd()); }
+        finally { ExportDialogOpen = false; ReturnFocusAfterDialog(); }
+        if (string.IsNullOrEmpty(path)) return;
+        PluginHost.Shared.ImportOfflineZip(path);
+        InvalidateUi();
+        NotifyUiStateChanged();
+    }
 
     // ---- 浮层主题（选中操作条 / 小面板用它画）-----------------------------
 

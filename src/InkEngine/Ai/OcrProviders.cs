@@ -127,23 +127,30 @@ internal static class OcrProviders
         Normalize(state);
         string file = OcrClient.ConfigPath;
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var obj = new
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
         {
-            activeId = state.ActiveId,
-            providers = state.Providers.Select(p => new
+            w.WriteStartObject();
+            w.WriteString("activeId", state.ActiveId ?? "");
+            w.WritePropertyName("providers");
+            w.WriteStartArray();
+            foreach (var p in state.Providers)
             {
-                id = p.Id,
-                name = p.Name,
-                kind = p.Builtin ? "builtin" : "custom",
-                baseUrl = p.BaseUrl,
-                key = p.Key,
-                model = p.Model,
-                thinking = p.Thinking,
-                keyUrl = p.KeyUrl,
-            }).ToArray(),
-        };
-        File.WriteAllText(file, JsonSerializer.Serialize(obj,
-            new JsonSerializerOptions { WriteIndented = true }));
+                w.WriteStartObject();
+                w.WriteString("id", p.Id ?? "");
+                w.WriteString("name", p.Name ?? "");
+                w.WriteString("kind", p.Builtin ? "builtin" : "custom");
+                w.WriteString("baseUrl", p.BaseUrl ?? "");
+                w.WriteString("key", p.Key ?? "");
+                w.WriteString("model", p.Model ?? "");
+                w.WriteString("thinking", p.Thinking ?? "");
+                w.WriteString("keyUrl", p.KeyUrl ?? "");
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        File.WriteAllText(file, System.Text.Encoding.UTF8.GetString(ms.ToArray()));
     }
 
     public static void UpdateActive(OcrClient.OcrConfig cfg)

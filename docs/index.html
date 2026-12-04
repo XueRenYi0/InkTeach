@@ -33,7 +33,7 @@
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
   "downloadUrl": "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe",
-  "softwareVersion": "10.0.2",
+  "softwareVersion": "10.1.0",
   "author": { "@type": "Person", "name": "XueRenYi0" },
   "codeRepository": "https://github.com/XueRenYi0/InkTeach"
 }
@@ -124,6 +124,7 @@
       <a class="btn primary" href="https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/latest/InkTeach-Setup.exe" data-href="setup-cn" target="_blank" rel="noopener" data-i18n="install.c1btn">下载安装包</a>
       <a class="btn" href="https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-win-x64.zip" data-href="zip" target="_blank" rel="noopener" data-i18n="install.c2btn">下载绿色包</a>
     </p>
+    <p class="note" style="margin-top:8px">默认精简版仅含核心批注（PDF / AI 可在软件「更多 → 插件」按需下载）；离线教室 / 开箱即用：<a href="https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Full-Setup.exe" data-href="full-setup-cn" target="_blank" rel="noopener">全量离线安装包（{FULL_SETUP_MB}MB）</a> ｜ <a href="https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-full-win-x64.zip" data-href="full-zip" target="_blank" rel="noopener">全量绿色包（{FULL_ZIP_MB}MB）</a></p>
   </div>
 </section>
 
@@ -148,14 +149,20 @@
    真正的完整数据在 release.json；这里只是首屏兜底，见 site-release.js。
    2026-11-17 拆页后**只有 index.html 保留这一份落盘值**，子页面一律靠 release.json。 */
 window.INKTEACH_RELEASE_FALLBACK = {
-  version: "10.0.2",
+  version: "10.1.0",
   date: "2026-12-04",
   setup: { gh: "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe",
-           cn: "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.0.2/InkTeach-Setup.exe",
-           mb: 14 },
+           cn: "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/InkTeach-Setup.exe",
+           mb: 6.5 },
   zip:   { gh: "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-win-x64.zip",
-           cn: "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.0.2/InkTeach-win-x64.zip",
-           mb: 16.9 }
+           cn: "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/InkTeach-win-x64.zip",
+           mb: 6.2 },
+  fullSetup: { gh: "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Full-Setup.exe",
+               cn: "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/InkTeach-Full-Setup.exe",
+               mb: 16.5 },
+  fullZip:   { gh: "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-full-win-x64.zip",
+               cn: "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/InkTeach-full-win-x64.zip",
+               mb: 19.9 }
 };
 </script>
 <!-- 2026-11-17：i18n.js 拆成骨架 + 按语言加载 docs/i18n/<code>.js，这里用 defer 保证解析完再跑，

@@ -241,6 +241,11 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void OpenRollOne() => _engine.OpenRollOneFromUi();
     public void CheckUpdate() => _engine.CheckUpdateFromUi();
     public void ApplyUpdate() => _engine.ApplyUpdateFromUi();
+    public void RefreshPlugins() => PluginHost.Shared.RefreshCatalogAsync();
+    public void InstallPlugin(string id) => PluginHost.Shared.InstallAsync(id);
+    public void UninstallPlugin(string id) => PluginHost.Shared.Uninstall(id);
+    public void ImportPluginZip() => _engine.ImportPluginZipFromUi();
+    public void LaunchPlugin(string id) => PluginHost.Shared.LaunchAsync(id);
 
     /// <summary>
     /// 把跨线程请求合并成"退出"和"清空"两个标志，主线程在下一帧开头消费。

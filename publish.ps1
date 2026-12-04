@@ -46,7 +46,14 @@ param(
     [string]$Label = "",
     # ADR-005 D5：默认先跑 check-all（索引/结构/告警门禁）。
     # 只有明确知道自己在干什么的演练才跳过；正式发版不要加。
-    [switch]$SkipChecks
+    [switch]$SkipChecks,
+    # ADR-006：正式发布默认剔除自检/开发工具代码；跑 AOT 冒烟（--unittest/--keytest）时传 -IncludeSelfTests。
+    [switch]$IncludeSelfTests,
+    # ADR-006 Step 2：PDFium 默认改为按需组件包，不随主包捆绑；需要打全量合包时可传 -BundlePdfium。
+    [switch]$BundlePdfium,
+    # ADR-006 双轨发布：Slim（默认按需瘦身版）| Full（预装 pdfium + ai 插件进便携 plugins\ 的离线全量版）
+    [ValidateSet("Slim", "Full")]
+    [string]$Edition = "Slim"
 )
 if ($Jit -and $Aot) { throw "-Jit 和 -Aot 只能选一个（默认就是 AOT）" }
 $useAot = -not $Jit
@@ -126,13 +133,15 @@ $updateBase = "https://github.com/$ghOwner/$ghRepo/releases/download/v$ver"
 $isTest = $Label.Length -gt 0
 if ($isTest -and $Label -match '[\\/:*?"<>|]') { throw "-Label 里不能有文件名非法字符：$Label" }
 $pkgTag = if ($isTest) { $Label } else { $ver }
+$isFull = $Edition -eq "Full"
+$editionSuffix = if ($isFull) { "-full" } else { "" }
 if ($isTest) {
     Write-Host "测试版：包名用“$Label”，不写固定名副本、不碰更新清单" -ForegroundColor Yellow
     $NoSetup = $true          # 测试包发 zip；安装包是正式发布的事
 }
-$name = "InkTeach-$pkgTag-win-x64" + $(if ($Jit) { "-jit" } else { "" })
+$name = "InkTeach-$pkgTag$editionSuffix-win-x64" + $(if ($Jit) { "-jit" } else { "" })
 $outDir = Join-Path $root "dist\$name"
-Write-Host "发布 $name" -ForegroundColor Cyan
+Write-Host "发布 $name（版本分支：$Edition）" -ForegroundColor Cyan
 
 # ---- 发版前置检查（2026-10-12 新规矩）：代码 vs 文档对账 ---------------------------------
 #  "上一版 tag → 现在"改了什么代码、动了哪些文档；清单落 dist\doc-audit-v<ver>.md。
@@ -193,9 +202,35 @@ $pubArgs = @(
     "--self-contained", "true",
     "-p:PublishAsWinExe=true",
     "-p:DebugType=None",
+    "-p:IncludeSelfTests=$(if ($IncludeSelfTests) { 'true' } else { 'false' })",
+    "-p:BundlePdfium=$(if ($isFull) {
+    $pluginDist = Join-Path $root "dist\plugins"
+    $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $pdfZip -or -not $aiZip) {
+        Write-Host "  全量版：未在 dist\plugins 找到全套插件包，自动构建中…" -ForegroundColor Cyan
+        & (Join-Path $root "tools\publish-plugin.ps1") -Plugin all -NoManifest
+        if ($LASTEXITCODE -ne 0) { throw "全量版自动构建插件失败（退出码 $LASTEXITCODE）" }
+        $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    }
+    $dstPlugins = Join-Path $outDir "plugins"
+    foreach ($pair in @(@{ Id = "pdfium"; Zip = $pdfZip }, @{ Id = "ai"; Zip = $aiZip })) {
+        if (-not $pair.Zip) { throw "全量版缺少 $($pair.Id) 插件包" }
+        $targetDir = Join-Path $dstPlugins $pair.Id
+        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+        Expand-Archive -Path $pair.Zip.FullName -DestinationPath $targetDir -Force
+        Write-Host ("  全量版预置插件 plugins\{0}\ ← {1}（{2:N2} MB zip）" -f $pair.Id, $pair.Zip.Name, ($pair.Zip.Length / 1MB)) -ForegroundColor Green
+    }
+} elseif ($BundlePdfium) { 'true' } else { 'false' })",
     "-o", $outDir,
     "--nologo", "-v", "q"
 )
+if ($IncludeSelfTests) {
+    Write-Host "  模式：包含自检代码（-IncludeSelfTests）" -ForegroundColor Yellow
+} else {
+    Write-Host "  模式：精简发布版（已剔除 SelfTests / DevTools）" -ForegroundColor Cyan
+}
 if ($SingleFile) {
     if ($useAot) { Write-Host "  （AOT 产物本身就是单文件，-SingleFile 忽略）" -ForegroundColor DarkGray }
     else { $pubArgs += @("-p:PublishSingleFile=true", "-p:EnableCompressionInSingleFile=true") }
@@ -212,8 +247,17 @@ if ($useAot) {
     if (-not $vcPath) {
         throw "AOT 发布需要 VS 2022 Build Tools 的 C++ 工作负载（MSVC 链接器 + Windows SDK）。装法见 调研-启动内存与WPF对比.md 第九节。"
     }
-    Write-Host "  AOT：使用 VC 工具链 $vcPath" -ForegroundColor Cyan
-    $pubArgs += @("-p:PublishAot=true")
+    Write-Host "  AOT：使用 VC 工具链 $vcPath（Size 优先 + 零损元数据裁剪）" -ForegroundColor Cyan
+    $pubArgs += @(
+        "-p:PublishAot=true",
+        "-p:OptimizationPreference=Size",
+        "-p:EventSourceSupport=false",
+        "-p:UseSystemResourceKeys=true",
+        "-p:HttpActivityPropagationSupport=false",
+        "-p:MetricsSupport=false",
+        "-p:MetadataUpdaterSupport=false",
+        "-p:DebuggerSupport=false"
+    )
 } else {
     Write-Host "  JIT 版（-Jit）：自包含发布（附带选项）" -ForegroundColor DarkGray
 }
@@ -246,18 +290,7 @@ Write-Host "  exe 子系统 = GUI（双击不弹黑框）" -ForegroundColor Gree
 # 它是调试符号，发布包里不要（老流程根本没有）：删掉，需要调试时用 bin 下的那份。
 Get-ChildItem $outDir -Filter *.pdb -ErrorAction SilentlyContinue | Remove-Item -Force
 
-# ---- PDFium（PDF 渲染的原生库）：必须随包走，缺了就报错（2026-10-07 加）------------------
-#   名字固定叫 pdfium.dll、和 exe 同目录（DllImport("pdfium") 的默认查找就在那儿）。
-#   取法：tools\fetch-pdfium.ps1（不进 git 的 7.15MB 二进制）。
-#   许可证合规：**随包带上它的 licenses\ 全套文本**（BSD-3 + freetype/icu/... 各自许可），
-#   放进 `pdfium-licenses\` 子目录——署名的正文在 src\InkEngine\THIRD-PARTY-NOTICES.md。
-$pdfiumSrc = Join-Path $root "vendor\pdfium-win-x64\bin\pdfium.dll"
-if (-not (Test-Path $pdfiumSrc)) {
-    throw ("缺少 PDFium 原生库（PDF 批注要用）：`n  $pdfiumSrc`n" +
-           "先跑：.\tools\fetch-pdfium.ps1   （从 bblanchon/pdfium-binaries 取，约 3.7MB 下载）")
-}
-Copy-Item $pdfiumSrc (Join-Path $outDir "pdfium.dll") -Force
-# 反馈群二维码（2026-11-03）：跟着包走，老师离线也能给学生扫。缺了只报警不拦发布。
+# ---- PDFium（PDF 渲染的原生库）：ADR-006 Step 2 默认改为按需组件包，传 -BundlePdfium 时才随包打入 ----
 $qrSrc = Join-Path $root "src\InkTeach\assets\qq-group-qr.png"
 if (Test-Path $qrSrc) {
     $qrDst = Join-Path $outDir "assets"
@@ -266,17 +299,46 @@ if (Test-Path $qrSrc) {
 } else {
     Write-Host "  [警告] 缺少反馈群二维码 assets\qq-group-qr.png（日志页的二维码会显示缺图）" -ForegroundColor Yellow
 }
-$licSrc = Join-Path $root "vendor\pdfium-win-x64\licenses"
-$licDst = Join-Path $outDir "pdfium-licenses"
-if (Test-Path $licSrc) {
-    New-Item -ItemType Directory -Path $licDst -Force | Out-Null
-    Copy-Item (Join-Path $licSrc "*") $licDst -Force
-    $licRoot = Join-Path $root "vendor\pdfium-win-x64\LICENSE"
-    if (Test-Path $licRoot) { Copy-Item $licRoot (Join-Path $licDst "pdfium-binaries-MIT.txt") -Force }
-    $verFile = Join-Path $root "vendor\pdfium-win-x64\VERSION"
-    if (Test-Path $verFile) { Copy-Item $verFile (Join-Path $licDst "pdfium-VERSION.txt") -Force }
+if ($isFull) {
+    $pluginDist = Join-Path $root "dist\plugins"
+    $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $pdfZip -or -not $aiZip) {
+        Write-Host "  全量版：未在 dist\plugins 找到全套插件包，自动构建中…" -ForegroundColor Cyan
+        & (Join-Path $root "tools\publish-plugin.ps1") -Plugin all -NoManifest
+        if ($LASTEXITCODE -ne 0) { throw "全量版自动构建插件失败（退出码 $LASTEXITCODE）" }
+        $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    }
+    $dstPlugins = Join-Path $outDir "plugins"
+    foreach ($pair in @(@{ Id = "pdfium"; Zip = $pdfZip }, @{ Id = "ai"; Zip = $aiZip })) {
+        if (-not $pair.Zip) { throw "全量版缺少 $($pair.Id) 插件包" }
+        $targetDir = Join-Path $dstPlugins $pair.Id
+        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+        Expand-Archive -Path $pair.Zip.FullName -DestinationPath $targetDir -Force
+        Write-Host ("  全量版预置插件 plugins\{0}\ ← {1}（{2:N2} MB zip）" -f $pair.Id, $pair.Zip.Name, ($pair.Zip.Length / 1MB)) -ForegroundColor Green
+    }
+} elseif ($BundlePdfium) {
+    $pdfiumSrc = Join-Path $root "vendor\pdfium-win-x64\bin\pdfium.dll"
+    if (-not (Test-Path $pdfiumSrc)) {
+        throw ("缺少 PDFium 原生库（PDF 批注要用）：`n  $pdfiumSrc`n" +
+               "先跑：.\tools\fetch-pdfium.ps1   （从 bblanchon/pdfium-binaries 取，约 3.7MB 下载）")
+    }
+    Copy-Item $pdfiumSrc (Join-Path $outDir "pdfium.dll") -Force
+    $licSrc = Join-Path $root "vendor\pdfium-win-x64\licenses"
+    $licDst = Join-Path $outDir "pdfium-licenses"
+    if (Test-Path $licSrc) {
+        New-Item -ItemType Directory -Path $licDst -Force | Out-Null
+        Copy-Item (Join-Path $licSrc "*") $licDst -Force
+        $licRoot = Join-Path $root "vendor\pdfium-win-x64\LICENSE"
+        if (Test-Path $licRoot) { Copy-Item $licRoot (Join-Path $licDst "pdfium-binaries-MIT.txt") -Force }
+        $verFile = Join-Path $root "vendor\pdfium-win-x64\VERSION"
+        if (Test-Path $verFile) { Copy-Item $verFile (Join-Path $licDst "pdfium-VERSION.txt") -Force }
+    }
+    Write-Host "  pdfium.dll 已放进发布包（$([Math]::Round((Get-Item $pdfiumSrc).Length / 1MB, 2)) MB）+ pdfium-licenses\" -ForegroundColor Green
+} else {
+    Write-Host "  PDF 组件：按需下载（不随主包捆绑 pdfium.dll；加 -BundlePdfium 可打包）" -ForegroundColor Cyan
 }
-Write-Host "  pdfium.dll 已放进发布包（$([Math]::Round((Get-Item $pdfiumSrc).Length / 1MB, 2)) MB）+ pdfium-licenses\" -ForegroundColor Green
 
 # ---- 随手塞一份"怎么用"，省得拷过去之后没人知道怎么退出 ------------------------------
 $readme = @"
@@ -346,8 +408,9 @@ InkTeach $pkgTag（win-x64$(if ($isTest) { "，测试版；内部版本号 $ver"
 
 系统要求：Windows 10 / 11，64 位。**不需要装 .NET**（运行时已经打进来了）。
 
-⚠ 这个目录里**两个文件都要在**：`InkTeach.exe` ＋ `pdfium.dll`（PDF 渲染库）。
-   只拷 exe 也能跑，但"打开…"里的 PDF 会提示缺库；图片批注不受影响。
+⚠ PDF 批注组件为按需下载（主包默认精简、不含 pdfium.dll）：
+   打开 PDF 时若未安装组件，请在「更多 → 插件」点击一键下载，或导入离线插件包（.zip）；
+   绿色版也可将插件解压放到程序同级 plugins\ 目录随 U 盘携带。图片与板书批注不受影响。
 
 数据在哪：设置和自动存档都在 %LOCALAPPDATA%\InkTeach\ 与 %APPDATA%\InkTeach\，
 删掉这个软件目录本身不影响它们（想彻底清干净就把这两个目录也删了）。
@@ -396,7 +459,8 @@ if (-not $NoZip) {
 #  为什么是"每用户安装"（PrivilegesRequired=lowest）：不弹 UAC，而且 App 能写自己的
 #  目录 → "下载 → 换壳 → 重启"的自动更新在安装版上**照样能用**（装到 Program Files
 #  就得每次更新弹 UAC）。细节见 installer\InkTeach.iss 的注释。
-$setup = Join-Path $root "dist\InkTeach-Setup-$pkgTag.exe"
+$setupBase = "InkTeach-Setup-$pkgTag$editionSuffix"
+$setup = Join-Path $root "dist\$setupBase.exe"
 if ($NoSetup) {
     Write-Host $(if ($isTest) { "  （测试版：跳过安装包）" } else { "  （-NoSetup：跳过安装包）" }) -ForegroundColor DarkGray
 } else {
@@ -409,7 +473,7 @@ if ($NoSetup) {
         Write-Host "  （没找到 Inno Setup 的 ISCC.exe：跳过安装包。装 Inno Setup 6 即可，见 README「安装」）" -ForegroundColor DarkGray
     } else {
         $iss = Join-Path $root 'installer\InkTeach.iss'
-        & $iscc "/DAppVersion=$ver" "/DPayloadDir=$outDir" "/DOutDir=$(Join-Path $root 'dist')" $iss | Out-Null
+        & $iscc "/DAppVersion=$ver" "/DPayloadDir=$outDir" "/DOutDir=$(Join-Path $root 'dist')" "/DOutputBaseName=$setupBase" $iss | Out-Null
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setup)) { throw "Inno Setup 编译失败（退出码 $LASTEXITCODE）" }
         Write-Host ("  安装包 dist\{0}（{1:N1} MB）" -f (Split-Path $setup -Leaf), ((Get-Item $setup).Length / 1MB)) -ForegroundColor Green
     }
@@ -424,8 +488,8 @@ if ($NoSetup) {
 #  上传发行版附件时把这两个固定名文件也带上（tools\release.ps1 已经带）：
 #    · GitCode：tools\gitcode-release.ps1 已自动带上；
 #    · GitHub：`gh release upload <tag> dist\InkTeach-Setup.exe dist\InkTeach-win-x64.zip update.json`
-$stableZip = Join-Path $root "dist\InkTeach-win-x64.zip"
-$stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
+$stableZip = Join-Path $root $(if ($isFull) { "dist\InkTeach-full-win-x64.zip" } else { "dist\InkTeach-win-x64.zip" })
+$stableSetup = Join-Path $root $(if ($isFull) { "dist\InkTeach-Full-Setup.exe" } else { "dist\InkTeach-Setup.exe" })
 if ($isTest) {
     Write-Host "  （测试版：不写固定名副本）" -ForegroundColor DarkGray
 } else {
@@ -433,8 +497,8 @@ if ($isTest) {
     if (Test-Path $setup) { Copy-Item $setup $stableSetup -Force }
 }
 if (-not $isTest) {
-    if (Test-Path $stableZip)   { Write-Host "  固定名副本 dist\InkTeach-win-x64.zip（官网直链用）" -ForegroundColor DarkGray }
-    if (Test-Path $stableSetup) { Write-Host "  固定名副本 dist\InkTeach-Setup.exe（官网直链用）" -ForegroundColor DarkGray }
+    if (Test-Path $stableZip)   { Write-Host "  固定名副本 $(Split-Path $stableZip -Leaf)（官网直链用）" -ForegroundColor DarkGray }
+    if (Test-Path $stableSetup) { Write-Host "  固定名副本 $(Split-Path $stableSetup -Leaf)（官网直链用）" -ForegroundColor DarkGray }
 }
 
 # ---- update.json（自动更新的清单；配了更新源才生成）--------------------------------------
@@ -449,6 +513,9 @@ $json = Join-Path $root "dist\update.json"
 if ($isTest) {
     # 测试版**绝不碰更新清单**：线上清单是给所有用户看的，测试包的哈希写进去会广播错。
     Write-Host "  （测试版：跳过 update.json / 仓库根清单）" -ForegroundColor DarkGray
+}
+elseif ($isFull) {
+    Write-Host "  （全量版：不覆盖 update.json；核心包由精简版清单负责，自动更新会保留便携 plugins\）" -ForegroundColor DarkGray
 }
 elseif (-not $updateBase) {
     if (Test-Path $json) { Remove-Item $json -Force }

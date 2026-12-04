@@ -1,3 +1,4 @@
+using System.Text;
 using System.Threading;
 
 namespace InkEngine;
@@ -75,6 +76,53 @@ internal static class BackgroundSaver
         return job.Ok;
     }
 
+    /// <summary>退避重试间隔（毫秒）：抵御杀软实时扫描或短暂句柄占用导致的瞬态 Access Denied / Sharing Violation。</summary>
+    private static readonly int[] RetryDelaysMs = { 30, 80, 150 };
+
+    /// <summary>
+    /// 原子写字节并带短重试：先写唯一临时文件再 <c>File.Move(..., overwrite: true)</c>。
+    /// 临时名带进程号与随机后缀，避免杀软咬住固定 `.tmp`；遇瞬态 <see cref="IOException"/> /
+    /// <see cref="UnauthorizedAccessException"/> 重试 3 次，失败时自动清掉残留临时文件。
+    /// </summary>
+    internal static void WriteBytesAtomic(string path, byte[] bytes)
+    {
+        if (string.IsNullOrEmpty(path) || bytes == null) return;
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        for (int attempt = 0; ; attempt++)
+        {
+            string tmp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid().ToString("N")[..8]}.tmp";
+            try
+            {
+                File.WriteAllBytes(tmp, bytes);
+                File.Move(tmp, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException)
+                                       && attempt < RetryDelaysMs.Length)
+            {
+                TryDeleteQuiet(tmp);
+                Thread.Sleep(RetryDelaysMs[attempt]);
+            }
+            catch
+            {
+                TryDeleteQuiet(tmp);
+                throw;
+            }
+        }
+    }
+
+    /// <summary>原子写文本（默认无 BOM UTF-8），底层与 <see cref="WriteBytesAtomic"/> 同源。</summary>
+    internal static void WriteTextAtomic(string path, string text, Encoding encoding = null)
+        => WriteBytesAtomic(path, (encoding ?? new UTF8Encoding(false)).GetBytes(text ?? ""));
+
+    private static void TryDeleteQuiet(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch { /* 有意忽略：清理临时文件失败不影响主异常回报（ADR-005 D5） */ }
+    }
+
     /// <summary>等在途的写盘全部落完（最多等 timeoutMs；超时只留痕不抛）。退出前用。</summary>
     public static void Flush(int timeoutMs = 5000)
     {
@@ -130,12 +178,7 @@ internal static class BackgroundSaver
                 }
                 else
                 {
-                    var dir = Path.GetDirectoryName(job.Path);
-                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                    // 先写临时文件再换名：写一半断电不留下坏文件（同各处原注释）。
-                    string tmp = job.Path + ".tmp";
-                    File.WriteAllBytes(tmp, job.Blob);
-                    File.Move(tmp, job.Path, overwrite: true);
+                    WriteBytesAtomic(job.Path, job.Blob);
                     job.Ok = true;
                 }
             }
