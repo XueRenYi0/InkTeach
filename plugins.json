@@ -35,24 +35,6 @@
                                              "ai.card",
                                              "math.render"
                                          ]
-                    },
-                    {
-                        "id":  "doccam",
-                        "name":  "视频展台",
-                        "version":  "1.0.0",
-                        "kind":  0,
-                        "description":  "内嵌高清实物展台：多路摄像头、3/5秒延时拍照、相册/展台抽屉、对比教学与直接批注/发白板联动（毫秒秒开）。",
-                        "minHostVersion":  "10.2.0",
-                        "sizeBytes":  694,
-                        "sha256":  "4a84b4aa014bf306d8c334f5038205ccc98ad0b32e1497d9bc18328dec259d7c",
-                        "url":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-doccam-1.0.0-win-x64.zip",
-                        "cnUrl":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.2.0/inkteach-plugin-doccam-1.0.0-win-x64.zip",
-                        "entry":  "doccam.manifest",
-                        "capabilities":  [
-                                             "doccam.preview",
-                                             "doccam.capture",
-                                             "doccam.compare"
-                                         ]
                     }
                 ]
 }
