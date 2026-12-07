@@ -2019,7 +2019,7 @@ public sealed partial class FullUi
                 Execute = () => ActivateHub(c),
             });
         }
-        foreach (int code in new[] { AiTileCode, HelpTileCode, PluginsTileCode })
+        foreach (int code in new[] { AiTileCode, DocCamTileCode, HelpTileCode, PluginsTileCode })
         {
             int c = code;
             var info = HubTileInfo(c);

@@ -526,6 +526,10 @@ public partial class InkEngine
         // 文档模式专用：`H` = 手掌开关；按住 `空格` = 临时手掌（2026-11-16）。
         // 放在界面层之后（设置页先接自己的 Space）、键位表之前（这两个键不在键位表里）。
         if (DocPanKeyDown((uint)vk, mods, isRepeat)) return true;
+        // 内嵌视频展台：Esc = 关掉最上面那层（浮层 → 设置 → 抽屉 → 移动），
+        // 都不开时**不退出展台**（老师上课中途误按 Esc 不该把画面弄没）。
+        // 排在界面层之前：展台的浮层不属于 FullUi，Ui.HandleEscape 看不到它。
+        if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && DocCam.Active && DocCam.HandleEscape(this)) return true;
         // 界面最上面那层（AI 面板 / 更多 / 色板）：Esc 先关它。
         if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && Ui != null && Ui.HandleEscape()) return true;
         // 文档恢复提示：Esc = 只关卡（不跳）。排在界面层之后——界面开着时先关界面。

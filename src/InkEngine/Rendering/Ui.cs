@@ -879,6 +879,11 @@ public interface IEngineCommands
 
     /// <summary>「更多 → 插件」：拉起并显示已安装的独立进程插件。</summary>
     void LaunchPlugin(string id) { }
+
+    /// <summary>打开/关闭内嵌视频展台模式。</summary>
+    void OpenDocCam() { }
+    /// <summary>切换内嵌视频展台「手掌拖动画面」模式。</summary>
+    void ToggleDocCamHand() { }
 }
 
 /// <summary>课堂常用色。界面直接拿它画色板，保证多套界面配色一致。</summary>
@@ -916,6 +921,71 @@ public static class InkPalette
 
     /// <summary>把笔色换算成荧光笔色：保留色相，降低不透明度。</summary>
     public static Color4 ToHighlighter(Color4 pen) => ToHighlighter(pen, 0.32f);
+
+    /// <summary>
+    /// **图形面板的三行**（2026-12-06 从 FullUi 搬到引擎）。
+    ///
+    /// 搬家的原因：展台底栏的「图形」要和主界面用**同一份**图形表——各写一份的话，
+    /// 加一种图形就会漏掉一处（这条教训仓库里吃过好几次）。
+    /// 顺序和分组一条都没改：① 高频 8 个（位置冻结）② 4 种曲线 ③ 6 个立体。
+    /// </summary>
+    public static readonly Tool[][] ShapeRows =
+    {
+        new[]
+        {
+            Tool.Line, Tool.Rectangle, Tool.Ellipse, Tool.Circle,
+            Tool.Triangle, Tool.Parallelogram, Tool.Arrow,
+            Tool.Coordinate,
+        },
+        new[]
+        {
+            Tool.ConicEllipse, Tool.Hyperbola, Tool.Parabola,
+            Tool.Sine, Tool.Cosine, Tool.Wave, Tool.Tangent,
+        },
+        new[]
+        {
+            Tool.Cylinder, Tool.Cone, Tool.ConeFrustum, Tool.Sphere,
+            Tool.Prism, Tool.Pyramid, Tool.Frustum,
+        },
+    };
+
+    /// <summary>
+    /// 图形 → 图标名（和主界面 `ShapeIconFor` 同一张表，展台直接调这里）。
+    /// 名字对不上的那几张是自绘的，见 `IconAtlas.Draw`。
+    /// </summary>
+    public static string ShapeIconFor(Tool t) => t switch
+    {
+        Tool.Rectangle => "square",
+        Tool.Ellipse => "oval",
+        Tool.Circle => "circle",
+        Tool.Triangle => "triangle",
+        Tool.Trapezoid => "trapezoid",
+        Tool.Sector => "sector",
+        Tool.Star => "star",
+        Tool.Parallelogram => "parallelogram",
+        Tool.Coordinate => "axes",
+        Tool.SpaceCoordinate => "spaceaxes",
+        Tool.NumberLine => "numberline",
+        Tool.Parabola => "parabola",
+        Tool.Hyperbola => "hyperbola",
+        Tool.ConicEllipse => "ovalFocusTri",
+        Tool.Sine => "sine",
+        Tool.Cosine => "cosine",
+        Tool.Wave => "wave",
+        Tool.Tangent => "tangent",
+        Tool.Cylinder => "cylinder",
+        Tool.Cone => "cone",
+        Tool.ConeFrustum => "conefrustum",
+        Tool.Sphere => "sphere",
+        Tool.Cuboid => "cuboid",
+        Tool.Tetrahedron => "tetrahedron",
+        Tool.Prism => "prism4",
+        Tool.Pyramid => "pyramid4",
+        Tool.Frustum => "frustum4",
+        Tool.Arrow => "arrowRight",
+        Tool.Line => "line",
+        _ => "lineWeight",
+    };
 
     /// <summary>同上，但透明度由调用方给（荧光笔 5 档）。</summary>
     public static Color4 ToHighlighter(Color4 pen, float alpha)
@@ -962,6 +1032,26 @@ public static class InkPalette
         ("黄", new Color4(0.98f, 0.82f, 0.12f, 1f)),
         ("橙", new Color4(0.98f, 0.55f, 0.09f, 1f)),
         ("紫", new Color4(0.55f, 0.28f, 0.86f, 1f)),
+        ("白", new Color4(1.00f, 1.00f, 1.00f, 1f)),
+    };
+
+    /// <summary>
+    /// **展台批注的 10 色**（2026-12-07）：两行刚好排满（5×2）。
+    /// 和 <see cref="PenBand"/> 的 8 色错开是有意的——主界面色带固定 8 片，
+    /// 展台这边多补"青 / 粉"两种课堂常用色；主界面布局不受影响。
+    /// 顺序：黑红蓝绿黄（第一行）／橙紫青粉白（第二行）。
+    /// </summary>
+    public static readonly (string Name, Color4 Color)[] DocCamPenBand =
+    {
+        ("黑", new Color4(0.11f, 0.12f, 0.15f, 1f)),
+        ("红", new Color4(0.95f, 0.18f, 0.18f, 1f)),
+        ("蓝", new Color4(0.13f, 0.45f, 0.90f, 1f)),
+        ("绿", new Color4(0.13f, 0.70f, 0.33f, 1f)),
+        ("黄", new Color4(0.98f, 0.82f, 0.12f, 1f)),
+        ("橙", new Color4(0.98f, 0.55f, 0.09f, 1f)),
+        ("紫", new Color4(0.55f, 0.28f, 0.86f, 1f)),
+        ("青", new Color4(0.10f, 0.72f, 0.78f, 1f)),
+        ("粉", new Color4(0.98f, 0.55f, 0.68f, 1f)),
         ("白", new Color4(1.00f, 1.00f, 1.00f, 1f)),
     };
 
@@ -1591,6 +1681,12 @@ public readonly struct UiState
 
     /// <summary>是否已安装 AI 助手插件（未安装时主界面隐藏 AI 入口与设置分类）。</summary>
     public bool AiPluginInstalled { get; init; }
+    public bool DocCamPluginInstalled { get; init; }
+    /// <summary>PDF 是否可用（插件目录、旧版根目录或开发目录能找到 pdfium.dll）。</summary>
+    public bool PdfPluginInstalled { get; init; }
+    /// <summary>内嵌视频展台是否已打开（打开时主工具条固定贴底、不可拖动并切换为展台专属固定图标）。</summary>
+    public bool DocCamActive { get; init; }
+    public bool DocCamHandMode { get; init; }
 }
 
 /// <summary>「更多 → 插件」页展示的单条插件/组件只读视图。</summary>
@@ -1607,6 +1703,7 @@ public sealed class PluginUiItem
     public string StatusText { get; init; } = "";
     public bool IsPortable { get; init; }
     public bool CanLaunch { get; init; }
+    public bool CanInstall { get; init; } = true;
 }
 
 /// <summary>

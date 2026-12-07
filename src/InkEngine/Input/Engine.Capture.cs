@@ -191,26 +191,7 @@ public partial class InkEngine
             if (penLuma < 0.25f) SetColorFromUi(new Color4(1f, 1f, 1f, 1f));
         }
 
-        if (CurrentBoardScreenHasContent())
-        {
-            // 上一次讲过的题还在这一屏：往下开一屏新的，别把新题压上去。
-            // 相机**直接跳**（和 FlipPage 算同一个目标偏移，只是不做 167ms 动画）。
-            int nextPage = Math.Max(ScreenIndex + 1, BoardPageCount + 1);
-            float targetOffset = _virtualY - (nextPage - 1) * PageHeightCanvas * ViewScaleSafe;
-            // ⚠ 目标页比"下一屏"更远（停在前面的页、后面几页已经有内容）时，**必须先
-            // 落到倒数第二页再跳**：`CanvasExtent` 的"视口下方一屏空白"是挂在
-            // `vp.MaxY` 下面的，相机还在前面几页时这段空白够不到 `nextPage`，
-            // `ClampOffset` 会把目标直接夹回最后一页有内容的那屏，新题就盖住旧题了
-            //（复现：第 1、2 页有内容、停在第 1 页 → nextPage=3 被夹回第 2 页）。
-            // 先跳到第 nextPage-1 页的页顶，空白屏就延伸到 nextPage，第二跳才夹不住。
-            if (nextPage > ScreenIndex + 1)
-                JumpCameraTo(_virtualY - (nextPage - 2) * PageHeightCanvas * ViewScaleSafe);
-            JumpCameraTo(targetOffset);
-        }
-        else
-        {
-            StopCameraAnimation();                   // 空屏就留在原地，动画别把刚贴的题晃走
-        }
+        AdvanceToCleanBoardScreen();
 
         var vp = ViewportCanvas;
         var place = ComputeBoardCapturePlacement(vp, img.Width, img.Height, DpiScale, ViewScaleSafe);
@@ -248,6 +229,35 @@ public partial class InkEngine
             if (b.MinY <= band.MaxY && b.MaxY >= band.MinY) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// **把白板挪到干净的一屏**：当前屏有内容就下翻一屏，空屏留在原地。
+    ///
+    /// 原来这段写在 <see cref="ConfirmCaptureToBoard"/> 里；2026-12-07 展台多选发白板
+    /// 要"按截图那套从上往下排"，抽出来两边共用（翻屏规则只维护这一份）。
+    /// </summary>
+    private void AdvanceToCleanBoardScreen()
+    {
+        if (!CurrentBoardScreenHasContent())
+        {
+            StopCameraAnimation();                   // 空屏就留在原地，动画别把刚贴的题晃走
+            return;
+        }
+
+        // 上一次讲过的题还在这一屏：往下开一屏新的，别把新题压上去。
+        // 相机**直接跳**（和 FlipPage 算同一个目标偏移，只是不做 167ms 动画）。
+        int nextPage = Math.Max(ScreenIndex + 1, BoardPageCount + 1);
+        float targetOffset = _virtualY - (nextPage - 1) * PageHeightCanvas * ViewScaleSafe;
+        // ⚠ 目标页比"下一屏"更远（停在前面的页、后面几页已经有内容）时，**必须先
+        // 落到倒数第二页再跳**：`CanvasExtent` 的"视口下方一屏空白"是挂在
+        // `vp.MaxY` 下面的，相机还在前面几页时这段空白够不到 `nextPage`，
+        // `ClampOffset` 会把目标直接夹回最后一页有内容的那屏，新题就盖住旧题了
+        //（复现：第 1、2 页有内容、停在第 1 页 → nextPage=3 被夹回第 2 页）。
+        // 先跳到第 nextPage-1 页的页顶，空白屏就延伸到 nextPage，第二跳才夹不住。
+        if (nextPage > ScreenIndex + 1)
+            JumpCameraTo(_virtualY - (nextPage - 2) * PageHeightCanvas * ViewScaleSafe);
+        JumpCameraTo(targetOffset);
     }
 
     /// <summary>

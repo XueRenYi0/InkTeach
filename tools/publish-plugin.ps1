@@ -4,12 +4,13 @@
 用法：
     powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin pdfium
     powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin ai
+    powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin doccam
     powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin all -NoManifest
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("pdfium", "ai", "all")]
+    [ValidateSet("pdfium", "ai", "doccam", "all")]
     [string]$Plugin,
     [switch]$NoManifest
 )
@@ -50,6 +51,7 @@ if ($Plugin -eq "pdfium" -or $Plugin -eq "all") {
     }
 
     $ver = "157.0.8086.0"
+    $pluginVer = "1.0.0"
     $stage = Join-Path $outRoot ".stage-pdfium"
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
@@ -70,6 +72,7 @@ if ($Plugin -eq "pdfium" -or $Plugin -eq "all") {
         id             = "pdfium"
         name           = "PDF 批注引擎"
         version        = $ver
+        pluginVersion  = $pluginVer
         kind           = 0
         description    = "支持打开、高清渲染与批注 PDF 课件（PDFium 原生组件，按需下载）。"
         minHostVersion = $hostVer
@@ -144,6 +147,46 @@ if ($Plugin -eq "ai" -or $Plugin -eq "all") {
     $entries += $manifestObj
 
     Write-Host ("插件打包完成：{0}（{1:N2} MB，sha256 {2}…）" -f $zipPath, ($zipLen / 1MB), $zipSha.Substring(0, 12)) -ForegroundColor Green
+}
+
+if ($Plugin -eq "doccam" -or $Plugin -eq "all") {
+    $ver = "1.0.0"
+    $stage = Join-Path $outRoot ".stage-doccam"
+    if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+    New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+    [System.IO.File]::WriteAllText((Join-Path $stage "doccam.manifest"), "doccam=$ver`n", (New-Object System.Text.UTF8Encoding($false)))
+
+    $manifestObj = [ordered]@{
+        id             = "doccam"
+        name           = "视频展台"
+        version        = $ver
+        kind           = 0
+        description    = "内嵌高清实物展台：多路摄像头、3/5秒延时拍照、相册/展台抽屉、对比教学与直接批注/发白板联动（毫秒秒开）。"
+        minHostVersion = $hostVer
+        sizeBytes      = 0
+        sha256         = ""
+        url            = "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-doccam-$ver-win-x64.zip"
+        cnUrl          = "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v$hostVer/inkteach-plugin-doccam-$ver-win-x64.zip"
+        entry          = "doccam.manifest"
+        capabilities   = @("doccam.preview", "doccam.capture", "doccam.compare")
+    }
+    $manifestJson = $manifestObj | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText((Join-Path $stage "plugin.json"), $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
+
+    $zipName = "inkteach-plugin-doccam-$ver-win-x64.zip"
+    $zipPath = Join-Path $outRoot $zipName
+    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+    Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -Force
+    Remove-Item $stage -Recurse -Force
+
+    $zipSha = Get-Sha256 $zipPath
+    $zipLen = (Get-Item $zipPath).Length
+    $manifestObj.sizeBytes = $zipLen
+    $manifestObj.sha256 = $zipSha
+    $entries += $manifestObj
+
+    Write-Host ("插件打包完成：{0}（{1:N2} KB，sha256 {2}…）" -f $zipPath, ($zipLen / 1KB), $zipSha.Substring(0, 12)) -ForegroundColor Green
 }
 
 $catalog = [ordered]@{

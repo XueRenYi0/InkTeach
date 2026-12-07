@@ -472,7 +472,15 @@ internal static class UpdateFeed
                         string oldLic = Path.Combine(d, "pdfium-licenses");
                         if (Directory.Exists(oldLic))
                             CopyDirectoryRecursive(oldLic, Path.Combine(dstPdfDir, "pdfium-licenses"));
-                        string mf = "{\"id\":\"pdfium\",\"name\":\"PDF 批注引擎\",\"version\":\"migrated\",\"kind\":0,\"entry\":\"pdfium.dll\",\"capabilities\":[\"pdf.render\"]}";
+                        string pdfVer = "0.0.0";
+                        try
+                        {
+                            string fileVer = FileVersionInfo.GetVersionInfo(curPdfPlugin).FileVersion;
+                            if (!string.IsNullOrWhiteSpace(fileVer))
+                                pdfVer = fileVer.Trim().Replace("\"", "");
+                        }
+                        catch { /* 读不到文件版本时退回 0.0.0，更新逻辑会提示修复 */ }
+                        string mf = $"{{\"id\":\"pdfium\",\"name\":\"PDF 批注引擎\",\"version\":\"{pdfVer}\",\"pluginVersion\":\"1.0.0\",\"kind\":0,\"entry\":\"pdfium.dll\",\"capabilities\":[\"pdf.render\"]}}";
                         File.WriteAllText(Path.Combine(dstPdfDir, "plugin.json"), mf, new System.Text.UTF8Encoding(false));
                         migrated++;
                         Console.WriteLine("升级迁移：已将旧版 pdfium.dll 迁入 plugins\\pdfium");
@@ -1023,7 +1031,12 @@ internal static class UpdateFeed
                 if (Test-Path -LiteralPath $oldLic) {
                     Copy-Item -LiteralPath $oldLic -Destination (Join-Path $dstPdfDir 'pdfium-licenses') -Recurse -Force -ErrorAction SilentlyContinue
                 }
-                $mfJson = '{"id":"pdfium","name":"PDF 批注引擎","version":"migrated","kind":0,"entry":"pdfium.dll","capabilities":["pdf.render"]}'
+                $pdfVer = "0.0.0"
+                try {
+                    $fv = (Get-Item -LiteralPath $oldPdfium).VersionInfo.FileVersion
+                    if (-not [string]::IsNullOrWhiteSpace($fv)) { $pdfVer = $fv.Trim() }
+                } catch { $pdfVer = "0.0.0" }
+                $mfJson = '{"id":"pdfium","name":"PDF 批注引擎","version":"' + $pdfVer + '","pluginVersion":"1.0.0","kind":0,"entry":"pdfium.dll","capabilities":["pdf.render"]}'
                 [System.IO.File]::WriteAllText((Join-Path $dstPdfDir 'plugin.json'), $mfJson, (New-Object System.Text.UTF8Encoding($false)))
                 Log "migrated legacy pdfium.dll -> plugins\pdfium"
             } catch { Log ("migrate pdfium failed: " + $_.Exception.Message) }

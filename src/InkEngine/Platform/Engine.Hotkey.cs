@@ -267,6 +267,8 @@ public partial class InkEngine
     private void SwitchTool(Tool t)
     {
         if (BarSuppressedNow) return;
+        if (DocCam.Active && DocCam.HandMode)
+            DocCam.SetHandMode(this, false, notify: false);
         // 用户换工具 = 已经决定自己动手：恢复提示关掉（打开文档顺手切回笔那一次除外）。
         if (DocResumeVisible && t != Tool && !_docResumeJustOpened)
             DismissDocResume("换工具");
@@ -569,7 +571,10 @@ public partial class InkEngine
     /// </summary>
     protected virtual void Shutdown()
     {
+        DocCam.Close(this, restorePage: false);
+        DocCam.Dispose();
         PluginHost.Shared.SetUiWakeup(null);
+        PluginHost.Shared.SetHostCallbacks(null, null, null, null);
         PluginHost.Shared.DisposeAll();
 
         // 托盘图标必须先删：NIM_DELETE 要一个还活着的 hwnd（下面那个 foreach 会销毁窗口）。

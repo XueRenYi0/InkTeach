@@ -16,6 +16,8 @@ namespace InkPlugin.Sdk;
 [JsonSerializable(typeof(PluginThemePayload))]
 [JsonSerializable(typeof(PluginSelectionActionPayload))]
 [JsonSerializable(typeof(PluginInsertCardPayload))]
+[JsonSerializable(typeof(PluginToastPayload))]
+[JsonSerializable(typeof(PluginAnnotatePayload))]
 public sealed partial class PluginJsonContext : JsonSerializerContext
 {
     /// <summary>单行紧凑输出上下文（供按行切帧的命名管道 IPC 使用）。</summary>

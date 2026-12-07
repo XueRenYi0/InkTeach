@@ -5,6 +5,7 @@
                         "id":  "pdfium",
                         "name":  "PDF 批注引擎",
                         "version":  "157.0.8086.0",
+                        "pluginVersion":  "1.0.0",
                         "kind":  0,
                         "description":  "支持打开、高清渲染与批注 PDF 课件（PDFium 原生组件，按需下载）。",
                         "minHostVersion":  "10.1.0",

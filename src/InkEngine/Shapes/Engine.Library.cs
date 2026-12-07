@@ -137,9 +137,12 @@ public partial class InkEngine
     /// 全屏层、截图、**穿透**时暂时藏；退出后自动回来，状态不销毁。
     /// **PPT 放映时不藏**（2026-11-12 用户反馈：放映时也要能取图形/收藏；
     /// 画布本来就能画，没有理由只把这两个面板锁住）。
+    /// **视频展台里不显示**（2026-12-06 用户："我调用了原来软件的图形界面"）：
+    /// 那块可拖动的图形/收藏库是批注软件的主面板，摆在展台画面上会
+    /// 和展台自己的底栏/浮层打架；展台的「图形」抽屉用的是同一张 ShapeRows 表。
     /// </summary>
     internal bool LibraryPanelVisibleNow
-        => LibraryPanelOpen && !PassThrough && !UiOverlayOpen && !CaptureActive;
+        => LibraryPanelOpen && !PassThrough && !UiOverlayOpen && !CaptureActive && !DocCam.Active;
     /// <summary>正在改名的分类 id（空 = 没在改名）。</summary>
     internal string LibraryRenamingId;
     /// <summary>改名/日志/其他小输入共用的字体缓存（原生 EDIT 用）。</summary>
@@ -494,6 +497,16 @@ public partial class InkEngine
 
     internal void OpenLibraryPanel(LibraryTab tab)
     {
+        // 展台模式下**不开**这块可拖动库（同 ToggleShapesPanel 的理由）：
+        // 图形页转成展台自己的图形浮层；收藏页在展台里没有对等物，直接不弹，
+        // 免得"点了没反应"——给一句话说明。
+        if (DocCam.Active)
+        {
+            if (tab == LibraryTab.Shapes) DocCam.TogglePopover(this, DocCamPopover.Shapes);
+            else SetInkStatus("视频展台里不显示收藏库；图形请在展台底栏点「图形」");
+            _dirty = true;
+            return;
+        }
         // 穿透下收藏弹窗没有独立输入窗，会被藏起来；用户明确点“收藏/图形”= 现在要用它，
         // 先退出穿透（和 SwitchTool 选工具同一条语义）。
         if (PassThrough) SetPassThrough(false);
@@ -556,6 +569,17 @@ public partial class InkEngine
     /// <summary>图形入口：已开在图形页就关；开在收藏页就切过来。</summary>
     internal void ToggleShapesPanel()
     {
+        // **视频展台里不开原来的可拖动图形库**（2026-12-06 用户："我调用了原来软件的
+        // 图形界面（就是图形收藏在一起、可以移动的那个）"）：
+        // 那块是批注软件的主面板，摆在展台画面上会压住画面、和底栏/浮层抢触摸，
+        // 而且展台已经有自己的「图形」抽屉（同一张 InkPalette.ShapeRows 表）。
+        // 所以展台里的"图形入口"一律转给展台自己的浮层——两个入口，一个面板。
+        if (DocCam.Active)
+        {
+            if (LibraryPanelOpen) CloseLibraryPanel();
+            DocCam.TogglePopover(this, DocCamPopover.Shapes);
+            return;
+        }
         if (PassThrough)
         {
             SetPassThrough(false);
@@ -781,6 +805,14 @@ public partial class InkEngine
 
     internal void ToggleLibraryPanel()
     {
+        // 展台里没有收藏库的位置（见 OpenLibraryPanel 的说明），一句话说清而不是"点了没反应"。
+        if (DocCam.Active)
+        {
+            SetInkStatus("视频展台里不显示收藏库；图形请在展台底栏点「图形」");
+            ShowToast("视频展台里不显示收藏库；图形请用展台底栏的「图形」", 2200);
+            _dirty = true;
+            return;
+        }
         // 穿透下弹窗只是“藏着”，不是“关着”。这一下先把穿透退掉，
         // 把原来那个弹窗带回来；不要当成“关闭”把它真的关掉。
         if (PassThrough)

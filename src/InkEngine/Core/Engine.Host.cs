@@ -821,6 +821,31 @@ public partial class InkEngine
         Console.WriteLine($"InkTeach {ProductInfo.Version} 已启动（参数与快捷键：InkTeach.exe --help）");
         PluginHost.Shared.EnsureInitialized();
         PluginHost.Shared.SetUiWakeup(() => PostUi(() => { InvalidateUi(); NotifyUiStateChanged(); }));
+        PluginHost.Shared.SetHostCallbacks(
+            onInsertImageCard: card => PostUi(() => InsertPluginImageCard(card)),
+            onToast: (msg, dur) => PostUi(() => ShowToast(msg, dur)),
+            onAnnotateOverlay: req => PostUi(() => HandlePluginAnnotateRequest(req)),
+            getTheme: () =>
+            {
+                var bar = UiBarBoundsNow();
+                float s = UiScale > 0f ? UiScale : 1f;
+                return new InkPlugin.Sdk.PluginThemePayload
+                {
+                    Dark = FloatingTheme.Panel.R < 0.5f,
+                    DpiScale = DpiScale,
+                    UiScale = UiScale,
+                    Language = InkLocalization.Loc.CurrentCode,
+                    HostBarLeft = bar.IsEmpty ? 0f : bar.MinX * s,
+                    HostBarTop = bar.IsEmpty ? 0f : bar.MinY * s,
+                    HostBarRight = bar.IsEmpty ? 0f : bar.MaxX * s,
+                    HostBarBottom = bar.IsEmpty ? 0f : bar.MaxY * s,
+                };
+            },
+            onPluginUninstalled: id =>
+            {
+                if (string.Equals(id, "doccam", StringComparison.OrdinalIgnoreCase))
+                    PostUi(() => DocCam.Close(this, restorePage: true));
+            });
         if (!SelfCheckMode && !PluginHost.Shared.IsInstalled("ai")
             && File.Exists(OcrClient.ConfigPath) && GetUiPref("plugin.aiHintShown") != "1")
         {
@@ -1468,6 +1493,7 @@ public partial class InkEngine
             StepImageCard(); StepCardAnswers();             // 图片→题卡 / 卡上生成答案
             StepAppDataJob();                 // 全局备份/恢复结果轮询（后台线程，界面不卡）
             StepInkOpen();                    // 后台"打开墨迹"结果采纳（大 .inkb 不卡界面）
+            if (DocCam.Active && DocCam.Tick(this)) _dirty = true;
             // 空闲内存瘦身（2026-11-25）：纯时间驱动，**绝不置 _dirty**——空闲仍然 0 FPS。
             // 放在出帧判断之前：书写 / 拖动 / 回放 / 取景期间 Step 会因 busy 直接返回。
             StepIdleMemoryTrim();
@@ -1482,6 +1508,8 @@ public partial class InkEngine
                 {
                     Native.DwmFlush();
                     DrainMessages();
+                    DrainUiTasks();
+                    if (DocCam.Active && DocCam.Tick(this)) _dirty = true;
                     _dirty = true;
                 }
                 UpdatePredictTail();   // 预测尾（每帧重建；默认关（2026-10-16 起）；`--predict2` 可开）
@@ -1788,11 +1816,16 @@ public partial class InkEngine
     }
 
     /// <summary>后台线程算完后，把“换图片像素”这类必须回 UI 线程的活排进来。</summary>
-    private void PostUi(Action action)
+    internal void PostUi(Action action)
     {
         if (action == null) return;
         _uiTasks.Enqueue(action);
-        // 主循环空闲时停在 WaitMessage()：必须叫醒它，否则要等下一次鼠标移动才换图。
+        WakeMainLoop();
+    }
+
+    internal void WakeMainLoop()
+    {
+        // 主循环空闲时停在 WaitMessage()：必须叫醒它，否则要等下一次鼠标移动才刷新。
         if (_mainThreadId != 0)
             Native.PostThreadMessage(_mainThreadId, PptWatcher.WakeMessage, IntPtr.Zero, IntPtr.Zero);
     }
@@ -2355,7 +2388,7 @@ public partial class InkEngine
                     _cntNcHitClient++;
                     return new IntPtr(Native.HTCLIENT);
                 }
-                if (!PassThrough)
+                if (!PassThrough || DocCam.Active)
                 {
                     _cntNcHitClient++;
                     return new IntPtr(Native.HTCLIENT);
@@ -2529,6 +2562,23 @@ public partial class InkEngine
         return false;
     }
 
+    /// <summary>
+    /// **让出一段时间的置顶**（2026-12-06）。
+    ///
+    /// 全屏置顶覆盖层会把所有系统窗口盖住：设置页、任务管理器、文件资源管理器……
+    /// 用户点完"打开系统设置"看不到任何东西，就会以为"点了没反应"。
+    /// 这里给一个到期时间，<see cref="ReassertTopmost"/> 在这段时间里**不抬层**，
+    /// 到期自动恢复（不要求用户回来点一下，也不会永久丢掉置顶）。
+    /// </summary>
+    internal void EnterSystemDialogMode(int ms)
+    {
+        if (ms <= 0) return;
+        _topmostYieldUntilMs = NowMs + ms;
+    }
+
+    /// <summary>让出置顶的到期时刻（0 = 没在让）。</summary>
+    private double _topmostYieldUntilMs;
+
     private void ReassertTopmost()
     {
         // **弹着系统对话框的时候一律不抬**（用户 2026-09-17 报的"点开一下就收回去、
@@ -2545,6 +2595,12 @@ public partial class InkEngine
         // （见 CenterAndBringUp），关掉之后 ReturnFocusAfterDialog 再把覆盖层拾回来。
         if (ExportDialogOpen) return;
 
+        // **主动让出的窗口期**（2026-12-06）：系统设置页 / 任务管理器这类窗口弹出来时，
+        // 我们不能再每 250ms 把自己抬回去——用户会看到"点了设置没反应"（设置页被盖住）。
+        // 记一个到期时间，到点自动恢复，不要求用户回来点一下。
+
+        if (_topmostYieldUntilMs > 0 && NowMs < _topmostYieldUntilMs) return;
+        if (_topmostYieldUntilMs > 0) _topmostYieldUntilMs = 0;
         // **让路一拍**：前台是别的"置顶层"窗口（微信截图、Win+Shift+S 的截图条等）时不抬——
         // 每秒一次的抬举会把我们重新压到它上面，截图框在屏幕上就永远看不见
         // （用户 2026-10-03 报"系统截图被批注层盖住"）。等前台回到我们或普通窗口，
@@ -2610,7 +2666,7 @@ public partial class InkEngine
     internal bool NeedsFrame()
     {
         var d = FrameDrive.None;
-        if (_dirty) d |= FrameDrive.Dirty;
+        if (_dirty || !_uiTasks.IsEmpty) d |= FrameDrive.Dirty;
         // 最后一帧淡完/清空后还要补一帧空画面，否则后缓冲里会留着上一帧的激光。
         if (Laser.Visible || Laser.NeedsClearFrame) d |= FrameDrive.Laser;
         if (_drawing) d |= FrameDrive.Drawing;
@@ -2624,6 +2680,7 @@ public partial class InkEngine
         if (RollWantsFrame) d |= FrameDrive.Roll;
         if (RadialPaletteActive) d |= FrameDrive.Radial;
         if (TooltipPending) d |= FrameDrive.Tooltip;
+        if (DocCam.Active && DocCam.WantsFrame) d |= FrameDrive.Timer;
         if (_windows.Exists(w => w.TrailEndPending)) d |= FrameDrive.Trail;
         // 缩放停手后的"换分块倍率"是一个**定时待办**（防抖 120ms）：不算进这里，
         // 界面不再置脏时主循环会睡在 WaitMessage 上，倍率永远换不了（拉伸糊图常驻）。

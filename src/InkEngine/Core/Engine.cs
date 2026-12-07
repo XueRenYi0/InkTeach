@@ -95,6 +95,9 @@ public partial class InkEngine
     internal readonly Dictionary<string, string> UiPrefs = new();
     private bool _uiPrefsDirty;
 
+    /// <summary>内嵌视频展台会话（同白板/PPT 同级的一等渲染与输入层，毫秒级打开）。</summary>
+    internal readonly DocCamSession DocCam = new();
+
     /// <summary>自检/基准模式：**不读也不写**用户配置（判据要确定，更不能改用户的设置）。</summary>
     /// <summary>
     /// 这个参数**是开关、不是自检 mode** 吗？是的话不该把程序带进自检模式。
@@ -446,6 +449,10 @@ public partial class InkEngine
     internal StrokeDash PenDash = StrokeDash.Solid;
     internal float EraserRadius => EraserRadiusLogical * DpiScale;
     private float _lastEraseX, _lastEraseY;
+    // 手掌擦（2026-12-07）：一次性手势，抬起恢复原工具/橡皮宽度。
+    private bool _palmEraseActive;
+    private Tool _palmErasePrevTool;
+    private float _palmErasePrevWidth, _palmErasePrevAspect;
 
     // ---- 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛）--------------
     //
@@ -553,11 +560,13 @@ public partial class InkEngine
     /// </summary>
     internal const float GoldenRatio = 1.618f;
     internal float PixelEraserWidthLogical = 93f;
+    /// <summary>像素橡皮的高宽比；默认金比例（主界面的"竖长块"手感）。手掌擦临时改成 1（圆形）。</summary>
+    internal float PixelEraserAspect = GoldenRatio;
     /// <summary>像素橡皮六档（2026-10-09 晚用户定：固定档位、滑动吸附；
     /// 2026-11-03 前面加了一档 14 用来切细线）。默认 93（下标 3）。</summary>
     internal static readonly float[] PixelEraserWidthPresets = { 14f, 46f, 70f, 93f, 122f, 150f };
     internal int PixelEraserWidthIndex = 3;   // 默认还是 93（前面加了一档 14）
-    internal float PixelEraserHeightLogical => PixelEraserWidthLogical * GoldenRatio;
+    internal float PixelEraserHeightLogical => PixelEraserWidthLogical * PixelEraserAspect;
     internal float PixelEraserHalfWidthPx => PixelEraserWidthLogical * 0.5f * DpiScale;
     internal float PixelEraserHalfHeightPx => PixelEraserHeightLogical * 0.5f * DpiScale;
 

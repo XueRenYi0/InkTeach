@@ -120,8 +120,11 @@ internal sealed class PluginsPage : IPage
         }
         else
         {
-            string label = item.Status == 2 ? "更新" : (item.Status == 5 ? "重试" : "下载安装");
-            DrawButton(ctx, pRect, label, HitPrimaryBase + index, primary: true, enabled: true);
+            string label = !item.CanInstall
+                ? "不兼容"
+                : (item.Status == 2 ? "更新" : (item.Status == 5 ? "重试" : "下载安装"));
+            DrawButton(ctx, pRect, label, item.CanInstall ? HitPrimaryBase + index : -1,
+                primary: item.CanInstall, enabled: item.CanInstall);
         }
     }
 
@@ -134,7 +137,7 @@ internal sealed class PluginsPage : IPage
 
         string notice = _ui.UiHostRef?.State.PluginNotice ?? "";
         if (string.IsNullOrEmpty(notice))
-            notice = "默认下载至本地用户目录；绿色版放同级 plugins\\ 可随 U 盘携带";
+            notice = "更新写入当前生效目录；绿色版放同级 plugins\\，同版本便携优先";
         _ui.UiWidgets.TextLeftMiddle(ctx, notice, NoticeRect(), 11f, _ui.UiBrush(ctx, _ui.UiMutedCol));
     }
 
@@ -205,7 +208,8 @@ internal sealed class PluginsPage : IPage
         {
             var item = items[hit - HitPrimaryBase];
             if (item.Status == 1 && item.CanLaunch) cmds.LaunchPlugin(item.Id);
-            else if (item.Status != 1 && item.Status != 3 && item.Status != 4) cmds.InstallPlugin(item.Id);
+            else if (item.CanInstall && item.Status != 1 && item.Status != 3 && item.Status != 4)
+                cmds.InstallPlugin(item.Id);
             return;
         }
         if (hit >= HitUninstallBase && hit < HitUninstallBase + items.Count)
@@ -239,7 +243,7 @@ internal sealed class PluginsPage : IPage
             }
             else if (item.Status != 1 && item.Status != 3 && item.Status != 4)
             {
-                if (PrimaryBtnRect(r).Contains(x, y)) return HitPrimaryBase + i;
+                if (item.CanInstall && PrimaryBtnRect(r).Contains(x, y)) return HitPrimaryBase + i;
             }
         }
         return -1;

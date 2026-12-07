@@ -27,6 +27,7 @@ internal static class PluginRegistry
             Id = "pdfium",
             Name = "PDF 批注引擎",
             Version = "157.0.8086.0",
+            PluginVersion = "1.0.0",
             Kind = PluginKind.Component,
             Description = "支持打开、高清渲染与批注 PDF 课件（PDFium 原生组件，按需下载）。",
             MinHostVersion = "10.1.0",
@@ -51,6 +52,21 @@ internal static class PluginRegistry
             CnUrl = "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/inkteach-plugin-ai-1.0.0-win-x64.zip",
             Entry = "InkPlugin.Ai.exe",
             Capabilities = new[] { "ai.ocr", "ai.card", "math.render" },
+        },
+        new PluginManifestItem
+        {
+            Id = "doccam",
+            Name = "视频展台",
+            Version = "1.0.0",
+            Kind = PluginKind.Component,
+            Description = "内嵌高清实物展台：多路摄像头、3/5秒延时拍照、相册/展台抽屉、对比教学与直接批注/发白板联动（毫秒秒开）。",
+            MinHostVersion = "10.1.0",
+            SizeBytes = 2_048,
+            Sha256 = "",
+            Url = "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-doccam-1.0.0-win-x64.zip",
+            CnUrl = "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/inkteach-plugin-doccam-1.0.0-win-x64.zip",
+            Entry = "doccam.manifest",
+            Capabilities = new[] { "doccam.preview", "doccam.capture", "doccam.compare" },
         },
     };
 
@@ -102,9 +118,10 @@ internal static class PluginRegistry
         return BuiltinCatalog();
     }
 
-    /// <summary>在线下载、SHA-256 校验并安装指定插件到用户插件目录。</summary>
+    /// <summary>在线下载、SHA-256 校验并安装指定插件到目标目录（通常是当前生效副本所在目录）。</summary>
     public static bool DownloadAndInstall(
         PluginManifestItem item,
+        string targetDir,
         Action<string> onProgress,
         out string error)
     {
@@ -157,7 +174,7 @@ internal static class PluginRegistry
             }
 
             onProgress?.Invoke("正在解压安装…");
-            return InstallZipToUserDir(zipPath, item, out _, out error);
+            return InstallZipToDir(zipPath, item, targetDir, out _, out error);
         }
         finally
         {
@@ -176,7 +193,7 @@ internal static class PluginRegistry
             error = "找不到指定的离线插件包";
             return false;
         }
-        return InstallZipToUserDir(zipPath, expectedItem: null, out pluginId, out error);
+        return InstallZipToDir(zipPath, expectedItem: null, targetDir: null, out pluginId, out error);
     }
 
     public static bool Uninstall(string pluginId, out string error)
@@ -188,10 +205,10 @@ internal static class PluginRegistry
             return false;
         }
 
-        string portableDir = Path.Combine(PluginPaths.PortablePluginsDir, pluginId);
-        if (Directory.Exists(portableDir))
+        string active = PluginPaths.ResolveInstalledDir(pluginId);
+        if (active != null && PluginPaths.IsUnder(active, PluginPaths.PortablePluginsDir))
         {
-            error = "当前为绿色便携插件，请直接删除程序目录下的 plugins 文件夹";
+            error = $"当前生效的是便携/内置版本，不能在这里卸载：{active}";
             return false;
         }
 
@@ -206,7 +223,7 @@ internal static class PluginRegistry
         }
         catch (Exception ex)
         {
-            error = "卸载失败（文件可能正被占用）：" + ex.Message;
+            error = "卸载失败（文件可能正被占用，请关闭 PDF 并重启后再试）：" + ex.Message;
             return false;
         }
     }
@@ -219,74 +236,367 @@ internal static class PluginRegistry
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static bool InstallZipToUserDir(
+    /// <summary>
+    /// 解压、校验并原子替换目标目录。targetDir 为空时按当前生效副本自动选择（离线导入用）。
+    /// </summary>
+    internal static bool InstallZipToDir(
         string zipPath,
         PluginManifestItem expectedItem,
+        string targetDir,
         out string pluginId,
         out string error)
     {
         pluginId = null;
         error = null;
+        if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+        {
+            error = "找不到指定的插件包";
+            return false;
+        }
 
-        Directory.CreateDirectory(PluginPaths.UserPluginsDir);
-        string staging = Path.Combine(PluginPaths.UserPluginsDir, ".staging-" + Guid.NewGuid().ToString("N")[..8]);
+        if (string.IsNullOrWhiteSpace(targetDir))
+        {
+            if (!TryReadManifestFromZip(zipPath, out var peek, out error)) return false;
+            if (peek == null || !PluginPaths.IsValidPluginId(peek.Id))
+            {
+                error = "插件包缺少有效的 plugin.json 清单";
+                return false;
+            }
+            targetDir = PluginPaths.GetInstallTargetDir(peek.Id);
+        }
+        if (string.IsNullOrWhiteSpace(targetDir))
+        {
+            error = "无法确定插件安装目录";
+            return false;
+        }
+
+        string root = Path.GetDirectoryName(targetDir);
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            error = "插件安装目录无效：" + targetDir;
+            return false;
+        }
+        Directory.CreateDirectory(root);
+
+        string staging = Path.Combine(root, ".staging-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
             Directory.CreateDirectory(staging);
             if (!ExtractZipSafely(zipPath, staging, out error))
                 return false;
 
-            string manifestPath = Path.Combine(staging, "plugin.json");
-            PluginManifestItem manifest = null;
-            if (File.Exists(manifestPath))
+            if (!ReadStagingManifest(staging, expectedItem, out var manifest, out bool manifestChanged, out error))
+                return false;
+
+            string rawVersion = manifest.Version;
+            manifest.Version = PluginVersioning.EffectiveContentVersion(manifest, staging);
+            if (!string.Equals(rawVersion, manifest.Version, StringComparison.Ordinal))
+                manifestChanged = true;
+
+            if (!ValidateInstallManifest(manifest, expectedItem, staging, out error))
+                return false;
+
+            // 旧包没有 pluginVersion：目录清单有值时补写，安装后就能按插件版本更新。
+            if (expectedItem != null
+                && string.IsNullOrWhiteSpace(manifest.PluginVersion)
+                && !string.IsNullOrWhiteSpace(expectedItem.PluginVersion))
             {
-                string json = File.ReadAllText(manifestPath);
-                manifest = JsonSerializer.Deserialize(json, PluginJsonContext.Default.PluginManifestItem);
-            }
-            else if (expectedItem != null)
-            {
-                manifest = expectedItem;
-                string json = JsonSerializer.Serialize(manifest, PluginJsonContext.Default.PluginManifestItem);
-                File.WriteAllText(manifestPath, json);
+                manifest.PluginVersion = expectedItem.PluginVersion;
+                manifestChanged = true;
             }
 
-            if (manifest == null || !PluginPaths.IsValidPluginId(manifest.Id))
-            {
-                error = "插件包缺少有效的 plugin.json 清单";
-                return false;
-            }
-            if (expectedItem != null && !string.Equals(manifest.Id, expectedItem.Id, StringComparison.OrdinalIgnoreCase))
-            {
-                error = $"插件包标识不匹配：期望 {expectedItem.Id}，实际 {manifest.Id}";
-                return false;
-            }
-            if (!string.IsNullOrWhiteSpace(manifest.Entry))
-            {
-                string entry = PluginPaths.ResolveSafeChild(staging, manifest.Entry);
-                if (entry == null || !File.Exists(entry))
-                {
-                    error = $"插件包缺少入口文件：{manifest.Entry}";
-                    return false;
-                }
-            }
+            if (manifestChanged) WriteManifest(staging, manifest);
 
-            string targetDir = PluginPaths.GetUserPluginDir(manifest.Id);
-            if (Directory.Exists(targetDir))
-                Directory.Delete(targetDir, recursive: true);
-            Directory.Move(staging, targetDir);
             pluginId = manifest.Id;
-            return true;
+            return SwapIntoPlace(staging, targetDir, manifest, out error);
         }
         catch (Exception ex)
         {
-            error = "安装插件失败：" + ex.Message;
+            error = FriendlyInstallError(ex, targetDir);
             return false;
         }
         finally
         {
-            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
-            catch { /* 有意忽略：临时解压目录清理失败不影响结果 */ }
+            TryDeleteDir(staging);
         }
+    }
+
+    private static bool ReadStagingManifest(
+        string staging,
+        PluginManifestItem expectedItem,
+        out PluginManifestItem manifest,
+        out bool changed,
+        out string error)
+    {
+        manifest = null;
+        changed = false;
+        error = null;
+
+        string manifestPath = Path.Combine(staging, "plugin.json");
+        if (!File.Exists(manifestPath))
+        {
+            if (expectedItem == null)
+            {
+                error = "插件包缺少 plugin.json 清单";
+                return false;
+            }
+            // 旧包只有入口文件时按目录清单补一份；必须克隆，不能改到目录缓存。
+            string seed = JsonSerializer.Serialize(expectedItem, PluginJsonContext.Default.PluginManifestItem);
+            File.WriteAllText(manifestPath, seed, new System.Text.UTF8Encoding(false));
+            changed = true;
+        }
+
+        if (!TryReadManifest(staging, out manifest, out error)) return false;
+        if (manifest == null || !PluginPaths.IsValidPluginId(manifest.Id))
+        {
+            error = "插件包缺少有效的 plugin.json 清单";
+            return false;
+        }
+        return true;
+    }
+
+    private static bool ValidateInstallManifest(
+        PluginManifestItem manifest,
+        PluginManifestItem expectedItem,
+        string staging,
+        out string error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(manifest.Version))
+        {
+            error = "插件包清单缺少 version";
+            return false;
+        }
+        if (expectedItem != null)
+        {
+            if (!string.Equals(manifest.Id, expectedItem.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                error = $"插件包标识不匹配：期望 {expectedItem.Id}，实际 {manifest.Id}";
+                return false;
+            }
+            if (!PluginVersioning.SameVersion(manifest.Version, expectedItem.Version))
+            {
+                error = $"插件包版本与清单不一致：包内 {manifest.Version}，清单 {expectedItem.Version}";
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(expectedItem.PluginVersion)
+                && !string.IsNullOrWhiteSpace(manifest.PluginVersion)
+                && !PluginVersioning.SameVersion(manifest.PluginVersion, expectedItem.PluginVersion))
+            {
+                error = $"插件包发布版本与清单不一致：包内 {manifest.PluginVersion}，清单 {expectedItem.PluginVersion}";
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(expectedItem.Entry)
+                && !string.Equals(manifest.Entry, expectedItem.Entry, StringComparison.OrdinalIgnoreCase))
+            {
+                error = $"插件包入口与清单不一致：包内 {manifest.Entry}，清单 {expectedItem.Entry}";
+                return false;
+            }
+        }
+
+        string minHost = !string.IsNullOrWhiteSpace(manifest.MinHostVersion)
+            ? manifest.MinHostVersion
+            : expectedItem?.MinHostVersion;
+        if (!PluginVersioning.IsHostCompatible(minHost, out string current))
+        {
+            error = $"该插件需要 InkTeach ≥ {minHost}，当前 {current}";
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.Entry))
+        {
+            string entry = PluginPaths.ResolveSafeChild(staging, manifest.Entry);
+            if (entry == null || !File.Exists(entry))
+            {
+                error = $"插件包缺少入口文件：{manifest.Entry}";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool SwapIntoPlace(
+        string staging,
+        string targetDir,
+        PluginManifestItem manifest,
+        out string error)
+    {
+        error = null;
+        string parent = Path.GetDirectoryName(targetDir);
+        string backup = null;
+        bool targetCreated = false;
+        try
+        {
+            if (Directory.Exists(targetDir))
+            {
+                backup = Path.Combine(parent, ".old-" + manifest.Id + "-" + Guid.NewGuid().ToString("N")[..8]);
+                Directory.Move(targetDir, backup);
+            }
+
+            Directory.Move(staging, targetDir);
+            targetCreated = true;
+
+            if (!VerifyInstalled(targetDir, manifest, out error))
+            {
+                RollbackSwap(targetDir, backup, targetCreated, out string rollbackError);
+                if (!string.IsNullOrEmpty(rollbackError)) error += "；回滚失败：" + rollbackError;
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(backup)) TryDeleteDir(backup);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = FriendlyInstallError(ex, targetDir);
+            RollbackSwap(targetDir, backup, targetCreated, out string rollbackError);
+            if (!string.IsNullOrEmpty(rollbackError)) error += "；回滚失败：" + rollbackError;
+            return false;
+        }
+    }
+
+    private static void RollbackSwap(string targetDir, string backup, bool targetCreated, out string error)
+    {
+        error = null;
+        if (string.IsNullOrEmpty(backup) || !Directory.Exists(backup))
+        {
+            if (targetCreated && !TryDeleteDir(targetDir))
+                error = "新版本目录无法删除：" + targetDir;
+            return;
+        }
+
+        // 旧目录已经移到 backup，此时 targetDir 里只可能是新版本或半成品，可以安全删掉再恢复。
+        if (Directory.Exists(targetDir) && !TryDeleteDir(targetDir))
+        {
+            error = "新版本目录无法删除：" + targetDir + "；旧版本备份已保留：" + backup;
+            return;
+        }
+        try
+        {
+            Directory.Move(backup, targetDir);
+        }
+        catch (Exception ex)
+        {
+            error = "旧版本恢复失败：" + ex.Message + "；备份：" + backup;
+        }
+    }
+
+    private static bool VerifyInstalled(string targetDir, PluginManifestItem expected, out string error)
+    {
+        if (!TryReadManifest(targetDir, out var actual, out error)) return false;
+        if (actual == null || !string.Equals(actual.Id, expected.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            error = "安装后回读标识不一致";
+            return false;
+        }
+        if (!PluginVersioning.SameVersion(actual.Version, expected.Version))
+        {
+            error = $"安装后回读版本不一致：期望 {expected.Version}，实际 {actual.Version}";
+            return false;
+        }
+        if (!string.IsNullOrWhiteSpace(expected.PluginVersion)
+            && !PluginVersioning.SameVersion(actual.PluginVersion, expected.PluginVersion))
+        {
+            error = $"安装后回读发布版本不一致：期望 {expected.PluginVersion}，实际 {actual.PluginVersion}";
+            return false;
+        }
+        if (!string.IsNullOrWhiteSpace(expected.Entry))
+        {
+            string entry = PluginPaths.ResolveSafeChild(targetDir, expected.Entry);
+            if (entry == null || !File.Exists(entry))
+            {
+                error = $"安装后入口文件缺失：{expected.Entry}";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool TryReadManifest(string dir, out PluginManifestItem manifest, out string error)
+    {
+        manifest = null;
+        error = null;
+        string manifestPath = Path.Combine(dir, "plugin.json");
+        if (!File.Exists(manifestPath))
+        {
+            error = "缺少 plugin.json 清单";
+            return false;
+        }
+        try
+        {
+            string json = File.ReadAllText(manifestPath);
+            manifest = JsonSerializer.Deserialize(json, PluginJsonContext.Default.PluginManifestItem);
+            if (manifest == null)
+            {
+                error = "plugin.json 为空或格式错误";
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = "plugin.json 读取失败：" + ex.Message;
+            return false;
+        }
+    }
+
+    private static bool TryReadManifestFromZip(
+        string zipPath,
+        out PluginManifestItem manifest,
+        out string error)
+    {
+        manifest = null;
+        error = null;
+        try
+        {
+            using var archive = ZipFile.OpenRead(zipPath);
+            var entry = archive.Entries.FirstOrDefault(e =>
+                string.Equals(e.FullName, "plugin.json", StringComparison.OrdinalIgnoreCase));
+            if (entry == null)
+            {
+                error = "插件包缺少 plugin.json 清单";
+                return false;
+            }
+            using var reader = new StreamReader(entry.Open(), System.Text.Encoding.UTF8);
+            manifest = JsonSerializer.Deserialize(reader.ReadToEnd(), PluginJsonContext.Default.PluginManifestItem);
+            if (manifest == null)
+            {
+                error = "plugin.json 为空或格式错误";
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = "插件包读取失败：" + ex.Message;
+            return false;
+        }
+    }
+
+    private static void WriteManifest(string dir, PluginManifestItem manifest)
+    {
+        string json = JsonSerializer.Serialize(manifest, PluginJsonContext.Default.PluginManifestItem);
+        File.WriteAllText(Path.Combine(dir, "plugin.json"), json, new System.Text.UTF8Encoding(false));
+    }
+
+    private static bool TryDeleteDir(string dir)
+    {
+        try
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string FriendlyInstallError(Exception ex, string targetDir)
+    {
+        if (ex is IOException || ex is UnauthorizedAccessException)
+            return $"安装失败：目标文件被占用或没有写权限（{targetDir}）。请关闭 PDF/插件并重启 InkTeach 后重试。";
+        return "安装插件失败：" + ex.Message;
     }
 
     private static bool ExtractZipSafely(string zipPath, string destDir, out string error)
@@ -328,12 +638,24 @@ internal static class PluginRegistry
     {
         var merged = new List<PluginManifestItem>(remote.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var builtins = BuiltinCatalog();
         foreach (var item in remote)
         {
-            if (item != null && PluginPaths.IsValidPluginId(item.Id) && seen.Add(item.Id))
-                merged.Add(item);
+            if (item == null || !PluginPaths.IsValidPluginId(item.Id) || !seen.Add(item.Id)) continue;
+
+            // 旧镜像可能还没带 pluginVersion：同 id、同内容版本时从内置清单补齐，
+            // 避免“内容已经最新、但插件版本字段缺失”导致后续更新判断退化。
+            if (string.IsNullOrWhiteSpace(item.PluginVersion))
+            {
+                var b = builtins.FirstOrDefault(x =>
+                    string.Equals(x.Id, item.Id, StringComparison.OrdinalIgnoreCase)
+                    && PluginVersioning.SameVersion(x.Version, item.Version));
+                if (b != null && !string.IsNullOrWhiteSpace(b.PluginVersion))
+                    item.PluginVersion = b.PluginVersion;
+            }
+            merged.Add(item);
         }
-        foreach (var b in BuiltinCatalog())
+        foreach (var b in builtins)
         {
             if (seen.Add(b.Id)) merged.Add(b);
         }

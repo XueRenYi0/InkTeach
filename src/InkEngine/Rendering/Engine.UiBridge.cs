@@ -257,16 +257,10 @@ public partial class InkEngine
         ReplayPlaying = ReplayPlaying,
         ReplaySpeed = ReplaySpeed,
         // 「课堂」页：计时器状态 + 点名名单（点名全在界面层做，引擎只读盘/推状态）
-        TimerActive = TimerActive,
-        TimerPaused = TimerPaused,
-        TimerFinished = TimerFinished,
-        TimerMode = TimerKind,
-        TimerValueMs = TimerValueMs,
-        TimerCardOpen = TimerCardOpen,
-        TimerSettingsOpen = TimerSettingsOpen,
-        TimerExpanded = TimerExpanded,
-        RollCardOpen = RollCardOpen,
-        RollSettingsOpen = RollSettingsOpen,
+        TimerActive = TimerActive, TimerPaused = TimerPaused, TimerFinished = TimerFinished,
+        TimerMode = TimerKind, TimerValueMs = TimerValueMs, TimerCardOpen = TimerCardOpen,
+        TimerSettingsOpen = TimerSettingsOpen, TimerExpanded = TimerExpanded,
+        RollCardOpen = RollCardOpen, RollSettingsOpen = RollSettingsOpen,
         IsFirstRun = !InkSettings.ExistedAtLoad,
         LibraryOpen = LibraryPanelOpen,
         LibraryShapesTab = LibraryPanelOpen && LibraryTab == LibraryTab.Shapes,
@@ -274,18 +268,15 @@ public partial class InkEngine
         LibraryCategories = _libraryCategoryInfos,
         LibrarySelectionCount = LibrarySelected.Count,
         Names = Names,
-        AiPrompt = AiPromptText,
-        AiPromptEditing = _aiPromptEditing,
-        AiBusy = _handOcrBusy,
-        AiStatus = _handOcrStatus,
-        AiApiConfigured = AiApiConfigured,
-        AiApiModel = AiApiModel,
-        LogNote = LogNoteText,
-        LogNoteEditing = _logNoteEditing,
-        LogUploadConsentOn = LogUploadConsentGranted,
-        Plugins = PluginHost.Shared.SnapshotItems(),
-        PluginNotice = PluginHost.Shared.Notice,
+        AiPrompt = AiPromptText, AiPromptEditing = _aiPromptEditing,
+        AiBusy = _handOcrBusy, AiStatus = _handOcrStatus,
+        AiApiConfigured = AiApiConfigured, AiApiModel = AiApiModel,
+        LogNote = LogNoteText, LogNoteEditing = _logNoteEditing, LogUploadConsentOn = LogUploadConsentGranted,
+        Plugins = PluginHost.Shared.SnapshotItems(), PluginNotice = PluginHost.Shared.Notice,
         AiPluginInstalled = PluginHost.Shared.IsInstalled("ai"),
+        DocCamPluginInstalled = PluginHost.Shared.IsInstalled("doccam"),
+        PdfPluginInstalled = Pdfium.IsLibraryPresent(),
+        DocCamActive = DocCam.Active, DocCamHandMode = DocCam.HandMode,
     };
 
     private void NotifyUiStateChanged()
@@ -1026,6 +1017,161 @@ public partial class InkEngine
         UiPrefs.Clear();
         foreach (var w in InkSettings.LoadUiPrefs(UiPrefs))
             Console.WriteLine("settings: " + w);
+    }
+
+    internal void OpenDocCamFromUi()
+    {
+        if (!PluginHost.Shared.IsInstalled("doccam"))
+        {
+            ShowToast("请先在「更多 → 插件」中安装视频展台插件");
+            return;
+        }
+        DocCam.Open(this);
+        NotifyUiStateChanged();
+    }
+
+    internal void ToggleDocCamHandFromUi()
+    {
+        if (!DocCam.Active) return;
+        DocCam.ToggleHandMode(this);
+    }
+
+    internal void NotifyDocCamStateChanged() => NotifyUiStateChanged();
+
+    internal void InvalidateDocCamFrame()
+    {
+        _dirty = true;
+    }
+
+    internal void InsertDocCamImageToBoard(ImageData img, List<Stroke> docCamStrokes = null, DocCamRect srcVisual = default)
+    {
+        if (img == null) return;
+        SetBoardFromUi(true);
+        var vp = ViewportCanvas;
+        float vpW = MathF.Max(200f, vp.MaxX - vp.MinX);
+        float vpH = MathF.Max(200f, vp.MaxY - vp.MinY);
+        float scale = MathF.Min(1f, MathF.Min((vpW * 0.78f) / img.Width, (vpH * 0.78f) / img.Height));
+        if (!(scale > 0.05f)) scale = 1f;
+
+        float px = vp.MinX + (vpW - img.Width * scale) * 0.5f;
+        float py = vp.MinY + (vpH - img.Height * scale) * 0.5f;
+        var placed = Doc.AddImage(img, px, py, scale);
+        if (placed != null)
+        {
+            var selected = new List<Stroke> { placed };
+            if (docCamStrokes is { Count: > 0 } && srcVisual.W > 10f && srcVisual.H > 10f)
+            {
+                float dstW = img.Width * scale;
+                float mapScale = dstW / srcVisual.W;
+                var map = System.Numerics.Matrix3x2.CreateTranslation(-srcVisual.X, -srcVisual.Y)
+                        * System.Numerics.Matrix3x2.CreateScale(mapScale)
+                        * System.Numerics.Matrix3x2.CreateTranslation(px, py);
+                foreach (var st in docCamStrokes)
+                {
+                    var clone = st.Clone();
+                    clone.Transform = clone.Transform * map;
+                    Doc.AddStroke(clone);
+                    selected.Add(clone);
+                }
+            }
+            EnsureVisible(placed);
+            Doc.SelectOnly(selected);
+            Tool = Tool.Marquee;
+            _dirty = true;
+            InvalidateUi();
+            NotifyUiStateChanged();
+            ShowToast(selected.Count > 1 ? "已将展台画面与批注一并发送到白板" : "已将展台画面发送到白板", 2200);
+        }
+    }
+
+    /// <summary>
+    /// **展台多选 → 白板**（2026-12-07 用户定）：按相册**从上到下**的顺序，一张一屏往下排。
+    /// 落位与翻屏**复用截图「贴到白板」那一套**（<see cref="ComputeBoardCapturePlacement"/> +
+    /// <see cref="AdvanceToCleanBoardScreen"/>），老师熟悉的行为不另起一套。
+    /// 不选中、切回画笔：贴上去下一步就是写批注。
+    /// </summary>
+    internal int InsertDocCamImagesToBoard(IReadOnlyList<ImageData> imgs)
+    {
+        if (imgs == null || imgs.Count == 0) return 0;
+        SetBoardFromUi(true);
+        if (!BoardOn || Doc.PageKey != InkDocument.BoardPageKey) return 0;
+
+        int placed = 0;
+        foreach (var img in imgs)
+        {
+            if (img == null) continue;
+            AdvanceToCleanBoardScreen();
+            var vp = ViewportCanvas;
+            var place = ComputeBoardCapturePlacement(vp, img.Width, img.Height, DpiScale, ViewScaleSafe);
+            if (Doc.AddImage(img, place.X, place.Y, place.Scale) != null) placed++;
+        }
+        if (placed == 0) return 0;
+
+        Doc.Selected.Clear();
+        SwitchTool(Tool.Pen);
+        Doc.InvalidateAll();
+        _dirty = true;
+        NotifyUiStateChanged();
+        return placed;
+    }
+
+    /// <summary>接收插件发来的图片卡片（如视频展台拍照 / 对比图），解码并居中落到当前画布。</summary>
+    internal bool InsertPluginImageCard(InkPlugin.Sdk.PluginInsertCardPayload card)
+    {
+        if (card == null || string.IsNullOrWhiteSpace(card.ImageBase64))
+            return false;
+
+        byte[] raw;
+        try { raw = Convert.FromBase64String(card.ImageBase64); }
+        catch { return false; }
+
+        var decoded = ImageFile.LoadFromBytes(raw);
+        if (!decoded.Success)
+        {
+            ShowToast("展台图片解码失败：" + (decoded.Error ?? "格式无效"));
+            return false;
+        }
+
+        var img = ImageData.AdoptPremultiplied(decoded.Width, decoded.Height, decoded.Bgra);
+        if (img == null) return false;
+
+        bool toBoard = string.Equals(card.CardKind, "doccam.board", StringComparison.OrdinalIgnoreCase);
+        if (toBoard)
+            SetBoardFromUi(true);
+        else
+            SetPassThroughFromUi(false, toPen: false);
+
+        var vp = ViewportCanvas;
+        float vpW = MathF.Max(200f, vp.MaxX - vp.MinX);
+        float vpH = MathF.Max(200f, vp.MaxY - vp.MinY);
+        float scale = MathF.Min(1f, MathF.Min((vpW * 0.72f) / img.Width, (vpH * 0.72f) / img.Height));
+        if (!(scale > 0.05f)) scale = 1f;
+
+        float px = vp.MinX + (vpW - img.Width * scale) * 0.5f;
+        float py = vp.MinY + (vpH - img.Height * scale) * 0.5f;
+        var placed = Doc.AddImage(img, px, py, scale);
+        if (placed == null) return false;
+
+        EnsureVisible(placed);
+        Doc.SelectOnly(new[] { placed });
+        Tool = Tool.Marquee;
+        _dirty = true;
+        InvalidateUi();
+        NotifyUiStateChanged();
+        ShowToast(toBoard ? "已将展台画面发送到白板" : "已插入展台画面到当前页", 2400);
+        return true;
+    }
+
+    /// <summary>响应插件发起的“实时批注”联动：退出白板遮底并进入屏幕批注态。</summary>
+    internal void HandlePluginAnnotateRequest(InkPlugin.Sdk.PluginAnnotatePayload req)
+    {
+        if (req == null) return;
+        if (req.SwitchToDesktopOverlay)
+            SetBoardFromUi(false);
+        SetPassThroughFromUi(false, toPen: req.SelectPen);
+        InvalidateUi();
+        NotifyUiStateChanged();
+        ShowToast("已开启实时批注，可直接在展台画面上书写", 2600);
     }
 
     /// <summary>

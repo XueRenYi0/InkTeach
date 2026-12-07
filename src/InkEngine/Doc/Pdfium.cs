@@ -111,6 +111,13 @@ internal static class Pdfium
     internal static readonly object Gate = new();
     private static bool _tried;
     private static string _loadError;
+    private static int _available = -1;      // -1 未探测 / 0 无 / 1 有；安装卸载后重置
+
+    /// <summary>本进程是否已经成功加载过 PDFium（决定更新后能否立即重载）。</summary>
+    public static bool IsLoaded
+    {
+        get { lock (Gate) return _tried && _loadError == null; }
+    }
 
     /// <summary>插件安装/卸载后重置加载状态，实现免重启热加载。</summary>
     public static void ResetLoadState()
@@ -119,11 +126,26 @@ internal static class Pdfium
         {
             _tried = false;
             _loadError = null;
+            _available = -1;
         }
     }
 
-    /// <summary>不加载原生库，快速判断本地是否已有可用的 pdfium.dll。</summary>
-    public static bool IsLibraryPresent() => ResolveDllPath() != null;
+    /// <summary>只让“是否可用”缓存失效，不动已加载的 PDFium（手动刷新插件目录时用）。</summary>
+    public static void InvalidateAvailability()
+    {
+        lock (Gate) _available = -1;
+    }
+
+    /// <summary>不加载原生库，快速判断本地是否已有可用的 pdfium.dll；安装/卸载后重置缓存。</summary>
+    public static bool IsLibraryPresent()
+    {
+        lock (Gate)
+        {
+            if (_available < 0)
+                _available = ResolveDllPath() != null ? 1 : 0;
+            return _available == 1;
+        }
+    }
 
     /// <summary>
     /// 确保 pdfium.dll 能加载（并初始化一次库）。返回 false 时 <paramref name="error"/>
@@ -180,6 +202,13 @@ internal static class Pdfium
     {
         string pluginDll = PluginPaths.FindInstalledEntry("pdfium", "pdfium.dll");
         if (!string.IsNullOrEmpty(pluginDll)) return pluginDll;
+
+        // 兼容 10.1 以前“只拷贝 pdfium.dll、没写 plugin.json”的旧安装：
+        // 不把它算成已安装插件，但 PDF 仍能继续用，避免升级后突然打不开。
+        string legacyPortable = Path.Combine(PluginPaths.PortablePluginsDir, "pdfium", "pdfium.dll");
+        if (File.Exists(legacyPortable)) return legacyPortable;
+        string legacyUser = Path.Combine(PluginPaths.UserPluginsDir, "pdfium", "pdfium.dll");
+        if (File.Exists(legacyUser)) return legacyUser;
 
         string baseDir = AppContext.BaseDirectory;
         string beside = Path.Combine(baseDir, "pdfium.dll");

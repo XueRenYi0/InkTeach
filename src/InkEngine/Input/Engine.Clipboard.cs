@@ -335,6 +335,9 @@ public partial class InkEngine
 
     private IntPtr OwnerHwnd() => _windows.Count > 0 ? _windows[0].Hwnd : IntPtr.Zero;
 
+    /// <summary>给其它模块（展台导入图片等）弹系统对话框时用的拥有者窗口。</summary>
+    internal IntPtr OwnerHwndForDialog => OwnerHwnd();
+
     /// <summary>
     /// 导出时要不要弹系统的"另存为"。**自检模式必须关掉**（见 <see cref="ExportSelection"/>）：
     /// 系统对话框会阻塞等消息，而自检是自己抽消息推进的，一弹就卡到超时。
@@ -372,7 +375,8 @@ public partial class InkEngine
     // 和"批注键盘模式"同一个手法（那边是长期摘掉，这里是临时的）。
     private bool _focusBorrowed;
 
-    private void BorrowFocusForDialog()
+    /// <summary>弹系统对话框前借一下焦点（其它模块弹框前也要调）。</summary>
+    internal void BorrowFocusForDialog()
     {
         if (_focusBorrowed) return;
         _focusBorrowed = true;
@@ -395,7 +399,8 @@ public partial class InkEngine
         if (_windows.Count > 0) Native.SetForegroundWindow(_windows[0].Hwnd);
     }
 
-    private void ReturnFocusAfterDialog()
+    /// <summary>弹完系统对话框后把焦点/置顶样式还给覆盖层（其它模块弹框后也要调）。</summary>
+    internal void ReturnFocusAfterDialog()
     {
         if (!_focusBorrowed) return;
         _focusBorrowed = false;

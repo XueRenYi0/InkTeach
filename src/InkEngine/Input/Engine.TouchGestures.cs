@@ -107,6 +107,9 @@ public partial class InkEngine
     /// <summary>这块屏"报不报多个触点 / 报不报面积"——只给设置页和日志用，不影响判定。</summary>
     internal (int maxTouches, bool sawArea) TouchCapability => (_touch.MaxSeen, _touch.SawArea);
 
+    /// <summary>当前是"手势"档还是"单指书写"档（设置里的触摸模式）。</summary>
+    internal bool TouchGesturesOn => _touch.Enabled;
+
     /// <summary>
     /// 触摸触点落下。返回 true = 这一下**已经被触摸层接掉**（调用方直接 return）；
     /// 返回 false = 按普通写字那条路走（单指小面积）。
@@ -501,6 +504,13 @@ public partial class InkEngine
         _docTouch.Pan = false;
         _docTouch.PinchHot = 0;
 
+        // 展台：双指只做当前窗格的缩放/平移（不进入选区的整体变换，也不翻文档页）。
+        if (DocCam.Active)
+        {
+            DocCam.BeginTouchGesture(p);
+            return;
+        }
+
         // 第一根手指按下时可能把选区清掉了（图形工具"点框外 = 收起"，见 ClearSelectionForNewContext）
         // ——这一下紧接着升级成双指手势，说明那个"点框外"根本没发生。把选区救回来，
         // 手势照常变换（2026-10-05 真机反馈："选中以后双指放别处转圈怎么没反应"）。
@@ -551,6 +561,9 @@ public partial class InkEngine
         if (!_touch.TryPair(_g2IdA, _g2IdB, out var p)) return;
         var mid = (p.A + p.B) * 0.5f;
         var midScreen = (p.ScreenA + p.ScreenB) * 0.5f;
+
+        // 展台：双指缩放/拖动当前窗格（画布上的墨迹不参与）。
+        if (DocCam.Active && DocCam.TouchGestureMove(p, midScreen)) return;
 
         if (_g2TextBoxScroll)
         {
@@ -666,6 +679,15 @@ public partial class InkEngine
     {
         _g2TextBoxScroll = false;
         _g2TextBoxScrollStroke = null;
+
+        // 展台：双指手势结束（不弹出轮盘、不做文档惯性/翻页）。
+        if (DocCam.Active)
+        {
+            DocCam.EndTouchGesture();
+            _g2Tap = false;
+            _g2Transform = false;
+            return;
+        }
         // **两指轻点优先于"变换提交"**：点按没有位移，不该走变换那条路。
         // （2026-10-05 实测：画布上有选中对象时，轻点会被 `_g2Transform` 分支吃掉——
         //   老顺序把 transform 放在前面，轻点永远轮不到。）

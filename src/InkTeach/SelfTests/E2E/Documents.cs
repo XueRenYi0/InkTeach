@@ -1343,10 +1343,11 @@ internal sealed partial class App
         Check("路由：其它 → 兜底", PptLaunch.RouteFor("Acme.Player") == PptRoute.None
               && PptLaunch.RouteFor("") == PptRoute.None && PptLaunch.RouteFor(null) == PptRoute.None,
               "不认识的播放器 → 普通打开 + 提示，不硬闯");
+        bool pdfFilterExpected = Pdfium.IsLibraryPresent();
         Check("过滤器含 PPT（和识别同一份口径）",
               ExportFileDialog.DocumentFilter.Contains(PptLaunch.FilterSpec)
-              && ExportFileDialog.DocumentFilter.Contains("*.pdf"),
-              "混合过滤器里有 pptx;ppt;ppsx 和 pdf");
+              && ExportFileDialog.DocumentFilter.Contains("*.pdf") == pdfFilterExpected,
+              "混合过滤器里有 pptx;ppt;ppsx；PDF 仅在 pdfium 可用时出现");
 
         // ------------------------------------------------------------------
         DocResumeTestGroup(Check);          // F 组（方法内部自己打组标题）

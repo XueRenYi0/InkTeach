@@ -182,9 +182,9 @@ internal sealed partial class OverlayWindow
         // The content layer must be rebuilt *before* the swap-chain target is
         // bound: switching targets in the middle of BeginDraw/EndDraw puts
         // Direct2D into an error state.
-        if (!app.NoContentCache)
+        if (!app.NoContentCache && !app.DocCam.Active)
             SyncTiles(app);
-        else
+        else if (!app.DocCam.Active)
             SyncDocPages(app);      // 调试路径不碰分块，但文档页层照样要生成/回收/报脏
 
         // 性能面板先画进自己的缓存位图（必须在绑后缓冲、BeginDraw 之前做）。
@@ -217,20 +217,21 @@ internal sealed partial class OverlayWindow
 
             // Clear() 不受裁剪影响，所以用 Copy 混合的填充来"擦"这一块。
             // （半透明白板盖文档时垫"文档的纸"，页图随后画、板色再盖——见 RasterizeTile 的同款注释。）
+            bool docCamLayer = app.DocCam.Active && OriginX == 0 && OriginY == 0;
             bool boardOverDocTranslucentDbg =
-                app.BoardOn && app.DocView.IsOpen && app.BoardOpacity < 0.999f;
+                !docCamLayer && app.BoardOn && app.DocView.IsOpen && app.BoardOpacity < 0.999f;
             _ctx.PrimitiveBlend = PrimitiveBlend.Copy;
-            _ctx.FillRectangle(box, boardOverDocTranslucentDbg
-                ? Brush(app.ActiveDocPaperColor) : BoardBrush(app));
+            _ctx.FillRectangle(box, docCamLayer
+                ? Brush(new Color4(0.20f, 0.20f, 0.20f, 1f))
+                : (boardOverDocTranslucentDbg ? Brush(app.ActiveDocPaperColor) : BoardBrush(app)));
             _ctx.PrimitiveBlend = PrimitiveBlend.SourceOver;
+            if (docCamLayer)
+                app.DocCam.RenderBackground(_ctx, app, Width, Height, app.DpiScale * app.UiScale);
 
-            if (app.NoContentCache)
+            if (app.NoContentCache || docCamLayer)
             {
-                // Naive path: re-rasterise every committed stroke, every frame.
+                // Naive path / 内嵌展台层：直接在相机底图之上绘制当前槽位的批注笔迹，绝不用分块底色盖住相机画面。
                 _ctx.Transform = CanvasToWindow;
-                // 注意：这里要比的是**画布矩形**。以前直接拿窗口矩形去比，
-                // 相机为 0 时看不出问题，一滚动就全错（这也是要收进"类型化
-                // 坐标"的那一类坑）。
                 var cv = new RectF
                 {
                     MinX = WindowToCanvasX(c.MinX),
@@ -238,7 +239,7 @@ internal sealed partial class OverlayWindow
                     MaxX = WindowToCanvasX(c.MaxX),
                     MaxY = WindowToCanvasY(c.MaxY),
                 };
-                DrawDocPages(app, cv);     // 调试路径：文档页层也要画（否则白屏看不到文档）
+                if (!docCamLayer) DrawDocPages(app, cv);     // 调试路径：文档页层也要画（否则白屏看不到文档）
                 if (boardOverDocTranslucentDbg)
                     _ctx.FillRectangle(box, BoardBrush(app));   // 半透明板色盖在页上
                 foreach (var s in app.Doc.Strokes)
@@ -325,6 +326,8 @@ internal sealed partial class OverlayWindow
         // 它们的矩形是**屏幕坐标**（贴屏幕底边、只跟屏幕走），画在上面的画布变换里
         // 会被相机整体平移——相机一滚，条就跟着跑偏（和 HUD、滚动条同一批，同一理由）。
         DrawPptBar(app);
+        if (app.DocCam.Active && OriginX == 0 && OriginY == 0)
+            app.DocCam.RenderChrome(_ctx, app, Width, Height, app.DpiScale * app.UiScale);
 
         // 左右边缘的整页翻页条（2026-11-25，默认关）：同一层、同一套屏幕坐标。
         // 画在 PPT 条之后：它压不到 PPT 条（左右中部 vs 底部），前后只决定重叠时的层级。
@@ -1055,9 +1058,27 @@ internal sealed partial class OverlayWindow
     }
 
     /// <summary>汇总这一帧要上屏的矩形交给 Present1。</summary>
+    private bool _docCamWasActive;
+
+    private void SyncDocCamDirty(InkEngine app)
+    {
+        bool docCamNow = app.DocCam.Active && OriginX == 0 && OriginY == 0;
+        if (docCamNow != _docCamWasActive)
+        {
+            _docCamWasActive = docCamNow;
+            _fullFramesLeft = Math.Max(_fullFramesLeft, 2);
+            if (!docCamNow) app.DocCam.DiscardGpuResources();
+        }
+        else if (docCamNow && app.DocCam.ConsumeDirty())
+        {
+            _fullFramesLeft = Math.Max(_fullFramesLeft, 2);
+        }
+    }
+
     private void UpdateFrameDirty(InkEngine app, bool uiVisible)
     {
         _frameDirty.Clear();
+        SyncDocCamDirty(app);
 
         // `_frameDirty` 一律**窗口坐标**（见 OverlayCoords）：画布矩形过 CanvasRectToWindow，
         // 屏幕矩形（界面）过 ScreenRectToWindow，整屏就是 (0,0)..(W,H)。

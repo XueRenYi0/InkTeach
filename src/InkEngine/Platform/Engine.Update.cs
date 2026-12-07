@@ -551,6 +551,7 @@ public partial class InkEngine
 
         if (on)
         {
+            DocCam.Close(this, restorePage: false);
             BarTempShown = false;
             SetPassThrough(false);          // 开白板顺手关穿透（原样）
             CaptureBoardFreeze();           // 先记下 PDF/图片停在哪一页（切槽前！）

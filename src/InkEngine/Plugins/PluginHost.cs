@@ -18,10 +18,32 @@ internal sealed class PluginHost
     private string _notice = "";
     private bool _initialized;
     private Action _uiWakeup;
+    private Action<PluginInsertCardPayload> _onInsertImageCard;
+    private Action<string, int> _onToast;
+    private Action<PluginAnnotatePayload> _onAnnotateOverlay;
+    private Func<PluginThemePayload> _getTheme;
+    private Action<string> _onPluginUninstalled;
 
     public void SetUiWakeup(Action wake)
     {
         lock (_lock) _uiWakeup = wake;
+    }
+
+    public void SetHostCallbacks(
+        Action<PluginInsertCardPayload> onInsertImageCard,
+        Action<string, int> onToast,
+        Action<PluginAnnotatePayload> onAnnotateOverlay,
+        Func<PluginThemePayload> getTheme,
+        Action<string> onPluginUninstalled = null)
+    {
+        lock (_lock)
+        {
+            _onInsertImageCard = onInsertImageCard;
+            _onToast = onToast;
+            _onAnnotateOverlay = onAnnotateOverlay;
+            _getTheme = getTheme;
+            _onPluginUninstalled = onPluginUninstalled;
+        }
     }
 
     /// <summary>单元测试用：覆写插件已安装判断。</summary>
@@ -41,6 +63,7 @@ internal sealed class PluginHost
         {
             if (_initialized) return;
             _initialized = true;
+            PluginPaths.RecoverInterruptedSwaps();
             _installed = PluginPaths.ScanInstalled();
         }
     }
@@ -91,6 +114,7 @@ internal sealed class PluginHost
         {
             var cat = PluginRegistry.FetchCatalog(out string err);
             var installed = PluginPaths.ScanInstalled();
+            Pdfium.InvalidateAvailability();
             lock (_lock)
             {
                 _catalog = cat;
@@ -108,6 +132,7 @@ internal sealed class PluginHost
     {
         EnsureInitialized();
         PluginManifestItem target = null;
+        string targetDir = null;
         lock (_lock)
         {
             if (_ops.TryGetValue(pluginId, out var op)
@@ -121,15 +146,50 @@ internal sealed class PluginHost
                 RaiseChanged();
                 return;
             }
+            if (!PluginVersioning.IsHostCompatible(target.MinHostVersion, out string current))
+            {
+                string need = $"该插件需要 InkTeach ≥ {target.MinHostVersion}，当前 {current}";
+                _ops[pluginId] = (PluginInstallStatus.Failed, need);
+                _notice = need;
+                RaiseChanged();
+                return;
+            }
+            if (_installed.TryGetValue(pluginId, out var existing)
+                && !PluginVersioning.IsUpdateAvailable(target, existing))
+            {
+                _ops.Remove(pluginId);
+                _notice = $"{target.Name} 已是最新 {PluginVersioning.InstalledLabel(existing)}";
+                RaiseChanged();
+                return;
+            }
+            targetDir = PluginPaths.GetInstallTargetDir(pluginId);
+            if (string.IsNullOrWhiteSpace(targetDir))
+            {
+                _ops[pluginId] = (PluginInstallStatus.Failed, "无法确定安装目录");
+                _notice = "无法确定安装目录";
+                RaiseChanged();
+                return;
+            }
+            if (string.Equals(pluginId, "pdfium", StringComparison.OrdinalIgnoreCase) && Pdfium.IsLoaded)
+            {
+                string need = "PDF 已打开，请先关闭文档并重启 InkTeach 后再更新";
+                _ops[pluginId] = (PluginInstallStatus.Failed, need);
+                _notice = need;
+                RaiseChanged();
+                return;
+            }
             _ops[pluginId] = (PluginInstallStatus.Downloading, "准备下载…");
             _notice = $"开始安装 {target.Name}…";
         }
         RaiseChanged();
 
+        _procs.StopPlugin(pluginId);
+
         Task.Run(() =>
         {
             bool ok = PluginRegistry.DownloadAndInstall(
                 target,
+                targetDir,
                 msg =>
                 {
                     lock (_lock)
@@ -142,13 +202,28 @@ internal sealed class PluginHost
                 out string err);
 
             var installed = PluginPaths.ScanInstalled();
+            if (ok)
+            {
+                // 写完不算成功：必须确认当前生效的就是刚写入的那份，版本也对。
+                bool active = installed.TryGetValue(pluginId, out var now)
+                    && SamePath(now.Directory, targetDir)
+                    && PluginVersioning.SameVersion(now.Manifest.Version, target.Version)
+                    && (string.IsNullOrWhiteSpace(target.PluginVersion)
+                        || PluginVersioning.SameVersion(now.Manifest.PluginVersion, target.PluginVersion));
+                if (!active)
+                {
+                    ok = false;
+                    err = $"已写入 {targetDir}，但当前生效的不是该副本；请检查是否有更高版本的便携/用户插件。";
+                }
+            }
+
             lock (_lock)
             {
                 _installed = installed;
                 if (ok)
                 {
                     _ops.Remove(pluginId);
-                    _notice = $"{target.Name} 已安装，立即可用";
+                    _notice = $"{target.Name} 已安装 {PluginVersioning.Label(target)}。";
                 }
                 else
                 {
@@ -157,14 +232,46 @@ internal sealed class PluginHost
                 }
             }
             if (ok && string.Equals(pluginId, "pdfium", StringComparison.OrdinalIgnoreCase))
-                Pdfium.ResetLoadState();
+            {
+                if (Pdfium.IsLoaded)
+                {
+                    lock (_lock) _notice += " PDF 已打开，重启后使用新版本。";
+                }
+                else
+                {
+                    Pdfium.ResetLoadState();
+                }
+            }
             RaiseChanged();
         });
+    }
+
+    private static bool SamePath(string a, string b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
+        try
+        {
+            return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'),
+                Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public void Uninstall(string pluginId)
     {
         EnsureInitialized();
+        if (string.Equals(pluginId, "pdfium", StringComparison.OrdinalIgnoreCase) && Pdfium.IsLoaded)
+        {
+            lock (_lock)
+            {
+                _notice = "PDF 已打开，请先关闭文档并重启 InkTeach 后再卸载";
+            }
+            RaiseChanged();
+            return;
+        }
         _procs.StopPlugin(pluginId);
         bool ok = PluginRegistry.Uninstall(pluginId, out string err);
         lock (_lock)
@@ -173,8 +280,15 @@ internal sealed class PluginHost
             _ops.Remove(pluginId);
             _notice = ok ? "插件已卸载" : (err ?? "卸载失败");
         }
-        if (ok && string.Equals(pluginId, "pdfium", StringComparison.OrdinalIgnoreCase))
+        if (ok && string.Equals(pluginId, "pdfium", StringComparison.OrdinalIgnoreCase)
+            && !Pdfium.IsLoaded)
             Pdfium.ResetLoadState();
+        if (ok)
+        {
+            Action<string> cb;
+            lock (_lock) cb = _onPluginUninstalled;
+            cb?.Invoke(pluginId);
+        }
         RaiseChanged();
     }
 
@@ -189,7 +303,16 @@ internal sealed class PluginHost
             _notice = ok ? $"已导入离线插件：{id}" : (err ?? "导入失败");
         }
         if (ok && string.Equals(id, "pdfium", StringComparison.OrdinalIgnoreCase))
-            Pdfium.ResetLoadState();
+        {
+            if (Pdfium.IsLoaded)
+            {
+                lock (_lock) _notice += " PDF 已打开，重启后使用新版本。";
+            }
+            else
+            {
+                Pdfium.ResetLoadState();
+            }
+        }
         RaiseChanged();
         return ok;
     }
@@ -197,7 +320,9 @@ internal sealed class PluginHost
     public void RefreshInstalled()
     {
         EnsureInitialized();
-        lock (_lock) _installed = PluginPaths.ScanInstalled();
+        var installed = PluginPaths.ScanInstalled();
+        Pdfium.InvalidateAvailability();
+        lock (_lock) _installed = installed;
         RaiseChanged();
     }
 
@@ -224,6 +349,8 @@ internal sealed class PluginHost
         lock (_lock)
         {
             if (!_installed.TryGetValue("ai", out info) || info.Manifest.Kind != PluginKind.Process)
+                return false;
+            if (!PluginVersioning.IsHostCompatible(info.Manifest.MinHostVersion, out _))
                 return false;
         }
 
@@ -283,17 +410,27 @@ internal sealed class PluginHost
                 RaiseChanged();
                 return;
             }
+            if (!PluginVersioning.IsHostCompatible(info.Manifest.MinHostVersion, out string current))
+            {
+                _notice = $"该插件需要 InkTeach ≥ {info.Manifest.MinHostVersion}，当前 {current}";
+                RaiseChanged();
+                return;
+            }
             _notice = $"正在启动 {info.Manifest.Name}…";
         }
         RaiseChanged();
 
         Task.Run(async () =>
         {
-            var (ok, err) = await _procs.EnsureStartedAsync(info).ConfigureAwait(false);
+            var (ok, err) = await _procs.EnsureStartedAsync(
+                info,
+                onEvent: ev => HandlePluginEvent(pluginId, ev),
+                onRequest: req => HandlePluginRequestAsync(pluginId, req)).ConfigureAwait(false);
             if (ok)
             {
                 try
                 {
+                    await TrySyncThemeAsync(pluginId).ConfigureAwait(false);
                     await _procs.SendRequestAsync(pluginId, PluginIpcMethods.ShowWindow).ConfigureAwait(false);
                     _procs.MarkWindowState(pluginId, open: true);
                 }
@@ -311,20 +448,146 @@ internal sealed class PluginHost
         });
     }
 
+    private async Task TrySyncThemeAsync(string pluginId)
+    {
+        Func<PluginThemePayload> getter;
+        lock (_lock) getter = _getTheme;
+        var theme = getter?.Invoke();
+        if (theme == null) return;
+        try
+        {
+            string json = System.Text.Json.JsonSerializer.Serialize(theme, PluginJsonContext.Compact.PluginThemePayload);
+            await _procs.SendRequestAsync(pluginId, PluginIpcMethods.SyncTheme, json, TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+        }
+        catch { /* 忽略不支持主题同步的插件 */ }
+    }
+
+    private void HandlePluginEvent(string pluginId, PluginIpcMessage ev)
+    {
+        if (ev == null) return;
+        switch (ev.Method)
+        {
+            case PluginIpcMethods.HideWindow:
+                _procs.MarkWindowState(pluginId, open: false);
+                break;
+            case PluginIpcMethods.KeepAlive:
+                _procs.MarkWindowState(pluginId, open: true);
+                break;
+            case PluginIpcMethods.RequestToast:
+                DispatchToast(ev.PayloadJson);
+                break;
+            case PluginIpcMethods.RequestAnnotateOverlay:
+                DispatchAnnotate(ev.PayloadJson);
+                break;
+        }
+    }
+
+    private Task<PluginIpcMessage> HandlePluginRequestAsync(string pluginId, PluginIpcMessage req)
+    {
+        if (req == null)
+            return Task.FromResult(new PluginIpcMessage { Type = "response", Error = "空请求" });
+
+        switch (req.Method)
+        {
+            case PluginIpcMethods.Ping:
+                return Task.FromResult(new PluginIpcMessage { Id = req.Id, Type = "response", Method = req.Method, PayloadJson = "{\"ok\":true}" });
+            case PluginIpcMethods.InsertImageCard:
+            {
+                Action<PluginInsertCardPayload> cb;
+                lock (_lock) cb = _onInsertImageCard;
+                if (cb == null)
+                    return Task.FromResult(new PluginIpcMessage { Id = req.Id, Type = "response", Method = req.Method, Error = "宿主未绑定插图能力" });
+                try
+                {
+                    var card = System.Text.Json.JsonSerializer.Deserialize(
+                        req.PayloadJson ?? "", PluginJsonContext.Compact.PluginInsertCardPayload);
+                    if (card == null || string.IsNullOrWhiteSpace(card.ImageBase64))
+                        return Task.FromResult(new PluginIpcMessage { Id = req.Id, Type = "response", Method = req.Method, Error = "图片数据为空" });
+                    if (string.IsNullOrWhiteSpace(card.PluginId)) card.PluginId = pluginId;
+                    cb(card);
+                    return Task.FromResult(new PluginIpcMessage { Id = req.Id, Type = "response", Method = req.Method, PayloadJson = "{\"ok\":true}" });
+                }
+                catch (Exception ex)
+                {
+                    return Task.FromResult(new PluginIpcMessage { Id = req.Id, Type = "response", Method = req.Method, Error = ex.Message });
+                }
+            }
+            case PluginIpcMethods.RequestToast:
+                DispatchToast(req.PayloadJson);
+                return Task.FromResult(new PluginIpcMessage { Id = req.Id, Type = "response", Method = req.Method, PayloadJson = "{\"ok\":true}" });
+            case PluginIpcMethods.RequestAnnotateOverlay:
+                DispatchAnnotate(req.PayloadJson);
+                return Task.FromResult(new PluginIpcMessage { Id = req.Id, Type = "response", Method = req.Method, PayloadJson = "{\"ok\":true}" });
+            default:
+                return Task.FromResult(new PluginIpcMessage { Id = req.Id, Type = "response", Method = req.Method, Error = $"不支持的宿主方法：{req.Method}" });
+        }
+    }
+
+    private void DispatchToast(string payloadJson)
+    {
+        Action<string, int> cb;
+        lock (_lock) cb = _onToast;
+        if (cb == null) return;
+        try
+        {
+            var p = System.Text.Json.JsonSerializer.Deserialize(payloadJson ?? "", PluginJsonContext.Compact.PluginToastPayload);
+            if (p != null && !string.IsNullOrWhiteSpace(p.Message))
+                cb(p.Message, p.DurationMs > 0 ? p.DurationMs : 2400);
+        }
+        catch { /* 忽略格式错误 */ }
+    }
+
+    private void DispatchAnnotate(string payloadJson)
+    {
+        Action<PluginAnnotatePayload> cb;
+        lock (_lock) cb = _onAnnotateOverlay;
+        if (cb == null) return;
+        try
+        {
+            var p = string.IsNullOrWhiteSpace(payloadJson)
+                ? new PluginAnnotatePayload()
+                : (System.Text.Json.JsonSerializer.Deserialize(payloadJson, PluginJsonContext.Compact.PluginAnnotatePayload) ?? new PluginAnnotatePayload());
+            cb(p);
+        }
+        catch { /* 忽略格式错误 */ }
+    }
+
     private PluginUiItem BuildUiItemLocked(PluginManifestItem item)
     {
         bool hasInstalled = _installed.TryGetValue(item.Id, out var inst);
+        bool catalogCompatible = PluginVersioning.IsHostCompatible(item.MinHostVersion, out string current);
+        bool installedCompatible = !hasInstalled
+            || PluginVersioning.IsHostCompatible(inst.Manifest.MinHostVersion, out _);
         var status = hasInstalled ? PluginInstallStatus.Installed : PluginInstallStatus.NotInstalled;
-        if (hasInstalled && !string.IsNullOrWhiteSpace(item.Version)
-            && UpdateFeed.CompareVersions(item.Version, inst.Manifest.Version) > 0)
+        if (hasInstalled && PluginVersioning.IsUpdateAvailable(item, inst))
             status = PluginInstallStatus.UpdateAvailable;
 
-        string statusText = status switch
+        string catalogLabel = PluginVersioning.Label(item);
+        string installedLabel = hasInstalled ? PluginVersioning.InstalledLabel(inst) : "";
+        string statusText;
+        if (!catalogCompatible)
         {
-            PluginInstallStatus.Installed => inst.IsPortable ? $"便携版 v{inst.Manifest.Version}" : $"已安装 v{inst.Manifest.Version}",
-            PluginInstallStatus.UpdateAvailable => $"可更新 {inst.Manifest.Version} → {item.Version}",
-            _ => "未安装",
-        };
+            string need = $"需要 InkTeach ≥ {item.MinHostVersion}（当前 {current}）";
+            statusText = hasInstalled ? $"{installedLabel}；{need}" : need;
+        }
+        else if (!installedCompatible)
+        {
+            string need = $"需要 InkTeach ≥ {inst.Manifest.MinHostVersion}（当前 {current}）";
+            statusText = status == PluginInstallStatus.UpdateAvailable
+                ? $"可更新 {installedLabel} → {catalogLabel}；{need}"
+                : $"{installedLabel}；{need}";
+        }
+        else
+        {
+            statusText = status switch
+            {
+                PluginInstallStatus.Installed => (inst.IsPortable ? "便携版 " : "已安装 ") + installedLabel,
+                PluginInstallStatus.UpdateAvailable => $"可更新 {installedLabel} → {catalogLabel}",
+                _ => string.IsNullOrWhiteSpace(item.PluginVersion)
+                    ? "未安装"
+                    : $"未安装 · 引擎 {item.Version}",
+            };
+        }
         if (_ops.TryGetValue(item.Id, out var op))
         {
             status = op.Status;
@@ -339,15 +602,20 @@ internal sealed class PluginHost
         {
             Id = item.Id,
             Name = item.Name,
-            Version = item.Version,
-            InstalledVersion = hasInstalled ? inst.Manifest.Version : "",
+            Version = string.IsNullOrWhiteSpace(item.PluginVersion) ? item.Version : item.PluginVersion,
+            InstalledVersion = hasInstalled
+                ? (string.IsNullOrWhiteSpace(inst.Manifest.PluginVersion)
+                    ? PluginVersioning.EffectiveContentVersion(inst.Manifest, inst.Directory)
+                    : inst.Manifest.PluginVersion)
+                : "",
             KindLabel = item.Kind == PluginKind.Component ? "组件" : "插件",
             Description = item.Description ?? "",
             SizeText = sizeText,
             Status = (int)status,
             StatusText = statusText,
             IsPortable = hasInstalled && inst.IsPortable,
-            CanLaunch = hasInstalled && item.Kind == PluginKind.Process,
+            CanLaunch = hasInstalled && item.Kind == PluginKind.Process && installedCompatible,
+            CanInstall = catalogCompatible,
         };
     }
 

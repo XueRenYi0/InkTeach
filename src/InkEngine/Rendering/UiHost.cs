@@ -246,6 +246,8 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void UninstallPlugin(string id) => PluginHost.Shared.Uninstall(id);
     public void ImportPluginZip() => _engine.ImportPluginZipFromUi();
     public void LaunchPlugin(string id) => PluginHost.Shared.LaunchAsync(id);
+    public void OpenDocCam() => _engine.OpenDocCamFromUi();
+    public void ToggleDocCamHand() => _engine.ToggleDocCamHandFromUi();
 
     /// <summary>
     /// 把跨线程请求合并成"退出"和"清空"两个标志，主线程在下一帧开头消费。

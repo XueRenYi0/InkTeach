@@ -23,6 +23,7 @@ internal static class UnitTestsPlugins
                     Id = "exambank",
                     Name = "真题库",
                     Version = "1.2.3",
+                    PluginVersion = "1.2.3",
                     Kind = PluginKind.Process,
                     Description = "按考点与题型检索真题",
                     SizeBytes = 3_456_789,
@@ -40,15 +41,16 @@ internal static class UnitTestsPlugins
 
         Check.True(back != null && back.Plugins.Count == 1, "反序列化应保留 1 个插件");
         Check.Equal("exambank", back.Plugins[0].Id);
+        Check.Equal("1.2.3", back.Plugins[0].PluginVersion);
         Check.Equal(PluginKind.Process, back.Plugins[0].Kind);
         Check.Equal("InkPlugin.ExamBank.exe", back.Plugins[0].Entry);
         Check.Equal(2, back.Plugins[0].Capabilities.Length);
     }
 
     [UnitTest]
-    internal static void PluginPaths_PortableOverridesUser_AndFallsBack()
+    internal static void PluginPaths_PrefersHigherVersion_AndPortableOnTie()
     {
-        string root = Path.Combine(Path.GetTempPath(), "inkteach-ut-plugpaths-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = NewTestRoot("plugpaths");
         string userDir = Path.Combine(root, "user");
         string portDir = Path.Combine(root, "portable");
         string prevUser = PluginPaths.UserPluginsDirOverride;
@@ -59,19 +61,37 @@ internal static class UnitTestsPlugins
             PluginPaths.UserPluginsDirOverride = userDir;
             PluginPaths.PortablePluginsDirOverride = portDir;
 
-            Directory.CreateDirectory(Path.Combine(userDir, "pdfium"));
-            File.WriteAllText(Path.Combine(userDir, "pdfium", "pdfium.dll"), "user");
-
+            WritePlugin(Path.Combine(userDir, "pdfium"), "pdfium", "157.0.8086.0", "pdfium.dll");
             string found1 = PluginPaths.FindInstalledEntry("pdfium", "pdfium.dll");
             Check.True(found1 != null && found1.StartsWith(userDir, StringComparison.OrdinalIgnoreCase),
                 "只有用户目录存在时应命中用户目录");
 
-            Directory.CreateDirectory(Path.Combine(portDir, "pdfium"));
-            File.WriteAllText(Path.Combine(portDir, "pdfium", "pdfium.dll"), "portable");
-
+            WritePlugin(Path.Combine(portDir, "pdfium"), "pdfium", "157.0.8086.0", "pdfium.dll");
             string found2 = PluginPaths.FindInstalledEntry("pdfium", "pdfium.dll");
             Check.True(found2 != null && found2.StartsWith(portDir, StringComparison.OrdinalIgnoreCase),
-                "便携目录存在时应优先命中便携目录");
+                "同版本时应优先命中便携目录");
+
+            WritePlugin(Path.Combine(userDir, "pdfium"), "pdfium", "158.0.8086.0", "pdfium.dll");
+            string found3 = PluginPaths.FindInstalledEntry("pdfium", "pdfium.dll");
+            Check.True(found3 != null && found3.StartsWith(userDir, StringComparison.OrdinalIgnoreCase),
+                "用户目录版本更高时应命中用户目录");
+            Check.True(string.Equals(PluginPaths.GetInstallTargetDir("pdfium"),
+                    Path.Combine(userDir, "pdfium"), StringComparison.OrdinalIgnoreCase),
+                "更新目标应跟随用户目录");
+
+            WritePlugin(Path.Combine(portDir, "pdfium"), "pdfium", "159.0.8086.0", "pdfium.dll");
+            string found4 = PluginPaths.FindInstalledEntry("pdfium", "pdfium.dll");
+            Check.True(found4 != null && found4.StartsWith(portDir, StringComparison.OrdinalIgnoreCase),
+                "便携目录版本更高时应命中便携目录");
+            Check.True(string.Equals(PluginPaths.GetInstallTargetDir("pdfium"),
+                    Path.Combine(portDir, "pdfium"), StringComparison.OrdinalIgnoreCase),
+                "更新目标应跟随便携目录");
+
+            WritePlugin(Path.Combine(portDir, "pdfium"), "pdfium", "160.0.8086.0", "pdfium.dll");
+            WritePlugin(Path.Combine(userDir, "pdfium"), "pdfium", "160.0.8086.0", "pdfium.dll", "1.0.1");
+            string found5 = PluginPaths.FindInstalledEntry("pdfium", "pdfium.dll");
+            Check.True(found5 != null && found5.StartsWith(userDir, StringComparison.OrdinalIgnoreCase),
+                "同内容版本时，有 PluginVersion 的用户副本应优先");
             Check.True(PluginPaths.ResolveSafeChild(portDir, "../escape.txt") == null,
                 "越界路径必须被拒绝");
         }
@@ -86,7 +106,7 @@ internal static class UnitTestsPlugins
     [UnitTest]
     internal static void PluginRegistry_ImportOfflineZip_ValidAndRejectsZipSlip()
     {
-        string root = Path.Combine(Path.GetTempPath(), "inkteach-ut-plugzip-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = NewTestRoot("plugzip");
         string userDir = Path.Combine(root, "user");
         string portDir = Path.Combine(root, "portable");
         string prevUser = PluginPaths.UserPluginsDirOverride;
@@ -213,6 +233,7 @@ internal static class UnitTestsPlugins
         var cat = PluginRegistry.BuiltinCatalog();
         var pdf = cat.Find(x => x.Id == "pdfium");
         var ai = cat.Find(x => x.Id == "ai");
+        if (pdf != null) Check.Equal("1.0.0", pdf.PluginVersion);
         Check.True(pdf != null && pdf.Kind == PluginKind.Component, "内置清单应含 pdfium 组件");
         Check.True(ai != null && ai.Kind == PluginKind.Process, "内置清单应含 ai 独立进程插件");
     }
@@ -220,7 +241,7 @@ internal static class UnitTestsPlugins
     [UnitTest]
     internal static void UpdateSwapScript_PreservesPortablePluginsAndMigratesLegacyPdfium()
     {
-        string tmpDir = Path.Combine(Path.GetTempPath(), "inkteach-ut-swap-" + Guid.NewGuid().ToString("N")[..8]);
+        string tmpDir = NewTestRoot("swap");
         try
         {
             string scriptPath = UpdateFeed.WriteSwapScript(tmpDir);
@@ -231,6 +252,12 @@ internal static class UnitTestsPlugins
                 "换壳脚本应检测老版本根目录 pdfium.dll");
             Check.True(body.Contains(@"plugins\pdfium\pdfium.dll", StringComparison.Ordinal),
                 "换壳脚本应将老版本 pdfium.dll 迁移到 plugins\\pdfium");
+            Check.True(!body.Contains("\"version\":\"migrated\"", StringComparison.Ordinal),
+                "迁移脚本不能再写 migrated 版本");
+            Check.True(body.Contains("VersionInfo.FileVersion", StringComparison.Ordinal),
+                "迁移脚本应读取真实文件版本");
+            Check.True(body.Contains("\"pluginVersion\":\"1.0.0\"", StringComparison.Ordinal),
+                "迁移脚本应写 pluginVersion 基线");
         }
         finally
         {
@@ -241,7 +268,7 @@ internal static class UnitTestsPlugins
     [UnitTest]
     internal static void UpdateFeed_MigrateFromOldBackups_MigratesPdfiumAndCleansRootSkia()
     {
-        string root = Path.Combine(Path.GetTempPath(), "inkteach-ut-mig-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = NewTestRoot("mig");
         try
         {
             string curDir = Path.Combine(root, "InkTeach");
@@ -259,6 +286,11 @@ internal static class UnitTestsPlugins
                 "应落地到 plugins\\pdfium\\pdfium.dll");
             Check.True(File.Exists(Path.Combine(curDir, "plugins", "pdfium", "plugin.json")),
                 "应生成兼容 plugin.json");
+            string migratedManifest = File.ReadAllText(Path.Combine(curDir, "plugins", "pdfium", "plugin.json"));
+            Check.True(!migratedManifest.Contains("\"version\":\"migrated\"", StringComparison.Ordinal),
+                "迁移清单不能再写 migrated");
+            Check.True(migratedManifest.Contains("\"pluginVersion\":\"1.0.0\"", StringComparison.Ordinal),
+                "迁移清单应带 pluginVersion 基线");
 
             Check.True(UpdateFeed.CleanupStaleRootSkia(curDir), "应清理根目录残留 libSkiaSharp.dll");
             Check.True(!File.Exists(Path.Combine(curDir, "libSkiaSharp.dll")), "根目录残留应已被删");
@@ -267,5 +299,237 @@ internal static class UnitTestsPlugins
         {
             try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 有意忽略：清理临时目录 */ }
         }
+    }
+
+    [UnitTest]
+    internal static void PluginVersioning_UpdateDecision_HandlesLegacyAndPluginVersions()
+    {
+        string root = NewTestRoot("ver");
+        try
+        {
+            string dir = Path.Combine(root, "pdfium");
+            WritePlugin(dir, "pdfium", "157.0.8086.0", "pdfium.dll");
+            var installed = new InstalledPluginInfo
+            {
+                Id = "pdfium",
+                Directory = dir,
+                Manifest = ReadPlugin(dir),
+            };
+
+            var catalog = new PluginManifestItem
+            {
+                Id = "pdfium",
+                Version = "157.0.8086.0",
+                PluginVersion = "1.0.0",
+                Entry = "pdfium.dll",
+            };
+            Check.True(!PluginVersioning.IsUpdateAvailable(catalog, installed),
+                "旧清单内容版本已是最新时不应提示更新");
+
+            catalog.PluginVersion = "1.0.1";
+            Check.True(PluginVersioning.IsUpdateAvailable(catalog, installed),
+                "旧清单应能通过 PluginVersion 升级到新发布版");
+
+            installed.Manifest.PluginVersion = "1.0.1";
+            catalog.PluginVersion = "1.0.1";
+            catalog.Version = "158.0.8086.0";
+            Check.True(PluginVersioning.IsUpdateAvailable(catalog, installed),
+                "插件版本相同、引擎更新时应提示更新");
+
+            catalog.Version = "159.0.8086.0";
+            catalog.PluginVersion = "1.0.0";
+            Check.True(!PluginVersioning.IsUpdateAvailable(catalog, installed),
+                "已安装插件版本更高时不应降级");
+
+            var migrated = new PluginManifestItem
+            {
+                Id = "pdfium",
+                Version = "migrated",
+                Entry = "InkTeach.exe",
+            };
+            string effective = PluginVersioning.EffectiveContentVersion(migrated, AppContext.BaseDirectory);
+            Check.True(effective.StartsWith("10.", StringComparison.Ordinal),
+                "migrated 应读取入口文件的真实版本，实际=" + effective);
+            var migratedInstalled = new InstalledPluginInfo
+            {
+                Id = "pdfium",
+                Directory = AppContext.BaseDirectory,
+                Manifest = migrated,
+            };
+            Check.True(!PluginVersioning.IsUpdateAvailable(
+                    new PluginManifestItem { Id = "pdfium", Version = effective, PluginVersion = "1.0.0" },
+                    migratedInstalled),
+                "migrated 归一化后与目录版本一致时不应提示更新");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 有意忽略：清理临时目录 */ }
+        }
+    }
+
+    [UnitTest]
+    internal static void PluginVersioning_HostCompatibility_IsFailOpenAndRejectsFutureHost()
+    {
+        Check.True(PluginVersioning.IsHostCompatible("", out _), "空 minHostVersion 应兼容");
+        Check.True(PluginVersioning.IsHostCompatible("0.0.1", out _), "低版本要求应兼容");
+        Check.True(PluginVersioning.IsHostCompatible("bad-version", out _), "格式非法应 fail-open");
+        Check.True(!PluginVersioning.IsHostCompatible("999.0.0", out string current),
+            "高于当前宿主应拒绝");
+        Check.True(!string.IsNullOrWhiteSpace(current), "不兼容时应返回当前版本");
+    }
+
+    [UnitTest]
+    internal static void PluginRegistry_InstallZipToDir_RejectsVersionMismatchAndKeepsOld()
+    {
+        string root = NewTestRoot("zipmismatch");
+        try
+        {
+            string target = Path.Combine(root, "plugins", "demo");
+            WritePlugin(target, "demo", "1.0.0", "demo.dll");
+            string zip = WriteZip(root, "demo.zip",
+                new PluginManifestItem { Id = "demo", Version = "0.9.0", Entry = "demo.dll" },
+                "demo.dll");
+
+            bool ok = PluginRegistry.InstallZipToDir(
+                zip,
+                new PluginManifestItem { Id = "demo", Version = "2.0.0", Entry = "demo.dll" },
+                target,
+                out _,
+                out string error);
+
+            Check.True(!ok, "包内版本和目录清单不一致时应拒绝安装");
+            Check.True(!string.IsNullOrWhiteSpace(error), "拒绝时应返回原因");
+            Check.Equal("1.0.0", ReadPlugin(target).Version);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 有意忽略：清理临时目录 */ }
+        }
+    }
+
+    [UnitTest]
+    internal static void PluginRegistry_InstallZipToDir_StampsPluginVersionForLegacyPackage()
+    {
+        string root = NewTestRoot("zipstamp");
+        try
+        {
+            string target = Path.Combine(root, "plugins", "pdfium");
+            string zip = WriteZip(root, "pdfium.zip",
+                new PluginManifestItem { Id = "pdfium", Version = "157.0.8086.0", Entry = "pdfium.dll" },
+                "pdfium.dll");
+
+            bool ok = PluginRegistry.InstallZipToDir(
+                zip,
+                new PluginManifestItem
+                {
+                    Id = "pdfium",
+                    Version = "157.0.8086.0",
+                    PluginVersion = "1.0.0",
+                    Entry = "pdfium.dll",
+                },
+                target,
+                out string id,
+                out string error);
+
+            Check.True(ok, "旧包缺少 pluginVersion 时应允许安装并补写：" + error);
+            Check.Equal("pdfium", id);
+            var installed = ReadPlugin(target);
+            Check.Equal("1.0.0", installed.PluginVersion);
+            Check.True(File.Exists(Path.Combine(target, "pdfium.dll")), "入口文件应存在");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 有意忽略：清理临时目录 */ }
+        }
+    }
+
+    [UnitTest]
+    internal static void PluginGate_DocumentFilter_MatchesPdfAvailability()
+    {
+        bool pdf = Pdfium.IsLibraryPresent();
+        Check.Equal(pdf, ExportFileDialog.DocumentFilter.Contains("*.pdf"));
+        Check.Equal(pdf, ExportFileDialog.OpenAnyFilter.Contains("*.pdf"));
+
+        string docOff = ExportFileDialog.BuildDocumentFilter(false);
+        string anyOff = ExportFileDialog.BuildOpenAnyFilter(false);
+        string docOn = ExportFileDialog.BuildDocumentFilter(true);
+        string anyOn = ExportFileDialog.BuildOpenAnyFilter(true);
+        Check.True(!docOff.Contains("*.pdf") && !anyOff.Contains("*.pdf"), "无 PDF 时过滤器不应出现 PDF");
+        Check.True(docOn.Contains("*.pdf") && anyOn.Contains("*.pdf"), "有 PDF 时过滤器应包含 PDF");
+        Check.True(docOff.Contains(PptLaunch.FilterSpec), "文档过滤器仍应包含 PPT");
+        Check.True(anyOff.Contains("*.inkb"), "打开过滤器仍应包含板书");
+    }
+
+    [UnitTest]
+    internal static void PluginPaths_RecoverInterruptedSwaps_RestoresOldDir()
+    {
+        string root = NewTestRoot("recover");
+        string userDir = Path.Combine(root, "user");
+        string prevUser = PluginPaths.UserPluginsDirOverride;
+        string prevPort = PluginPaths.PortablePluginsDirOverride;
+        try
+        {
+            PluginPaths.UserPluginsDirOverride = userDir;
+            PluginPaths.PortablePluginsDirOverride = Path.Combine(root, "portable");
+            Directory.CreateDirectory(userDir);
+
+            string backup = Path.Combine(userDir, ".old-demo-abcd1234");
+            WritePlugin(backup, "demo", "1.0.0", "demo.dll");
+            int restored = PluginPaths.RecoverInterruptedSwaps();
+
+            Check.Equal(1, restored);
+            Check.True(Directory.Exists(Path.Combine(userDir, "demo")), "应恢复为正式目录");
+            Check.True(!Directory.Exists(backup), "恢复后备份目录应消失");
+            Check.True(PluginPaths.FindInstalledEntry("demo", "demo.dll") != null, "恢复后应能解析入口");
+        }
+        finally
+        {
+            PluginPaths.UserPluginsDirOverride = prevUser;
+            PluginPaths.PortablePluginsDirOverride = prevPort;
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 有意忽略：清理临时目录 */ }
+        }
+    }
+
+    private static string NewTestRoot(string name)
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "ut-tmp",
+            name + "-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        return root;
+    }
+
+    private static void WritePlugin(string dir, string id, string version, string entry, string pluginVersion = "")
+    {
+        Directory.CreateDirectory(dir);
+        var manifest = new PluginManifestItem
+        {
+            Id = id,
+            Name = id,
+            Version = version,
+            PluginVersion = pluginVersion,
+            Kind = PluginKind.Component,
+            Entry = entry,
+        };
+        File.WriteAllText(Path.Combine(dir, "plugin.json"),
+            JsonSerializer.Serialize(manifest, PluginJsonContext.Default.PluginManifestItem));
+        File.WriteAllText(Path.Combine(dir, entry), "bin");
+    }
+
+    private static PluginManifestItem ReadPlugin(string dir)
+    {
+        return JsonSerializer.Deserialize(
+            File.ReadAllText(Path.Combine(dir, "plugin.json")),
+            PluginJsonContext.Default.PluginManifestItem);
+    }
+
+    private static string WriteZip(string root, string name, PluginManifestItem manifest, string entry)
+    {
+        string path = Path.Combine(root, name);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        using (var writer = new StreamWriter(zip.CreateEntry("plugin.json").Open()))
+            writer.Write(JsonSerializer.Serialize(manifest, PluginJsonContext.Default.PluginManifestItem));
+        using (var writer = new StreamWriter(zip.CreateEntry(entry).Open()))
+            writer.Write("bin");
+        return path;
     }
 }

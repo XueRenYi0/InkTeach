@@ -25,7 +25,10 @@ public sealed class PluginManifestItem
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    /// <summary>内容/引擎版本；旧清单里也当作插件版本用（兼容历史）。</summary>
     public string Version { get; set; } = "0.0.0";
+    /// <summary>插件自身的发布版本（可选）。为空 = 旧清单，更新判断回退到 <see cref="Version"/>。</summary>
+    public string PluginVersion { get; set; } = "";
     public PluginKind Kind { get; set; } = PluginKind.Component;
     public string Description { get; set; } = "";
     public string MinHostVersion { get; set; } = "";
@@ -63,6 +66,10 @@ public sealed class PluginThemePayload
     public float DpiScale { get; set; } = 1f;
     public float UiScale { get; set; } = 1f;
     public string Language { get; set; } = "zh-CN";
+    public float HostBarLeft { get; set; }
+    public float HostBarTop { get; set; }
+    public float HostBarRight { get; set; }
+    public float HostBarBottom { get; set; }
 }
 
 /// <summary>选区动作触发载荷（AI 识别/作图、未来真题库以图搜题等共用）。</summary>
@@ -85,7 +92,21 @@ public sealed class PluginInsertCardPayload
     public string MetadataJson { get; set; } = "";
 }
 
-/// <summary>宿主与插件间标准 IPC 方法名常量（Step 2 预留，供 Step 3 AI 与二期真题库复用）。</summary>
+/// <summary>插件请求宿主显示轻提示的标准载荷。</summary>
+public sealed class PluginToastPayload
+{
+    public string Message { get; set; } = "";
+    public int DurationMs { get; set; } = 2400;
+}
+
+/// <summary>插件请求宿主进入屏幕批注协同模式的标准载荷（例如视频展台上直接批注）。</summary>
+public sealed class PluginAnnotatePayload
+{
+    public bool SwitchToDesktopOverlay { get; set; } = true;
+    public bool SelectPen { get; set; } = true;
+}
+
+/// <summary>宿主与插件间标准 IPC 方法名常量（Step 2 预留，供 Step 3 AI 与二期真题库/展台复用）。</summary>
 public static class PluginIpcMethods
 {
     public const string Ping = "ping";
@@ -100,5 +121,6 @@ public static class PluginIpcMethods
     public const string InsertPages = "insert_pages";
     public const string RequestSelectionSnapshot = "request_selection_snapshot";
     public const string RequestToast = "request_toast";
+    public const string RequestAnnotateOverlay = "request_annotate_overlay";
     public const string KeepAlive = "keep_alive";
 }

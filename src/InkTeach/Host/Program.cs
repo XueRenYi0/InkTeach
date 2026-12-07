@@ -276,6 +276,16 @@ internal static class Program
         // 隔离由 UnitTestRunner.ApplyIsolation 负责（临时 settings/板书/历史）。
         if (args.Length > 0 && args[0] == "--unittest")
             return UnitTestRunner.Run(args);
+        // 视频展台实机探针：枚举 → 打开 → 抓首帧 → 探测相机属性 → 关闭 → 立刻重开。
+        // 用来验证"降帧/属性探测"没有把采集路径弄坏（2026-12-05）。
+        if (args.Length > 0 && args[0] == "--doccamprobe")
+            return DocCamProbe.Run();
+        // 视频展台性能基准：量每帧各环节耗时，用于优化前后对比。
+        if (args.Length > 0 && args[0] == "--doccamperf")
+            return DocCamPerf.Run();
+        // 摄像头后端诊断：对比 MF 与系统 PnP 设备，定位"拿不到摄像头"。
+        if (args.Length > 0 && args[0] == "--doccamdiag")
+            return DocCamDiag.Run();
 #endif
 
         // **运行日志**（2026-10-16 用户定）：接住全仓的 Console 诊断输出、落

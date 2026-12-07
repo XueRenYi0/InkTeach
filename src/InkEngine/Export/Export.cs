@@ -996,23 +996,39 @@ internal static class ExportFileDialog
     /// 说明：**"分工"不在对话框里做**——对话框只负责把路径拿回来，
     /// 谁负责什么由调用方按扩展名决定（图片/PDF 见 DocPages，PPT 见 PptLaunch）。
     /// </summary>
-    internal static string DocumentFilter =>
-        Loc.Tr("图片、PDF 与 PPT") + "\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.pdf;" + PptLaunch.FilterSpec + "\0" +
-        Loc.Tr("图片") + " (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0" +
-        Loc.Tr("PDF 文档 (*.pdf)") + "\0*.pdf\0" +
-        Loc.Tr("PPT 演示文稿") + " (" + PptLaunch.FilterSpec + ")\0" + PptLaunch.FilterSpec + "\0" +
-        Loc.Tr("所有文件 (*.*)") + "\0*.*\0\0";
+    internal static string DocumentFilter => BuildDocumentFilter(Pdfium.IsLibraryPresent());
+
+    internal static string BuildDocumentFilter(bool pdf)
+    {
+        string imageAndPpt = Loc.Tr("图片") + " / " + Loc.Tr("PPT 演示文稿");
+        string head = pdf ? Loc.Tr("图片、PDF 与 PPT") : imageAndPpt;
+        string mixed = "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;"
+                     + (pdf ? "*.pdf;" : "") + PptLaunch.FilterSpec;
+        return head + "\0" + mixed + "\0" +
+            Loc.Tr("图片") + " (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff\0" +
+            (pdf ? Loc.Tr("PDF 文档 (*.pdf)") + "\0*.pdf\0" : "") +
+            Loc.Tr("PPT 演示文稿") + " (" + PptLaunch.FilterSpec + ")\0" + PptLaunch.FilterSpec + "\0" +
+            Loc.Tr("所有文件 (*.*)") + "\0*.*\0\0";
+    }
 
     /// <summary>
     /// 「打开…」（2026-10-16 合并入口：原「打开墨迹」＋「打开文档」）的过滤器：
     /// 在 <see cref="DocumentFilter"/> 前**再加一条混合项和一条纯板书项（含 *.inkb）**；
     /// "分工"仍不在对话框里做——调用方按扩展名分派。
+    /// PDF 未安装时混合项和 PDF 子项都不出现，避免没装插件却看到 PDF 入口。
     /// </summary>
-    internal static string OpenAnyFilter =>
-        Loc.Tr("板书、图片、PDF 与 PPT") + "\0*.inkb;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.pdf;" +
-        PptLaunch.FilterSpec + "\0" +
-        Loc.Tr("板书文件 (*.inkb)") + "\0*.inkb\0" +
-        DocumentFilter;
+    internal static string OpenAnyFilter => BuildOpenAnyFilter(Pdfium.IsLibraryPresent());
+
+    internal static string BuildOpenAnyFilter(bool pdf)
+    {
+        string imageAndPpt = Loc.Tr("图片") + " / " + Loc.Tr("PPT 演示文稿");
+        string head = pdf ? Loc.Tr("板书、图片、PDF 与 PPT") : imageAndPpt;
+        string mixed = "*.inkb;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;"
+                     + (pdf ? "*.pdf;" : "") + PptLaunch.FilterSpec;
+        return head + "\0" + mixed + "\0" +
+            Loc.Tr("板书文件 (*.inkb)") + "\0*.inkb\0" +
+            BuildDocumentFilter(pdf);
+    }
 
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool GetOpenFileNameW([In, Out] OpenFileName ofn);
@@ -1060,6 +1076,32 @@ internal static class ExportFileDialog
             lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
             lpstrTitle = Loc.Tr("打开墨迹"),
             lpstrDefExt = "inkb",
+            Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST,
+        };
+        bool ok;
+        try { ok = GetOpenFileNameW(ofn); }
+        finally { RemoveDialogPositionHook(); }
+        if (!ok) return null;
+        var path = (ofn.lpstrFile ?? "").Trim().TrimEnd('\0');
+        return string.IsNullOrEmpty(path) ? null : path;
+    }
+
+    /// <summary>选择本地离线插件包 (.zip)。返回 null = 取消。</summary>
+    public static string AskForImageOpen(IntPtr owner, string initialDir)
+    {
+        StartDialogWatcher();
+        InstallDialogPositionHook();
+        var ofn = new OpenFileName
+        {
+            lStructSize = SizeOfOpenFileName,
+            hwndOwner = owner,
+            lpstrFilter = ImageFile.OpenFilter,
+            nFilterIndex = 1,
+            lpstrFile = new string('\0', 512),
+            nMaxFile = 512,
+            lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
+            lpstrTitle = Loc.Tr("导入本地图片"),
+            lpstrDefExt = "png",
             Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST,
         };
         bool ok;
@@ -1130,6 +1172,38 @@ internal static class ExportFileDialog
         var path = (ofn.lpstrFile ?? "").Trim().TrimEnd('\0');
         return string.IsNullOrEmpty(path) ? null : path;
     }
+
+    /// <summary>
+    /// **保存展台照片**（2026-12-07）：另存为，只给 PNG（展台内存里就是 BGRA，PNG 无损）。
+    /// 看门线程 / CBT 居中与其它保存框同一套，不重复发明。
+    /// </summary>
+    public static string AskForPhotoSave(IntPtr owner, string suggestedName, string initialDir)
+    {
+        StartDialogWatcher();
+        InstallDialogPositionHook();
+        var ofn = new OpenFileName
+        {
+            lStructSize = SizeOfOpenFileName,
+            hwndOwner = owner,
+            lpstrFilter = PhotoSaveFilter,
+            nFilterIndex = 1,
+            lpstrFile = suggestedName + new string('\0', Math.Max(0, 512 - suggestedName.Length)),
+            nMaxFile = 512,
+            lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
+            lpstrTitle = Loc.Tr("保存展台照片"),
+            lpstrDefExt = "png",
+            Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
+        };
+        bool ok;
+        try { ok = GetSaveFileNameW(ofn); }
+        finally { RemoveDialogPositionHook(); }
+        if (!ok) return null;
+        var path = (ofn.lpstrFile ?? "").Trim().TrimEnd('\0');
+        return string.IsNullOrEmpty(path) ? null : path;
+    }
+
+    private static string PhotoSaveFilter =>
+        Loc.Tr("PNG 图片 (*.png)") + "\0*.png\0\0";
 
     // ---- "打开文档…"（图片批量 / PDF；2026-10-07，图片与 PDF 导入第一步）------------
 

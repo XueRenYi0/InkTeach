@@ -58,6 +58,8 @@ internal sealed class InkDocument
     /// 白板取 **-100000**：落在两段负空间之间的空档里，谁也撞不上。
     /// </summary>
     public const int BoardPageKey = -100000;
+    /// <summary>内嵌视频展台专用批注页槽：与白板 / PPT / 桌面批注互不干扰。</summary>
+    public const int DocCamPageKey = -100001;
 
     /// <summary>当前页的键：0 = 桌面批注页；&gt; 0 = PPT 那一页的 SlideID；
     /// -100000 = 白板槽（见 <see cref="BoardPageKey"/>）。</summary>
@@ -954,6 +956,30 @@ internal sealed class InkDocument
         act.Removed.AddRange(Strokes);
         ClearStrokes();
         Commit(act);
+    }
+
+    /// <summary>
+    /// **直接清空某个页槽**（不进撤销栈、不写盘）。展台专用页退出时用：
+    /// 展台上的批注是随手的，不该留到下一次打开（用户 2026-12-06 报"退出来批注还在"）。
+    /// </summary>
+    internal void ClearSlotHard(int key)
+    {
+        if (!_pages.TryGetValue(key, out var slot)) return;
+        bool isCurrent = ReferenceEquals(slot, _cur);
+        slot.Strokes.Clear();
+        slot.Undo.Clear();
+        slot.Redo.Clear();
+        slot.Grid.Clear();
+        slot.TotalPoints = 0;
+        slot.TotalIntervals = 0;
+        if (isCurrent)
+        {
+            Selected.Clear();
+            AppendedSinceRender.Clear();
+            Dirty.MarkFull();
+            StructureChangedSinceRender = true;
+            Version++;
+        }
     }
 
     /// <summary>

@@ -208,6 +208,19 @@ public partial class InkEngine
             return;
         }
 
+        // 内嵌视频展台：命中小工具条/抽屉/浮窗时消费点击；若点在实时画面区则放行给画笔直接写批注
+        // 触摸接触面积提前读：展台的手掌擦要用它（ReadTouchSize 只对 PT_TOUCH 有效）。
+        int touchW = 0, touchH = 0;
+        float touchSize = ptype == Native.PT_TOUCH ? ReadTouchSize(id, out touchW, out touchH) : 0f;
+        if (DocCam.Active && (DocCam.OnPointerDown(this, screenX, screenY, id, ptype, touchSize, x, y) || PassThrough))
+        {
+            _drawing = false;
+            if (DocCam.IsDraggingPan || DocCam.IsPalmErasing) Native.SetCapture(hWnd);
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
+
         // 文档恢复提示卡：只有卡片矩形吃这一下（其余画布照常落墨 / 擦除）。
         // 排在界面之后（界面盖着的地方界面优先），排在穿透之前（文档模式下不会穿透）。
         if (TryDocResumePointerDown(hWnd, screenX, screenY))
@@ -358,8 +371,6 @@ public partial class InkEngine
         //
         // 只有"当前在写的也是触摸"（或没有指针在写）时才喂：笔 / 鼠标在写的时候，
         // 触摸照旧走守卫忽略，不搅局、也不在表里留残留。
-        int touchW = 0, touchH = 0;
-        float touchSize = ptype == Native.PT_TOUCH ? ReadTouchSize(id, out touchW, out touchH) : 0f;
         if (ptype == Native.PT_TOUCH && (!_drawing || _activePointerType == Native.PT_TOUCH)
             && TouchDownDispatch(hWnd, id, x, y, touchSize, touchW, touchH,
                                  screenX, screenY, out bool touchSteal))
@@ -1269,6 +1280,14 @@ public partial class InkEngine
         // 文档手掌拖动：这一串移动只归平移（不落墨、不转发界面悬停、不喂工具）。
         if (DocPanMoveFromPointer(id, screenX, screenY)) return;
 
+        // 内嵌视频展台按钮/浮窗/缩放拖拽交互（手掌擦的移动也在这里）
+        if (DocCam.Active && DocCam.OnPointerMove(this, screenX, screenY, id, ptype, x, y))
+        {
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
+
         // 恢复提示卡按住了按钮：这一串移动只更新悬停，不喂画布。
         if (DocResumePressed != 0)
         {
@@ -1575,6 +1594,14 @@ public partial class InkEngine
         StampInput();
         _cntUp++;
         uint id = (uint)(wParam.ToInt64() & 0xFFFF);
+        if (DocCam.Active && DocCam.OnPointerUp(this, id, 0))
+        {
+            Native.ReleaseCapture();
+            _drawing = false;
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
         // 字体下拉：拖动结束 = 起惯性；没拖动 = 点行。
         if (FontListPointerUp(PointerX, PointerY, id))
         {
@@ -1911,7 +1938,68 @@ public partial class InkEngine
     }
 
     /// <summary>
-    /// 每帧推一次：指针**停住**之后把尺寸顺着缓释回去（不再等下一次移动来触发）。
+    /// **手掌擦开始**（2026-12-07，参考 Ink-Canvas-Ultra 的手掌/手背擦）。
+    ///
+    /// 语义和 Ultra 一致：
+    ///   · 手掌落下 = **一次性动态橡皮**，不是切换工具；抬起后恢复原工具；
+    ///   · 擦除尺寸 = 接触宽度 × 0.8（Ultra 的 EraserSize 默认 0.8），用**圆形**橡皮；
+    ///   · 动态橡皮的"越快越大"照旧走 `UpdateDynamicEraser`；
+    ///   · 一次手掌手势 = 一步撤销（BeginEraseRect/EndErase）。
+    /// 手掌的识别/误触保护在 DocCamSession（接触面积 + 最近 500ms 有笔就吞掉）。
+    /// </summary>
+    internal void PalmEraseBegin(float x, float y, float widthLogical)
+    {
+        if (_palmEraseActive) return;
+        _palmEraseActive = true;
+        _palmErasePrevTool = Tool;
+        _palmErasePrevWidth = PixelEraserWidthLogical;
+        _palmErasePrevAspect = PixelEraserAspect;
+
+        // 手掌落下时，先撤掉可能已经开始的那一笔手指墨迹，并清掉触摸表
+        //（和 Ultra 的"宽触点接管"一致；否则手指抬起后可能留一个 Write 状态）。
+        TouchAbort();
+        CancelTouchStroke();
+
+        if (Tool != Tool.PixelEraser) SetToolFromUi(Tool.PixelEraser);
+        PixelEraserWidthLogical = Math.Clamp(widthLogical, 24f, 320f);
+        PixelEraserAspect = 1f;                 // 手掌是圆的，不用竖长块
+        _lastEraseX = x; _lastEraseY = y;
+        PointerX = x; PointerY = y; PointerInside = true;
+        ResetDynamicEraser();
+        PixelEraseDragging = true;
+        Doc.BeginEraseRect();
+        Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx);
+        _dirty = true;
+    }
+
+    /// <summary>手掌擦移动：按动态橡皮喂速度，再在当前画布点擦一个圆。</summary>
+    internal void PalmEraseMove(float x, float y)
+    {
+        if (!_palmEraseActive) return;
+        UpdateDynamicEraser(x, y);
+        Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx);
+        PointerX = x; PointerY = y; PointerInside = true;
+        _dirty = true;
+    }
+
+    /// <summary>手掌抬起：收账（一步撤销）并恢复手掌按下前的工具与橡皮宽度。</summary>
+    internal void PalmEraseEnd()
+    {
+        if (!_palmEraseActive) return;
+        _palmEraseActive = false;
+        Doc.EndErase();
+        PixelEraseDragging = false;
+        Native.ReleaseCapture();
+        PixelEraserWidthLogical = _palmErasePrevWidth;
+        PixelEraserAspect = _palmErasePrevAspect;
+        if (_palmErasePrevTool != Tool.PixelEraser)
+            SetToolFromUi(_palmErasePrevTool);
+        _dirty = true;
+        NotifyUiStateChanged();
+        ApplyCursor(force: true);
+    }
+
+    /// <summary>每帧推一次：指针**停住**之后把尺寸顺着缓释回去（不再等下一次移动来触发）。
     ///
     /// 为什么要这一条：尺寸只在**收到指针消息**时才更新——鼠标停住 = 没有消息 = 尺寸**冻在最大**；
     /// 再轻轻一动，速度窗口立刻算出很小的速度 → 目标回到下限 → 看起来"突然变小"（用户报的）。

@@ -155,6 +155,14 @@ public sealed partial class FullUi : IOverlayUi
         (int)Cell.Cursor, (int)Cell.Pen, (int)Cell.Eraser, (int)Cell.More,
     };
 
+    /// 视频展台模式：**不再显示浮动工具条**（2026-12-06）。
+    ///
+    /// 原因：批注工具（手掌/选择/画笔/荧光笔/橡皮）已经搬进展台自己的底栏
+    /// （见 `DocCamRender.DrawBottomBar`），底层仍走宿主 `SetTool(...)`。
+    /// 再留一条浮动白块，就会和底栏叠成两行——那正是用户说"一塌糊涂"的地方。
+    /// 返回空数组 = 主条在这个模式下不画。
+    private static readonly int[] DocCamCells = Array.Empty<int>();
+
     private Profile _profile = Profile.Full;
 
     /// <summary>自定义档钉了哪些格（下标对齐 Cells；0 号"收起格"永远在，不参与钉）。</summary>
@@ -181,6 +189,7 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private int[] VisibleCells()
     {
+        if (IsDocCamMode) return DocCamCells;
         var list = new List<int> { (int)Cell.Ball };
         switch (_profile)
         {
@@ -359,6 +368,7 @@ public sealed partial class FullUi : IOverlayUi
     private bool _lastPpt;
     private bool _lastDocOpen;
     private bool _lastBoardOn;
+    private bool _lastDocCamActive;
     private bool _autoStowed;
     private bool _autoStowPendingPeek;
 
@@ -551,8 +561,11 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>工具栏本身此刻被「仅 PPT 显示」隐藏（哪怕模态面板打开，也只画模态面板、不画底栏）。</summary>
     private bool BandSuppressed => _host != null && _host.State.BarSuppressed;
 
-    /// <summary>自动贴边隐藏是否生效（手动开启贴边隐藏，或退放映/关文档触发的自动收球贴边）。</summary>
-    private bool EffectiveAutoHide => _hideEnabled || _autoStowed;
+    /// <summary>内嵌视频展台是否处于打开状态。</summary>
+    private bool IsDocCamMode => _host != null && _host.State.DocCamActive;
+
+    /// <summary>自动贴边隐藏是否生效（手动开启贴边隐藏，或退放映/关文档触发的自动收球贴边；展台模式下禁用）。</summary>
+    private bool EffectiveAutoHide => !IsDocCamMode && (_hideEnabled || _autoStowed);
 
     public bool IsAnimating
     {
@@ -597,6 +610,9 @@ public sealed partial class FullUi : IOverlayUi
         EnsurePageHost();
         _widgets = new Widgets(host);
         IconAtlas.Init(host.PathFactory);
+        // 展台底栏用**同一套**图标（2026-12-06）：把主图标表注入引擎层，
+        // 否则展台会用它自己那套手绘图标，和主界面线条粗细对不上。
+        DocCamIconHook.Painter = IconAtlas.Draw;
         _expand.Bind(host);        // 时钟必须接真的那个（见 Anim.Bind 的注释）
         _peek.Bind(host);
         _rail.Bind(host);
@@ -619,6 +635,7 @@ public sealed partial class FullUi : IOverlayUi
         _lastPpt = host.State.PptMode;
         _lastDocOpen = host.State.DocOpen;
         _lastBoardOn = host.State.Board;
+        _lastDocCamActive = host.State.DocCamActive;
         _lastPass = host.State.PassThrough;
         _lastLibraryOpen = host.State.LibraryOpen;
         LoadPrefs();
@@ -1095,6 +1112,14 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private Vector2 RawAnchor()
     {
+        if (IsDocCamMode)
+        {
+            // 视频展台模式：固定贴底且不可拖动，居中并与展台控制条（5 键 310dp）保持 16dp 间距
+            float groupW = ExpandedWidth() + 16f + 310f;
+            float docX = _screen.MinX + (_screen.MaxX - _screen.MinX - groupW) * 0.5f;
+            float docTop = _screen.MaxY - Tokens.BarHeight - MathF.Max(0f, (56f - Tokens.BarHeight) * 0.5f);
+            return new Vector2(docX, docTop);
+        }
         float top = _anchor?.Y ?? (_work.MaxY - Tokens.EdgeMargin - Tokens.BarHeight);
         // 没拖过：按**展开后的宽度**居中（不是当前宽度）——这样收起态和展开态
         // 左右两端都不会跳，只在"整条带子"这一级对齐。
@@ -1650,41 +1675,11 @@ public sealed partial class FullUi : IOverlayUi
     /// 第一行那八个的**相对次序一个没动**（直线 < 矩形 < 椭圆 < 箭头 是老师最早的肌肉记忆，
     /// 2026-09-19 又接了坐标系），这条规矩从第一版起就没破过。
     /// </summary>
-    private static readonly Tool[][] ShapeRows =
-    {
-        // ① 高频图形（第一行，位置冻结）
-        new[]
-        {
-            Tool.Line, Tool.Rectangle, Tool.Ellipse, Tool.Circle,
-            Tool.Triangle, Tool.Parallelogram, Tool.Arrow,
-            Tool.Coordinate,     // 2026-09-19 第二批接在末尾（只撤了它后面的"数轴"那一段）
-        },
-        // ② 曲线（第二行）：**椭圆（带焦点）/ 双曲线 / 抛物线** / 正弦 / 余弦 / 波浪线 / 正切。
-        //
-        // ⚠ **2026-09-22 用户重排了这一行的头三格**（原话："椭圆排在第二行的最前面，
-        //   然后是……图标前三个是椭圆，双曲线，抛物线"）——也就是把「椭圆（带焦点）」放到行首、
-        //   抛物线挪到第三。第一行那八个的**位置仍然冻结**（那条规矩没破，用户只说了第二行）。
-        new[]
-        {
-            Tool.ConicEllipse, Tool.Hyperbola, Tool.Parabola,
-            Tool.Sine, Tool.Cosine, Tool.Wave, Tool.Tangent,
-        },
-        // ③ 立体（第三行）：**旋转体 4 ＋ 棱柱体 3**。
-        //   · 旋转体：一次拖出**外接矩形**、一笔画完、被挡住的是"远侧那一圈/半圈"
-        //     （圆柱 / 圆锥 / 圆台 / **球**；球多画一个赤道椭圆，不然它和「圆」长得一样）；
-        //   · 棱柱体：**两笔**（底面外接框 → 顶上那个中心）、3/4/5/6 档、"直"那档有轻微吸附。
-        // ⚠ **球紧跟着圆台**（用户 2026-09-20："把球放在旋转体后面"）——旋转体那一组
-        //   "柱 / 锥 / 台 / 球"连着排，后面才是棱柱体那一组。
-        // ⚠ **长方体 / 四面体不在这张表里了**（2026-09-20 第十二批撤的**入口**）：
-        // 四棱柱（直）就是长方体、三棱锥就是四面体，被上面那几段覆盖了。
-        // 撤的是入口，不是画法——`Tool.Cuboid` / `StrokeKind.Cuboid` 与整条画法都留着，
-        // 旧板书里的长方体照样能打开、能选中、能删（同 2026-09-19 撤「数轴」的规矩，见 11.2）。
-        new[]
-        {
-            Tool.Cylinder, Tool.Cone, Tool.ConeFrustum, Tool.Sphere,
-            Tool.Prism, Tool.Pyramid, Tool.Frustum,
-        },
-    };
+    /// <summary>
+    /// 图形面板的三行：**唯一一份在 `InkPalette.ShapeRows`**（2026-12-06 搬去引擎，
+    /// 展台底栏的「图形」也用这张表）。这里保留别名，免得几十处引用跟着改。
+    /// </summary>
+    private static Tool[][] ShapeRows => InkPalette.ShapeRows;
 
     /// <summary>图形那一格在上带里的下标（三行都在这一个格子里）。</summary>
     private const int ShapeCell = 10;

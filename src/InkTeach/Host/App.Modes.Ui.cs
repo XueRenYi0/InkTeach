@@ -172,6 +172,17 @@ internal sealed partial class App
             PanelPerf();
             return null;
         }),
+        new("--doccamshow", "<图> [--state 名字] [--size 1920x1080] [--frames N] [--fps 30]   视频展台界面离屏出图 / 连续渲染性能（N>1 时打印每帧耗时与内存；--fps 限帧模拟真实节奏）。--state：live / empty / connecting / error / frozen / zoom / zoomout / settings / settings-device / settings-focus / palette / shapes / eraser / delay / split2 / grid4 / drawer-album / drawer-many / drawer-pick / drawer-save / drawer-view / compare / drawer-booth / drawer-history", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            DocCamShow(args.Length > 1 ? args[1] : "reports/doccam.png");
+            // 出图完成立刻退出：这个模式是工具，不该留在屏幕上等用户关。
+            // （之前只靠 _autoExitAt=MaxValue，进程会一直活着，还会占住单实例锁，
+            //   导致后续所有 --doccamshow 都被"已经有 InkTeach 在运行"拦掉。）
+            _quit = true;
+            return null;
+        }),
         new("--panelshow", "<图> [--band] [--mini] [--more [--page N] [--clickrow N] [--langpick N] [--recent N]] [--cell N] [--shape 名字] [--zoom N] [--docpan] [--docresume] [--pdfclock] [--update]   界面出图（离屏；--more --page 0=启动器 1=设置；--clickrow 点设置第 N 行，--recent 塞 N 条最近文档，--docpan 文档模式（手掌格），--docresume 文档恢复提示卡，--pdfclock PDF + 时间挂钟，--update 摆出新版本红点）", args =>
         {
             _autoExitAt = double.MaxValue;

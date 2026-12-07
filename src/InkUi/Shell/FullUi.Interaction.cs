@@ -37,13 +37,16 @@ public sealed partial class FullUi
     }
 
     private const int PluginsTileCode = 12;
+    private const int DocCamTileCode = 13;
+
+    private bool DocCamTileVisible => _host != null && _host.State.DocCamPluginInstalled;
 
     /// <summary>
-    /// 每个分组的格子数：课堂 5 个（计时 / 点名 / 随机一人 / AI 出题 / 使用说明）；
+    /// 每个分组的格子数：课堂 5 个（安装视频展台插件后为 6 个：计时 / 点名 / 随机一人 / AI 出题 / 视频展台 / 使用说明）；
     /// 墨迹 **6 个**（保存… / 打开… / 墨迹回放 / 关闭文档 / 最近文档 / 插件）。
     /// 收藏只留在主工具条那一格，更多里不再放重复入口。
     /// </summary>
-    private int HubCount(int section) => section == 0 ? 5 : 6;
+    private int HubCount(int section) => section == 0 ? (DocCamTileVisible ? 6 : 5) : 6;
 
     /// <summary>第 section 组的组头矩形。</summary>
     private RectF HubHeadRect(int section)
@@ -74,6 +77,7 @@ public sealed partial class FullUi
         {
             if (index < 3) return index;
             if (index == 3) return AiTileCode;
+            if (DocCamTileVisible && index == 4) return DocCamTileCode;
             return HelpTileCode;
         }
         // 3..7 = 保存/打开/回放/关文档/最近文档（原「历史板书」）；8 留给「使用说明」；12 = 插件。
@@ -471,6 +475,7 @@ public sealed partial class FullUi
             case 7: return "more.home.recent";
         }
         if (code == AiTileCode) return "more.home.ai";
+        if (code == DocCamTileCode) return "more.home.doccam";
         if (code == HelpTileCode) return "more.home.help";
         if (code == PluginsTileCode) return "more.home.plugins";
         return $"more.home.tile{code}";
@@ -750,7 +755,10 @@ public sealed partial class FullUi
         1 => ("点名", "全名单，抽过的不重复；范围可设", true, false),
         2 => ("随机一人", "自动抽一个，1.5 秒自动关", true, false),
         3 => ("保存…", "整份板书存成 .inkb，或存成图片（jpg / png，好发微信）", _host != null && !_host.State.PptMode && _host.State.StrokeCount > 0, false),
-        4 => ("打开…", "打开板书(.inkb) / 图片 / PDF / PPT；图片可多选", _host != null && !_host.State.PptMode, false),
+        4 => ("打开…", _host?.State.PdfPluginInstalled == true
+                  ? "打开板书(.inkb) / 图片 / PDF / PPT；图片可多选"
+                  : "打开板书(.inkb) / 图片 / PPT；图片可多选",
+              _host != null && !_host.State.PptMode, false),
         5 => ("墨迹回放", "把这一屏的板书重演一遍（只读，不动板书）", _host != null && (_host.State.ReplayActive || _host.State.StrokeCount > 0), false),
         6 => ("关闭文档",
               _host != null && _host.State.DocOpen
@@ -761,13 +769,18 @@ public sealed partial class FullUi
         // （PDF/图片 / PPT / 板书 三组），不再直接弹系统对话框。**始终可用**：
         // 两份列表都空时页里给空态；置灰会让用户以为功能没了。
         7 => ("最近文档",
-              "PDF / PPT / 板书历史；最近用过的都在这儿",
+              _host?.State.PdfPluginInstalled == true
+                  ? "PDF / PPT / 板书历史；最近用过的都在这儿"
+                  : "PPT / 板书历史；最近用过的都在这儿",
               true, false),
         AiTileCode => ("AI 出题",
               AiEntryEnabled
                   ? "语音/文字出题；1A 先出示例题卡（不联网）"
                   : "开发中：AI 出题先暂停，等新想法后再开放",
               AiEntryEnabled, false),
+        DocCamTileCode => ("视频展台",
+              "高拍仪 / 摄像头高清展示、多图对比，并可一键发到白板或叠加批注",
+              true, false),
         HelpTileCode => ("使用说明",
               "4 步上手 / 手势 / 快捷键；F1 也能打开",
               true, false),
@@ -1047,6 +1060,10 @@ public sealed partial class FullUi
                 _moreH.To(MoreTargetH(), Tokens.MoreOpenMs);
                 _host?.Commands.RefreshPlugins();
                 Invalidate();
+                break;
+            case DocCamTileCode:                      // 视频展台（内嵌模式，毫秒级直开）
+                CloseMore();
+                _host?.Commands.OpenDocCam();
                 break;
         }
         Invalidate();
@@ -1407,6 +1424,22 @@ public sealed partial class FullUi
                 return true;
             }
             if (SettingsTouchDown(e, p)) return true;
+
+            // **关闭判定加固**（2026-12-05 用户报"点叉号和空白关不掉、移鼠标才关"）。
+            //
+            // 原来只靠 `MoreHitAt()` 的返回值判断，而它内部是
+            // `if (!MoreRect().Contains(x, y)) return MoreHitNone;` —— 一层间接。
+            // 一旦 MoreRect() 在开合动画中取到一个"正在变化的高度"，或者输入坐标
+            // 与面板坐标有半像素偏差，就会落进 `return true; // 面板里的空白：吃掉，但不关`
+            // 那条分支，表现正是"点了没反应，动一下鼠标才关掉"。
+            //
+            // 这里改成**先直接判几何**，再谈具体命中：
+            //   · 点在关闭叉号上 → 关
+            //   · 点在面板矩形外 → 关（并且吃掉这一下，不落墨）
+            // 两条都不依赖 MoreHitAt 的返回值，任何输入设备（鼠标/触摸/笔）行为一致。
+            if (MoreCloseRect().Contains(p.X, p.Y)) { CloseMore(); return true; }
+            if (!MoreRect().Contains(p.X, p.Y)) { CloseMore(); return true; }
+
             int hit = MoreHitAt(p.X, p.Y);
             if (hit == MoreHitNone || hit == MoreHitClose) { CloseMore(); return true; }
             if (hit == MoreHitBack)
@@ -1712,7 +1745,7 @@ public sealed partial class FullUi
             if (_tipHoldFired) return true;
             // **动作按钮不参与拖动**：只有点在**主条上**（球或者工具格）才算"抓住面板"。
             // （「更多」面板的行有它自己的 `_morePress`，走不到这里——它是全屏模态。）
-            bool draggable = _press < 1000;
+            bool draggable = _press < 1000 && !IsDocCamMode;
             if (draggable && !_dragging && Vector2.Distance(p, _pressPos) > Tokens.DragThreshold)
             {
                 _dragging = true;
@@ -2084,7 +2117,7 @@ public sealed partial class FullUi
         // **点之前是不是在穿透**：穿透下点笔 / 荧光笔格 = "我要回来写字"，这一次**不许顺手换色**
         //（和键盘 Ctrl+P 同一条：穿透先退出、第二步才谈换色。2026-10-05 用户报的 bug）。
         bool wasPassThrough = st.PassThrough;
-        bool wasDocPan = st.DocPanMode;
+        bool wasDocPan = st.DocPanMode || (st.DocCamActive && st.DocCamHandMode);
 
         // **点了别的格子 = 选择格那次"双击"序列到此为止**。
         // 不这么做的话，"选择格 →（200ms）笔格 →（200ms）选择格"会被算成对选择格的双击，
@@ -2117,6 +2150,11 @@ public sealed partial class FullUi
         switch (idx)
         {
             case 1:
+                if (st.DocCamActive)
+                {
+                    cmd.ToggleDocCamHand();
+                    break;
+                }
                 // 文档模式（2026-11-15：PDF 像放映）：这一格是**手掌**——点它 = 开/关拖页。
                 // 用户入口在这里**不进穿透**（引擎也有兜底，见 BlockUserPassThroughInDoc）。
                 if (st.DocOpen)
@@ -2379,6 +2417,14 @@ public sealed partial class FullUi
             if (_expand.Value < 0.5f) _expand.To(1f, Tokens.ExpandMs);
             else _expand.Jump(1f);
         }
+        else if (state.DocCamActive && !_lastDocCamActive)
+        {
+            _autoStowed = false;
+            _autoStowPendingPeek = false;
+            _dragging = false;
+            _peek.Jump(1f);
+            _expand.Jump(1f);
+        }
         else if ((state.DocOpen && !_lastDocOpen) || (state.Board && !_lastBoardOn))
         {
             bool needReveal = _autoStowed || _expand.Value < 0.5f || _peek.Value < 0.99f;
@@ -2399,7 +2445,7 @@ public sealed partial class FullUi
         }
         else if (((!state.PptMode && _lastPpt) || (!state.DocOpen && _lastDocOpen))
                  && state.BarIdleMode == BarIdleMode.StowEdge
-                 && !state.PptMode && !state.DocOpen && !state.Board)
+                 && !state.PptMode && !state.DocOpen && !state.Board && !state.DocCamActive)
         {
             _autoStowed = true;
             _autoStowPendingPeek = true;
@@ -2424,6 +2470,7 @@ public sealed partial class FullUi
         _lastPpt = state.PptMode;
         _lastDocOpen = state.DocOpen;
         _lastBoardOn = state.Board;
+        _lastDocCamActive = state.DocCamActive;
 
         Invalidate();
     }

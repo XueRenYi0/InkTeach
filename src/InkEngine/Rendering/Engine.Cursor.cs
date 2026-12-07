@@ -84,6 +84,12 @@ public partial class InkEngine
         // 只对画布有意义。
         if (!_drawing && (_uiHover || PointerOnDrawnChrome())) return CursorKind.Default;
 
+        // 内嵌展台（2026-12-06 修"光标不对"）：
+        //   · 指针在展台工具条 / 抽屉 / 浮层上 → 箭头（按钮上顶着笔尖很怪）；
+        //   · 手掌拖动模式 → 系统手型（和文档手掌同一个语义）。
+        if (DocCam.Active && DocCam.PointerOverChrome) return CursorKind.Default;
+        if (DocCam.Active && DocCam.HandMode) return CursorKind.Hand;
+
         // 回放中一律箭头：画布那一下只是"暂停/继续"，不该顶着笔尖圈/橡皮圈。
         if (_replay != null) return CursorKind.Default;
 

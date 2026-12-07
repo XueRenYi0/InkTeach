@@ -152,11 +152,12 @@ if (Test-Path $localPluginsManifest) {
             content = $pb64
             branch  = 'main'
         }
+        $pMethod = if ($curP -and $curP.sha) { 'PUT' } else { 'POST' }
         if ($curP -and $curP.sha) { $pBody.sha = $curP.sha }
         $pFile = Join-Path $env:TEMP "inkteach-gc-plugins-$Version.json"
         [System.IO.File]::WriteAllText($pFile, ($pBody | ConvertTo-Json -Compress),
             (New-Object System.Text.UTF8Encoding($false)))
-        $pOut = curl.exe -s --max-time 60 -X PUT "$pApi`?access_token=$tok" -H 'Content-Type: application/json' --data-binary "@$pFile"
+        $pOut = curl.exe -s --max-time 60 -X $pMethod "$pApi`?access_token=$tok" -H 'Content-Type: application/json' --data-binary "@$pFile"
         Remove-Item $pFile -Force -ErrorAction SilentlyContinue
         if ($pOut -match '"commit"') { Write-Host "  GitCode 插件清单已更新（$Version）" -ForegroundColor Green }
         else { Write-Host "  ⚠ GitCode 插件清单更新失败：$($pOut.Substring(0, [Math]::Min(160, $pOut.Length)))" -ForegroundColor Yellow }

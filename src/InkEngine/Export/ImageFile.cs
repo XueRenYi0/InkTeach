@@ -66,60 +66,7 @@ internal static class ImageFile
             }
 
             using var loaded = LoadSafe(path);
-            var bmp = loaded.Bitmap;
-            ApplyOrientation(bmp, ReadOrientation(bmp));
-
-            int srcW = bmp.Width, srcH = bmp.Height;
-            if (srcW <= 0 || srcH <= 0)
-            {
-                result.Error = "图片尺寸无效";
-                return result;
-            }
-
-            float scale = 1f;
-            if (srcW > MaxSide || srcH > MaxSide || (long)srcW * srcH > MaxPixels)
-            {
-                scale = MathF.Min(MaxSide / (float)srcW, MaxSide / (float)srcH);
-                float byPixels = MathF.Sqrt(MaxPixels / (float)((long)srcW * srcH));
-                if (byPixels < scale) scale = byPixels;
-                if (!(scale > 0f)) scale = 1f;
-            }
-
-            int outW = Math.Max(1, (int)MathF.Round(srcW * scale));
-            int outH = Math.Max(1, (int)MathF.Round(srcH * scale));
-
-            // PArgb = 预乘 alpha。透明 PNG 缩放时在预乘空间混合，边缘不会出现白边 / 黑边。
-            using var dst = new Bitmap(outW, outH, PixelFormat.Format32bppPArgb);
-            using (var g = Graphics.FromImage(dst))
-            {
-                // **透明底**：透明 PNG 的 alpha 必须原样留下，不能像文档页那样铺白。
-                g.Clear(Color.Transparent);
-                g.CompositingMode = CompositingMode.SourceOver;
-                g.CompositingQuality = CompositingQuality.HighQuality;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.SmoothingMode = SmoothingMode.HighQuality;
-                g.DrawImage(bmp, new Rectangle(0, 0, outW, outH),
-                            new Rectangle(0, 0, srcW, srcH), GraphicsUnit.Pixel);
-            }
-
-            var pixels = new byte[(long)outW * outH * 4];
-            var rect = new Rectangle(0, 0, outW, outH);
-            var data = dst.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
-            try
-            {
-                for (int y = 0; y < outH; y++)
-                    Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * outW * 4, outW * 4);
-            }
-            finally
-            {
-                dst.UnlockBits(data);
-            }
-
-            result.Width = outW;
-            result.Height = outH;
-            result.Bgra = pixels;
-            result.HasAlpha = ScanAlpha(pixels);
+            DecodeBitmap(loaded.Bitmap, result);
             return result;
         }
         catch (Exception ex)
@@ -127,6 +74,114 @@ internal static class ImageFile
             result.Error = ex.Message;
             return result;
         }
+    }
+
+    /// <summary>从内存图片字节（PNG / JPG / BMP）解码为预乘 BGRA（供插件 IPC 投图复用）。</summary>
+    public static Result LoadFromBytes(byte[] bytes)
+    {
+        var result = new Result();
+        if (bytes == null || bytes.Length == 0)
+        {
+            result.Error = "图片内容为空";
+            return result;
+        }
+        if (bytes.Length > MaxFileBytes)
+        {
+            result.Error = "图片太大（超过 64MB）";
+            return result;
+        }
+        try
+        {
+            using var ms = new MemoryStream(bytes, writable: false);
+            using var bmp = new Bitmap(ms);
+            DecodeBitmap(bmp, result);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            result.Error = ex.Message;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// 读一张图并按 <paramref name="maxSide"/> 缩成**缩略图**（展台历史相册用）。
+    /// 走同一套解码/预乘逻辑，不另外实现一份。
+    /// </summary>
+    public static Result LoadThumb(string path, int maxSide)
+    {
+        var result = new Result();
+        if (string.IsNullOrWhiteSpace(path)) { result.Error = "没有文件"; return result; }
+        try
+        {
+            if (!File.Exists(path)) { result.Error = "文件不存在"; return result; }
+            using var loaded = LoadSafe(path);
+            DecodeBitmap(loaded.Bitmap, result, maxSide);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            result.Error = ex.Message;
+            return result;
+        }
+    }
+
+    private static void DecodeBitmap(Bitmap bmp, Result result, int maxSide = MaxSide)
+    {
+        ApplyOrientation(bmp, ReadOrientation(bmp));
+
+        int srcW = bmp.Width, srcH = bmp.Height;
+        if (srcW <= 0 || srcH <= 0)
+        {
+            result.Error = "图片尺寸无效";
+            return;
+        }
+
+        long maxPixels = (long)maxSide * maxSide;
+        float scale = 1f;
+        if (srcW > maxSide || srcH > maxSide || (long)srcW * srcH > maxPixels)
+        {
+            scale = MathF.Min(maxSide / (float)srcW, maxSide / (float)srcH);
+            float byPixels = MathF.Sqrt(maxPixels / (float)((long)srcW * srcH));
+            if (byPixels < scale) scale = byPixels;
+            if (!(scale > 0f)) scale = 1f;
+        }
+
+        int outW = Math.Max(1, (int)MathF.Round(srcW * scale));
+        int outH = Math.Max(1, (int)MathF.Round(srcH * scale));
+
+        // PArgb = 预乘 alpha。透明 PNG 缩放时在预乘空间混合，边缘不会出现白边 / 黑边。
+        using var dst = new Bitmap(outW, outH, PixelFormat.Format32bppPArgb);
+        using (var g = Graphics.FromImage(dst))
+        {
+            // **透明底**：透明 PNG 的 alpha 必须原样留下，不能像文档页那样铺白。
+            g.Clear(Color.Transparent);
+            g.CompositingMode = CompositingMode.SourceOver;
+            g.CompositingQuality = CompositingQuality.HighQuality;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.DrawImage(bmp, new Rectangle(0, 0, outW, outH),
+                        new Rectangle(0, 0, srcW, srcH), GraphicsUnit.Pixel);
+        }
+
+        var pixels = new byte[(long)outW * outH * 4];
+        var rect = new Rectangle(0, 0, outW, outH);
+        var data = dst.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+        try
+        {
+            for (int y = 0; y < outH; y++)
+                Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * outW * 4, outW * 4);
+        }
+        finally
+        {
+            dst.UnlockBits(data);
+        }
+
+        result.Width = outW;
+        result.Height = outH;
+        result.Bgra = pixels;
+        result.HasAlpha = ScanAlpha(pixels);
     }
 
     private sealed class LoadedImage : IDisposable

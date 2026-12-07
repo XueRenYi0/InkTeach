@@ -48,6 +48,7 @@
 | 左右边缘翻页条 | `InkEngine/Ppt/PageEdge.cs`（几何，绘制 / 命中 / 脏区共用一份） | `InkEngine/Ppt/PageEdgeBar.cs`（显隐 + 穿透下的两块接输入小窗） · `Doc/DocImport.Pan.cs` 的 `PageEdgeVisible` / `PageEdgePress` · 绘制在 `Rendering/Overlay.Readout.cs` 的 `DrawPageEdges` · 脏区在 `Rendering/Overlay.Frame.cs` · 每条形状的开关落 `ui.pageEdge`（默认关） | `--ppttest` |
 | 窗口整体透明度 | `InkEngine/Platform/WindowOpacityPresets.cs`（五档表，唯一来源） | `InkEngine/Rendering/WindowOpacityFx.cs`（DirectComposition 效果组） · `Rendering/Overlay.Frame.cs` 的 `_opacityFx.Apply` · 落 `windowOpacity`（默认档不写项） | `--settingsaudit` |
 | 非课件时工具栏（收球贴边 / 仅 PPT 显示+托盘） | `InkEngine/Core/Engine.cs` 的 `BarIdleMode` | `InkEngine/Platform/TrayIcon.cs`（系统托盘） · `InkUi/Shell/FullUi.cs` / `FullUi.Interaction.cs`（两阶段收球贴边 + `BarSuppressed` 桌面零痕迹） · 落 `barOnlyPpt` | `--traytest` |
+| **窗口置顶 / 让位给会议小窗** | `InkEngine/Core/Engine.Host.cs` 的 `ReassertTopmost`（每 250ms 强制 `HWND_TOPMOST` = 抢层） | 策略见 **`docs/architecture.md` ADR-007**（默认单次置顶、不与置顶窗口抢；白板/PDF 必须改，展台先不动） · 临时让位 `EnterSystemDialogMode(ms)` · 样式在 `Rendering/Overlay.cs` 的 `Create`（`WS_EX_TOOLWINDOW` 决定有没有任务栏条目） | 手动：开一个置顶窗口 + 一个普通窗口对照 |
 | OCR / 手写优化 | `InkEngine/Ai/OcrClient.cs` | `InkEngine/Text/HandwritingOptimize.cs` | `--handocr` / `--handreplace` |
 | 文本框 / 公式 | `InkEngine/Text/TextBoxEditing.cs` | `MathRenderer.cs` · `LatexCompat.cs` | `--textboxsim` |
 | 图形识别 | `InkEngine/Shapes/ShapeRecognize.cs` | `PointCloudRecognizer.cs` | `--inktest` |

@@ -65,6 +65,13 @@ public sealed partial class FullUi
 
     private void RenderCore(ID2D1DeviceContext ctx)
     {
+        // 内嵌展台：底栏/抽屉/浮层全部由 `DocCamRender` 自己画。
+        // **主条这一整层必须跳过**——否则主条的"球"（笔图标 + 色环 + 更新红点）
+        // 会按展台模式的居中位置画出来，正好浮在展台底栏的「橡皮」上面
+        // （用户 2026-12-06 报的"橡皮上面怎么浮着一个笔"就是它）。
+        // 但模态面板（更多 / AI）照画：那是用户主动开出来的，不能因为进过展台就没了。
+        if (IsDocCamMode) { RenderPanelsOnly(ctx); return; }
+
         // 从托盘打开设置（工具栏本来就该被藏着）：只画面板，不画球/主条/色带。
         if (BandSuppressed) { RenderPanelsOnly(ctx); return; }
 
@@ -128,7 +135,7 @@ public sealed partial class FullUi
         // 更新红点：收起态在球上，展开态在「更多」格上。它不占面板内容层
         // （图层只给形变淡入用），所以单独按当前 alpha 画；「更多」面板打开时
         // 由面板里的「检查更新」格接手。
-        if (!_moreOpen) DrawUpdateBadge(ctx, e, ballA, cellsA);
+        if (!_moreOpen && !IsDocCamMode) DrawUpdateBadge(ctx, e, ballA, cellsA);
 
         // 面板上/下沿那道 1 像素的"收边"。**两个主题走相反的方向**（理由见 Tokens）：
         //   深色 → 顶沿一道极淡的白高光（读"接光"）；
@@ -255,6 +262,8 @@ public sealed partial class FullUi
     private void DrawUpdateBadge(ID2D1DeviceContext ctx, float e, float ballA, float cellsA)
     {
         if (!UpdateAvailable) return;
+        // 展台模式下主条是空的，红点会飘在展台底栏上（实测落在「图形」右上角），直接不画。
+        if (IsDocCamMode) return;
 
         if (ballA > 0.004f)
         {
@@ -1014,61 +1023,11 @@ public sealed partial class FullUi
     /// 以及直线的三档线型 `line` / `lineDash` / `lineDot`），
     /// 见 <see cref="IconAtlas.Draw"/>：上游图标库里没有这些专名。
     /// </summary>
-    private static string ShapeIconFor(Tool t) => t switch
-    {
-        Tool.Rectangle => "square",
-        Tool.Ellipse => "oval",                    // 自绘：Fluent 只有正圆
-        Tool.Circle => "circle",
-        Tool.Triangle => "triangle",
-        Tool.Trapezoid => "trapezoid",
-        Tool.Sector => "sector",
-        Tool.Star => "star",
-        Tool.Parallelogram => "parallelogram",     // 自绘：Fluent 没有这个专名
-        // 坐标系 / 数轴也是自绘的（见 IconAtlas.DrawAxes / DrawNumberLine）：
-        // 上游图标库里没有"两条轴"和"一条带刻度的轴"这两个专名。
-        Tool.Coordinate => "axes",
-        Tool.SpaceCoordinate => "spaceaxes",
-        Tool.NumberLine => "numberline",
-        // 四种曲线：同样自绘（见 IconAtlas.DrawParabola / DrawHyperbola / DrawWave）。
-        // 图标画的是"理想样子"（开口向上的抛物线 / a = b 的双曲线 / 一个周期）。
-        // **抛物线那一张会跟着当前开口方向转**——它不是这一个名字的事：
-        // `ShapeIcon(Tool)` 会替它换成 `parabolaRight` / `parabolaDown` / `parabolaLeft`，
-        // 所以这里给的是"默认（开口向上）"那一档，也是名字不对时的兜底。
-        Tool.Parabola => "parabola",
-        Tool.Hyperbola => "hyperbola",
-        // 椭圆（带焦点）（2026-09-22）：自绘（见 IconAtlas.DrawOvalFocus）——椭圆 ＋ 两焦点
-        // ＋（默认那一档）焦点三角形。具体哪一张由 `ShapeIcon(Tool)` 按当前档换
-        //（见那里的注释），这里是**默认（有焦点三角形）**那张，也是认不出来时的兜底。
-        Tool.ConicEllipse => "ovalFocusTri",
-        Tool.Sine => "sine",
-        Tool.Cosine => "cosine",
-        // 波浪线（第十六批）：自绘（见 IconAtlas.DrawWaveLine）——**好几个周期**的正弦波，
-        // 和「正弦」那一张（一个周期）一眼能分开。
-        Tool.Wave => "wave",
-        // 正切（第十五批）：自绘（见 IconAtlas.DrawTangent）——一支曲线 ＋ 两条渐近线。
-        Tool.Tangent => "tangent",
-        // 立体图形（2026-09-20 第五批）：同样自绘（见 IconAtlas.DrawCylinder / DrawCone 等）。
-        Tool.Cylinder => "cylinder",
-        Tool.Cone => "cone",
-        // 圆台（第十三批）：自绘的第三张旋转体图标（见 IconAtlas.DrawConeFrustum）。
-        Tool.ConeFrustum => "conefrustum",
-        // 球（第十四批）：自绘（见 IconAtlas.DrawSphere）——轮廓圆 ＋ 赤道椭圆。
-        Tool.Sphere => "sphere",
-        // ⚠ 长方体 / 四面体 2026-09-20 第十二批**撤了面板入口**（见 ShapeRows 里立体那行），
-        // 但它们的两张图标留着——主条那一格在"选中的是旧板书里的一个长方体"时还要画它。
-        Tool.Cuboid => "cuboid",
-        Tool.Tetrahedron => "tetrahedron",
-        // 棱柱 / 棱锥 / 棱台：具体哪一张由 `ShapeIcon(Tool)` 按当前档换（见 SolidIconName）。
-        // 这里是**默认（四棱）**那张，也是认不出来的兜底。
-        Tool.Prism => "prism4",
-        Tool.Pyramid => "pyramid4",
-        Tool.Frustum => "frustum4",
-        Tool.Arrow => "arrowRight",
-        // 直线：自绘三张（实线 / 虚线 / 点线，见 IconAtlas）。这里给的是**实线**那一张，
-        // 具体哪一张由 `ShapeIcon(Tool)` 按当前线型换（见 LineIconName）。
-        Tool.Line => "line",
-        _ => "lineWeight",                         // 认不出来的兜底
-    };
+    /// <summary>
+    /// 图形 → 图标名（**唯一一份在 `InkPalette.ShapeIconFor`**，2026-12-06 搬去引擎，
+    /// 展台底栏的「图形」也用这张表；这里保留别名，免得全文引用跟着改）。
+    /// </summary>
+    private static string ShapeIconFor(Tool t) => InkPalette.ShapeIconFor(t);
 
     private string SegmentLabel(int i) => _bandCell switch
     {
@@ -1279,7 +1238,7 @@ public sealed partial class FullUi
     {
         // 箭头那一格：**文档模式里画手掌**（2026-11-15：PDF 像放映——点它拖页，不是穿透）。
         // 文档没开时才回到那两张鼠标箭头（穿透：常态描边 / 选中实心）。
-        1 => st.DocOpen
+        1 => (st.DocOpen || st.DocCamActive)
                 ? (IsActive(1, st) ? "handRightFilled" : "handRight")
                 : (IsActive(1, st) ? Cells[1].Filled : Cells[1].Icon),
         // 图形那一格：亮着（手里就是某种图形）才跟着当前种类走，没亮画通用的那张（见 DrawCell 那段）
@@ -1307,12 +1266,10 @@ public sealed partial class FullUi
     private bool IsActive(int i, in UiState st)
     {
         // 文档模式里那一格是**手掌**（不是穿透）：亮不亮看文档手掌开没开。
-        if (i == 1) return st.DocOpen ? st.DocPanMode : st.PassThrough;
+        if (i == 1) return st.DocCamActive ? st.DocCamHandMode : (st.DocOpen ? st.DocPanMode : st.PassThrough);
         if (i == 2) return st.Board;
         if (i == 11) return st.LibraryOpen && !st.LibraryShapesTab;
-        // 文档「手掌」开着 = 手里是"拖页"，工具格一律不高亮——和穿透同一条道理：
-        // 亮着笔却一笔也画不出来，老师会以为坏了（2026-11-15）。
-        if (st.DocPanMode) return false;
+        if (st.DocPanMode || (st.DocCamActive && st.DocCamHandMode)) return false;
         if (st.PassThrough) return false;
         return i switch
         {
@@ -1560,7 +1517,12 @@ public sealed partial class FullUi
                 // 0 号收起格、球（-2）：自解释，不配（收窄）
                 // 1 号（鼠标 / 手掌）：文档模式里它**不是穿透**，是"拖页"（2026-11-15），
                 // 提示必须跟着换——不然悬停写着"打开后点击落到底下的程序"，点下去却是拖页。
-                1 => _host != null && _host.State.DocOpen
+                1 => _host != null && _host.State.DocCamActive
+                    ? ("手掌（拖动展台画面）", "滚轮缩放",
+                       _host.State.DocCamHandMode
+                           ? "按住拖动展台画面（不落墨）；点画笔/橡皮即可继续批注"
+                           : "点一下开启手掌：按住拖动展台画面，滚轮缩放细节")
+                    : _host != null && _host.State.DocOpen
                     ? ("手掌（拖页）", "H / 空格",
                        _host.State.DocPanMode
                            ? "拖动画布上下看页；再点一次回到工具（H 也能关）"
@@ -2442,7 +2404,12 @@ public sealed partial class FullUi
     private const int RecentPageMax = 4;            // 每组最多几条
     private const int RecentPageGroups = 3;         // 0 PDF/图片、1 PPT、2 板书
     private const float RecentPageGroupGap = 14f;
-    private static readonly string[] RecentPageHeadNames = { "PDF / 图片", "PPT", "板书" };
+    private string RecentPageHeadName(int group) => group switch
+    {
+        0 => _host?.State.PdfPluginInstalled == true ? "PDF / 图片" : "图片",
+        1 => "PPT",
+        _ => "板书",
+    };
 
     private static readonly (Color4 Fill, Color4 Ink, string Label) BoardBadge =
         (new Color4(0.16f, 0.55f, 0.42f, 0.16f), new Color4(0.12f, 0.48f, 0.36f, 1f), "板");
@@ -2480,12 +2447,14 @@ public sealed partial class FullUi
     private void RefreshRecentPage()
     {
         string raw = _host?.GetPref(RecentDocs.PrefKey) ?? "";
+        bool pdfAvailable = _host?.State.PdfPluginInstalled == true;
+        string cacheKey = raw + "|pdf=" + (pdfAvailable ? "1" : "0");
         double now = _host?.NowMs ?? 0;
-        if (string.Equals(raw, _recentPageRaw, StringComparison.Ordinal)
+        if (string.Equals(cacheKey, _recentPageRaw, StringComparison.Ordinal)
             && now - _recentPageAtMs < 2000)
             return;
 
-        _recentPageRaw = raw;
+        _recentPageRaw = cacheKey;
         _recentPageAtMs = now;
         _recentPageDocs[0].Clear();
         _recentPageDocs[1].Clear();
@@ -2494,6 +2463,7 @@ public sealed partial class FullUi
             if (d == null || d.Paths.Length == 0) continue;
             string p = d.PrimaryPath;
             if (string.IsNullOrEmpty(p) || !File.Exists(p)) continue;
+            if (RecentIsPdf(p) && _host?.State.PdfPluginInstalled != true) continue;
             int group = RecentIsPpt(p) ? 1 : RecentIsPdfOrImage(p) ? 0 : -1;
             if (group < 0) continue;
             if (_recentPageDocs[group].Count < RecentPageMax) _recentPageDocs[group].Add(d);
@@ -2512,10 +2482,13 @@ public sealed partial class FullUi
             || string.Equals(ext, ".ppsx", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool RecentIsPdf(string path)
+        => string.Equals(Path.GetExtension(path ?? ""), ".pdf", StringComparison.OrdinalIgnoreCase);
+
     private static bool RecentIsPdfOrImage(string path)
     {
         var ext = Path.GetExtension(path ?? "");
-        if (string.Equals(ext, ".pdf", StringComparison.OrdinalIgnoreCase)) return true;
+        if (RecentIsPdf(path)) return true;
         return string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase)
             || string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase)
             || string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase)
@@ -2636,7 +2609,7 @@ public sealed partial class FullUi
 
         for (int s = 0; s < RecentPageGroups; s++)
         {
-            DrawMoreGroupHead(ctx, RecentPageHeadRect(s), RecentPageHeadNames[s]);
+            DrawMoreGroupHead(ctx, RecentPageHeadRect(s), RecentPageHeadName(s));
             int shown = RecentPageShownCount(s);
             for (int i = 0; i < shown; i++) DrawRecentPageRow(ctx, s, i);
         }
