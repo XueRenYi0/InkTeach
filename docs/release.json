@@ -1,25 +1,25 @@
 {
-    "version":  "10.1.0",
-    "date":  "2026-12-04",
+    "version":  "10.2.0",
+    "date":  "2026-12-07",
     "setup":  {
                   "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe",
-                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/InkTeach-Setup.exe",
-                  "mb":  6.5
+                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.2.0/InkTeach-Setup.exe",
+                  "mb":  6.6
               },
     "zip":  {
                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-win-x64.zip",
-                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/InkTeach-win-x64.zip",
-                "mb":  6.2
+                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.2.0/InkTeach-win-x64.zip",
+                "mb":  6.3
             },
     "fullSetup":  {
                       "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Full-Setup.exe",
-                      "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/InkTeach-Full-Setup.exe",
-                      "mb":  16.5
+                      "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.2.0/InkTeach-Full-Setup.exe",
+                      "mb":  16.7
                   },
     "fullZip":  {
                     "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-full-win-x64.zip",
-                    "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/InkTeach-full-win-x64.zip",
-                    "mb":  19.9
+                    "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.2.0/InkTeach-full-win-x64.zip",
+                    "mb":  20
                 },
     "highlights":  [
 

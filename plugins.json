@@ -8,11 +8,11 @@
                         "pluginVersion":  "1.0.0",
                         "kind":  0,
                         "description":  "支持打开、高清渲染与批注 PDF 课件（PDFium 原生组件，按需下载）。",
-                        "minHostVersion":  "10.1.0",
-                        "sizeBytes":  3760229,
-                        "sha256":  "bbe20d32d78185dee3721577d46188d67ea1a48ba80995e4200dfa32c01c7843",
+                        "minHostVersion":  "10.2.0",
+                        "sizeBytes":  3760236,
+                        "sha256":  "a62ffe02e36fd9e73adf59a46caac475c68131a25281f407bdfb09ba5e64f846",
                         "url":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-pdfium-157.0.8086.0-win-x64.zip",
-                        "cnUrl":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/inkteach-plugin-pdfium-157.0.8086.0-win-x64.zip",
+                        "cnUrl":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.2.0/inkteach-plugin-pdfium-157.0.8086.0-win-x64.zip",
                         "entry":  "pdfium.dll",
                         "capabilities":  [
                                              "pdf.render"
@@ -24,16 +24,34 @@
                         "version":  "1.0.0",
                         "kind":  1,
                         "description":  "支持 AI 题卡识别、LaTeX 公式高清渲染、识别作图与手写优化（按需下载）。",
-                        "minHostVersion":  "10.1.0",
-                        "sizeBytes":  6222119,
-                        "sha256":  "bb7a652cf2721aa5d3b2b5fc5701dc1ba8e87744b95f9fb84cbc8ac9a72401a3",
+                        "minHostVersion":  "10.2.0",
+                        "sizeBytes":  6230532,
+                        "sha256":  "dc56b6819be55247eb0f16f5804ac0a6a9ecf41d2756d6ad88496fab6a42473b",
                         "url":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-ai-1.0.0-win-x64.zip",
-                        "cnUrl":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.1.0/inkteach-plugin-ai-1.0.0-win-x64.zip",
+                        "cnUrl":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.2.0/inkteach-plugin-ai-1.0.0-win-x64.zip",
                         "entry":  "InkPlugin.Ai.exe",
                         "capabilities":  [
                                              "ai.ocr",
                                              "ai.card",
                                              "math.render"
+                                         ]
+                    },
+                    {
+                        "id":  "doccam",
+                        "name":  "视频展台",
+                        "version":  "1.0.0",
+                        "kind":  0,
+                        "description":  "内嵌高清实物展台：多路摄像头、3/5秒延时拍照、相册/展台抽屉、对比教学与直接批注/发白板联动（毫秒秒开）。",
+                        "minHostVersion":  "10.2.0",
+                        "sizeBytes":  694,
+                        "sha256":  "4a84b4aa014bf306d8c334f5038205ccc98ad0b32e1497d9bc18328dec259d7c",
+                        "url":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-doccam-1.0.0-win-x64.zip",
+                        "cnUrl":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.2.0/inkteach-plugin-doccam-1.0.0-win-x64.zip",
+                        "entry":  "doccam.manifest",
+                        "capabilities":  [
+                                             "doccam.preview",
+                                             "doccam.capture",
+                                             "doccam.compare"
                                          ]
                     }
                 ]
