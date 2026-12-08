@@ -268,7 +268,7 @@
       - `App.Dev.ShapeShow.cs` 597 行
       - `App.Dev.Show.cs` 429 行
       - `App.Modes.Catalog.cs` 46 行 — 自检模式注册表：总表与查找（ADR-005 D2）。
-      - `App.Modes.Dev.cs` 208 行 — 自检模式注册表：Dev 域（ADR-005 D2）。新增模式只改本文件。
+      - `App.Modes.Dev.cs` 218 行 — 自检模式注册表：Dev 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Doc.cs` 94 行 — 自检模式注册表：Doc 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Ink.cs` 614 行 — 自检模式注册表：Ink 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Shape.cs` 251 行 — 自检模式注册表：Shape 域（ADR-005 D2）。新增模式只改本文件。
@@ -303,6 +303,7 @@
         - `History.cs` 289 行
         - `ImageCardTest.cs` 418 行
         - `InkBeautify.cs` 82 行
+        - `InkGap.cs` 296 行 — 墨尾落后·截图版：注入线程按速度发点，抓屏线程独立盯屏幕上的墨末端，
         - `InkMotion.cs` 2,598 行 — 笔迹运动/平滑 E2E。
         - `InkOpenAsync.cs` 213 行 — 「异步打开墨迹 / 打开提示」E2E：大 .inkb 不卡界面、提示可见、按代作废、失败不动板书。
         - `InkPng.cs` 45 行

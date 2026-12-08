@@ -99,6 +99,16 @@ internal sealed partial class App
             LatencyBench(args.Length > 1 ? args[1] : "reports/latency.csv");
             return null;
         }),
+        new("--inkgap", "[速度]  墨尾落后·截图版（独立抓屏线程 + QPC 对账）", args =>
+        {
+            // 用户 2026-12-08 要求："为什么不用截图测？两个都用"。
+            // 第一版失败的原因是两个 bug：同循环抓屏（墨已最新）+ 配速不可达。
+            // 这一版三线程分离 + 按真实速度算点间距，用截图看屏幕上的墨。
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            InkGapTest(args);
+            return null;
+        }),
         new("--photongate", "[周期数]  上屏延迟门禁（Present 返回 → 屏幕变色）——发布前必跑", args =>
         {
             // 用户 2026-12-08 要求"发版时测书写末笔延迟"。查下来唯一能在
