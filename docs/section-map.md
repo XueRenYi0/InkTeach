@@ -914,7 +914,7 @@
 | --- | --- |
 | 23 | Content layer |
 
-## src/InkEngine/Rendering/Overlay.cs（1,466 行）
+## src/InkEngine/Rendering/Overlay.cs（1,480 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -929,8 +929,8 @@
 | 431 | 内容层（画布空间分块缓存） |
 | 475 | 界面缓存 |
 | 490 | 脏区上屏状态 |
-| 795 | 延时探针 |
-| 850 | 委托墨迹轨迹（微软的低延迟湿墨通道） |
+| 809 | 延时探针 |
+| 864 | 委托墨迹轨迹（微软的低延迟湿墨通道） |
 
 ## src/InkEngine/Rendering/Overlay.Frame.cs（1,955 行）
 
