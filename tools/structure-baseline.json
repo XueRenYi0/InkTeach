@@ -158,7 +158,7 @@
                           "App":  29,
                           "Engine":  24,
                           "Overlay":  14,
-                          "FullUi":  8
+                          "FullUi":  9
                       },
     "wideFields":  [
                        "Engine._dirty",
@@ -178,6 +178,7 @@
                        "FullUi._more",
                        "FullUi._moreH",
                        "FullUi._moreOpen",
+                       "FullUi._penPickerOpen",
                        "FullUi._screen",
                        "FullUi._widgets",
                        "Overlay._ctx",

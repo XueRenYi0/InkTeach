@@ -390,7 +390,7 @@ internal sealed partial class App
         // ------------------------------------------------------------------
         Console.WriteLine("  -- B3 真解码：颜色 / 白底合成 / 切片内容 --");
         // ------------------------------------------------------------------
-        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-doctest-images");
+        string dir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-doctest-images");
         Directory.CreateDirectory(dir);
 
         string pFlag = System.IO.Path.Combine(dir, "flag.png");
@@ -617,7 +617,7 @@ internal sealed partial class App
         // ------------------------------------------------------------------
         Console.WriteLine("  -- C1 PDFium：加载 / 打开 / 页尺寸 / 渲染 --");
         // ------------------------------------------------------------------
-        string pdfDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-doctest-pdf");
+        string pdfDir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-doctest-pdf");
         Directory.CreateDirectory(pdfDir);
         string pPdf = System.IO.Path.Combine(pdfDir, "三色三页.pdf");
         WriteTestPdf(pPdf);
@@ -713,7 +713,7 @@ internal sealed partial class App
         // ------------------------------------------------------------------
         if (pdfOk)
         {
-            string pdfDir2 = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-doctest-pdf2");
+            string pdfDir2 = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-doctest-pdf2");
             Directory.CreateDirectory(pdfDir2);
             string pPdf2 = System.IO.Path.Combine(pdfDir2, "状态测试.pdf");
             WriteTestPdf(pPdf2);
@@ -1250,7 +1250,7 @@ internal sealed partial class App
                 // 出图：文档模式 + 手掌格亮着（人工验收这一格到底长什么样）
                 try
                 {
-                    string shotDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-doctest");
+                    string shotDir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-doctest");
                     Directory.CreateDirectory(shotDir);
                     string shot = System.IO.Path.Combine(shotDir, "C4-文档手掌.bmp");
                     bool shotOk = ScreenProbe.SaveBmp(shot, 0, 0, _virtualW, _virtualH);
@@ -1361,7 +1361,7 @@ internal sealed partial class App
         {
             // 全套指到临时目录，别碰用户历史；结束后恢复（自检模式本来也指向临时目录）。
             string prevHist = BoardHistory.DirOverride;
-            string hdir = Path.Combine(Path.GetTempPath(), "inkteach-doc-recent");
+            string hdir = Path.Combine(SelfTestTemp.Root, "inkteach-doc-recent");
             try { if (Directory.Exists(hdir)) Directory.Delete(hdir, true); }
             catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
             BoardHistory.DirOverride = hdir;
@@ -1435,7 +1435,7 @@ internal sealed partial class App
             _quit = true;
             return;
         }
-        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-docstates");
+        string dir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-docstates");
         Directory.CreateDirectory(dir);
 
         void Shot(string name)
@@ -1557,7 +1557,7 @@ internal sealed partial class App
 
         Console.WriteLine($"  文件：{path}");
         Console.WriteLine($"  页数：{doc.PageCount}");
-        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-pdfprobe");
+        string dir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-pdfprobe");
         Directory.CreateDirectory(dir);
 
         int n = Math.Clamp(pages, 1, doc.PageCount);

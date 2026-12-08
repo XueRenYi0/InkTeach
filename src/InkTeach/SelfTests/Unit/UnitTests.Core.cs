@@ -540,7 +540,7 @@ internal static class UnitTestsCore
     [UnitTest]
     internal static void AtomicWrite_ReplacesCleanly_AndRecoversFromTransientLock()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "inkteach-atomic-ut-" + Guid.NewGuid().ToString("N")[..8]);
+        string dir = Path.Combine(SelfTestTemp.Root, "inkteach-atomic-ut-" + Guid.NewGuid().ToString("N")[..8]);
         string path = Path.Combine(dir, "settings.json");
         try
         {

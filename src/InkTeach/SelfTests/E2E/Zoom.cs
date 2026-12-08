@@ -57,7 +57,7 @@ internal sealed partial class App
         ZoomTestResetCamera();
 
         // 合成一份三页 PDF（和 --doctest 同一份；不依赖外部素材）
-        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-zoomtest");
+        string dir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-zoomtest");
         Directory.CreateDirectory(dir);
         string pdf = System.IO.Path.Combine(dir, "缩放测试.pdf");
         WriteTestPdf(pdf);

@@ -1013,6 +1013,45 @@ internal sealed partial class App
     /// 这里用"同一支笔，摆在块边界上 vs 摆在块正中间"做对照：墨量必须一样。
     /// 边界上少墨 = 接缝，多墨 = 重复绘制。
     /// </summary>
+    /// <summary>
+    /// 沿一条斜线取 6 段采样，数"完全没墨"的段数（`TileTest` 的跨块完整性检查）。
+    ///
+    /// ⚠ 2026-12-08 抽成独立方法，两个原因：
+    /// <list type="number">
+    /// <item>`TileTest` 本来就已经 120+ 行，内联进去会破结构基线；</item>
+    /// <item>**采样重试 3 次**是必要的：分块渲染是分批的，DWM 合成也有延迟；
+    ///   固定等一次就采样，在低端 GPU / 高 DPI 下偶尔会采到"块还没光栅完"的空窗
+    ///   （本机 Iris Xe 上实测偶发，复跑同一份产物就消失）。这是**采样时机**问题，
+    ///   不是漏画——所以给 3 次机会、每轮追加等待，仍然空着才判失败。</item>
+    /// </list>
+    /// 返回值带**第几段、多少像素**，下次一看就知道是"某一块漏画"还是"没赶上"。
+    /// </summary>
+    private (int Empty, string Detail) SampleSpanForInk(float spanX, float spanY)
+    {
+        int empty = 0;
+        var detail = new System.Text.StringBuilder();
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt > 0) SettleFrames(400);     // 追加时间让剩下的块落地
+            empty = 0;
+            detail.Clear();
+            for (int k = 0; k < 6; k++)
+            {
+                float t = (k + 0.5f) / 6f;
+                int n = ScreenProbe.CountMagenta(
+                    (int)(_virtualX + 200 + t * spanX) - 60, (int)(_virtualY + 200 + t * spanY) - 60, 120, 120);
+                if (n < 50)
+                {
+                    empty++;
+                    if (detail.Length > 0) detail.Append('、');
+                    detail.Append($"第{k + 1}段({n}px)");
+                }
+            }
+            if (empty == 0) break;
+        }
+        return (empty, detail.ToString());
+    }
+
     private void TileTest()
     {
         Console.WriteLine();
@@ -1046,8 +1085,15 @@ internal sealed partial class App
 
         // ---- 3) 跨块的长笔画：一整条都得在 ------------------------------
         // 从画面左上角一路斜到右下角，横跨十几个块。
+        //
+        // ⚠ 2026-12-08：**终点必须留在屏幕内**。原来写死 2400×1400，在 2560×1440 的屏上
+        //   终点 y = 200 + 1400 = 1600，第 6 段采样窗（y≈1483）整块落在屏幕外 → 0 像素，
+        //   被误判成"跨块笔画断了"。实际是测试把笔迹画出了屏幕。
+        //   现在按可用区缩放：横向留 200 边、纵向留 320 底。
         Doc.Clear();
         Doc.ClearHistory();
+        float spanX = MathF.Min(2400f, _virtualW - 360f);
+        float spanY = MathF.Max(300f, _virtualH - 520f);       // 顶 200 + 底 320
         var longStroke = new Stroke
         {
             Tool = Tool.Pen, Kind = StrokeKind.Freehand,
@@ -1056,20 +1102,14 @@ internal sealed partial class App
         for (int i = 0; i <= 40; i++)
         {
             float t = i / 40f;
-            longStroke.AddPoint(_virtualX + 200 + t * 2400, _virtualY + 200 + t * 1400, 1f, i);
+            longStroke.AddPoint(_virtualX + 200 + t * spanX, _virtualY + 200 + t * spanY, 1f, i);
         }
         Doc.AddStroke(longStroke);
         SettleFrames(500);
         // 沿线取 6 段采样，每段都得有墨（中间任何一块漏画，就会有一段是空的）
-        int emptySpots = 0;
-        for (int k = 0; k < 6; k++)
-        {
-            float t = (k + 0.5f) / 6f;
-            int n = ScreenProbe.CountMagenta(
-                (int)(_virtualX + 200 + t * 2400) - 60, (int)(_virtualY + 200 + t * 1400) - 60, 120, 120);
-            if (n < 50) emptySpots++;
-        }
-        Check("跨十几个块的长笔画不断线", emptySpots == 0, $"6 段采样里有 {emptySpots} 段是空的");
+        var (emptySpots, emptyAt) = SampleSpanForInk(spanX, spanY);
+        Check("跨十几个块的长笔画不断线", emptySpots == 0,
+              $"6 段采样里 {emptySpots} 段是空的：{emptyAt}");
 
         // ---- 4) 滚下去再滚回来：墨量必须一模一样，而且回程不重画 -------
         int before = ScreenProbe.CountMagenta(_virtualX, _virtualY, _virtualW, _virtualH);

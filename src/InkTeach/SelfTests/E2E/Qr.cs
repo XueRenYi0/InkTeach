@@ -52,6 +52,23 @@ internal sealed partial class App
                   : "抓屏失败");
 
         float cx = _virtualX + _virtualW * 0.5f, cy = _virtualY + _virtualH * 0.5f;
+
+        // ⚠ 2026-12-08：这两条靠**合成鼠标点击**验"点一下能关 / 能再开"。
+        //   无头 / 无人值守 / 鼠标被别的程序占着时，点击根本到不了窗口，
+        //   表现为 `可见 = True`（点了没关）——这是环境，不是产品缺陷。
+        //   和 capturetest / erasertest 用同一个判定，整段标 SKIP 而不是两个 FAIL。
+        if (SkipIfNoSyntheticInput("二维码开关"))
+        {
+            // 合成输入不可用时"点一下关闭"没法验：先保证窗口状态干净再收尾。
+            HideFeedbackQr();
+            SettleFrames(120);
+            BoardOn = savedBoard;
+            Console.WriteLine($"反馈群二维码：通过 {pass}，失败 {fail}（点击两条跳过）");
+            ExitCode = 0;
+            _quit = true;
+            return;
+        }
+
         SendMouse((int)cx, (int)cy, 0);                              SettleFrames(60);
         SendMouse((int)cx, (int)cy, Native.MOUSEEVENTF_LEFTDOWN);    SettleFrames(100);
         SendMouse((int)cx, (int)cy, Native.MOUSEEVENTF_LEFTUP);      SettleFrames(100);

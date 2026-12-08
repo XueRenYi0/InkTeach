@@ -2387,7 +2387,7 @@ internal sealed partial class App
             // 判据只用"数得出来的东西"：格子文案/可用/位置、主页高度、页内分组条数、
             // 行命中码、面板开关、状态位。写盘类结论尽量放在 --doctest（那边是纯函数）。
             {
-                string rdir = Path.Combine(Path.GetTempPath(), "inkprobe_recent");
+                string rdir = Path.Combine(SelfTestTemp.Root, "inkprobe_recent");
                 static string TinyPng(string p)
                 {
                     try
@@ -2426,7 +2426,7 @@ internal sealed partial class App
                 // 板书历史指到空临时目录：这一段要能确定地摆出「全空 / 3 份」两种状态
                 // （自检模式下本来也在临时目录里，这里只是保证它此刻是空的）。
                 string prevHistDir = BoardHistory.DirOverride;
-                string histDir = Path.Combine(Path.GetTempPath(), "inkprobe_recent_history");
+                string histDir = Path.Combine(SelfTestTemp.Root, "inkprobe_recent_history");
                 try { if (Directory.Exists(histDir)) Directory.Delete(histDir, true); } catch { /* 有意忽略：清理失败不影响主流程 */ }
                 BoardHistory.DirOverride = histDir;
 
@@ -5340,7 +5340,7 @@ internal sealed partial class App
         if (SkipIfNoSyntheticInput("界面输入通路自检")) { _quit = true; return; }
 
         // 目标窗口：另一个进程里的一块普通窗口，被我们的覆盖层压着。
-        string dir = Path.Combine(Path.GetTempPath(), "inkprobe_uitest");
+        string dir = Path.Combine(SelfTestTemp.Root, "inkprobe_uitest");
         Directory.CreateDirectory(dir);
         string log = Path.Combine(dir, $"target-{Environment.ProcessId}.txt");   // 同 --passtest：按进程号分开
         File.WriteAllText(log, "");
@@ -5873,7 +5873,7 @@ internal sealed partial class App
               map.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString());
 
         // ---- 4. 落盘 / 读回 / 坏文件 ----
-        string cfg = Path.Combine(Path.GetTempPath(), "inkteach-keytest.json");
+        string cfg = Path.Combine(SelfTestTemp.Root, "inkteach-keytest.json");
         InkSettings.PathOverride = cfg;
         try
         {
@@ -6214,7 +6214,7 @@ internal sealed partial class App
         Console.WriteLine();
         Console.WriteLine("=== 穿透真机测试（合成真实点击，看下层窗口收不收到）===");
 
-        string dir = Path.Combine(Path.GetTempPath(), "inkprobe_passtest");
+        string dir = Path.Combine(SelfTestTemp.Root, "inkprobe_passtest");
         Directory.CreateDirectory(dir);
         // 每次跑用**带进程号的文件名**：上一轮要是留了个没退干净的点击目标进程，
         // 它还在往老文件里写，两边就会抢同一个文件（套件里真撞到过一次）。

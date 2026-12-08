@@ -609,7 +609,7 @@ internal sealed partial class App
         CloseRollCardFromUi();
         SetPassThroughFromUi(false);
         SetRollSeedForTest(12345);
-        string noNames = Path.Combine(Path.GetTempPath(), "inkteach-no-names.txt");
+        string noNames = Path.Combine(SelfTestTemp.Root, "inkteach-no-names.txt");
         try { File.Delete(noNames); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         InkEngine.InkEngine.NamesPathOverride = noNames;
         ReloadNamesFromUi();
@@ -698,7 +698,7 @@ internal sealed partial class App
         }
 
         // ⑦ 名单：临时 Names.txt → 重读 → 抽出来的是名字
-        string namesPath = Path.Combine(Path.GetTempPath(), "inkteach-names-test.txt");
+        string namesPath = Path.Combine(SelfTestTemp.Root, "inkteach-names-test.txt");
         File.WriteAllLines(namesPath, new[] { "# 注释行", "张三", "李四", "王五" });
         InkEngine.InkEngine.NamesPathOverride = namesPath;
         ReloadNamesFromUi();

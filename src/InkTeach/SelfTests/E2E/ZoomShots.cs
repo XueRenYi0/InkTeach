@@ -450,7 +450,7 @@ internal sealed partial class App
     /// </summary>
     private void ZoomTestPatchRegionRender(Action<string, bool, string> check)
     {
-        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-zoomtest");
+        string dir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-zoomtest");
         Directory.CreateDirectory(dir);
         string path = System.IO.Path.Combine(dir, "区域文字.pdf");
         WriteTestTextPdf(path);
@@ -640,7 +640,7 @@ internal sealed partial class App
     {
         int pagesBefore = DocView.Count;
         string missing = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "inkteach-zoomtest", "这份文件不存在.pdf");
+            SelfTestTemp.Root, "inkteach-zoomtest", "这份文件不存在.pdf");
         try { System.IO.File.Delete(missing); } catch { /* 有意忽略：删不掉就是本来没有 */ }
 
         string err = OpenDocuments(new[] { missing });

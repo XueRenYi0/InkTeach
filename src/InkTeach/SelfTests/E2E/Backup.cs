@@ -22,7 +22,7 @@ internal sealed partial class App
             Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-40} {detail}");
         }
 
-        string root = Path.Combine(Path.GetTempPath(), "inkteach-backup-test");
+        string root = Path.Combine(SelfTestTemp.Root, "inkteach-backup-test");
         try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         string roaming = Path.Combine(root, "roaming");
         string local = Path.Combine(root, "local");

@@ -396,7 +396,7 @@ internal sealed partial class App
                 });
             }
             if (providers.Count == 0) return null;
-            string dir = Path.Combine(Path.GetTempPath(), "inkteach-imgcard");
+            string dir = Path.Combine(SelfTestTemp.Root, "inkteach-imgcard");
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, "ai.json");
             File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(

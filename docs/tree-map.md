@@ -23,7 +23,7 @@
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 170 行
       - `Engine.cs` 3,016 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 2,775 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.Host.cs` 2,774 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
       - `Engine.Selection.Gesture.cs` 1,504 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -41,12 +41,13 @@
       - `Model.Stroke.Solids.cs` 899 行 — 立体图形（圆柱/圆锥/球/棱柱等）的几何构建。
       - `Model.Stroke.Tangent.cs` 2,835 行 — 正切曲线的几何构建。
       - `Model.Types.cs` 853 行 — Tool / StrokeKind / CurveAxis / RectF / InkPoint 等基础类型。
-      - `Recovery.cs` 182 行
+      - `Recovery.cs` 185 行
       - `Selection.cs` 3,399 行 — 选择框、手柄、变换矩阵、紧框与命中。
       - `Settings.cs` 294 行
       - `SpatialGrid.cs` 109 行
       - `StartupArgs.cs` 123 行 — 命令行参数解析：把 `string[] args` 变成一组**纯值结论**（mode / 开关 / 语言 / 路径覆盖）。
       - `StartupTrace.cs` 144 行 — 启动分阶段计时：记录 Run() 各阶段的墙钟耗时，供 --report / 日志排查"启动慢在哪"。
+      - `TempRoot.cs` 106 行 — 可写临时目录解析：%TEMP% 不可写时自动退到程序数据目录 / 工作目录。
       - `ToolNames.cs` 53 行
 
     **InkEngine/Doc/**
@@ -86,7 +87,7 @@
       - `CurveFit.cs` 88 行
       - `DwellAssist.cs` 122 行
       - `Engine.Capture.cs` 545 行 — 截图状态、确认/取消、手柄与读数。
-      - `Engine.Clipboard.cs` 511 行
+      - `Engine.Clipboard.cs` 521 行
       - `Engine.Input.cs` 2,160 行 — 指针输入、停顿成型、动态橡皮。
       - `Engine.TouchGestures.cs` 819 行 — 触摸手势：单指/双指/三指/长按/惯性。
       - `GoogleInkSlidingWindow.cs` 670 行 — Google Ink 滑动窗口输入。
@@ -259,7 +260,7 @@
       - `UiProbe.cs` 120 行
 
     **InkTeach/Host/**
-      - `App.cs` 446 行 — 宿主启动、参数分发、模式路由、用法帮助。
+      - `App.cs` 452 行 — 宿主启动、参数分发、模式路由、用法帮助。
       - `App.Dev.Cursor.cs` 538 行
       - `App.Dev.Ppt.cs` 248 行
       - `App.Dev.Scroll.cs` 147 行
@@ -272,7 +273,7 @@
       - `App.Modes.Shape.cs` 251 行 — 自检模式注册表：Shape 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Sys.cs` 595 行 — 自检模式注册表：Sys 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Ui.cs` 409 行 — 自检模式注册表：Ui 域（ADR-005 D2）。新增模式只改本文件。
-      - `Program.cs` 565 行
+      - `Program.cs` 577 行
 
       **InkTeach/SelfTests/E2E/**
         - `AiApiShow.cs` 44 行
@@ -282,7 +283,7 @@
         - `AutoStart.cs` 106 行
         - `Backup.cs` 210 行
         - `BandAction.cs` 84 行
-        - `BoardAndLaser.cs` 1,413 行 — 白板底纹/激光/光标 E2E。
+        - `BoardAndLaser.cs` 1,453 行 — 白板底纹/激光/光标 E2E。
         - `Diagnostics.cs` 3,304 行 — 诊断/环境/性能 E2E。
         - `DocMem.cs` 792 行 — PDF 缩放内存归因诊断（--docmem）：WS/私有/托管/LOH/GPU/页位图/分块，含 100ms 峰值与回收后快照。
         - `DocResume.cs` 194 行 — 文档「上次看到第 N 页」恢复提示 E2E（挂在 --doctest 末尾的 F 组）。
@@ -304,7 +305,7 @@
         - `InkMotion.cs` 2,598 行 — 笔迹运动/平滑 E2E。
         - `InkOpenAsync.cs` 213 行 — 「异步打开墨迹 / 打开提示」E2E：大 .inkb 不卡界面、提示可见、按代作废、失败不动板书。
         - `InkPng.cs` 45 行
-        - `InkShape.cs` 1,532 行 — 笔迹形状 E2E（墨量/端点/折角/自交）。
+        - `InkShape.cs` 1,556 行 — 笔迹形状 E2E（墨量/端点/折角/自交）。
         - `LibraryShow.cs` 198 行
         - `Navigation.cs` 1,154 行 — 滚动/翻页/相机 E2E。
         - `OverlayAudit.cs` 218 行
@@ -315,10 +316,11 @@
         - `PlotSuiteTest.cs` 205 行
         - `PptStorage.cs` 1,983 行 — PPT 批注落盘 E2E。
         - `PredictLinear.cs` 167 行
-        - `Qr.cs` 77 行
+        - `Qr.cs` 94 行
         - `SelAiShow.cs` 126 行
         - `SelBarShow.cs` 40 行
-        - `Selection.cs` 2,956 行 — 选择/套索/变换 E2E。
+        - `Selection.cs` 2,968 行 — 选择/套索/变换 E2E。
+        - `SelfTestTemp.cs` 43 行 — 自检专用临时目录：转调 InkEngine.TempRoot（%TEMP% 不可写时自动退到可写目录）。
         - `SelMenuTest.cs` 215 行
         - `SettingsAudit.cs` 552 行
         - `ShapeAudit.cs` 104 行
@@ -383,7 +385,8 @@
     **InkUi/Panels/**
       - `FullUi.MorePanel.cs` 2,819 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
       - `FullUi.Pages.cs` 496 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
-      - `FullUi.Settings.cs` 3,115 行 — 设置页：工具条/通用/书写/墨迹/AI/备份。
+      - `FullUi.Settings.cs` 2,525 行 — 设置页：工具条/通用/书写/墨迹/AI/备份。
+      - `FullUi.Settings.PenPicker.cs` 614 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 500 行
       - `PluginsPage.cs` 326 行 — 「更多 → 插件与组件」独立页面：展示清单、在线下载、离线导入与卸载。
 

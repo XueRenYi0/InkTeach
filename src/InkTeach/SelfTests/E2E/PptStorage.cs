@@ -39,7 +39,7 @@ internal sealed partial class App
             Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-34} {detail}");
         }
 
-        string path = keepPath ?? Path.Combine(Path.GetTempPath(), "inkteach-iotest.png");
+        string path = keepPath ?? Path.Combine(SelfTestTemp.Root, "inkteach-iotest.png");
         if (keepPath == null) { try { File.Delete(path); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ } }
 
         Doc.Clear();
@@ -217,7 +217,7 @@ internal sealed partial class App
         //    注意它和第 1 条**同一个扩展名**，差别只在"选了哪一条"，
         //    所以这里必须传 filterIndex=3，不能靠扩展名区分。
         {
-            string whiteP = Path.Combine(Path.GetTempPath(), "inkteach-iotest-white.png");
+            string whiteP = Path.Combine(SelfTestTemp.Root, "inkteach-iotest-white.png");
             try { File.Delete(whiteP); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
             bool okW = ExportSelectionToPathForTest(whiteP, 3);
             Check("导出成「PNG 白底」（第 3 条）：文件存在", okW && File.Exists(whiteP), $"返回 {okW}");
@@ -250,7 +250,7 @@ internal sealed partial class App
         // ⑦ **BMP 白底**（第 4 条）：老软件也打得开的无损位图。
         //    自己写的编码器，所以逐字段验：签名、宽高、位深、以及**像素真的是白的和白底**。
         {
-            string bmpPath = Path.Combine(Path.GetTempPath(), "inkteach-iotest.bmp");
+            string bmpPath = Path.Combine(SelfTestTemp.Root, "inkteach-iotest.bmp");
             try { File.Delete(bmpPath); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
             bool okB = ExportSelectionToPathForTest(bmpPath, 4);
             Check("导出成 .bmp：返回成功、文件存在", okB && File.Exists(bmpPath),
@@ -300,7 +300,7 @@ internal sealed partial class App
         //    判据：写盘成功 / 尺寸 = 整块内容包围盒 / 默认白底 / 笔迹在 /
         //    **不碰选中与剪贴板** / 空板书拒绝。
         {
-            string boardPath = Path.Combine(Path.GetTempPath(), "inkteach-iotest-board.jpg");
+            string boardPath = Path.Combine(SelfTestTemp.Root, "inkteach-iotest-board.jpg");
             try { File.Delete(boardPath); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
 
             // 先把选区清干净：证明保存图片**不依赖、也不改动**选区
@@ -340,7 +340,7 @@ internal sealed partial class App
 
             // 空板书拒绝、不写文件
             Doc.Clear();
-            string emptyBoard = Path.Combine(Path.GetTempPath(), "inkteach-iotest-board-empty.jpg");
+            string emptyBoard = Path.Combine(SelfTestTemp.Root, "inkteach-iotest-board-empty.jpg");
             try { File.Delete(emptyBoard); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
             bool okEmpty = SaveBoardImageForTest(emptyBoard);
             Check("保存图片：空板书拒绝、不写文件",
@@ -416,7 +416,7 @@ internal sealed partial class App
         }
 
         // 自检**绝不碰用户真实的 PPT 批注**：把根目录指到临时目录（同 Recovery 的套路）。
-        PptStore.RootOverride = Path.Combine(Path.GetTempPath(), "inkteach-ppttest");
+        PptStore.RootOverride = Path.Combine(SelfTestTemp.Root, "inkteach-ppttest");
         try { if (Directory.Exists(PptStore.RootOverride)) Directory.Delete(PptStore.RootOverride, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
 
         // 干净起手：只有 0 号桌面页、相机归零

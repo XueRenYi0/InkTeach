@@ -101,8 +101,21 @@ foreach ($c in $cases) {
     #   Normal 下必绿、单独复跑与真机也都绿（不是产品问题，是启动方式把测试前提改了）。
     #   其余用例保持 Hidden（屏幕干净）。
     $winStyle = if ($c.n -eq 'passtest') { 'Normal' } else { 'Hidden' }
-    $p = Start-Process -FilePath $exe -ArgumentList $c.a -PassThru -WindowStyle $winStyle -WorkingDirectory $AppRoot `
-                       -RedirectStandardOutput $out -RedirectStandardError $err
+
+    # ⚠ 无人值守标记（2026-12-08）：被测进程崩溃时 `ReportFatal` 会弹**模态** MessageBox，
+    #   没人点就永远挂着 —— 实测 `--doctest` / `--passtest` / `--keytest` 各挂满 180 秒超时。
+    #   这里显式置 1，让程序跳过弹窗只打 FATAL（比靠 Console.IsOutputRedirected 更明确）。
+    #   Start-Process 的 EnvironmentParameters 要 PS 6+，所以用进程级 env + 立刻还原。
+    $prevUnattended = $env:INKTEACH_UNATTENDED
+    $env:INKTEACH_UNATTENDED = '1'
+    try {
+        $p = Start-Process -FilePath $exe -ArgumentList $c.a -PassThru -WindowStyle $winStyle -WorkingDirectory $AppRoot `
+                           -RedirectStandardOutput $out -RedirectStandardError $err
+    }
+    finally {
+        if ($null -eq $prevUnattended) { Remove-Item Env:INKTEACH_UNATTENDED -ErrorAction SilentlyContinue }
+        else { $env:INKTEACH_UNATTENDED = $prevUnattended }
+    }
     $exited = $p.WaitForExit($c.t * 1000)
     if (-not $exited) {
         try { $p.Kill() } catch { }
@@ -117,10 +130,20 @@ foreach ($c in $cases) {
     # 判定规则：光看"失败"两个字会误判（自检里本来就写着"0 项失败"），
     # 所以必须看**数字**和独立的标记。
     #   SKIP  = 环境不适用（例如合成输入被别的程序占着）——不算失败，但要看得见
+    #           ⚠ 2026-12-08 补两层判据（以前 `SKIP:` 一律最高优先）：
+    #
+    #           ① **整条用例被环境挡掉** → 判 SKIP，即使前面跑了几条"通过"也不算 PASS。
+    #              识别方式：库里统一写成 `环境：… → SKIP: …`（见 capturetest / erasertest /
+    #              paneltest 等）。这类 SKIP 意味着**主要部分没跑**，通过数只是零头。
+    #
+    #           ② **局部几条不判**（`  SKIP: 没挂产品界面…` 这种，没有 `环境：` 前缀）
+    #              → 不压过汇总。`--doctest` 就是这种：195 项全通过，只在中间说了一句
+    #              "主条图标那两条这次不判"，以前整条被降级成 SKIP，全绿信号被吃掉。
+    #
     #   FAIL  = 独立的 FAIL 字样 / FATAL / "失败 N" / **"N 项失败"（收尾统计）**
     #           ⚠ 2026-10-09 补：以前只认"失败 N"（数字在后），**收尾行"140 项通过, 4 项失败"
     #           一直没被算进 FAIL**——shapebandtest 的 4 个既有红因此被全套当绿放行过。
-    #   PASS  = 有 PASS 或"通过"
+    #   PASS  = 明确的 PASS 行，或"失败 0 / 0 项失败"的汇总
     #   DATA  = 跑完了但没判据（功能用例里出现就是"这条没在验东西"，要修）
     # ⚠ **行首不能起 `-or`**（2026-10-09 当场踩过）：PowerShell 的续行只认"运算符留在
     # 上一行的行尾"；写成行首 -or 会让**整个脚本解析失败**（上一条"让既有红显性上报"
@@ -129,9 +152,15 @@ foreach ($c in $cases) {
                $text -match 'FATAL' -or
                $text -match '失败\s*[1-9]' -or
                $text -match '[1-9]\d*\s*项失败'
+    $passClean = $text -match '(?m)^\s*PASS[:：]' -or
+                 $text -match '失败\s*0\b' -or
+                 $text -match '\b0\s*项失败'
+    $envSkip = $text -match '环境：[^\r\n]*SKIP:'
     $verdict = if (-not $exited) { 'TIMEOUT' }
-               elseif ($text -match 'SKIP:') { 'SKIP' }
                elseif ($failHit) { 'FAIL' }
+               elseif ($envSkip) { 'SKIP' }
+               elseif ($passClean) { 'PASS' }
+               elseif ($text -match 'SKIP:') { 'SKIP' }
                elseif ($text -match '\bPASS\b' -or $text -match '通过') { 'PASS' }
                else { 'DATA' }
 

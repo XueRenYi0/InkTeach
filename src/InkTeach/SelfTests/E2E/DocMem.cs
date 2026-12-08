@@ -129,7 +129,7 @@ internal sealed partial class App
         var rows = new List<DocMemSample>();
         using var sampler = new DocMemPeakSampler();
 
-        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-docmem");
+        string dir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-docmem");
         Directory.CreateDirectory(dir);
         string pdf = System.IO.Path.Combine(dir, "内存归因测试.pdf");
         WriteTestPdf(pdf);
@@ -466,7 +466,7 @@ internal sealed partial class App
         catch
         {
             // 仓库目录不可写时退到临时目录（仍然不写用户 AppData）。
-            path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"docmem-{stamp}.md");
+            path = System.IO.Path.Combine(SelfTestTemp.Root, $"docmem-{stamp}.md");
             try { File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false)); }
             catch { path = "(写报告失败)"; }
         }

@@ -26,7 +26,7 @@ internal sealed partial class App
     {
         Console.WriteLine("  -- H 异步打开墨迹：大文件不卡 / 提示可见 / 按代作废 / 失败不动板书 --");
 
-        string temp = Path.Combine(Path.GetTempPath(), "inkteach-doctest-inkopen");
+        string temp = Path.Combine(SelfTestTemp.Root, "inkteach-doctest-inkopen");
         try { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
         catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
         Directory.CreateDirectory(temp);

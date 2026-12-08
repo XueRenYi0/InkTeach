@@ -264,7 +264,7 @@ internal static class UnitTestRunner
     /// <summary>和 --selfcheck 同一套隔离：测试绝不碰用户真实配置 / 板书 / 历史。</summary>
     private static void ApplyIsolation()
     {
-        string tmp = Path.Combine(Path.GetTempPath(), "inkteach-unittest");
+        string tmp = Path.Combine(SelfTestTemp.Root, "inkteach-unittest");
         try { Directory.CreateDirectory(tmp); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
 
         if (InkSettings.PathOverride == null)

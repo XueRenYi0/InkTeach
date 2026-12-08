@@ -573,8 +573,8 @@ internal sealed partial class App
 
         // --- 8. 手测台（--eraserlab）的记录链路：写进去的必须是"能算的数" -------------
         // 这条不是在验橡皮，是在验"我事后拿到的数据靠得住"——列数、单位、落盘时机。
-        string labCsv = Path.Combine(Path.GetTempPath(), "inklab-smoke.csv");
-        string labTxt = Path.Combine(Path.GetTempPath(), "inklab-smoke.txt");
+        string labCsv = Path.Combine(SelfTestTemp.Root, "inklab-smoke.csv");
+        string labTxt = Path.Combine(SelfTestTemp.Root, "inklab-smoke.txt");
         try { File.Delete(labCsv); File.Delete(labTxt); } catch { /* 删不掉就覆盖 */ }
         var lab = new EraserTelemetry(labCsv, labTxt, NowMs);
         lab.BeginDrag(Tool.PixelEraser, cx - 200, cy, NowMs);

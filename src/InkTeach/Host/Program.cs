@@ -558,6 +558,18 @@ internal static class Program
         }
         catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
 
+        // [10.2.3] 自检 / 带参数的命令行模式下**绝不弹模态框**。
+        //
+        // 为什么：MessageBoxW 是模态的，无人值守跑自检时没人点"确定"，进程就永远挂在那里。
+        // 实测代价（2026-12-08）：`--doctest` / `--passtest` / `--keytest` 三条用例在
+        // `Directory.CreateDirectory(%TEMP%\...)` 失败后各自挂满 180 秒超时，一轮全量自检
+        // 白等 9 分钟，而且判据只有 `TIMEOUT` 一个词，看不出根因。
+        // 命令行模式下 FATAL 已经打到控制台了，弹窗没有任何额外信息量。
+        bool unattended = Environment.GetEnvironmentVariable("INKTEACH_UNATTENDED") == "1"
+                       || Console.IsOutputRedirected
+                       || Console.IsErrorRedirected;
+        if (unattended) return;
+
         Native.MessageBoxW(IntPtr.Zero,
             "InkTeach 启动失败，已经退出。\n\n详情：" + (path.Length > 0 ? path : "（写日志也失败了）"),
             "InkTeach", Native.MB_OK | Native.MB_ICONERROR);

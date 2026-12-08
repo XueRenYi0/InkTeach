@@ -227,7 +227,17 @@ public partial class InkEngine
             if (bytes == null) { Console.WriteLine($"导出：{tag} 编码失败"); return false; }
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllBytes(path, bytes);
+
+            // [10.2.3] 落盘走 `BackgroundSaver.WriteBytesAtomic`（原子写 + 3 次重试）。
+            //
+            // 为什么改：原来直接 `File.WriteAllBytes`。杀软实时扫描 / 索引服务偶尔会短暂
+            // 占用刚创建的目标文件，抛 UnauthorizedAccessException("Access to the path ...
+            // is denied")，用户点一次导出就失败。这正是 `--iotest` 在部分机器上偶发红掉的
+            // 真实原因（2026-12-08 复查）。
+            // 复用它还有两个白拿的好处：① 先写 `.tmp` 再换名，写一半断电不会毁掉旧文件；
+            // ② 临时名带进程号+随机后缀，多实例/自检并发不会互撞。
+            BackgroundSaver.WriteBytesAtomic(path, bytes);
+
             Console.WriteLine($"导出成功：{path}（{w}×{h}，{tag}，{bytes.Length / 1024.0:F0} KB）");
             LastExportPath = Path.GetFullPath(path);
             LastExportFilterIndex = filterIndex;

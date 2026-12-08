@@ -204,24 +204,30 @@ internal sealed partial class App : InkEngine.InkEngine
     {
         if (!_selfCheckMode) return;
 
+        // ⚠ 自检的隔离路径**一律走 TempRoot**（2026-12-08），不要直接用
+        //   `Path.GetTempPath()`：受限执行环境（沙箱 / App Container / 管控机）会
+        //   整片封掉 `%TEMP%` 写入，自检还没跑就 FATAL 或卡死。
+        //   TempRoot 会探测可写性并自动退到 `%LOCALAPPDATA%\InkTeach\Temp` 或
+        //   工作目录下的 `reports\_selftest-tmp`。
+
         // 配置文件
         if (InkSettings.PathOverride == null)
-            InkSettings.PathOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck.json");
+            InkSettings.PathOverride = TempRoot.Combine("inkteach-selfcheck.json");
         // 自动存档：自检绝不能碰用户真正的板书
         if (Recovery.AutoSavePathOverride == null)
-            Recovery.AutoSavePathOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-autosave.ink");
+            Recovery.AutoSavePathOverride = TempRoot.Combine("inkteach-selfcheck-autosave.ink");
         // PPT 批注缓存：假源用的键是"假演示文稿"，没隔离时会永久写进用户真目录，
         // 还会跨次累积、把计数类断言撑坏（2026-10-01 抓到）。
         if (PptStore.RootOverride == null)
         {
-            PptStore.RootOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-ppt");
+            PptStore.RootOverride = TempRoot.Combine("inkteach-selfcheck-ppt");
             try { if (Directory.Exists(PptStore.RootOverride)) Directory.Delete(PptStore.RootOverride, true); }
             catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
         }
         // 文档批注缓存（同 PptStore）
         if (DocStore.RootOverride == null)
         {
-            DocStore.RootOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-doc");
+            DocStore.RootOverride = TempRoot.Combine("inkteach-selfcheck-doc");
             try { if (Directory.Exists(DocStore.RootOverride)) Directory.Delete(DocStore.RootOverride, true); }
             catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
         }
@@ -230,14 +236,14 @@ internal sealed partial class App : InkEngine.InkEngine
         // 板书历史（0 号页快照）
         if (BoardHistory.DirOverride == null)
         {
-            BoardHistory.DirOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-history");
+            BoardHistory.DirOverride = TempRoot.Combine("inkteach-selfcheck-history");
             try { if (Directory.Exists(BoardHistory.DirOverride)) Directory.Delete(BoardHistory.DirOverride, true); }
             catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
             BoardHistory.CloseSession();
         }
         // 运行日志：自检不往用户日志目录灌（2026-10-16）
         if (DiagLog.DirOverride == null)
-            DiagLog.Retarget(Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-logs"));
+            DiagLog.Retarget(TempRoot.Combine("inkteach-selfcheck-logs"));
     }
 
     protected override int RunModeDispatch(string mode, string[] args)
@@ -339,7 +345,7 @@ internal sealed partial class App : InkEngine.InkEngine
     private static void ApplyDocResumeSelfCheckRoot()
     {
         if (DocResumeStore.RootOverride != null) return;
-        DocResumeStore.RootOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-docresume");
+        DocResumeStore.RootOverride = TempRoot.Combine("inkteach-selfcheck-docresume");
         try { if (Directory.Exists(DocResumeStore.RootOverride)) Directory.Delete(DocResumeStore.RootOverride, true); }
         catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
     }

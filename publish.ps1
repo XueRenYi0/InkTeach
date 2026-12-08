@@ -654,7 +654,37 @@ if ($SkipChecks) {
     Write-Host ""
     Write-Host "=== 性能门禁（发布前必跑，最高原则 3）===" -ForegroundColor Cyan
     $gateExe = Join-Path $outDir 'InkTeach.exe'
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $perfGate -Exe $gateExe -Seconds 30
+
+    # 自动读上一版的记录均值当基线（2026-12-08 补）。
+    #   ⚠ 以前这里**没传 -Baseline**，于是门禁实际只查绝对阈值（8ms / 20ms）。
+    #   绝对阈值只挡得住"卡成幻灯片"，挡不住"每版慢 20%"这种温水煮青蛙——
+    #   而"相对劣化 > 1.5 倍"才是最高原则 0.3 里**唯一跨机器可比**的主判据。
+    $baselineVal = 0
+    $perfDir = Join-Path $root 'reports\perf'
+    if (Test-Path $perfDir) {
+        $prevPerf = Get-ChildItem $perfDir -Filter 'perf-*.md' -File -ErrorAction SilentlyContinue |
+                    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if ($prevPerf) {
+            # 从上一版的记录里抓「记录 ... x.xx ms」。各版格式不完全统一
+            # （有的写"记录 平均 0.85ms"、有的写"记录 **0.85ms**"），所以正则放宽：
+            # 取"记录"之后同一行里第一个带 ms 的数字。
+            $m = Select-String -Path $prevPerf.FullName -Pattern '记录[^0-9\r\n]*([0-9]+\.[0-9]+)\s*ms' |
+                 Select-Object -First 1
+            if ($m) {
+                $baselineVal = [double]$m.Matches[0].Groups[1].Value
+                Write-Host ("  基线：{0}（记录 {1:F2}ms）" -f $prevPerf.Name, $baselineVal) -ForegroundColor DarkGray
+            }
+        }
+    }
+    if ($baselineVal -le 0) {
+        Write-Host "  ⚠ 没找到上一版性能记录，本次只做绝对阈值检查（相对劣化判据缺失）" -ForegroundColor Yellow
+    }
+
+    if ($baselineVal -gt 0) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $perfGate -Exe $gateExe -Seconds 30 -Baseline $baselineVal
+    } else {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $perfGate -Exe $gateExe -Seconds 30
+    }
     $gateCode = $LASTEXITCODE
     if ($gateCode -ne 0) {
         throw "性能门禁未通过（perf-gate exit=$gateCode）。按最高原则 0.3，不许发布。"

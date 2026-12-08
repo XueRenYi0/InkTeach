@@ -12,7 +12,7 @@ internal sealed partial class App
     {
         Console.WriteLine();
         Console.WriteLine("=== AI 服务商配置 ===");
-        string dir = Path.Combine(Path.GetTempPath(), "InkTeachApiConfigTest");
+        string dir = Path.Combine(SelfTestTemp.Root, "InkTeachApiConfigTest");
         if (Directory.Exists(dir)) Directory.Delete(dir, true);
         Directory.CreateDirectory(dir);
         string file = Path.Combine(dir, "ai.json");

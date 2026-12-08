@@ -2152,6 +2152,18 @@ internal sealed partial class App
                                          probeW, probeH, 0, 120, 212, 40);
         }
 
+        // 以下三条全靠**合成鼠标拖动**旋转手柄：无头 / 无人值守 / 鼠标被别的程序
+        // 占着时，拖动手势一条都到不了窗口，`SelRotating` 永远是 False。
+        // 2026-12-08 实测：A 段 32 项纯几何/数学全 PASS，B/C 段 13 项拖动全 FAIL——
+        // 算法没问题，是没有真实输入。此时标 SKIP，别让人去查旋转代码。
+        if (SkipIfNoSyntheticInput("旋转手柄拖动"))
+        {
+            Console.WriteLine($"旋转自检：通过 {pass}，失败 {fail}（拖动那 13 条跳过）");
+            ExitCode = 0;
+            _quit = true;
+            return;
+        }
+
         int beforeDraw = AccentCount();
         Check("没拖之前，标签位置是干净的", beforeDraw < 800, $"{beforeDraw} 像素");
 

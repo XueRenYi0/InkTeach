@@ -25,7 +25,9 @@ param(
     [double]$RecordMaxMs = 8.0,
     [double]$FrameMaxMs = 20.0,
     [switch]$NoDraw,
-    [switch]$KeepRunning
+    [switch]$KeepRunning,
+    # 允许拿 JIT 构建测性能（默认禁止：JIT 与 AOT 的记录时间不可比，见下方产物校验）
+    [switch]$AllowJit
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,19 +47,39 @@ function Read-Shared([string]$path) {
 if (-not $Exe) {
     $cands = @()
     $root = Split-Path $PSScriptRoot -Parent
-    $cands += (Join-Path $root 'src\InkTeach\bin\Release\net10.0-windows\InkTeach.exe')
-    $cands += (Join-Path $root 'dist\InkTeach-10.2.1-win-x64\InkTeach.exe')
+    # ⚠ 顺序很重要（2026-12-08）：**AOT 发布包优先于 JIT 构建**。
+    #   以前 `bin\Release\...\InkTeach.exe`（JIT）排第一，默认就会挑到它，
+    #   然后和 AOT 的旧版基线比，得出"新版慢 26%"的假结论。
     Get-ChildItem (Join-Path $root 'dist') -Directory -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | ForEach-Object {
             $p = Join-Path $_.FullName 'InkTeach.exe'
             if (Test-Path $p) { $cands += $p }
         } | Out-Null
     $cands += "$env:LOCALAPPDATA\Programs\InkTeach\InkTeach.exe"
+    $cands += (Join-Path $root 'src\InkTeach\bin\Release\net10.0-windows\InkTeach.exe')
     $Exe = $cands | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $Exe -or -not (Test-Path $Exe)) { throw "找不到 InkTeach.exe，请用 -Exe 指定。" }
 $Exe = (Resolve-Path $Exe).Path
 $exeDir = Split-Path $Exe -Parent
+
+# ---- 1.5 产物类型校验（2026-12-08 新增）------------------------------------
+# ⚠ **JIT 构建不能和 AOT 发布包比性能**。实测同一份代码：
+#     `dotnet build -c Release`（JIT）      记录 1.04–1.07 ms
+#     NativeAOT（publish.ps1 默认产物）      记录 0.84–0.85 ms
+#   差 26%——全部来自启动方式与内联策略，不是代码劣化。
+#   以前本脚本默认会挑到 `src\...\bin\Release\net10.0-windows\InkTeach.exe`（JIT），
+#   拿去和 AOT 的旧版基线比，会得出"新版慢了 26%"的错误结论。
+#   AOT 单文件 exe 特征：体积通常在 8MB 以上；JIT 的 apphost 只有约 0.2MB。
+$exeMB = [math]::Round((Get-Item $Exe).Length / 1MB, 2)
+if ($exeMB -lt 2) {
+    Write-Host ""
+    Write-Host "  ⚠ 被测产物只有 $exeMB MB，几乎肯定是 **JIT 构建**（apphost）。" -ForegroundColor Yellow
+    Write-Host "    JIT 与 AOT 的记录时间不可比（实测差 26%），拿它对比旧版基线会误判。" -ForegroundColor Yellow
+    Write-Host "    正确做法：先用 publish.ps1 出 AOT 包，再传 -Exe <包>\InkTeach.exe" -ForegroundColor Yellow
+    Write-Host "    确实要测 JIT 就加 -AllowJit（结论不能与 AOT 基线比较）。" -ForegroundColor Yellow
+    if (-not $AllowJit) { throw "被测产物是 JIT 构建；加 -AllowJit 明确承担误判风险，或改用 AOT 产物。" }
+}
 
 # ---- 2. 真实安装态（关键）-------------------------------------------------
 if (-not $Plugins) {

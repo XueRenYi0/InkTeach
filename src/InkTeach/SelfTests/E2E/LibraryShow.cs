@@ -11,7 +11,7 @@ internal sealed partial class App
     /// </summary>
     private void LibraryShow(string path)
     {
-        string dir = Path.Combine(Path.GetTempPath(), "inkteach-library-show");
+        string dir = Path.Combine(SelfTestTemp.Root, "inkteach-library-show");
         try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         ShapeLibrary.DirOverride = dir;
 

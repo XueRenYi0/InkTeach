@@ -105,7 +105,7 @@ internal sealed partial class App
             Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-34} {detail}");
         }
 
-        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-library-test");
+        string dir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-library-test");
         try { if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         ShapeLibrary.DirOverride = dir;
 

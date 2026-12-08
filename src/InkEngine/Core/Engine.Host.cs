@@ -103,8 +103,7 @@ public partial class InkEngine
         // （默认不接，见 RestoreAutoSaveIfAny）。
         // 自检/基准模式**不读**——判据要确定，而且不该拿用户的设置去跑自检。
         if (InkSettings.PathOverride == null && args.Contains("--nosettings"))
-            InkSettings.PathOverride = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
-                                                              "inkteach-nosettings.json");
+            InkSettings.PathOverride = TempRoot.Combine("inkteach-nosettings.json");
         // [P2] 启动期只读窗口：接下来对 settings.json 的三段读取（ui / keys / update）
         // 共用同一份文本，不再各读一遍盘。EndStartupReads 在读完 update 段之后。
         InkSettings.BeginStartupReads();

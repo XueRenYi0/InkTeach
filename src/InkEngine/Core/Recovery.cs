@@ -100,7 +100,10 @@ internal static class Recovery
     /// <summary>暂存当前板书。写不进去不算致命（顶多这次重启丢东西），但要留痕。</summary>
     public static void SaveSession(byte[] blob)
     {
-        try { File.WriteAllBytes(SessionPath, blob); }
+        // [10.2.3] 改走原子写（同 BackgroundSaver）：裸 WriteAllBytes 遇到杀软/索引服务
+        // 短暂占用会整次失败，而这是"崩溃后的最后一根救命稻草"，不能因为一次瞬态就丢。
+        // 原子写自带 3 次重试 + 写一半断电不会毁旧文件。
+        try { BackgroundSaver.WriteBytesAtomic(SessionPath, blob); }
         catch (Exception ex) { Console.WriteLine("板书暂存失败（重启会丢这一节课的内容）：" + ex.Message); }
     }
 

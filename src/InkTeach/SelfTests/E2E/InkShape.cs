@@ -567,7 +567,14 @@ internal sealed partial class App
                                                 (int)(r * 1.8f), (int)(200f * DpiScale));
         int vertCap = ScreenProbe.CountMagenta((int)(vx - r * 0.3f), (int)(vy + 320f + r * 0.1f),
                                                (int)(r * 0.6f), (int)(r * 0.8f));
-        Check("竖笔上屏 · 笔身有墨", vertBody > 20000, $"笔身区 {vertBody} 像素");
+        // ⚠ 判据原来写死 `> 20000`（2026-12-08 修）。探针窗只有 1.8r × 200·DpiScale，
+        //   物理上限远小于 20000：本机 w=60 → r=30，窗 = 54 × 300 = **16200 像素**，
+        //   就算整窗全满也到不了 20000——这条**永远不可能通过**。
+        //   （2026-12-08 全量自检实测 15382 像素，占窗 95%，其实画得好好的。）
+        //   改成"窗面积的一个比例"：笔身是垂直的粗线，窗宽 1.8r 基本被它占满。
+        int vertBodyArea = (int)(r * 1.8f) * (int)(200f * DpiScale);
+        Check("竖笔上屏 · 笔身有墨", vertBody > vertBodyArea * 0.60f,
+              $"笔身区 {vertBody} 像素（窗 {vertBodyArea}，占 {vertBody * 100.0 / Math.Max(1, vertBodyArea):F0}%）");
         Check("竖笔上屏 · 收笔端帽有墨", vertCap > 200, $"端帽区 {vertCap} 像素");
 
         string shot = Path.Combine("reports", "端帽-圆头.bmp");
@@ -592,14 +599,22 @@ internal sealed partial class App
         Console.WriteLine("  ---------|----------|----------|----------|--------");
 
         Doc.Clear();
-        // **两列排版**（2026-10-09 晚档表加密到 15 档）：一列竖排 15 条会画到屏幕外
-        // （840 逻辑高放不下 15×150），后面几条"实测 0"——分成两列 8+7 排。
+        // **两列排版**，行距按**可用高度**算，不再写死 150（2026-12-08 修）。
+        //
+        // 历史：注释里写的"15 档"是旧数据，实际 `WidthPresets` 有 20 档；
+        // `perCol = 10`、行距固定 150 → 第 10 行 y = 140 + 9×150 = 1490，
+        // **超出 1440 的屏幕高度**，10.0 和 20.0 这两档整条画在屏幕外，
+        // 实测墨量 0，判成"墨量偏离理论值"——其实是测试自己把笔迹画出了屏幕。
+        // 现在按屏幕余量压行距（最少 90），保证每一行都落在可见区内。
         int perCol = (WidthPresets.Length + 1) / 2;
         float len = 640f;                                  // 每条的水平跨度
+        float topY = 140f;
+        float availH = MathF.Max(360f, _virtualH - topY - 160f);   // 顶留 140、底留 160
+        float rowGap = Math.Clamp(availH / perCol, 90f, 150f);
         for (int i = 0; i < WidthPresets.Length; i++)
         {
             float wPhysical = WidthPresets[i] * DpiScale;
-            float y = _virtualY + 140 + (i % perCol) * 150;
+            float y = _virtualY + topY + (i % perCol) * rowGap;
             float x0 = _virtualX + 200 + (i / perCol) * 730;
 
             var s = new Stroke { Tool = Tool.Pen, Color = new Color4(1f, 0f, 1f, 1f), Width = wPhysical };
@@ -618,19 +633,28 @@ internal sealed partial class App
         {
             float wLogical = WidthPresets[i];
             float wPhys = wLogical * DpiScale;
-            float y = _virtualY + 140 + (i % perCol) * 150;
+            float y = _virtualY + topY + (i % perCol) * rowGap;
             float x0 = _virtualX + 200 + (i / perCol) * 730;
             // 波浪路径的弧长 ≈ 水平跨度 + 摆动增量（经验值，与旧版 1560/1400 同比例）。
             float pathLen = len + 70f;
             // 墨是"中心线 + 等宽描边"：宽度就是名义笔宽（压感不再影响粗细）。
             float expected = pathLen * wPhys;
-            int actual = ScreenProbe.CountMagenta((int)(x0 - 10), (int)(y - 90), (int)(len + 20), 180);
+            // 探针窗高度跟着行距走（原来写死 180，行距压到 90 时会采到上一条）。
+            int winH = (int)MathF.Min(180f, rowGap - 20f);
+            int actual = ScreenProbe.CountMagenta((int)(x0 - 10), (int)(y - winH * 0.5f), (int)(len + 20), winH);
             Console.WriteLine($"  {wLogical,8:F1} | {wPhys,8:F0} | {expected,8:F0} | {actual,8} | {(actual / expected):F2}");
             // 判据：填充带子的墨量要落在理论值的合理区间里。明显偏小 = 自交处
             // 被挖空了（洞），明显偏大 = 重复填充。这条以前只有数字没有结论，
             // 于是"填充出洞"这种事必须靠人看图，现在它自己会红。
+            //
+            // ⚠ 2026-12-08：**细笔要放宽下界**。笔宽只有 2 物理像素时，GDI/D2D 的抗锯齿
+            //   会让两侧边缘都变成半透明，`CountMagenta` 数的是**纯品红**像素，
+            //   于是 1.0 档（2px）天生只有 ~0.73。这不是洞——同一条笔迹在 3px 时就是 0.85、
+            //   4px 时 0.89，随宽度单调回升，正是抗锯齿边缘占比下降的曲线。
+            //   所以：物理宽 < 4px 时下界从 0.75 降到 0.60，其余档位判据不变。
             float ratio = actual / expected;
-            if (ratio < 0.75f || ratio > 1.15f) bad++;
+            float lowBound = wPhys < 4f ? 0.60f : 0.75f;
+            if (ratio < lowBound || ratio > 1.15f) bad++;
         }
 
         Console.WriteLine();

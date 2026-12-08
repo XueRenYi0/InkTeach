@@ -598,7 +598,7 @@ internal sealed partial class App
         Doc.InvalidateAll();
         SettleFrames(200);
 
-        string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opencode");
+        string tmp = System.IO.Path.Combine(SelfTestTemp.Root, "opencode");
         Directory.CreateDirectory(tmp);
         float x0 = _virtualX + 400f, y0 = _virtualY + 300f;
         int ShotX = (int)(x0 - 70), ShotY = (int)(y0 - 80);
@@ -1253,7 +1253,7 @@ internal sealed partial class App
         }
 
         // 临时目录：文件与备份都不碰用户真货（和 Recovery / PptStore 一个套路）。
-        string temp = Path.Combine(Path.GetTempPath(), "inkteach-inkfiletest");
+        string temp = Path.Combine(SelfTestTemp.Root, "inkteach-inkfiletest");
         try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         Directory.CreateDirectory(temp);
         string backupDir = Path.Combine(temp, "backup");
@@ -3123,7 +3123,7 @@ internal sealed partial class App
         //   "日志要能锁定客户问题、又不能影响性能"——钉四件：
         //   落盘（带时间戳）、压测（2 万行不卡）、限流（丢行只记数）、导出 zip（内容齐）+ 轮转。
         {
-            string logDir = Path.Combine(Path.GetTempPath(), "inkteach-logtest");
+            string logDir = Path.Combine(SelfTestTemp.Root, "inkteach-logtest");
             try { if (Directory.Exists(logDir)) Directory.Delete(logDir, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
             DiagLog.Retarget(logDir);
 
@@ -3180,7 +3180,7 @@ internal sealed partial class App
             // ⑤ 导出 zip：默认只带最近 2 份；勾“更早”才带 4 份，并写入 问题.txt
             File.WriteAllText(Path.Combine(logDir, "inkteach.2.log"), "older2");
             File.WriteAllText(Path.Combine(logDir, "inkteach.3.log"), "older3");
-            string zipDefault = Path.Combine(Path.GetTempPath(), "inkteach-logtest-default.zip");
+            string zipDefault = Path.Combine(SelfTestTemp.Root, "inkteach-logtest-default.zip");
             DiagLog.ExportZip(zipDefault);
             bool zipOk = false; string entries = "";
             try
@@ -3196,7 +3196,7 @@ internal sealed partial class App
             Check("导出 zip：默认只带最近 2 份 + 环境.txt", zipOk, entries);
             try { File.Delete(zipDefault); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
 
-            string zipAll = Path.Combine(Path.GetTempPath(), "inkteach-logtest-all.zip");
+            string zipAll = Path.Combine(SelfTestTemp.Root, "inkteach-logtest-all.zip");
             DiagLog.ExportZip(zipAll, includeOlder: true,
                 note: "清屏后屏幕底部还剩一条黑线", context: "模式：白板；最近清屏：10:53");
             bool allOk = false; string allEntries = ""; string problem = "";
@@ -3249,7 +3249,7 @@ internal sealed partial class App
     /// </summary>
     private void LogTest()
     {
-        string zip = Path.Combine(Path.GetTempPath(), "inkteach-logtest-" + Environment.ProcessId + ".zip");
+        string zip = Path.Combine(SelfTestTemp.Root, "inkteach-logtest-" + Environment.ProcessId + ".zip");
         try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
 
         int pass = 0, fail = 0;

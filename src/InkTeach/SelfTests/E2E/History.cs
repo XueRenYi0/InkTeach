@@ -25,7 +25,7 @@ internal sealed partial class App
         Console.WriteLine("=== 板书历史自检（快照 / 轮转 / 找回）===");
 
         // 独立的临时目录（App 的自检 override 也在临时目录，这里再嵌一层，互不干扰）。
-        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inkteach-historytest");
+        string dir = System.IO.Path.Combine(SelfTestTemp.Root, "inkteach-historytest");
         try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         BoardHistory.DirOverride = dir;
         BoardHistory.CloseSession();
