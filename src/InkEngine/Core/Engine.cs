@@ -105,21 +105,7 @@ public partial class InkEngine
     /// 只列"用户可能会单独敲、而且确实不是 mode"的那些。
     /// 真敲错 mode 名（比如 `--inputtset`）仍按老规矩进自检模式 —— 那正是自检模式存在的意义。
     /// </summary>
-    private static bool IsSwitchNotMode(string a) => a switch
-    {
-        "--norawinput" or "--nopressure" or "--rawprobe" or "--notrend"
-            or "--himetric" or "--nohimetric" or "--notouch" or "--syswet" or "--ownwet" or "--strokefile"
-            or "--inktrail" or "--noinktrail" or "--trailonly" or "--trailcommit"
-            or "--hud" or "--nohud" or "--fullpresent" or "--warp"
-            or "--pdflowmem" or "--pdfhighmem"
-            or "--recink" or "--recinkp" or "--reclive"
-            or "--doc" or "--startup"
-            or "--nosmooth" or "--printersafe"
-            or "--mean2gauss" or "--mean2guniform" or "--mean2gsigma" or "--mean2gfast"
-            or "--mean2glo" or "--mean2ghi" or "--mean2gtip"
-            or "--predict2" or "--nopredict2" or "--syscursor" or "--nosyscursor" => true,
-        _ => false,
-    };
+    private static bool IsSwitchNotMode(string a) => StartupArgs.IsSwitchNotMode(a);
 
     internal bool SelfCheckMode;
 

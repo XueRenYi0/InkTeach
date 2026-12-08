@@ -50,7 +50,12 @@ public partial class InkEngine
         Native.SetProcessDpiAwarenessContext(Native.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         Native.EnableMouseInPointer(true);
 
+        // [P2 启动可观测] 从这一刻开始分阶段计时。后面每个 Mark 都会进日志，
+        // 排查"启动慢在哪"时先看最后那行"最贵三段"。
+        StartupTrace.Begin();
+
         Gfx.Init(args.Contains("--warp"));
+        StartupTrace.Mark("Gfx.Init（D3D11 + D2D + DWrite）");
         NowMs = _clock.Elapsed.TotalMilliseconds;
 
         _hInstance = Native.GetModuleHandle(null);
@@ -58,16 +63,12 @@ public partial class InkEngine
         if (!RegisterWindowClass())
             return 2;
 
-        string mode = args.Length > 0 ? args[0] : "";
-        // ⚠ **命令行开关不能写在第一个位置**这个坑（2026-10-07 修）：
-        // 上面这行会让 `InkTeach.exe --norawinput` 把**开关**当成"自检 mode"，
-        // 于是 `SelfCheckMode = true` —— 换临时设置路径、关掉导出对话框…
-        // 用户想对照一下手感，结果程序进了半个自检状态，**而且他看不出来**。
-        // 这里把"不是 mode 的开关"排除掉：单独敲一个开关时，走的还是正常模式。
-        // （判据是正向的"已知开关"清单 —— 只列**不是 mode 的那些**；
-        //   真敲错了 mode 名的行为不变，仍旧进自检模式。）
-        if (IsSwitchNotMode(mode)) mode = "";
-        SelfCheckMode = mode.Length > 0;
+        string mode = StartupArgs.ResolveMode(args);
+        // ⚠ **命令行开关不能写在第一个位置**这个坑（2026-10-07 修）见 StartupArgs.ResolveMode：
+        // `InkTeach.exe --norawinput` 曾把**开关**当成"自检 mode"，于是 `SelfCheckMode = true`
+        // ——换临时设置路径、关掉导出对话框……用户想对照手感，结果程序进了半个自检状态，
+        // **而且他看不出来**。现在这份白名单在 `StartupArgs` 里，并有单测覆盖。
+        SelfCheckMode = StartupArgs.IsSelfCheck(mode);
 
         if (mode == "--langaudit")
         {
@@ -78,7 +79,7 @@ public partial class InkEngine
         // 它只摆几何/命中/逐行执行，用户在用电脑时也能跑。
         bool headlessSettingsAudit = mode == "--settingsaudit";
         // `--startupcheck` 是自检模式，但也要走一遍真实的后台待命装配。
-        StartupMode = args.Contains("--startup") || args.Contains("--startupcheck");
+        StartupMode = StartupArgs.IsStartupPassive(args);
         _startupPassive = StartupMode;
         // 后台待命不抢键盘/前台；等用户点小球或选工具时再恢复。
         KeyboardMode = !StartupMode;
@@ -104,20 +105,25 @@ public partial class InkEngine
         if (InkSettings.PathOverride == null && args.Contains("--nosettings"))
             InkSettings.PathOverride = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
                                                               "inkteach-nosettings.json");
+        // [P2] 启动期只读窗口：接下来对 settings.json 的三段读取（ui / keys / update）
+        // 共用同一份文本，不再各读一遍盘。EndStartupReads 在读完 update 段之后。
+        InkSettings.BeginStartupReads();
         if (!SelfCheckMode)
             foreach (var w in InkSettings.LoadUiPrefs(UiPrefs))
                 Console.WriteLine("settings: " + w);
+        StartupTrace.Mark("读 settings.json（ui 偏好）");
 
         // 界面语言：命令行 --lang > 用户设置 ui.lang > 安装器写入的语言 > 系统 UI 语言。
         // 必须在创建任何 UI / 文字格式之前初始化。
-        string langArg = null;
-        for (int i = 0; i + 1 < args.Length; i++)
-            if (args[i] == "--lang") { langArg = args[i + 1]; break; }
-        string langPref = langArg
-                          ?? (SelfCheckMode ? null : GetUiPref("lang"))
-                          ?? (SelfCheckMode ? null : InkSettings.LoadInstallLanguage());
+        // 优先级链的"先问谁"在 StartupArgs.PickLang（有单测），这里只负责**实际读取**。
+        string langArg = StartupArgs.GetLangArg(args);
+        string langPref = StartupArgs.PickLang(
+            langArg,
+            SelfCheckMode ? null : GetUiPref("lang"),
+            SelfCheckMode ? null : InkSettings.LoadInstallLanguage());
         Loc.Initialize(langPref);
-        if (args.Contains("--lang"))
+        StartupTrace.Mark("Loc.Initialize（语言表）");
+        if (StartupArgs.HasFlag(args, "--lang"))
             Console.WriteLine($"界面语言: {Loc.CurrentCode}（{Loc.CurrentDisplayName}）");
 
         // 隐私同意单独存一份（不进备份包），恢复设置也不会再弹一次（2026-11-13）。
@@ -168,6 +174,7 @@ public partial class InkEngine
         // 点名名单（`%APPDATA%\InkTeach\Names.txt`）：产品模式启动读一次；
         // 自检不读用户的名单（判据要确定），要用就临时设 NamesPathOverride + ReloadNames。
         if (mode.Length == 0) LoadClassroomPrefs();
+        StartupTrace.Mark("开机自启注册表 + 点名名单");
 
         // 上次因为界面出问题重启过？把板书读回来（读走就删，只恢复一次）。
         // 自检/基准模式不掺和：那些模式不该被"上次留下的板书"影响判据。
@@ -183,6 +190,7 @@ public partial class InkEngine
         {
             PrimeAutoSaveForStartup();
         }
+        StartupTrace.Mark("恢复上次板书 (.inkb)");
 
         // 宿主自己的启动分支（开发期的点击目标、截图工具等）。返回 true
         // 表示这条命令行已经由宿主处理完，引擎不再往下走。产品界面不需要覆写。
@@ -195,6 +203,7 @@ public partial class InkEngine
         // 开机自启先不接 PPT：等用户真正激活（退出穿透）时再接，
         // 避免一登录就因为放映中的 PPT 自动展开页条/抢前台。
         if (!StartupMode && !headlessSettingsAudit) StartPptLink();
+        StartupTrace.Mark("StartPptLink（PPT COM 扫描）");
 
         // --hud：显式打开调试性能面板（默认关，交互里已没有开它的快捷键）。
         // 测"写一笔的内存/延时"就靠它：面板上并列 提交 / 工作集 / 显存 / 笔画数。
@@ -555,15 +564,21 @@ public partial class InkEngine
 
         if (!headlessSettingsAudit && !CreateOverlays())
             return 3;
+        StartupTrace.Mark("CreateOverlays（每屏交换链 + DComp）");
 
         // 键位：先读用户配置的覆盖项，再注册全局热键。读坏了不阻塞启动——
         // 用默认键位跑起来，但把问题逐条打出来（静默回退最坑人）。
         foreach (var w in InkSettings.Load(Keys))
             Console.WriteLine("settings: " + w);
+        StartupTrace.Mark("读 settings.json（键位，第二次读）");
 
         // 自动更新的来源：settings.json 覆盖默认值（默认是空的 = 不检查）。
         // 放这里读，是为了"用户改配置文件不用重新编译"。
         UpdateFeed.Url = InkSettings.LoadUpdateUrl() ?? "";
+        // [P2] 启动期的 settings.json 读取到此结束（ui / keys / update 三段都读完了），
+        // 关掉文本缓存——之后用户改配置、界面写盘都走真实文件。
+        InkSettings.EndStartupReads();
+        StartupTrace.Mark("读 settings.json（update 段，共用缓存）");
 
         // **有更新源 → 初始状态就是"检查更新"**（而不是"未配置源"）。
         // `UpdateText` 的默认值是"未配置更新源"，那是给"真的一个源都没有"准备的；
@@ -819,7 +834,9 @@ public partial class InkEngine
         // 现在：控制台只留一行指路；**键位表仍然写进日志**（排查要用，见 DiagLog.LogOnly）；
         // 完整参数表挪到 `InkTeach.exe --help`（见 App.RunModeDispatch）。
         Console.WriteLine($"InkTeach {ProductInfo.Version} 已启动（参数与快捷键：InkTeach.exe --help）");
+        StartupTrace.Mark("RunModeDispatch + 启动横幅");
         PluginHost.Shared.EnsureInitialized();
+        StartupTrace.Mark("PluginHost.EnsureInitialized（插件目录扫描）");
         PluginHost.Shared.SetUiWakeup(() => PostUi(() => { InvalidateUi(); NotifyUiStateChanged(); }));
         PluginHost.Shared.SetHostCallbacks(
             onInsertImageCard: card => PostUi(() => InsertPluginImageCard(card)),
@@ -858,6 +875,11 @@ public partial class InkEngine
             foreach (var f in Keys.GlobalFailures) Console.WriteLine("    " + f);
         }
         DiagLog.LogOnly("键位表：\n" + Keys.ToText());
+        StartupTrace.Mark("注册热键 + 键位表");
+
+        // 到这里所有启动装配都完成了，第一帧还没画——"进入主循环"就是
+        // 用户感知的"窗口出来了"那一刻。Dump 打完自动关表，不再影响运行期。
+        StartupTrace.Dump("进入主循环（窗口可交互）");
 
         Loop();
         Shutdown();

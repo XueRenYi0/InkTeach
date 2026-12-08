@@ -167,6 +167,33 @@ internal static class UnitTestRunner
         (nameof(UnitTestsPlugins.PluginPaths_RecoverInterruptedSwaps_RestoresOldDir),
             UnitTestsPlugins.PluginPaths_RecoverInterruptedSwaps_RestoresOldDir),
 
+        // 启动参数解析（2026-12-08）：mode 判定 / 开关白名单 / --lang / --startup / 语言优先级。
+        // 以前这段逻辑埋在 Run() 的 848 行里、零覆盖，踩过"--norawinput 被当成自检 mode"的坑。
+        (nameof(UnitTestsArgs.Args_ResolveMode_EmptyAndNull),
+            UnitTestsArgs.Args_ResolveMode_EmptyAndNull),
+        (nameof(UnitTestsArgs.Args_ResolveMode_RealModeIsRecognized),
+            UnitTestsArgs.Args_ResolveMode_RealModeIsRecognized),
+        (nameof(UnitTestsArgs.Args_ResolveMode_SwitchIsNotMode),
+            UnitTestsArgs.Args_ResolveMode_SwitchIsNotMode),
+        (nameof(UnitTestsArgs.Args_ResolveMode_SwitchWithTrailingArgs),
+            UnitTestsArgs.Args_ResolveMode_SwitchWithTrailingArgs),
+        (nameof(UnitTestsArgs.Args_IsSwitchNotMode_IsExactMatchOnly),
+            UnitTestsArgs.Args_IsSwitchNotMode_IsExactMatchOnly),
+        (nameof(UnitTestsArgs.Args_IsSelfCheck_FollowsMode),
+            UnitTestsArgs.Args_IsSelfCheck_FollowsMode),
+        (nameof(UnitTestsArgs.Args_GetLangArg_BasicAndFirstWins),
+            UnitTestsArgs.Args_GetLangArg_BasicAndFirstWins),
+        (nameof(UnitTestsArgs.Args_GetLangArg_MissingValueIsSafe),
+            UnitTestsArgs.Args_GetLangArg_MissingValueIsSafe),
+        (nameof(UnitTestsArgs.Args_HasFlag_ExactMatch),
+            UnitTestsArgs.Args_HasFlag_ExactMatch),
+        (nameof(UnitTestsArgs.Args_StartupPassive_BothSpellings),
+            UnitTestsArgs.Args_StartupPassive_BothSpellings),
+        (nameof(UnitTestsArgs.Args_PickLang_PriorityOrder),
+            UnitTestsArgs.Args_PickLang_PriorityOrder),
+        (nameof(UnitTestsArgs.Args_PickLang_BlankIsTreatedAsAbsent),
+            UnitTestsArgs.Args_PickLang_BlankIsTreatedAsAbsent),
+
         // 视频展台交互（2026-12-06）：工具/移动互斥、浮层不吞第一笔、两种橡皮档位路由、两步确认
         (nameof(UnitTestsDocCam.DocCam_HandModeAndPen_AreMutuallyExclusive),
             UnitTestsDocCam.DocCam_HandModeAndPen_AreMutuallyExclusive),

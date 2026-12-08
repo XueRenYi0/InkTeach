@@ -30,6 +30,43 @@ internal static class InkSettings
     /// <summary>本次启动前 settings.json 是否已经存在（新安装 / 老用户迁移用）。</summary>
     public static bool ExistedAtLoad;
 
+    // [P2 启动优化] 启动期把 settings.json 的**文本**缓存一次。
+    //
+    // 背景：启动路径上有三处各读一遍同一个文件——
+    //   LoadUiPrefs（ui 段）→ Load（keys 段）→ LoadUpdateUrl（update 段），
+    //   每处都是 File.ReadAllText。文件几十 KB 时多读两次不值一提，但这是纯粹的白做。
+    //
+    // 为什么只缓存"启动期"：启动之后用户随时可能在设置页改配置并写盘，
+    // 缓存了就会读到旧内容。所以这里只在 `BeginStartupReads()` 之后、
+    // `EndStartupReads()` 之前生效（Run() 里三处读都在这个窗口内）。
+    //
+    // 安全性：读失败时缓存 null，后续调用照旧各自去读（行为不变）。
+    private static string _startupTextCache;
+    private static bool _startupCacheOn;
+
+    /// <summary>进入"启动期只读"窗口：接下来对 settings.json 的多次读取共用一份文本。</summary>
+    public static void BeginStartupReads()
+    {
+        _startupCacheOn = true;
+        _startupTextCache = null;
+    }
+
+    /// <summary>退出只读窗口。之后任何写盘/再读都走真实文件。</summary>
+    public static void EndStartupReads()
+    {
+        _startupCacheOn = false;
+        _startupTextCache = null;
+    }
+
+    /// <summary>读配置文件全文：启动窗口内只读一次，其余时候每次都读盘。</summary>
+    private static string ReadAllTextCached(string path)
+    {
+        if (_startupCacheOn && _startupTextCache != null) return _startupTextCache;
+        string text = File.ReadAllText(path);
+        if (_startupCacheOn) _startupTextCache = text;
+        return text;
+    }
+
     /// <summary>
     /// 安装器选中的语言（Inno Setup 的 ActiveLanguage 写进 install-language.txt）。
     /// 只是“首次启动的默认值”：settings.json 里的 ui.lang 优先。
@@ -61,7 +98,7 @@ internal static class InkSettings
         if (!File.Exists(path)) return warnings;
 
         string text;
-        try { text = File.ReadAllText(path); }
+        try { text = ReadAllTextCached(path); }
         catch (Exception ex) { warnings.Add($"读不了配置文件 {path}：{ex.Message}"); return warnings; }
 
         string body = SectionBody(text, "keys");
@@ -110,7 +147,7 @@ internal static class InkSettings
         if (!File.Exists(path)) return warnings;
 
         string text;
-        try { text = File.ReadAllText(path); }
+        try { text = ReadAllTextCached(path); }
         catch (Exception ex) { warnings.Add($"读不了配置文件 {path}：{ex.Message}"); return warnings; }
 
         string body = SectionBody(text, "ui");
@@ -134,7 +171,7 @@ internal static class InkSettings
         if (!File.Exists(path)) return null;
         try
         {
-            string body = SectionBody(File.ReadAllText(path), "update");
+            string body = SectionBody(ReadAllTextCached(path), "update");
             if (body == null) return null;
             foreach (var (key, value, bad) in Pairs(body))
                 if (bad == null && string.Equals(key, "url", StringComparison.OrdinalIgnoreCase))

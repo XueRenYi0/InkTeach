@@ -152,6 +152,7 @@ internal sealed partial class App : InkEngine.InkEngine
 
     private int RunProductStartup(string mode, string[] args)
     {
+        StartupTrace.Mark("RunProductStartup 进入");
         DiagLog.EnvExtra = () => $"屏幕 {_virtualW}×{_virtualH} · 缩放 {DpiScale:0.00} · 窗口 {_windows.Count} 块"
             + $" · GPU {DiagLog.GpuName} · {DiagLog.RefreshHz}Hz · 软件渲染 {(DiagLog.GpuSoftware ? "是" : "否")}";
 
@@ -166,6 +167,7 @@ internal sealed partial class App : InkEngine.InkEngine
         }
         DiagLog.InstallFirstDay = firstDay;
         Console.WriteLine($"[设备] {DiagLog.MachineModel} · {DiagLog.CpuName} · RAM {DiagLog.RamGb}G · id {(lid.Length >= 8 ? lid[..8] : lid)}");
+        StartupTrace.Mark("设备信息（机型/CPU/RAM）");
 
         if (mode == "--help")
         {
@@ -174,6 +176,7 @@ internal sealed partial class App : InkEngine.InkEngine
         }
 
         SetUiFactory(() => new InkUi.FullUi());
+        StartupTrace.Mark("SetUiFactory（挂 UI 工厂）");
         if (args.Contains("--board"))
         {
             BoardOn = true;
@@ -188,41 +191,59 @@ internal sealed partial class App : InkEngine.InkEngine
     }
 #else
     /// <summary>测试模式分发。返回 -1 = 正常跑消息循环。</summary>
+    /// <summary>
+    /// **自检模式的路径隔离**（2026-12-08 从 `RunModeDispatch` 抽出）。
+    ///
+    /// 为什么单独立一个方法：这段是"自检绝不能碰用户真数据"的全部落点，
+    /// 每条都是一次真实事故换来的（PptStore 曾把假演示文稿永久写进用户目录、
+    /// 跨次累积把计数断言撑坏）。集中在一处，新增存储时不容易漏。
+    ///
+    /// 只在 `_selfCheckMode` 时生效；产品模式原样返回。
+    /// </summary>
+    private void ApplySelfCheckIsolation()
+    {
+        if (!_selfCheckMode) return;
+
+        // 配置文件
+        if (InkSettings.PathOverride == null)
+            InkSettings.PathOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck.json");
+        // 自动存档：自检绝不能碰用户真正的板书
+        if (Recovery.AutoSavePathOverride == null)
+            Recovery.AutoSavePathOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-autosave.ink");
+        // PPT 批注缓存：假源用的键是"假演示文稿"，没隔离时会永久写进用户真目录，
+        // 还会跨次累积、把计数类断言撑坏（2026-10-01 抓到）。
+        if (PptStore.RootOverride == null)
+        {
+            PptStore.RootOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-ppt");
+            try { if (Directory.Exists(PptStore.RootOverride)) Directory.Delete(PptStore.RootOverride, true); }
+            catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
+        }
+        // 文档批注缓存（同 PptStore）
+        if (DocStore.RootOverride == null)
+        {
+            DocStore.RootOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-doc");
+            try { if (Directory.Exists(DocStore.RootOverride)) Directory.Delete(DocStore.RootOverride, true); }
+            catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
+        }
+        // 阅读位置
+        ApplyDocResumeSelfCheckRoot();
+        // 板书历史（0 号页快照）
+        if (BoardHistory.DirOverride == null)
+        {
+            BoardHistory.DirOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-history");
+            try { if (Directory.Exists(BoardHistory.DirOverride)) Directory.Delete(BoardHistory.DirOverride, true); }
+            catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
+            BoardHistory.CloseSession();
+        }
+        // 运行日志：自检不往用户日志目录灌（2026-10-16）
+        if (DiagLog.DirOverride == null)
+            DiagLog.Retarget(Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-logs"));
+    }
+
     protected override int RunModeDispatch(string mode, string[] args)
     {
         _selfCheckMode = mode.Length > 0;
-        // 自检一律用**临时配置文件**：判据要确定，更不能把用户真正的设置改掉。
-        if (_selfCheckMode && InkSettings.PathOverride == null)
-            InkSettings.PathOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck.json");
-        // 自动存档同理：自检**绝不能碰用户真正的板书**
-        if (_selfCheckMode && Recovery.AutoSavePathOverride == null)
-            Recovery.AutoSavePathOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-autosave.ink");
-        // PPT 批注缓存同理：假源用的键是"假演示文稿"，之前没隔离时历次自检会把它
-        // **永久写进用户真目录**（还会跨次累积、把计数类断言撑坏——2026-10-01 抓到）。
-        // 自检每次启动先清空这份临时缓存；--ppttest 会在运行时再指向自己的目录。
-        if (_selfCheckMode && PptStore.RootOverride == null)
-        {
-            PptStore.RootOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-ppt");
-            try { if (Directory.Exists(PptStore.RootOverride)) Directory.Delete(PptStore.RootOverride, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
-        }
-        // 文档批注缓存同理：自检每次启动先清空这份临时缓存（和 PptStore 一样，别碰用户真目录）
-        if (_selfCheckMode && DocStore.RootOverride == null)
-        {
-            DocStore.RootOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-doc");
-            try { if (Directory.Exists(DocStore.RootOverride)) Directory.Delete(DocStore.RootOverride, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
-        }
-        if (_selfCheckMode) ApplyDocResumeSelfCheckRoot();   // 阅读位置也走临时根目录
-        // 板书历史（0 号页快照）同理：自检绝不写用户的历史目录。
-        if (_selfCheckMode && BoardHistory.DirOverride == null)
-        {
-            BoardHistory.DirOverride = Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-history");
-            try { if (Directory.Exists(BoardHistory.DirOverride)) Directory.Delete(BoardHistory.DirOverride, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
-            BoardHistory.CloseSession();
-        }
-        // 运行日志同理（2026-10-16）：自检**不往用户的日志目录灌**——一轮自检的日志
-        // 全落临时目录（也给"日志"那几条用例一个干净起点）。
-        if (_selfCheckMode && DiagLog.DirOverride == null)
-            DiagLog.Retarget(Path.Combine(Path.GetTempPath(), "inkteach-selfcheck-logs"));
+        ApplySelfCheckIsolation();
 
         // 「导出日志…」的环境摘要（屏幕 / 缩放这些建了窗口才算得准）：只挂**惰性取值**，
         // 打包那一刻才调用。
@@ -248,6 +269,7 @@ internal sealed partial class App : InkEngine.InkEngine
             DiagLog.InstallFirstDay = firstDay;
             Console.WriteLine($"[设备] {DiagLog.MachineModel} · {DiagLog.CpuName} · RAM {DiagLog.RamGb}G · id {(lid.Length >= 8 ? lid[..8] : lid)}");
         }
+        StartupTrace.Mark("设备信息（机型/CPU/RAM）");
 
         // 交互模式挂**产品界面**；自检/基准模式挂"什么都不画"的空宿主
         // （自检要数屏幕上的墨，一块面板盖上去会把判据搞脏——这条踩过）。
@@ -256,6 +278,7 @@ internal sealed partial class App : InkEngine.InkEngine
         // 再造不回来才轮到重启（见 计划-底层对接界面.md 4.5 的三级阶梯）。
         if (mode.Length == 0) SetUiFactory(() => new InkUi.FullUi());
         else SetUi(new HeadlessUi());
+        StartupTrace.Mark("SetUiFactory（挂 UI 工厂）");
 
         // --board：把白板打开（**不透明**底色）。
         //

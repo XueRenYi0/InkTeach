@@ -22,8 +22,8 @@
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 170 行
-      - `Engine.cs` 3,030 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 2,753 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.cs` 3,016 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.Host.cs` 2,775 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
       - `Engine.Selection.Gesture.cs` 1,504 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -43,8 +43,10 @@
       - `Model.Types.cs` 853 行 — Tool / StrokeKind / CurveAxis / RectF / InkPoint 等基础类型。
       - `Recovery.cs` 182 行
       - `Selection.cs` 3,399 行 — 选择框、手柄、变换矩阵、紧框与命中。
-      - `Settings.cs` 257 行
+      - `Settings.cs` 294 行
       - `SpatialGrid.cs` 109 行
+      - `StartupArgs.cs` 123 行 — 命令行参数解析：把 `string[] args` 变成一组**纯值结论**（mode / 开关 / 语言 / 路径覆盖）。
+      - `StartupTrace.cs` 144 行 — 启动分阶段计时：记录 Run() 各阶段的墙钟耗时，供 --report / 日志排查"启动慢在哪"。
       - `ToolNames.cs` 53 行
 
     **InkEngine/Doc/**
@@ -257,7 +259,7 @@
       - `UiProbe.cs` 120 行
 
     **InkTeach/Host/**
-      - `App.cs` 423 行 — 宿主启动、参数分发、模式路由、用法帮助。
+      - `App.cs` 446 行 — 宿主启动、参数分发、模式路由、用法帮助。
       - `App.Dev.Cursor.cs` 538 行
       - `App.Dev.Ppt.cs` 248 行
       - `App.Dev.Scroll.cs` 147 行
@@ -345,8 +347,9 @@
         - `DocCamDiag.cs` 140 行 — 摄像头后端兼容性诊断（--doccamdiag）：对比 MF 与系统能看到哪些设备，定位"拿不到摄像头"。
         - `DocCamPerf.cs` 73 行 — 视频展台性能基准（--doccamperf）：量化每帧各环节耗时，用于优化前后对比。
         - `DocCamProbe.cs` 62 行 — 视频展台实机探针（--doccamprobe）：验证采集路径与相机属性探测没被改坏。
-        - `UnitTestRunner.cs` 255 行
+        - `UnitTestRunner.cs` 282 行
         - `UnitTests.Algo.cs` 161 行 — L1 纯逻辑测试：空闲瘦身状态机（IdleMemoryTrimmer）。
+        - `UnitTests.Args.cs` 161 行 — 启动参数解析的零窗口单测：mode 判定 / 开关白名单 / --lang / --startup / --nosettings。
         - `UnitTests.Camera.cs` 197 行
         - `UnitTests.Core.cs` 571 行
         - `UnitTests.DocCam.cs` 380 行 — 视频展台交互的零窗口逻辑自检：工具/移动互斥、浮层不吞第一笔、橡皮两态与档位路由、
