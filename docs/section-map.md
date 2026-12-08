@@ -1,6 +1,6 @@
 # 段落地图（自动生成，勿手改）
 
-> 生成：2026-12-07 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
+> 生成：2026-12-08 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
 > 用法：``Read`` 大文件前先在这里找段落标题，再只读那一段（行号漂移后重跑脚本即可）。
 
 ## src/InkEngine/Ai/AiCard.cs（2,761 行）
@@ -802,7 +802,7 @@
 | 633 | 取清单 |
 | 732 | 下载与校验 |
 
-## src/InkEngine/Plugins/PluginHost.cs（628 行）
+## src/InkEngine/Plugins/PluginHost.cs（692 行）
 
 | 行 | 顶层类型 |
 | --- | --- |

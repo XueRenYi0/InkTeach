@@ -272,7 +272,7 @@ public partial class InkEngine
         AiBusy = _handOcrBusy, AiStatus = _handOcrStatus,
         AiApiConfigured = AiApiConfigured, AiApiModel = AiApiModel,
         LogNote = LogNoteText, LogNoteEditing = _logNoteEditing, LogUploadConsentOn = LogUploadConsentGranted,
-        Plugins = PluginHost.Shared.SnapshotItems(), PluginNotice = PluginHost.Shared.Notice,
+        Plugins = PluginHost.Shared.SnapshotItems(), PluginNotice = PluginHost.Shared.NoticeFast,
         AiPluginInstalled = PluginHost.Shared.IsInstalled("ai"),
         DocCamPluginInstalled = PluginHost.Shared.IsInstalled("doccam"),
         PdfPluginInstalled = Pdfium.IsLibraryPresent(),

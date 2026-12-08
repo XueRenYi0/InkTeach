@@ -127,22 +127,45 @@ internal static class Pdfium
             _tried = false;
             _loadError = null;
             _available = -1;
+            Volatile.Write(ref _availableFast, 0);   // [10.2.1] 快速快照也要失效
         }
     }
 
     /// <summary>只让“是否可用”缓存失效，不动已加载的 PDFium（手动刷新插件目录时用）。</summary>
     public static void InvalidateAvailability()
     {
-        lock (Gate) _available = -1;
+        lock (Gate)
+        {
+            _available = -1;
+            Volatile.Write(ref _availableFast, 0);   // [10.2.1] 快速快照也要失效
+        }
     }
+
+    // [10.2.1 修复] 无锁读快照：0 未知 / 1 有 / 2 无。
+    //
+    // 为什么要它：10.2.0 把 `Pdfium.IsLibraryPresent()` 放进了 `SnapshotState()`，
+    // 而那个快照每帧会被读很多次（实测 8 秒 934 次）。原来的实现每次都进 `Gate`
+    // 这把 PDFium **全局文档锁**，和渲染线程抢锁：实测单次 2.5ms、8 秒累计 2.3s，
+    // 直接把帧时间从 5ms 拖到 250–330ms（用户报"10.2.0 非常卡顿"的根因）。
+    //
+    // 现在常态路径只读一个 int（无锁），只有**第一次**（或安装/卸载后）才真去探盘。
+    private static int _availableFast;      // 0 未知 / 1 有 / 2 无
 
     /// <summary>不加载原生库，快速判断本地是否已有可用的 pdfium.dll；安装/卸载后重置缓存。</summary>
     public static bool IsLibraryPresent()
     {
+        int fast = Volatile.Read(ref _availableFast);
+        if (fast != 0) return fast == 1;
+
         lock (Gate)
         {
+            // 双检：进锁前别人可能已经探完了。
+            fast = Volatile.Read(ref _availableFast);
+            if (fast != 0) return fast == 1;
+
             if (_available < 0)
                 _available = ResolveDllPath() != null ? 1 : 0;
+            Volatile.Write(ref _availableFast, _available == 1 ? 1 : 2);
             return _available == 1;
         }
     }

@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 FFMPEG = "C:/Users/LHL-XZX/.workbuddy/binaries/ffmpeg/ffmpeg.exe"
 W, H, FPS = 1080, 1920, 30
 DUR = 39.0
-ROOT = "C:/Users/LHL-XZX/Desktop/软件/InkTeach"
+ROOT = "C:/Users/LHL-XZX/Desktop/codeink/InkTeach"
 ASSET = ROOT + "/design/readme"
 OUTDIR = ROOT + "/调研/宣传视频"
 os.makedirs(OUTDIR, exist_ok=True)

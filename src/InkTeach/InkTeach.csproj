@@ -44,7 +44,7 @@
     <IncludeSelfTests Condition="'$(IncludeSelfTests)' == ''">true</IncludeSelfTests>
     <DefineConstants Condition="'$(IncludeSelfTests)' == 'true'">$(DefineConstants);INCLUDE_SELFTESTS</DefineConstants>
 
-    <Version>10.2.0</Version>
+    <Version>10.2.1</Version>
     <!--
       ⚠ **不要再单独钉 `AssemblyVersion` / `FileVersion`**（2026-10-02 踩过）：
       这两个一旦和上面的 `<Version>` 分家，`UpdateFeed.CurrentVersion`（读程序集版本）

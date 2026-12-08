@@ -11,7 +11,7 @@ internal static class Program
     {
         string dir = args.Length > 0
             ? args[0]
-            : @"C:\Users\LHL-XZX\Desktop\软件\_ml-predict\runs\v4\export";
+            : @"C:\Users\LHL-XZX\Desktop\codeink\_ml-predict\runs\v4\export";
         string wBin = Path.Combine(dir, "weights.bin");
         string wMeta = Path.Combine(dir, "weights.meta.json");
         string gBin = Path.Combine(dir, "golden.bin");

@@ -1,7 +1,7 @@
-﻿# 一键跑 Wintab 探针，并把结果存成文件（助手会直接去读这个文件）
+# 一键跑 Wintab 探针，并把结果存成文件（助手会直接去读这个文件）
 #
 # 用法：右键本文件 → "使用 PowerShell 运行"
-#       或者在 PowerShell 里敲：  & "$env:USERPROFILE\Desktop\软件\跑-Wintab探针.ps1"
+#       或者在 PowerShell 里敲：  & "$env:USERPROFILE\Desktop\codeink\跑-Wintab探针.ps1"
 #
 # 跑起来之后：**请用手写笔在板子上划 12 秒**，
 #             先悬停划几下，再真的压着笔尖由轻到重划。

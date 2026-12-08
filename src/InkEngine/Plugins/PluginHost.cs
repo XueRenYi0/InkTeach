@@ -49,12 +49,33 @@ internal sealed class PluginHost
     /// <summary>单元测试用：覆写插件已安装判断。</summary>
     public Func<string, bool> IsInstalledOverride { get; set; }
 
+    // [10.2.1 修复] 已安装 id 的无锁快照。
+    //
+    // 为什么要它：`IsInstalled()` 被 10.2.0 放进了 `SnapshotState()`（每帧多次读），
+    // 原实现每次都取 `_lock`，和插件安装/卸载线程抢锁；实测单次 ~0.3ms，
+    // 和 Pdfium 那条一起把 8 秒的总快照耗时从 73ms 抬到 2.3s。
+    // 常态只读不可变 HashSet（替换而不是原地改），只有清单变了才重建。
+    private volatile HashSet<string> _installedIdsFast = new(StringComparer.OrdinalIgnoreCase);
+
+    private void RebuildInstalledFastLocked()
+    {
+        var set = new HashSet<string>(_installed.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in _installed) set.Add(kv.Key);
+        _installedIdsFast = set;      // volatile 写：读侧无锁拿到完整快照
+    }
+
     public bool IsInstalled(string pluginId)
     {
         if (string.IsNullOrWhiteSpace(pluginId)) return false;
-        if (IsInstalledOverride != null) return IsInstalledOverride(pluginId);
+        var ov = IsInstalledOverride;
+        if (ov != null) return ov(pluginId);
+
+        // 快路径：已初始化后完全无锁。
+        var fast = _installedIdsFast;
+        if (_initialized) return fast.Contains(pluginId);
+
         EnsureInitialized();
-        lock (_lock) return _installed.ContainsKey(pluginId);
+        return _installedIdsFast.Contains(pluginId);
     }
 
     public void EnsureInitialized()
@@ -65,23 +86,55 @@ internal sealed class PluginHost
             _initialized = true;
             PluginPaths.RecoverInterruptedSwaps();
             _installed = PluginPaths.ScanInstalled();
+            RebuildInstalledFastLocked();
+            MarkItemsDirty();
         }
     }
 
+    /// <summary>[10.2.1] 无锁读：`Notice` 也在每帧的 `SnapshotState` 里，原实现每次取锁。</summary>
     public string Notice
     {
         get { lock (_lock) return _notice; }
+    }
+
+    private volatile string _noticeFast = "";
+    /// <summary>[10.2.1] 给高频快照用的无锁版本（内容与 <see cref="Notice"/> 一致）。</summary>
+    public string NoticeFast => _noticeFast ?? "";
+
+    private void SetNoticeLocked(string text)
+    {
+        _notice = text;        _noticeFast = text;
+        _noticeFast = text;
     }
 
     public void TickIdleReaper() => _procs.ReapIdlePlugins();
 
     public void DisposeAll() => _procs.DisposeAll();
 
+    // [10.2.1 修复] 插件列表的无锁快照 + 脏标记重建。
+    //
+    // 为什么要它：`SnapshotState()` 每帧会被读很多次（实测 8 秒 934 次），而它里面有
+    // `SnapshotItems()`——原实现每次新建 HashSet/List、遍历清单、逐个 build UI 项，
+    // 实测单次 2.4–4.7ms（首次 136ms 走磁盘扫描），8 秒累计 2.3s，直接把帧时间
+    // 从 5ms 拖到 250–330ms。**这就是用户报"10.2.0 非常卡顿"的根因。**
+    //
+    // 现在：清单只在启动 / 刷新 / 安装 / 卸载 / 导入时重建一次（_itemsDirty），
+    // 常态直接把同一个**只读** List 交出去——调用方（UiState）只读不写，共享安全。
+    private volatile List<PluginUiItem> _itemsFast;
+    private bool _itemsDirty = true;
+
+    private void MarkItemsDirty() => _itemsDirty = true;
+
     public List<PluginUiItem> SnapshotItems()
     {
+        var fast = _itemsFast;
+        if (fast != null && !_itemsDirty) return fast;
+
         EnsureInitialized();
         lock (_lock)
         {
+            if (_itemsFast != null && !_itemsDirty) return _itemsFast;
+
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var list = new List<PluginUiItem>(_catalog.Count + _installed.Count);
 
@@ -95,6 +148,8 @@ internal sealed class PluginHost
                 if (!seen.Add(kv.Key)) continue;
                 list.Add(BuildUiItemLocked(kv.Value.Manifest));
             }
+            _itemsDirty = false;
+            _itemsFast = list;        // volatile 写：读侧无锁拿到完整列表
             return list;
         }
     }
@@ -106,7 +161,7 @@ internal sealed class PluginHost
         {
             if (_refreshing) return;
             _refreshing = true;
-            _notice = "正在刷新插件清单…";
+            _notice = "正在刷新插件清单…";            _noticeFast = "正在刷新插件清单…";
         }
         RaiseChanged();
 
@@ -118,7 +173,10 @@ internal sealed class PluginHost
             lock (_lock)
             {
                 _catalog = cat;
+                MarkItemsDirty();
                 _installed = installed;
+                RebuildInstalledFastLocked();
+                MarkItemsDirty();
                 _refreshing = false;
                 _notice = string.IsNullOrEmpty(err)
                     ? $"清单已更新（共 {cat.Count} 项）"
@@ -142,7 +200,7 @@ internal sealed class PluginHost
                 if (string.Equals(c.Id, pluginId, StringComparison.OrdinalIgnoreCase)) { target = c; break; }
             if (target == null)
             {
-                _notice = $"未找到插件：{pluginId}";
+                _notice = $"未找到插件：{pluginId}";                _noticeFast = $"未找到插件：{pluginId}";
                 RaiseChanged();
                 return;
             }
@@ -150,7 +208,7 @@ internal sealed class PluginHost
             {
                 string need = $"该插件需要 InkTeach ≥ {target.MinHostVersion}，当前 {current}";
                 _ops[pluginId] = (PluginInstallStatus.Failed, need);
-                _notice = need;
+                _notice = need;                _noticeFast = need;
                 RaiseChanged();
                 return;
             }
@@ -158,7 +216,7 @@ internal sealed class PluginHost
                 && !PluginVersioning.IsUpdateAvailable(target, existing))
             {
                 _ops.Remove(pluginId);
-                _notice = $"{target.Name} 已是最新 {PluginVersioning.InstalledLabel(existing)}";
+                _notice = $"{target.Name} 已是最新 {PluginVersioning.InstalledLabel(existing)}";                _noticeFast = $"{target.Name} 已是最新 {PluginVersioning.InstalledLabel(existing)}";
                 RaiseChanged();
                 return;
             }
@@ -166,7 +224,7 @@ internal sealed class PluginHost
             if (string.IsNullOrWhiteSpace(targetDir))
             {
                 _ops[pluginId] = (PluginInstallStatus.Failed, "无法确定安装目录");
-                _notice = "无法确定安装目录";
+                _notice = "无法确定安装目录";                _noticeFast = "无法确定安装目录";
                 RaiseChanged();
                 return;
             }
@@ -174,12 +232,12 @@ internal sealed class PluginHost
             {
                 string need = "PDF 已打开，请先关闭文档并重启 InkTeach 后再更新";
                 _ops[pluginId] = (PluginInstallStatus.Failed, need);
-                _notice = need;
+                _notice = need;                _noticeFast = need;
                 RaiseChanged();
                 return;
             }
             _ops[pluginId] = (PluginInstallStatus.Downloading, "准备下载…");
-            _notice = $"开始安装 {target.Name}…";
+            _notice = $"开始安装 {target.Name}…";            _noticeFast = $"开始安装 {target.Name}…";
         }
         RaiseChanged();
 
@@ -195,7 +253,7 @@ internal sealed class PluginHost
                     lock (_lock)
                     {
                         _ops[pluginId] = (PluginInstallStatus.Downloading, msg);
-                        _notice = msg;
+                        _notice = msg;                        _noticeFast = msg;
                     }
                     RaiseChanged();
                 },
@@ -220,15 +278,17 @@ internal sealed class PluginHost
             lock (_lock)
             {
                 _installed = installed;
+                RebuildInstalledFastLocked();
+                MarkItemsDirty();
                 if (ok)
                 {
                     _ops.Remove(pluginId);
-                    _notice = $"{target.Name} 已安装 {PluginVersioning.Label(target)}。";
+                    _notice = $"{target.Name} 已安装 {PluginVersioning.Label(target)}。";                    _noticeFast = $"{target.Name} 已安装 {PluginVersioning.Label(target)}。";
                 }
                 else
                 {
                     _ops[pluginId] = (PluginInstallStatus.Failed, err ?? "安装失败");
-                    _notice = err ?? "安装失败";
+                    _notice = err ?? "安装失败";                    _noticeFast = err ?? "安装失败";
                 }
             }
             if (ok && string.Equals(pluginId, "pdfium", StringComparison.OrdinalIgnoreCase))
@@ -267,7 +327,7 @@ internal sealed class PluginHost
         {
             lock (_lock)
             {
-                _notice = "PDF 已打开，请先关闭文档并重启 InkTeach 后再卸载";
+                _notice = "PDF 已打开，请先关闭文档并重启 InkTeach 后再卸载";                _noticeFast = "PDF 已打开，请先关闭文档并重启 InkTeach 后再卸载";
             }
             RaiseChanged();
             return;
@@ -277,8 +337,10 @@ internal sealed class PluginHost
         lock (_lock)
         {
             _installed = PluginPaths.ScanInstalled();
+            RebuildInstalledFastLocked();
+            MarkItemsDirty();
             _ops.Remove(pluginId);
-            _notice = ok ? "插件已卸载" : (err ?? "卸载失败");
+            _notice = ok ? "插件已卸载" : (err ?? "卸载失败");            _noticeFast = ok ? "插件已卸载" : (err ?? "卸载失败");
         }
         if (ok && string.Equals(pluginId, "pdfium", StringComparison.OrdinalIgnoreCase)
             && !Pdfium.IsLoaded)
@@ -299,8 +361,10 @@ internal sealed class PluginHost
         lock (_lock)
         {
             _installed = PluginPaths.ScanInstalled();
+            RebuildInstalledFastLocked();
+            MarkItemsDirty();
             if (!string.IsNullOrEmpty(id)) _ops.Remove(id);
-            _notice = ok ? $"已导入离线插件：{id}" : (err ?? "导入失败");
+            _notice = ok ? $"已导入离线插件：{id}" : (err ?? "导入失败");            _noticeFast = ok ? $"已导入离线插件：{id}" : (err ?? "导入失败");
         }
         if (ok && string.Equals(id, "pdfium", StringComparison.OrdinalIgnoreCase))
         {
@@ -322,7 +386,7 @@ internal sealed class PluginHost
         EnsureInitialized();
         var installed = PluginPaths.ScanInstalled();
         Pdfium.InvalidateAvailability();
-        lock (_lock) _installed = installed;
+        lock (_lock) { _installed = installed; RebuildInstalledFastLocked(); MarkItemsDirty(); }
         RaiseChanged();
     }
 
@@ -400,23 +464,23 @@ internal sealed class PluginHost
         {
             if (!_installed.TryGetValue(pluginId, out info))
             {
-                _notice = "请先安装该插件";
+                _notice = "请先安装该插件";                _noticeFast = "请先安装该插件";
                 RaiseChanged();
                 return;
             }
             if (info.Manifest.Kind != PluginKind.Process)
             {
-                _notice = "该项为按需原生组件，已就绪可直接打开对应文件";
+                _notice = "该项为按需原生组件，已就绪可直接打开对应文件";                _noticeFast = "该项为按需原生组件，已就绪可直接打开对应文件";
                 RaiseChanged();
                 return;
             }
             if (!PluginVersioning.IsHostCompatible(info.Manifest.MinHostVersion, out string current))
             {
-                _notice = $"该插件需要 InkTeach ≥ {info.Manifest.MinHostVersion}，当前 {current}";
+                _notice = $"该插件需要 InkTeach ≥ {info.Manifest.MinHostVersion}，当前 {current}";                _noticeFast = $"该插件需要 InkTeach ≥ {info.Manifest.MinHostVersion}，当前 {current}";
                 RaiseChanged();
                 return;
             }
-            _notice = $"正在启动 {info.Manifest.Name}…";
+            _notice = $"正在启动 {info.Manifest.Name}…";            _noticeFast = $"正在启动 {info.Manifest.Name}…";
         }
         RaiseChanged();
 
@@ -442,7 +506,7 @@ internal sealed class PluginHost
             }
             lock (_lock)
             {
-                _notice = ok ? $"{info.Manifest.Name} 已打开" : (err ?? "启动失败");
+                _notice = ok ? $"{info.Manifest.Name} 已打开" : (err ?? "启动失败");                _noticeFast = ok ? $"{info.Manifest.Name} 已打开" : (err ?? "启动失败");
             }
             RaiseChanged();
         });

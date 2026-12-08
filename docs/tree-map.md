@@ -1,6 +1,6 @@
 # 目录树（自动生成，勿手改）
 
-> 生成：2026-12-07 ／ 脚本：`tools/gen-tree-map.ps1`
+> 生成：2026-12-08 ／ 脚本：`tools/gen-tree-map.ps1`
 > 用途：目录 = 功能域、文件名 = 功能块；先看树定位目录，再看行数决定读哪一段。
 > 语义导航（“某个需求该看哪 1–2 个文件”）看 `docs/module-map.md`；段落行号看 `docs/section-map.md`。
 
@@ -59,7 +59,7 @@
       - `DocResumeLayout.cs` 97 行 — 文档恢复提示卡的几何：卡片 / 两行字 / 两个按钮的矩形（画与命中同一份）。
       - `DocResumeStore.cs` 135 行 — 文档「上次看到第几页」的落盘：一文档一目录一小文本文件（跨会话恢复用）。
       - `DocStore.cs` 246 行
-      - `Pdfium.cs` 483 行
+      - `Pdfium.cs` 506 行
 
     **InkEngine/DocCam/**
       - `CamControls.cs` 211 行 — UVC 相机属性控制（亮度/对比度/饱和度/曝光等）——能力探测 + 读写，全部经 IAMVideoProcAmp / IAMCameraC…
@@ -133,7 +133,7 @@
       - `WindowOpacityPresets.cs` 49 行
 
     **InkEngine/Plugins/**
-      - `PluginHost.cs` 628 行 — 宿主侧插件协调中心：目录合并、异步下载安装/卸载/导入与进程生命周期调度。
+      - `PluginHost.cs` 692 行 — 宿主侧插件协调中心：目录合并、异步下载安装/卸载/导入与进程生命周期调度。
       - `PluginPaths.cs` 239 行 — 插件双目录发现（便携目录优先 + 用户目录）与路径安全校验。
       - `PluginProcessManager.cs` 218 行 — 独立进程插件（Sidecar）懒启动、命名管道连接管理与闲置休眠回收。
       - `PluginRegistry.cs` 792 行 — 插件清单拉取、SHA-256 校验下载、离线 zip 导入与安全解压卸载。

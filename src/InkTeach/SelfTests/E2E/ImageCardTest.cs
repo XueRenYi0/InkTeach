@@ -237,7 +237,7 @@ internal sealed partial class App
         ShowHud = false;
 
         string file = string.IsNullOrWhiteSpace(path)
-            ? @"C:\Users\LHL-XZX\Desktop\软件\数学题目图片\80e479696e68c214328872b1f908a433.jpg"
+            ? @"C:\Users\LHL-XZX\Desktop\codeink\数学题目图片\80e479696e68c214328872b1f908a433.jpg"
             : path;
         var img = LoadPaperImageForTest(file);
         if (img == null)
@@ -264,7 +264,7 @@ internal sealed partial class App
         {
             string repoKeys = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "Desktop", "软件", "API-KEYS.local.json");
+                "Desktop", "codeink", "API-KEYS.local.json");
             string tempCfg = BuildTempAiConfigForTest(repoKeys);
             if (tempCfg != null) OcrClient.ConfigPathOverride = tempCfg;
         }
