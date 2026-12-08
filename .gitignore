@@ -52,3 +52,6 @@ tools/ai-bench/raw/
 tools/ai-bench/crops/
 # 宣传片成片（由 tools/make_promo_video.py 生成，体积大，不入库）
 调研/宣传视频/*.mp4
+
+# 竞品参考物（Inkeys 等）：下载解压用，不进库
+_refs/
