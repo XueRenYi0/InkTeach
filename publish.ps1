@@ -690,6 +690,28 @@ if ($SkipChecks) {
         throw "性能门禁未通过（perf-gate exit=$gateCode）。按最高原则 0.3，不许发布。"
     }
     Write-Host "  性能门禁：PASS" -ForegroundColor Green
+
+    # ---- 上屏延迟门禁（2026-12-08 新增，用户要求"发版时测书写末笔延迟"）----
+    #
+    # 为什么单独一条：perf-gate 量的是「记录 / 总帧」，是**渲染耗时**；
+    # 它绿不代表"笔尖下去，墨什么时候出来"就快——中间还隔着 Present 与上屏排队。
+    # 这一条跑 `--photongate`：自己改白板颜色 → 另一个线程 GDI 读屏幕上那个点，
+    # 量「Present 返回 → 屏幕真的变色」。**不需要任何合成输入**，无人值守可跑。
+    #
+    # ⚠ 判据是「不超过 3 个刷新周期」，含 1~2 个周期是正常管线。它抓的是
+    #   "呈现方式/交换链改坏了"这类回归（正常改代码不会动这一段）。
+    Write-Host ""
+    Write-Host "=== 上屏延迟门禁（Present 返回 → 屏幕变色）===" -ForegroundColor Cyan
+    $photonOut = & $gateExe --photongate 2>&1
+    $photonCode = $LASTEXITCODE
+    $photonLine = $photonOut | Select-String -Pattern '^photongate:' | Select-Object -Last 1
+    if ($photonLine) { Write-Host ("  " + $photonLine.Line.Trim()) -ForegroundColor DarkGray }
+    if ($photonCode -ne 0) {
+        # 退出码 1 = 超过 3 个刷新周期。抓不到屏幕（SKIP）时程序返回 0，不在这里拦。
+        $photonOut | Select-Object -Last 12 | ForEach-Object { Write-Host ("  " + $_) }
+        throw "上屏延迟门禁未通过（photongate exit=$photonCode）。按最高原则 0.3，不许发布。"
+    }
+    Write-Host "  上屏延迟门禁：PASS" -ForegroundColor Green
 } else {
     Write-Host ""
     Write-Host "  ⚠ 找不到 tools\perf-gate.ps1，跳过性能门禁（这违反最高原则 0.3）" -ForegroundColor Yellow

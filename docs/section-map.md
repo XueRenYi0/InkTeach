@@ -1139,6 +1139,12 @@
 | 59 | 拖动 / 改宽 / 点答案（走和真机同一条指针路径） |
 | 135 | 普通文本框：同一套对象/存档/8 手柄 |
 
+## src/InkTeach/DevTools/App.Dev.Bench.cs（639 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 18 | `internal sealed partial class App` |
+
 ## src/InkTeach/DevTools/App.Dev.PageShow.cs（763 行）
 
 | 行 | 顶层类型 |
@@ -1944,4 +1950,4 @@
 
 ---
 
-共 93 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`
+共 94 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`

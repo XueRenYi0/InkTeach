@@ -99,6 +99,19 @@ internal sealed partial class App
             LatencyBench(args.Length > 1 ? args[1] : "reports/latency.csv");
             return null;
         }),
+        new("--photongate", "[周期数]  上屏延迟门禁（Present 返回 → 屏幕变色）——发布前必跑", args =>
+        {
+            // 用户 2026-12-08 要求"发版时测书写末笔延迟"。查下来唯一能在
+            // **无人值守**下量到"像素什么时候亮"的就是 photon 探针
+            // （另一个线程 GDI 读屏幕上一个点，看它什么时候变色）。
+            // 合成笔 / SendInput 注入在本机都不可靠（前者建不出设备、
+            // 后者在工作线程发等于白发），所以门禁只取这一段。
+            // 详见面板步骤见 reports/ 里那份延迟方案分析。
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PhotonGate(args);
+            return null;
+        }),
         new("--memory", "[文件]     输出内存归因报告", args =>
         {
             _autoExitAt = NowMs;

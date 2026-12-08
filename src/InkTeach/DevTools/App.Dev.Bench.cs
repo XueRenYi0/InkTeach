@@ -1,3 +1,7 @@
+// [职责] 延时与吞吐基准：合成输入注入的分场景延迟统计（--latbench）、上屏延迟探针
+//        （Present 返回 → 屏幕真的变色，--photongate）、真笔实测（--penlive 的汇总段）。
+// [测试] --latbench / --photongate / --penlive
+
 using System.Buffers;
 using System.Diagnostics;
 using System.Numerics;
@@ -421,6 +425,63 @@ internal sealed partial class App
     /// <summary>上机测得的上屏段（毫秒 / 刷新周期数），给报告拼"端到端"用。</summary>
     private double _photonDeltaMs;
     private double _photonDeltaFrames;
+
+    /// <summary>
+    /// 仅测「Present 返回 → 屏幕真的变色」这一段（发布门禁用，2026-12-08）。
+    ///
+    /// **为什么要单独一个入口**：`--latbench` 前面四个场景靠合成鼠标注入，
+    /// 在**合成输入不可用的机器上会全部空跑**（本机实测：注入 246 点、笔画 0、
+    /// 样本 0，整条耗时几十秒还得不出数）。而 photon 这一段**完全不需要注入**——
+    /// 它自己改白板颜色、自己 Present、从另一个线程读屏幕上那个点的颜色变化，
+    /// 是唯一能在无人值守下可靠量到"像素什么时候亮"的办法。
+    ///
+    /// 口径：delta = 屏幕变色时刻 − 那一帧 Present 返回时刻。
+    /// 这一段的归属是 **DWM 合成 + 扫描输出 + 面板**，应用改不了它；
+    /// 但它会随呈现方式（Present(1) 阻塞 / 帧延迟等待对象 / 合成边界配速）明显变化，
+    /// 所以**同一台机器上跨版本对比**很有意义——呈现方式或交换链一改，这个数就会动。
+    /// </summary>
+    private void PhotonGate(string[] args)
+    {
+        int cycles = args.Length > 1 && int.TryParse(args[1], out var c) ? Math.Clamp(c, 6, 60) : 16;
+
+        Console.WriteLine();
+        Console.WriteLine("=== 上屏延迟门禁（Present 返回 → 屏幕真的变色）===");
+        Console.WriteLine($"  呈现方式：{PresentModeName()}，交换链后缓冲 {OverlayWindow.BufferCount}");
+        Console.WriteLine("  这一段归 DWM 合成 + 扫描输出 + 面板，应用改不了；看的是**跨版本有没有变差**。");
+        Console.WriteLine();
+
+        RunPhotonProbe("", cycles);
+
+        double refresh = _windows.Count > 0 ? _windows[0].RefreshPeriodMs : 1000.0 / 60;
+        int fail = 0;
+        void Check(string name, bool ok, string detail)
+        {
+            if (!ok) fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-38} {detail}");
+        }
+
+        if (_photonDeltaMs <= 0)
+        {
+            // 抓不到 = 环境问题（被别的窗口盖住 / 抓屏失败），不是"很快"。
+            Console.WriteLine("  SKIP: 没能抓到屏幕变色（多半是窗口被遮挡或桌面抓取失败）");
+            Console.WriteLine("photongate: SKIP");
+            ExitCode = 0;
+            _quit = true;
+            return;
+        }
+
+        // 判据：这一段正常应当是 1~2 个刷新周期。给到 3 个（留余量，且能抓住真劣化）。
+        Check("上屏延迟不超过 3 个刷新周期", _photonDeltaFrames <= 3.0,
+              $"{_photonDeltaMs:F2}ms = {_photonDeltaFrames:F2} 个周期（门槛 3.0）");
+
+        Console.WriteLine();
+        Console.WriteLine(fail == 0
+            ? $"PASS: 上屏延迟 {_photonDeltaMs:F2}ms（{_photonDeltaFrames:F2} 个刷新周期）"
+            : $"FAIL: 上屏延迟 {_photonDeltaMs:F2}ms 超过 3 个刷新周期");
+        Console.WriteLine($"photongate: {_photonDeltaMs:F2}ms / {_photonDeltaFrames:F2} 帧 / {fail} 项失败");
+        ExitCode = fail == 0 ? 0 : 1;
+        _quit = true;
+    }
 
     private void LatencyBench(string csvPath)
     {

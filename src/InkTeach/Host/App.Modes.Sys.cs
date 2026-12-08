@@ -389,6 +389,7 @@ internal sealed partial class App
             LatencyLive(secs);
             return null;
         }),
+
         new("--photobeautify", "<输入目录> <输出目录>  图片美化批量出图（去黄/白纸/轻锐化）", args =>
         {
             _autoExitAt = double.MaxValue;

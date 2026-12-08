@@ -233,7 +233,7 @@
 
     **InkTeach/DevTools/**
       - `App.Dev.AiShow.cs` 1,038 行 — AI 题卡/作图展示工具（开发期）。
-      - `App.Dev.Bench.cs` 578 行
+      - `App.Dev.Bench.cs` 639 行 — 延时与吞吐基准：合成输入注入的分场景延迟统计（--latbench）、上屏延迟探针
       - `App.Dev.ClickTarget.cs` 79 行
       - `App.Dev.DocCamShow.cs` 433 行 — 视频展台界面离屏出图（--doccamshow）：把展台渲染成 png/bmp，用来检查排版，不需要真相机。
       - `App.Dev.Erase.cs` 81 行
@@ -268,11 +268,11 @@
       - `App.Dev.ShapeShow.cs` 597 行
       - `App.Dev.Show.cs` 429 行
       - `App.Modes.Catalog.cs` 46 行 — 自检模式注册表：总表与查找（ADR-005 D2）。
-      - `App.Modes.Dev.cs` 195 行 — 自检模式注册表：Dev 域（ADR-005 D2）。新增模式只改本文件。
+      - `App.Modes.Dev.cs` 208 行 — 自检模式注册表：Dev 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Doc.cs` 94 行 — 自检模式注册表：Doc 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Ink.cs` 614 行 — 自检模式注册表：Ink 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Shape.cs` 251 行 — 自检模式注册表：Shape 域（ADR-005 D2）。新增模式只改本文件。
-      - `App.Modes.Sys.cs` 595 行 — 自检模式注册表：Sys 域（ADR-005 D2）。新增模式只改本文件。
+      - `App.Modes.Sys.cs` 596 行 — 自检模式注册表：Sys 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Ui.cs` 409 行 — 自检模式注册表：Ui 域（ADR-005 D2）。新增模式只改本文件。
       - `Program.cs` 577 行
 
