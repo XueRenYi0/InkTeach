@@ -584,6 +584,37 @@ else {
 
 $files = (Get-ChildItem $outDir -Recurse -File)
 $mb = [math]::Round(($files | Measure-Object -Property Length -Sum).Sum / 1MB, 1)
+
+# ---- 性能门禁（最高原则 3，2026-12-08）------------------------------------
+# 打包完成后**必须**跑一次性能测试，FAIL 直接中止发布。
+# 为什么放在这里而不是 check-all：check-all 是静态检查（15 秒、无 GUI），
+# 性能测试要启动真程序 + 驱动出帧（约 30 秒），且必须针对**刚打好的包**跑。
+# 用法：
+#   · 正式发布（不带 -Label）：跑，FAIL 中止；
+#   · 演练 / 测试版（带 -Label）或传 -SkipChecks：跳过，只提示。
+$perfGate = Join-Path $PSScriptRoot 'tools\perf-gate.ps1'
+$isFormalRelease = [string]::IsNullOrWhiteSpace($Label)
+if ($SkipChecks) {
+    Write-Host ""
+    Write-Host "  （-SkipChecks：跳过性能门禁）" -ForegroundColor DarkGray
+} elseif (-not $isFormalRelease) {
+    Write-Host ""
+    Write-Host "  （测试版：跳过性能门禁；正式发布会自动跑）" -ForegroundColor DarkGray
+} elseif (Test-Path $perfGate) {
+    Write-Host ""
+    Write-Host "=== 性能门禁（发布前必跑，最高原则 3）===" -ForegroundColor Cyan
+    $gateExe = Join-Path $outDir 'InkTeach.exe'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $perfGate -Exe $gateExe -Seconds 30
+    $gateCode = $LASTEXITCODE
+    if ($gateCode -ne 0) {
+        throw "性能门禁未通过（perf-gate exit=$gateCode）。按最高原则 0.3，不许发布。"
+    }
+    Write-Host "  性能门禁：PASS" -ForegroundColor Green
+} else {
+    Write-Host ""
+    Write-Host "  ⚠ 找不到 tools\perf-gate.ps1，跳过性能门禁（这违反最高原则 0.3）" -ForegroundColor Yellow
+}
+
 Write-Host ""
 Write-Host "完成：" -ForegroundColor Green
 Write-Host "  目录 $outDir（$($files.Count) 个文件，$mb MB）"
