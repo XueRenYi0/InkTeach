@@ -82,12 +82,16 @@ if ($hasPdf) {
     Write-Host ("             请把安装目录的 plugins\\ 复制到 {0}\\ 后重跑。" -f $exeDir) -ForegroundColor Yellow
 }
 
-# 把真实 plugins 带进被测目录（不动原目录，只读复制）
+# 把真实 plugins 带进被测目录（不动原目录，只读复制）。
+# [10.2.2] 用完会删掉——绝不污染 dist\ 里的发布产物（上次就把 plugins 复制进了包，
+# 导致 dist 里多出一份 14MB 的 pdfium.dll，还差点被当成 publish 的 bug）。
+$pluginsInjected = $false
 if ($hasPdf) {
     $dst = Join-Path $exeDir 'plugins'
     if (-not (Test-Path (Join-Path $dst 'pdfium\pdfium.dll'))) {
-        Write-Host "  复制 plugins -> 被测目录 ..." -ForegroundColor DarkGray
+        Write-Host "  临时复制 plugins -> 被测目录（跑完删除）..." -ForegroundColor DarkGray
         Copy-Item $Plugins $dst -Recurse -Force -ErrorAction SilentlyContinue
+        $pluginsInjected = $true
     }
 }
 
@@ -225,6 +229,9 @@ Write-Host ("  原始日志: {0}" -f $tmpOut) -ForegroundColor DarkGray
 
 if (-not $KeepRunning) {
     try { if ($script:MouseDown) { [PerfGate]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero) } } catch { }
+    if ($pluginsInjected) {
+        try { Remove-Item (Join-Path $exeDir 'plugins') -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+    }
     Get-Process InkTeach -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 

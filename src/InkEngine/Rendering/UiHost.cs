@@ -45,7 +45,44 @@ internal sealed class UiHost : IUiHost, IEngineCommands
 
     public IEngineCommands Commands { get; }
 
-    public UiState State => _engine.SnapshotState();
+    // [10.2.2 P0] 状态快照缓存：**这是全局性能的关键**。
+    //
+    // 背景：`UiHost.State` 原来是个**每次读都调 `SnapshotState()` 的属性**——
+    // 而 `SnapshotState()` 会 new 一个 UiState + 6 次数组 Clone（色板/最近色/文本色）。
+    // 全仓有 142 处 `_host.State`，渲染路径（RenderCore / QueryBounds / IsAnimating /
+    // ToolbarHidden）每帧要读十几次。
+    //
+    // 后果（实测，2026-12-08）：10.1.0 因插件进快照退化 2.5 倍（3.4→9.8ms）；
+    // 10.2.0 再崩 25 倍（→247ms）。10.2.1 只把最烫的几处挪到字段，模式本身还在。
+    //
+    // 现在：**状态变了才重建，没变直接返回同一个对象**。
+    // 142 个读点全部自动变成 O(1)，不需要改任何 UI 代码。
+    //
+    // ⚠ 硬性约束（已写进 AGENTS.md）：`UiState` 是**只读快照**，调用方只许读、
+    //    不许改。要改状态走 `IEngineCommands`（它会调 `MarkStateDirty`）。
+    private UiState _cachedState;
+    private bool _stateDirty = true;
+
+    public UiState State
+    {
+        get
+        {
+            if (_stateDirty)
+            {
+                _cachedState = _engine.SnapshotState();
+                _stateDirty = false;
+            }
+            return _cachedState;
+        }
+    }
+
+    /// <summary>
+    /// 标记状态快照过期，下次读 <see cref="State"/> 时重建。
+    ///
+    /// 由 `InkEngine.NotifyUiStateChanged()`（状态真的变了）和
+    /// `InvalidateUi`（界面要重画）调用。**不要**在每个读点手动调。
+    /// </summary>
+    internal void MarkStateDirty() => _stateDirty = true;
 
     public RectF Screen => _screen;
 

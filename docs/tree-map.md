@@ -156,7 +156,7 @@
       - `CanvasTiles.cs` 732 行 — 内容层分块光栅缓存：画布空间分块、脏区/补画、分帧预算、预取与淘汰。
       - `Cursors.cs` 505 行
       - `Engine.Cursor.cs` 806 行 — 光标形状与滚动条交互。
-      - `Engine.UiBridge.cs` 1,195 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
+      - `Engine.UiBridge.cs` 1,201 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
       - `GlyphFill.cs` 280 行
       - `Icons.Paths.cs` 142 行
       - `LegacyOverlayLayer.cs` 74 行
@@ -177,7 +177,7 @@
       - `StrokeTaper.cs` 238 行 — 收笔笔锋（速度尖尾）：抬笔前末段快 → 笔画末端渐尖；慢 → 等宽。
       - `SvgPath.cs` 271 行
       - `Ui.cs` 1,883 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
-      - `UiHost.cs` 277 行
+      - `UiHost.cs` 314 行
       - `UiImageBytes.cs` 40 行
       - `WindowOpacityFx.cs` 96 行 — 窗口整体透明度的 DirectComposition 合成期状态（每个覆盖窗口一份）。
 

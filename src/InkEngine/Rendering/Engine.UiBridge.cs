@@ -160,6 +160,9 @@ public partial class InkEngine
         UiInvalidatePending = true;
         _uiInvalidateSeq++;
         _dirty = true;
+        // [10.2.2 P0] 界面要重画 → 快照可能已过期。这里一并失效，
+        // 保证"只调 InvalidateUi、没调 NotifyUiStateChanged"的路径也能看到新状态。
+        Host?.MarkStateDirty();
     }
 
     /// <summary>
@@ -282,6 +285,9 @@ public partial class InkEngine
     private void NotifyUiStateChanged()
     {
         if (Ui == null) return;
+        // [10.2.2 P0] 状态真的变了 → 让 UiHost 的缓存快照失效。
+        // 顺序很重要：先失效再取 SnapshotState()，否则界面读到的还是旧缓存。
+        Host?.MarkStateDirty();
         var snapshot = SnapshotState();
         UiGuard("OnStateChanged", () => Ui.OnStateChanged(snapshot));
     }

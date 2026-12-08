@@ -582,6 +582,56 @@ else {
     }
 }
 
+# ---- 结构断言（2026-12-08 加）--------------------------------------------
+# 发布包最终目录必须干净。这条断言是为了防住真实发生过的问题：
+#   · `plugins\plugins\` 这种重复层级（曾让 pdfium.dll 在包里放两份、白占 14.6MB）
+#   · dist 根堆了 24 份 doc-audit-*.md 从没清理
+#   · 测试产物 / 临时文件混进发布包
+function Assert-PackageLayout([string]$dir, [string]$label) {
+    $problems = @()
+
+    # 1) 不该出现的重复插件层级
+    $dupPlugins = Join-Path $dir 'plugins\plugins'
+    if (Test-Path $dupPlugins) {
+        $problems += "存在重复插件目录 plugins\plugins\（会让插件放两份）"
+    }
+
+    # 2) 同一个文件名出现多次且大小相同（判重复大文件）
+    $dupFiles = Get-ChildItem $dir -Recurse -File |
+        Where-Object { $_.Length -gt 1MB } |
+        Group-Object Name |
+        Where-Object { $_.Count -gt 1 }
+    foreach ($g in $dupFiles) {
+        $problems += "大文件重复：$($g.Name) × $($g.Count)（$([Math]::Round($g.Group[0].Length/1MB,1)) MB each）"
+    }
+
+    # 3) 测试 / 开发残留
+    foreach ($bad in 'SelfTests', 'DevTools') {
+        if (Get-ChildItem $dir -Recurse -Directory -Filter $bad -ErrorAction SilentlyContinue) {
+            $problems += "包含测试/开发目录：$bad"
+        }
+    }
+    $leftovers = Get-ChildItem $dir -File | Where-Object { $_.Name -match 'doc-audit|\.pdb$|\.mangled' }
+    foreach ($f in $leftovers) { $problems += "不该进包的文件：$($f.Name)" }
+
+    if ($problems.Count -gt 0) {
+        Write-Host "  ✗ 结构断言失败（$label）" -ForegroundColor Red
+        $problems | ForEach-Object { Write-Host "      - $_" -ForegroundColor Red }
+        return $false
+    }
+    Write-Host "  ✓ 结构断言通过（$label）" -ForegroundColor Green
+    return $true
+}
+
+$layoutOk = Assert-PackageLayout $outDir "精简版"
+if ($Edition -eq "Full") {
+    $fullDir = Join-Path $root "dist\InkTeach-$ver-full-win-x64"
+    if (Test-Path $fullDir) { $layoutOk = (Assert-PackageLayout $fullDir "全量版") -and $layoutOk }
+}
+if (-not $layoutOk -and -not $SkipChecks) {
+    throw "发布包结构断言失败。按发布纪律：不许发布带结构问题的包（演练可加 -SkipChecks）。"
+}
+
 $files = (Get-ChildItem $outDir -Recurse -File)
 $mb = [math]::Round(($files | Measure-Object -Property Length -Sum).Sum / 1MB, 1)
 
