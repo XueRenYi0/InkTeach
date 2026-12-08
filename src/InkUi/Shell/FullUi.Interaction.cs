@@ -2286,6 +2286,9 @@ public sealed partial class FullUi
 
     public void OnStateChanged(in UiState state)
     {
+        // [10.2.1 修复] 缓存展台开关，避免渲染路径反复重建整份 UiState（见 IsDocCamMode 的注释）。
+        _docCamMode = state.DocCamActive;
+        _bandSuppressed = state.BarSuppressed;
         _aiPrompt = state.AiPrompt ?? _aiPrompt;
         _aiPromptEditing = state.AiPromptEditing;
         if (state.AiStatus != _lastAiStatus || state.AiBusy != _lastAiBusy)

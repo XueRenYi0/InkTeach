@@ -559,10 +559,19 @@ public sealed partial class FullUi : IOverlayUi
     public bool Visible => !ToolbarHidden;
 
     /// <summary>工具栏本身此刻被「仅 PPT 显示」隐藏（哪怕模态面板打开，也只画模态面板、不画底栏）。</summary>
-    private bool BandSuppressed => _host != null && _host.State.BarSuppressed;
+    /// [10.2.1 修复] 同 <see cref="IsDocCamMode"/>：走缓存字段，不在渲染路径重建 UiState。
+    private bool BandSuppressed => _bandSuppressed;
+    private bool _bandSuppressed;
 
     /// <summary>内嵌视频展台是否处于打开状态。</summary>
-    private bool IsDocCamMode => _host != null && _host.State.DocCamActive;
+    ///
+    /// [10.2.1 修复] 必须走**缓存字段**，不能每次读 `_host.State`：
+    /// `UiHost.State` 是个属性，每次读都会重建整个 `UiState`（含插件列表、PDF 探测）。
+    /// 这个方法在 `Render` 里被调 4 次以上，实测把 8 秒内的快照次数从 231 抬到 934，
+    /// 帧时间从 5ms 涨到 250–330ms（10.2.0 卡顿的直接原因之一）。
+    /// 现由 `OnStateChanged` 推上来时更新 `_docCamMode`。
+    private bool IsDocCamMode => _docCamMode;
+    private bool _docCamMode;
 
     /// <summary>自动贴边隐藏是否生效（手动开启贴边隐藏，或退放映/关文档触发的自动收球贴边；展台模式下禁用）。</summary>
     private bool EffectiveAutoHide => !IsDocCamMode && (_hideEnabled || _autoStowed);
@@ -636,6 +645,8 @@ public sealed partial class FullUi : IOverlayUi
         _lastDocOpen = host.State.DocOpen;
         _lastBoardOn = host.State.Board;
         _lastDocCamActive = host.State.DocCamActive;
+        _docCamMode = _lastDocCamActive;          // [10.2.1] 渲染路径读的缓存
+        _bandSuppressed = host.State.BarSuppressed;
         _lastPass = host.State.PassThrough;
         _lastLibraryOpen = host.State.LibraryOpen;
         LoadPrefs();

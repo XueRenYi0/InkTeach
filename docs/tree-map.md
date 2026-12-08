@@ -386,8 +386,8 @@
 
     **InkUi/Shell/**
       - `Anim.cs` 89 行
-      - `FullUi.cs` 1,928 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 2,478 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.cs` 1,939 行 — 工具条/球/上带/色带的主体布局与绘制。
+      - `FullUi.Interaction.cs` 2,481 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Ai/**
       - `AiFormulaRenderer.cs` 49 行 — 独立插件内的 LaTeX 公式高清渲染器（基于 CSharpMath.SkiaSharp）。

@@ -1885,7 +1885,7 @@
 | 2580 | 日志与反馈页 |
 | 2937 | 设置页双指纵滑（UI 自己记两根手指；见字段注释） |
 
-## src/InkUi/Shell/FullUi.cs（1,928 行）
+## src/InkUi/Shell/FullUi.cs（1,939 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1894,7 +1894,7 @@
 | 135 | `private enum Profile { Mini = 0, Custom = 1, Full = 2 }` |
 | 228 | `private enum BandDensity { Minimal = 0, Compact = 1, Regular = 2, Full = 3 }` |
 | 433 | `private enum Row { DarkTheme, AutoHide, RailPin, UiSize, Language, DwellShape, Pressure, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, AiApi, WindowOpacity, PageEdge, BarOnlyPpt }` |
-| 1405 | `private enum BoardSegKind { PageUp, PageLabel, PageDown, Color, Pattern, Step }` |
+| 1416 | `private enum BoardSegKind { PageUp, PageLabel, PageDown, Color, Pattern, Step }` |
 
 | 行 | 段落 |
 | --- | --- |
@@ -1905,12 +1905,12 @@
 | 309 | 工具带自定义色取色板（2026-10-23） |
 | 381 | 笔的虚实线切换（用户 2026-09-19 第 2 件） |
 | 524 | 静态底缓存：**想清楚了再做，现在没做** |
-| 691 | 界面自己的偏好（存哪儿、怎么存由引擎负责，这里只管键的含义） |
-| 1196 | 上带（当前工具的设置条） |
-| 1384 | 白板那一格的色带（2026-09-27 重排） |
-| 1555 | 字号菜单（点按钮弹出） |
+| 702 | 界面自己的偏好（存哪儿、怎么存由引擎负责，这里只管键的含义） |
+| 1207 | 上带（当前工具的设置条） |
+| 1395 | 白板那一格的色带（2026-09-27 重排） |
+| 1566 | 字号菜单（点按钮弹出） |
 
-## src/InkUi/Shell/FullUi.Interaction.cs（2,478 行）
+## src/InkUi/Shell/FullUi.Interaction.cs（2,481 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1928,10 +1928,10 @@
 | 1169 | 贴边隐藏 |
 | 1521 | 触摸/笔长按（2026-10-02 第二轮） |
 | 2004 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
-| 2345 | 编辑文本框：把底部文字色带张开（选中文字后点色片改色） |
-| 2364 | 收藏弹窗开合：**不切换、不展开色带** |
-| 2375 | 穿透开的那一刻：上带收回那条 10 像素色线（2026-10-02 用户口径） |
-| 2399 | 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定） |
+| 2348 | 编辑文本框：把底部文字色带张开（选中文字后点色片改色） |
+| 2367 | 收藏弹窗开合：**不切换、不展开色带** |
+| 2378 | 穿透开的那一刻：上带收回那条 10 像素色线（2026-10-02 用户口径） |
+| 2402 | 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定） |
 
 ---
 
