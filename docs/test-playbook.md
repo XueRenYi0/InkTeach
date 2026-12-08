@@ -95,6 +95,42 @@ powershell -ExecutionPolicy Bypass -File tools/compare-baseline.ps1 `
 - `passtest` 必须 Normal 窗口启动；其余用 Hidden（见脚本注释）。
 - 套件会占用剪贴板 / 前台窗口，跑之前把无关窗口最小化。
 
+#### 4.1.1 受限执行环境：`%TEMP%` 不可写（2026-12-08 踩过）
+
+**症状**：`--doctest` / `--passtest` / `--keytest` 各挂满 180 秒超时，或直接：
+
+```
+FATAL: System.UnauthorizedAccessException: Access to the path
+       'C:\Users\...\Temp\inkteach-doctest-images' is denied.
+```
+
+**原因**：某些执行环境（Windows App Container、学校管控机、安全软件沙箱）会
+**整片封掉某个进程的 `%USERPROFILE%` 写入**。`Path.GetTempPath()` 是纯环境变量读取，
+**不验证可写性**，所以照样返回一个漂亮路径，失败发生在很深的调用点。
+
+**已在代码层兜住**（不需要手工处理）：
+
+- `InkEngine/Core/TempRoot.cs` —— 真写探针文件探测可写性，按
+  `%TEMP%` → `%LOCALAPPDATA%\InkTeach\Temp` → `<工作目录>\reports\_selftest-tmp` 退让；
+- 自检侧 42 处调用点统一走 `SelfTestTemp.Root`（转发到 `TempRoot`）；
+- `Program.cs` 在无人值守时不弹模态 MessageBox —— 以前崩溃后 Modal 框等人点，
+  进程永不退出，三条用例白等 9 分钟，判据还只显示 `TIMEOUT`。
+
+**看到 `[临时目录] %TEMP% 不可写，改用：...` 是正常兜底**，不是错误。
+
+#### 4.1.2 自检里的“FAIL”不一定都是产品缺陷
+
+2026-12-08 修完 11 项红，其中 **4 项是测试自己写错**，值得记住这几类：
+
+| 症状 | 真实原因 | 教训 |
+| --- | --- | --- |
+| “墨量偏离理论值” | 测试把笔迹画到了**屏幕外**（20 档写死行距 150，第 10 行 y=1490 > 1440） | 布局要按 `_virtualH` 算，不能写死 |
+| “笔身没墨” | **判据不可能成立**：探针窗只有 16200px，却要求 > 20000 | 阈值必须小于窗口物理上限 |
+| “跨块笔画断线” | 长笔画终点 y=1600 超出屏幕，第 6 段采样窗在屏外 | 采样点必须夹进可见区 |
+| “点击后没关闭” | 没有真实鼠标输入（合成就到不了窗口） | 用 `SkipIfNoSyntheticInput()` 判 SKIP |
+
+**通用原则**：判 FAIL 之前先问“这条判据在**本机几何/输入条件下**物理上可能成立吗”。
+
 ### 4.2 索引校验（拆完文件 / 发版前）
 
 ```powershell

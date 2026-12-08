@@ -23,6 +23,10 @@
 > | 2. 先找成熟参考再照搬 | 设计说明写进 `调研/`，格式见全局版 2 |
 > | 3. 发布前性能测试 | **`powershell -File tools/perf-gate.ps1 -Exe <包>\InkTeach.exe -Baseline <上版记录均值>`**，存档 `reports/perf/` |
 >
+> ⚠ **性能门禁必须用 AOT 产物**（`publish.ps1` 打的包）。`dotnet build` 出来的
+> JIT exe 记录时间高 26%，拿去对比会得出"新版慢了"的**假结论**（2026-12-08 实测踩到）。
+> `perf-gate.ps1` 已加校验：被测 exe < 2MB 直接报错（要测 JIT 需显式 `-AllowJit`）。
+>
 > 改了三原则本身，**只改全局那一份**。
 
 ### 0.0 架构硬约束：`UiState` 只许读，不许每帧重建
