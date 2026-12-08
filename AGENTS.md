@@ -22,16 +22,15 @@
 > | 1. 自检范围（改东西只跑相关，发版才全量） | 分级见下方 0.1.0；专项命令见 `tools/run-selftest.ps1` |
 > | 2. 先找成熟参考再照搬 | 设计说明写进 `调研/`，格式见全局版 2 |
 > | 3. 发布前性能测试 | **`powershell -File tools/perf-gate.ps1 -Exe <包>\InkTeach.exe -Baseline <上版记录均值>`**，存档 `reports/perf/` |
-> | 3b. 上屏延迟（书写末笔） | **`InkTeach.exe --photongate`**——`publish.ps1` 已自动跑（约 15 秒），判据 ≤ 3 个刷新周期 |
+> | 3b. 书写延迟（末笔） | **`powershell -File tools/latency-gate.ps1 -Exe <包>\InkTeach.exe`**——`publish.ps1` 已自动跑（约 26 秒）；本机基准中位 0.92ms |
 >
 > ⚠ **性能门禁必须用 AOT 产物**（`publish.ps1` 打的包）。`dotnet build` 出来的
 > JIT exe 记录时间高 26%，拿去对比会得出"新版慢了"的**假结论**（2026-12-08 实测踩到）。
 > `perf-gate.ps1` 已加校验：被测 exe < 2MB 直接报错（要测 JIT 需显式 `-AllowJit`）。
 >
-> ⚠ **不要用合成输入做延迟门禁**：`CreateSyntheticPointerDevice` 在部分机器直接失败，
-> `SendInput` 从工作线程发等于白发（实测注入 246 点、`Doc.Strokes` 仍为 0）。
-> `--photongate` 不需要任何注入，所以能在无人值守下跑。
-> 完整方案对比见 `reports/ink-latency-method-2026-12-08.md`。
+> ⚠ **延迟门禁必须用 `latency-gate.ps1` 跑，不能前台直接跑 `--latbench`**：
+> 覆盖层的注入输入依赖前台/焦点状态，前台直接跑会得到"0 样本"（实测踩过）。
+> 脚本内部用 `Start-Process -WindowStyle Normal` 起，已处理好。
 >
 > 改了三原则本身，**只改全局那一份**。
 

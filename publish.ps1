@@ -712,6 +712,28 @@ if ($SkipChecks) {
         throw "上屏延迟门禁未通过（photongate exit=$photonCode）。按最高原则 0.3，不许发布。"
     }
     Write-Host "  上屏延迟门禁：PASS" -ForegroundColor Green
+
+    # ---- 书写延迟门禁（2026-12-08 新增，用户要求"发版时测书写末笔延迟"）----
+    #
+    # 跑 `tools/latency-gate.ps1`（内部用 Start-Process 起 `--latbench`，约 26 秒）：
+    #   · 注入 140Hz 合成指针，量「笔尖采样 → Present 返回」的分位数；
+    #   · 再跑 photon 探针量「Present → 屏幕亮」；
+    #   · 判据：必须采到 ≥100 条样本（0 样本 = 无效，不是"很快"）。
+    #
+    # ⚠ **必须用 Start-Process**：覆盖层的注入输入依赖前台/焦点状态，
+    #   直接在交互式 shell 前台跑会得到"0 样本"（2026-12-08 实测踩到，
+    #   一度误判成"合成输入不可用"）。脚本里已经处理好了。
+    $latencyGate = Join-Path $root 'tools\latency-gate.ps1'
+    if (Test-Path $latencyGate) {
+        Write-Host ""
+        Write-Host "=== 书写延迟门禁（笔尖采样 → Present / 上屏）===" -ForegroundColor Cyan
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $latencyGate -Exe $gateExe
+        if ($LASTEXITCODE -ne 0) {
+            throw "书写延迟门禁未通过（latency-gate exit=$LASTEXITCODE）。按最高原则 0.3，不许发布。"
+        }
+    } else {
+        Write-Host "  ⚠ 找不到 tools\latency-gate.ps1，跳过书写延迟门禁" -ForegroundColor Yellow
+    }
 } else {
     Write-Host ""
     Write-Host "  ⚠ 找不到 tools\perf-gate.ps1，跳过性能门禁（这违反最高原则 0.3）" -ForegroundColor Yellow
