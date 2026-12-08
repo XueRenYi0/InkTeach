@@ -35,6 +35,14 @@ public partial class InkEngine
         LastPointerType = ptype;
         TouchDiagFeed(id, ptype, down: true);
 
+        // 手掌擦误触保护（2026-12-08）：记下笔的接触/离开时刻，供 TryPalmEraseDown 判断
+        // "是不是刚写完字、手掌才压下来"。两条都要记，缺一条都会误擦。
+        if (ptype == Native.PT_PEN)
+        {
+            _penDownForPalm = true;
+            _lastPenContactTick = Environment.TickCount64;
+        }
+
         float screenX = sx, screenY = sy;
         float x = sx, y = sy;
         ScreenToCanvas(ref x, ref y);
@@ -209,7 +217,7 @@ public partial class InkEngine
         }
 
         // 内嵌视频展台：命中小工具条/抽屉/浮窗时消费点击；若点在实时画面区则放行给画笔直接写批注
-        // 触摸接触面积提前读：展台的手掌擦要用它（ReadTouchSize 只对 PT_TOUCH 有效）。
+        // 触摸接触面积提前读：手掌擦要用它（ReadTouchSize 只对 PT_TOUCH 有效）。
         int touchW = 0, touchH = 0;
         float touchSize = ptype == Native.PT_TOUCH ? ReadTouchSize(id, out touchW, out touchH) : 0f;
         if (DocCam.Active && (DocCam.OnPointerDown(this, screenX, screenY, id, ptype, touchSize, x, y) || PassThrough))
@@ -220,6 +228,13 @@ public partial class InkEngine
             ApplyCursor();
             return;
         }
+
+        // ---- 主界面手掌擦（2026-12-08 新增，用户要"所有地方都能手掌擦"）----
+        // 展台没接管时才走这里。判定与展台**共用同一条规则**（PalmDetector），
+        // 误触保护也照搬展台那四条——用户点名要求过：
+        //   "别像之前明明是要批注，但是橡皮擦出来了"。
+        if (TryPalmEraseDown(hWnd, screenX, screenY, id, ptype, touchSize, x, y))
+            return;
 
         // 文档恢复提示卡：只有卡片矩形吃这一下（其余画布照常落墨 / 擦除）。
         // 排在界面之后（界面盖着的地方界面优先），排在穿透之前（文档模式下不会穿透）。
@@ -1485,6 +1500,16 @@ public partial class InkEngine
             return;
         }
 
+        // 手掌擦（2026-12-08）：这条必须在 `_touchMode`/`_drawing` 那些判定之前——
+        // 手掌擦不走写字会话（_drawing 一直是 false），晚一步就会被下面"悬停路径"吃掉，
+        // 表现为"手掌按下去能擦第一下，一动就不擦了"。
+        if (_palmEraseActive && id == _palmErasePointerId)
+        {
+            PalmEraseMove(x, y);
+            ApplyCursor();
+            return;
+        }
+
         // 触摸手势的移动（8.4.0）：**排在"同一指针"那道判定之前**——
         // 双指手势里第二根手指的移动本来会被它挡掉（id != _activePointer）。
         if (_touchMode != TouchMode.None && TouchMoveDispatch(id, x, y, screenX, screenY))
@@ -1594,6 +1619,28 @@ public partial class InkEngine
         StampInput();
         _cntUp++;
         uint id = (uint)(wParam.ToInt64() & 0xFFFF);
+
+        // 手掌擦（2026-12-08）：笔抬起 = 记时刻并清"压着"标记。
+        //   必须在下面那些提前 return 之前做，否则笔一抬起就走了别的分支，
+        //   标记会一直停在 true → 之后所有手掌擦都被保护逻辑吞掉（表现为"手掌擦突然失灵"）。
+        //   顺带：手掌擦进行中时，这一下若是它的指针，走 PalmEraseEnd 收尾。
+        if (ReadPointer(id, out _, out _, out _, out _, out uint upt))
+        {
+            if (upt == Native.PT_PEN)
+            {
+                _penDownForPalm = false;
+                _lastPenContactTick = Environment.TickCount64;
+            }
+        }
+        if (_palmEraseActive && id == _palmErasePointerId)
+        {
+            PalmEraseEnd();
+            Native.ReleaseCapture();
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
+
         if (DocCam.Active && DocCam.OnPointerUp(this, id, 0))
         {
             Native.ReleaseCapture();
@@ -1938,6 +1985,69 @@ public partial class InkEngine
     }
 
     /// <summary>
+    /// <summary>
+    /// 主界面手掌擦的按下判定（2026-12-08 新增）。
+    ///
+    /// 用户要求"所有地方都能手掌擦"，同时点名一条红线：
+    /// **"别像之前明明是要批注，但是橡皮擦出来了"**。
+    /// 所以这里不是看到宽触点就擦，而是把展台里验证过的保护**一条不少**地搬过来：
+    ///
+    /// <list type="number">
+    /// <item>**只认触摸**：笔/鼠标永远不走这条路（`PT_TOUCH` 才继续）；</item>
+    /// <item>**面积必须可信**：`touchSize &lt;= 0` 的屏（部分红外/驱动）直接放弃，
+    ///   绝不按坐标猜；</item>
+    /// <item>**笔正压着屏幕时不擦**：`_penDown` 为真说明笔还在写，这时落下的手掌是
+    ///   写字时自然压上去的——必须吞掉；</item>
+    /// <item>**最近 500ms 有笔也不擦**：`_lastPenContactTick`，这是最关键的一条。
+    ///   老师写完一个字、抬笔、手掌刚落下，如果只看"当下笔有没有压着"，
+    ///   这一下就会被当成手掌擦，把刚写的字擦掉。</item>
+    /// </list>
+    ///
+    /// 另外还要避开界面（和展台的 `ChromeHit` 同理）：手掌压在工具条/面板上
+    /// 不能变成擦除，也不能当点击。
+    /// </summary>
+    private bool TryPalmEraseDown(IntPtr hWnd, float screenX, float screenY,
+        uint id, uint ptype, float touchSize, float canvasX, float canvasY)
+    {
+        // 手掌擦进行中：其它触点一律吞掉（不落墨、不抢捕获）。
+        if (_palmEraseActive) return true;
+
+        if (ptype != Native.PT_TOUCH) return false;
+        if (touchSize <= 0f) return false;              // 面积不可信 → 这台屏不支持
+
+        if (_penDownForPalm || Environment.TickCount64 - _lastPenContactTick < PenPalmGuardMs) return false;
+
+        // 界面地盘（工具条 / 面板 / 各浮层）不当手掌擦，也不吞这一下——
+        // 交给后面的界面逻辑照常处理（和展台"压在铬上不算擦"同一个意思）。
+        if (UiContains(screenX, screenY) || PptBarContains(screenX, screenY)
+            || TimerCardContains(screenX, screenY) || RollCardContains(screenX, screenY)
+            || InUiPopup(screenX, screenY))
+            return false;
+
+        if (!_palm.Feed(touchSize, DpiScale, "[手掌]")) return false;
+
+        StartMainPalmErase(hWnd, canvasX, canvasY, touchSize, id);
+        return true;
+    }
+
+    /// <summary>
+    /// 主界面手掌擦真正开始（与展台 `StartPalmErase` 同语义，只是不碰展台状态）。
+    /// 橡皮直径 = 接触宽度 × 0.8（Ultra 的 EraserSize 默认值）。
+    /// </summary>
+    private void StartMainPalmErase(IntPtr hWnd, float canvasX, float canvasY, float touchSizePx, uint pointerId)
+    {
+        float logical = touchSizePx / MathF.Max(1f, DpiScale);
+        float widthLogical = Math.Clamp(logical * 0.8f, 24f, 320f);
+        _palmErasePointerId = pointerId;
+        PalmEraseBegin(canvasX, canvasY, widthLogical);
+        Native.SetCapture(hWnd);
+        _drawing = false;               // 手掌擦不走"写字"那条会话（自己管 Begin/EndErase）
+        _dirty = true;
+        ApplyCursor();
+        Console.WriteLine($"[手掌] 手掌擦：接触 {touchSizePx:F0}px → 橡皮 {widthLogical:F0} 逻辑px");
+    }
+
+    /// <summary>
     /// **手掌擦开始**（2026-12-07，参考 Ink-Canvas-Ultra 的手掌/手背擦）。
     ///
     /// 语义和 Ultra 一致：
@@ -1945,7 +2055,8 @@ public partial class InkEngine
     ///   · 擦除尺寸 = 接触宽度 × 0.8（Ultra 的 EraserSize 默认 0.8），用**圆形**橡皮；
     ///   · 动态橡皮的"越快越大"照旧走 `UpdateDynamicEraser`；
     ///   · 一次手掌手势 = 一步撤销（BeginEraseRect/EndErase）。
-    /// 手掌的识别/误触保护在 DocCamSession（接触面积 + 最近 500ms 有笔就吞掉）。
+    /// 手掌的识别/误触保护：展台在 `DocCamSession.TryPalmTouchDown`，
+    /// 主界面在 `TryPalmEraseDown`，两边共用 `PalmDetector` 的阈值。
     /// </summary>
     internal void PalmEraseBegin(float x, float y, float widthLogical)
     {
@@ -1954,6 +2065,13 @@ public partial class InkEngine
         _palmErasePrevTool = Tool;
         _palmErasePrevWidth = PixelEraserWidthLogical;
         _palmErasePrevAspect = PixelEraserAspect;
+
+        // ⚠ 2026-12-08：手掌擦可能由 DocCamSession 在**它自己的** OnPointerDown 里接管，
+        //   那条路根本不经过 Engine.Input.OnPointerDown，`LastPointerType` 不会被刷新。
+        //   如果老师上一笔是用笔写的，这里就还留着 PT_PEN → 落点光标判据
+        //   （要求 PT_TOUCH）不成立 → **"擦得掉但看不见橡皮"**（用户 2026-12-08 实测）。
+        //   这里明确标成触摸，和真实来源一致。
+        LastPointerType = Native.PT_TOUCH;
 
         // 手掌落下时，先撤掉可能已经开始的那一笔手指墨迹，并清掉触摸表
         //（和 Ultra 的"宽触点接管"一致；否则手指抬起后可能留一个 Write 状态）。

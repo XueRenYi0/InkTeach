@@ -7,11 +7,20 @@
 
 | 问题 | 结论 |
 | --- | --- |
-| 主界面（全屏批注）能不能手掌擦？ | **不能。这个功能根本没接主界面**——只有视频展台有 |
-| 视频展台手掌擦能用吗？ | 能。日志里 58 次触点、9 次判为 `erase` |
-| 为什么"不显示橡皮擦"？ | **`HandMode` 开着时，所有工具按钮一律不高亮**（设计如此，但对手掌擦是错的） |
+| "不显示橡皮擦"指什么？ | **是擦的时候那个动态橡皮光标看不见**（不是工具图标），确实擦掉了 |
+| 光标为什么看不见？ | 手掌擦不经过 `_touchMode` 状态机 → `_drawing`/`_touchMode`/`LastPointerType` 三个判据全不成立 |
+| 工具图标为什么也不亮？ | `HandMode` 开着时所有工具格一律压暗（`DocCamRender.cs:343`），和手掌擦撞了 |
+| 以前能不能在主界面手掌擦？ | **不能**，入口被 `DocCam.Active &&` 包住 |
+| 现在呢？ | **全部已修 + 主界面已支持**，误触保护按展台的四条原样搬过来 |
 
-## 二、根因 1：手掌擦只挂在 `DocCam.Active` 上
+## 二、先前定位（方向正确，但"不显示橡皮擦"的解释要更正）
+
+一开始以为是工具图标不亮，查下来是**两个独立问题叠加**：
+
+1. **落点光标**（用户真正在问的"橡皮擦"）——见第 4.1 节，根因在 `DrawnCursor`；
+2. **工具图标**——见第 4.2 节，`HandMode` 误伤。
+
+## 三、手掌擦原先只挂在 `DocCam.Active` 上
 
 `Engine.Input.cs` 的 `OnPointerDown` 里，触摸面积只在**展台激活**时才读、才往下传：
 
@@ -36,7 +45,7 @@ if (DocCam.Active && (DocCam.OnPointerDown(this, screenX, screenY, id, ptype, to
 
 用户那句"视频展台手掌擦可以用"，反过来正是"别的地方不行"的证据。
 
-## 三、根因 2："不显示橡皮擦"是 `HandMode` 把高亮全关了
+## 四、根因 2："不显示橡皮擦"是 `HandMode` 把高亮全关了
 
 展台工具条（`DocCamRender.cs:335-348`）每个按钮的 `active` 都带 `&& !s.HandMode`：
 
@@ -67,46 +76,81 @@ if (st.DocPanMode || (st.DocCamActive && st.DocCamHandMode)) return false;  // �
 避免老师以为自己在写字。**但它和"手掌擦"撞了**：手掌擦是一次临时的橡皮手势，
 不是"进入移动模式"。这两件事共用了一个 `HandMode` 开关，于是高亮被误伤。
 
-## 四、修法（建议）
+## 五、修法（2026-12-08 已实现）
 
-### 4.1 展台橡皮高亮：让手掌擦自己说话
+### 5.1 看不见橡皮擦 —— 真因是**落点光标**没画（已修）
+
+用户说的"没有橡皮擦"**不是工具图标**，是**擦的时候那个动态橡皮光标**
+（随速度变大小的圆圈/方块）。确实擦掉了，但屏幕上没有反馈。
+
+两处判据把它挡住了（`Engine.Cursor.cs` 的 `DrawnCursor`）：
 
 ```csharp
-// DocCamRender.cs:343
+bool touchEraserCursor = LastPointerType == Native.PT_TOUCH
+                         && _drawing && _touchMode == TouchMode.Write
+                         && (EffectiveTool == Tool.Eraser || EffectiveTool == Tool.PixelEraser);
+```
+
+手掌擦由 `DocCamSession` 在**它自己的** `OnPointerDown` 里接管，
+根本不经过 `Engine.Input.OnPointerDown`，所以：
+
+1. `_drawing` 一直是 `false`、`_touchMode` 一直是 `None` → 第一个条件不成立；
+2. `LastPointerType` 不会被刷新，上一笔是笔的话还停在 `PT_PEN` → 第二个条件也不成立。
+
+**修复**（两处，缺一不可）：
+
+- `Engine.Cursor.cs`：判据加 `|| _palmEraseActive`（手掌擦本来就是以橡皮身份擦）；
+- `Engine.Input.cs` / `PalmEraseBegin`：开头显式 `LastPointerType = Native.PT_TOUCH`，
+  不能指望"上次刚好是触摸"。
+
+> 单元测试 `PalmErase_ShowsEraserCursor_WhileErasing` 钉住这条：
+> 手掌擦一开始 `DrawnCursor` 必须是 `Rect`、`PixelEraseDragging` 必须为真（动态尺寸生效）。
+
+### 5.2 工具图标不亮 —— `HandMode` 误伤（已修）
+
+`DocCamRender.cs:343` 橡皮按钮的 `active` 是
+`(Tool is Eraser or PixelEraser) && !s.HandMode`。手掌擦内部把 Tool 切成了
+`PixelEraser`，但 `HandMode` 仍为 true（它是"手掌/移动"那一档开的）→ 图标不亮。
+
+```csharp
+// 现在
 active: (app.Tool is Tool.Eraser or Tool.PixelEraser)
-        && (!s.HandMode || app.IsPalmErasing)     // 手掌擦进行中也要亮
+        && (!s.HandMode || s.IsPalmErasing)     // 手掌擦进行中也要亮
 ```
 
-`DocCamSession.IsPalmErasing` 已经存在（`Engine.Input.cs:218` 就在读它），不用新增状态。
+`HandMode` 原本是"我要拖画面、不写字"，那时压暗工具是对的；
+但它和"手掌擦"（一次临时橡皮手势）共用了同一个开关，高亮被误伤。
 
-### 4.2 主条工具格：手掌擦不压暗
+### 5.3 所有地方都能手掌擦（已实现）
 
-```csharp
-// FullUi.MorePanel.cs:1272
-if ((st.DocPanMode || (st.DocCamActive && st.DocCamHandMode)) && !st.PalmErasing) return false;
-```
+原先入口被 `DocCam.Active &&` 包住，主界面完全没有。
+现在 `Engine.Input.OnPointerDown` 在展台之后加了 `TryPalmEraseDown(...)`。
 
-需要在 `UiState` 里加一个 `PalmErasing`（`Engine.UiBridge.cs:282` 那份快照里
-`PalmEraseActive` 是现成的引擎字段，直接搬）。**注意 `UiState` 是每帧读的缓存对象，
-只能加字段搬运，不许在 `SnapshotState` 里做计算**（见 AGENTS.md 0.0）。
+**判定抽成共用类** `InkEngine/Input/PalmDetector.cs`（展台和主界面调同一份阈值），
+展台原先私有的 `_fingerSizeLogical` 基线逻辑也搬了进去。
 
-### 4.3 主界面也支持手掌擦（真正的功能补齐）
+#### 误触保护 —— 用户点名的红线
 
-这是用户"在别的机器上也想用"的正解，但不是一行改动能解决的：
+用户原话：**"别像之前明明是要批注，但是橡皮擦出来了"**。
+所以主界面不是"看到宽触点就擦"，而是把展台里验证过的保护**一条不少**搬过来：
 
-1. **判定要抽出来**：现在 `IsPalmSized` / `_fingerSizeLogical` 都在 `DocCamSession` 里，
-   主界面没有"手指基线"这套自适应。要挪到 `InkEngine` 或一个共用的 `PalmDetector`。
-2. **入口要挪**：`Engine.Input.cs:215` 的 `DocCam.Active &&` 要变成
-   "展台优先，否则走主界面手掌判定"。
-3. **误触保护要一起带过去**：`_penDown` / 最近 500ms 有笔就吞掉——这条在展台里已经验证过，
-   主界面同样需要，否则写字时压到手掌会把字擦掉。
-4. **`ChromeHit` 要换成主条命中**：展台有 `ChromeHit` 防止手掌压到工具条，
-   主界面得换成 `UiContains` / `PptBarContains` / 各卡片。
+| 保护 | 作用 |
+| --- | --- |
+| `ptype != PT_TOUCH` → 直接返回 | 笔/鼠标永远不走手掌擦 |
+| `touchSize <= 0` → 返回 | 面积不可信的屏（部分红外/驱动）不猜 |
+| `_penDownForPalm` → 返回 | 笔正压着屏幕时不擦 |
+| `now - _lastPenContactTick < 500ms` → 返回 | **最关键**：刚写完字抬笔后 500ms 内不擦 |
+| 命中界面/PPT 条/计时卡/浮层 → 返回 | 手掌压在工具条上不当擦除，也不吞这一下 |
 
-**建议分两步**：先做 4.1 + 4.2（让现有的展台手掌擦"看得见"，改动小、风险低），
-再单独评估 4.3（主界面手掌擦 = 新功能，要真机触摸屏验收）。
+最后一条对应展台的 `ChromeHit`。第 4 条是最容易漏的：只看"当下笔有没有压着"
+是不够的——老师写完一个字、抬笔、手掌紧跟着落下，这一下就会被当成手掌擦，
+把刚写的字擦掉。
 
-## 五、日志佐证（这台机器）
+> 单元测试 `PalmErase_GuardWindow_BlocksRightAfterPen` 与
+> `PalmDetector_Thresholds_MatchReferenceProduct` 钉住这两块。
+
+
+## 六、日志佐证（这台机器）
 
 ```
 session.json
@@ -131,7 +175,7 @@ session.json
 `maxMs` 90.8 但 `slow150=0` 说明是偶发单帧，不是持续卡顿。Intel HD 630 属于弱 GPU，
 这个数字不意外，先不动。
 
-## 六、附：用户数量（截至 2026-12-08）
+## 七、附：用户数量（截至 2026-12-08）
 
 来源 `tools/device-stats.ps1`（GitCode 私有仓 `devices/*.json`，用户可在设置里关掉，
 所以是"愿意上报"的下限）：

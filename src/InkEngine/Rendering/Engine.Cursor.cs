@@ -367,8 +367,16 @@ public partial class InkEngine
             // 所以擦除进行中把鼠标那套落点原样搬过来（形状/尺寸/颜色走同一份代码），
             // 松手（_drawing 落）立刻消失。多指擦会话（TouchMode.Erase）走会话专用反馈，
             // 不在这一条里（它按每个触点画，脏区由 ComputeTransientBounds 管）。
+            //
+            // ⚠ 2026-12-08 补 **手掌擦**（`_palmEraseActive`）：手掌擦由 DocCamSession
+            //   在它自己的 OnPointerDown 里接管，**根本不进 `_touchMode` 那套状态机**——
+            //   于是 `_drawing` 一直是 false、`_touchMode` 一直是 None，这条判据永远不成立。
+            //   用户实测："手掌擦能用、确实擦了，但**看不见橡皮擦**"（要的是那个随速度
+            //   变大的动态橡皮）。手掌擦本来就是"以橡皮身份擦"，落点反馈更该给，
+            //   所以把它单独放行。
             bool touchEraserCursor = LastPointerType == Native.PT_TOUCH
-                                     && _drawing && _touchMode == TouchMode.Write
+                                     && ((_drawing && _touchMode == TouchMode.Write)
+                                         || _palmEraseActive)
                                      && (EffectiveTool == Tool.Eraser || EffectiveTool == Tool.PixelEraser);
             // 文档「手掌」：拖页时手里没有笔——不给落点反馈（否则橡皮会顶着一个圈在拖页）。
             if (PassThrough || !PointerInside || CaptureFrameHidden

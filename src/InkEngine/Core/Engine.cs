@@ -439,6 +439,19 @@ public partial class InkEngine
     private bool _palmEraseActive;
     private Tool _palmErasePrevTool;
     private float _palmErasePrevWidth, _palmErasePrevAspect;
+    // 手掌判定（2026-12-08）：主界面与展台共用同一套手指基线/阈值。
+    private readonly PalmDetector _palm = new();
+    private uint _palmErasePointerId;
+    /// <summary>
+    /// 最近一次笔接触/离开的时刻。**手掌擦误触保护的核心**：老师写完一个字刚抬笔，
+    /// 手掌紧跟着落下——如果只看"当下笔有没有压着"，这一下就会被当成手掌擦，
+    /// 把刚写的字擦掉（用户明确点过："别像之前明明是要批注，但是橡皮擦出来了"）。
+    /// </summary>
+    private long _lastPenContactTick;
+    /// <summary>笔此刻是否压在屏幕上（按下到抬起之间）。</summary>
+    private bool _penDownForPalm;
+    /// <summary>笔抬起后多久内不接受手掌擦（毫秒）。取自展台验证过的 500ms。</summary>
+    private const int PenPalmGuardMs = 500;
 
     // ---- 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛）--------------
     //
@@ -976,6 +989,12 @@ public partial class InkEngine
     /// 指针形状直接取决于它，见 <see cref="ComputeCursorKind"/>。
     /// </summary>
     internal uint LastPointerType = Native.PT_MOUSE;
+    /// <summary>自检用：模拟"上一笔是笔 / 是触摸"，验证手掌擦的落点光标判据。</summary>
+    internal uint LastPointerTypeForTest { get => LastPointerType; set => LastPointerType = value; }
+    /// <summary>自检用：当前该画什么落点光标（见 <see cref="DrawnCursor"/>）。</summary>
+    internal ToolCursorShape DrawnCursorForTest => DrawnCursor;
+    /// <summary>自检用：动态橡皮是否开着（手掌擦/擦除中为真）。</summary>
+    internal bool PixelEraseDraggingForTest => PixelEraseDragging;
 
     /// <summary>
     /// 当前这支笔的**笔尖是不是就在屏幕上**（触摸屏自带的笔 = true；外接手写板 = false）。

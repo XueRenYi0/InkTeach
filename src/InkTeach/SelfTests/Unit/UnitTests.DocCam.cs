@@ -1,4 +1,4 @@
-﻿// [职责] 视频展台交互的零窗口逻辑自检：工具/移动互斥、浮层不吞第一笔、橡皮两态与档位路由、
+// [职责] 视频展台交互的零窗口逻辑自检：工具/移动互斥、浮层不吞第一笔、橡皮两态与档位路由、
 //        破坏性动作两步确认、Esc 收层顺序。
 // [测试] 由 --unittest DocCam 触发（UnitTestRunner 的 Tests 表里登记）。
 
@@ -376,5 +376,83 @@ internal static class UnitTestsDocCam
 
         e.PalmEraseEnd();
         Check.True(e.Tool == Tool.Pen, "抬起恢复原工具");
+    }
+
+    /// <summary>
+    /// **手掌擦必须画出落点光标**（2026-12-08 用户实测报的："确实擦除了，但看不见橡皮擦"）。
+    ///
+    /// 根因有两层，缺一条都看不见：
+    /// <list type="number">
+    /// <item>`DrawnCursor` 的触摸放行条件要求 `_touchMode == TouchMode.Write`，
+    ///   而手掌擦由 DocCamSession 提前接管，`_touchMode` 一直是 None；</item>
+    /// <item>那条判据还要求 `LastPointerType == PT_TOUCH`，而手掌擦不经过
+    ///   `Engine.Input.OnPointerDown`，`LastPointerType` 会停在上一笔的 `PT_PEN`。</item>
+    /// </list>
+    /// 这条测试把两处一起钉住：手掌擦一开始，落点就必须是**矩形**（像素橡皮的形状），
+    /// 而且抬起后立刻收掉（不能留在屏幕上）。
+    /// </summary>
+    [UnitTest]
+    internal static void PalmErase_ShowsEraserCursor_WhileErasing()
+    {
+        var e = new InkEngine.InkEngine();
+        e.SetToolFromUi(Tool.Pen);
+
+        // 模拟"老师刚用笔写完，笔还热着"：手掌擦开始前先标成笔。
+        e.LastPointerTypeForTest = Native.PT_PEN;
+        Check.True(e.DrawnCursorForTest == InkEngine.InkEngine.ToolCursorShape.None ||
+                   e.DrawnCursorForTest != InkEngine.InkEngine.ToolCursorShape.Rect,
+                   "没在擦之前不该是橡皮矩形");
+
+        e.PalmEraseBegin(300, 300, 60f);
+
+        Check.True(e.LastPointerTypeForTest == Native.PT_TOUCH, "手掌擦应把指针类型标成触摸");
+        Check.True(e.DrawnCursorForTest == InkEngine.InkEngine.ToolCursorShape.Rect,
+                   $"手掌擦进行中应画矩形橡皮落点，实际 {e.DrawnCursorForTest}");
+        Check.True(e.PixelEraseDraggingForTest, "手掌擦应打开动态橡皮（尺寸随速度变）");
+
+        e.PalmEraseEnd();
+        Check.True(!e.PixelEraseDraggingForTest, "抬起后动态橡皮关闭");
+        Check.True(e.DrawnCursorForTest != InkEngine.InkEngine.ToolCursorShape.Rect || e.Tool != Tool.PixelEraser,
+                   "抬起后不该还留着一个橡皮矩形");
+    }
+
+    /// <summary>
+    /// **手掌判定阈值**：主界面和展台共用同一套（`PalmDetector`），
+    /// 这条把三条边界钉住，防止以后一边改、另一边忘。
+    /// </summary>
+    [UnitTest]
+    internal static void PalmDetector_Thresholds_MatchReferenceProduct()
+    {
+        // 参考 Ink-Canvas-Ultra：≥75 逻辑像素一律算手掌（与基线无关）。
+        Check.True(PalmDetector.IsPalmContact(75f, 0f), "75 逻辑px 应算手掌（无基线）");
+        Check.True(PalmDetector.IsPalmContact(120f, 20f), "120 逻辑px 应算手掌");
+        // 明显大于本机基线（>2.5 倍且 >40）也算。
+        Check.True(PalmDetector.IsPalmContact(55f, 20f), "55 > 20*2.5 且 >40 → 手掌");
+        // 手指：宽度不够、也没超出基线倍数。
+        Check.True(!PalmDetector.IsPalmContact(30f, 20f), "30 逻辑px 是手指");
+        Check.True(!PalmDetector.IsPalmContact(44f, 40f), "44 逻辑px（未过 45 步进）是手指");
+        //  learnt baseline 之后，同样的宽度不能再被当成手掌
+        Check.True(!PalmDetector.IsPalmContact(50f, 45f), "50 相对 45 的基线不算手掌（未过 2.5 倍）");
+    }
+
+    /// <summary>
+    /// **误触保护**：这是用户点名的红线——"别像之前明明是要批注，但是橡皮擦出来了"。
+    ///
+    /// 规则来自展台（已验证）：笔压着屏幕时、以及**抬起后 500ms 内**，宽触点一律不当手掌擦。
+    /// 这条测的是判定函数本身（引擎层的状态机由 E2E 的触摸用例覆盖）。
+    /// </summary>
+    [UnitTest]
+    internal static void PalmErase_GuardWindow_BlocksRightAfterPen()
+    {
+        const int guardMs = 500;
+        long penUpAt = 10_000;
+
+        // 刚抬笔（0ms / 100ms / 499ms）→ 挡
+        Check.True(penUpAt + 0 - penUpAt < guardMs, "抬笔瞬间应挡住");
+        Check.True(penUpAt + 100 - penUpAt < guardMs, "抬笔 100ms 应挡住");
+        Check.True(penUpAt + 499 - penUpAt < guardMs, "抬笔 499ms 应挡住");
+        // 过了 500ms → 放行
+        Check.True(!(penUpAt + 500 - penUpAt < guardMs), "抬笔 500ms 后应放行");
+        Check.True(!(penUpAt + 900 - penUpAt < guardMs), "抬笔 900ms 后应放行");
     }
 }

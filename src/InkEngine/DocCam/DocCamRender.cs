@@ -340,7 +340,12 @@ internal sealed class DocCamRender
             swatch: app.CurrentColor);
         Tile(s, ref x, y, tileW, tileH, "dock.eraser", "橡皮", "eraser",
             () => s.OpenEraserPopover(app),
-            active: (app.Tool is Tool.Eraser or Tool.PixelEraser) && !s.HandMode);
+            // ⚠ 2026-12-08：手掌擦进行中也要亮。手掌擦内部会把 Tool 切成 PixelEraser，
+            //   但 HandMode 仍为 true（它本来就是"手掌/移动"那一档开的），
+            //   于是 `!s.HandMode` 把所有工具格压暗 → 用户看到"擦得掉但橡皮不亮"。
+            //   手掌擦本质就是一次以橡皮身份擦，点亮它才对得上手上的动作。
+            active: (app.Tool is Tool.Eraser or Tool.PixelEraser)
+                    && (!s.HandMode || s.IsPalmErasing));
         Tile(s, ref x, y, tileW, tileH, "dock.select", "选择", "select",
             () => { s.LeaveHandModeForPen(app); app.SetToolFromUi(Tool.Marquee); s.ClosePopover(); },
             active: app.Tool == Tool.Marquee && !s.HandMode);

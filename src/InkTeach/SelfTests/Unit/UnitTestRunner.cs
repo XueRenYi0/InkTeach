@@ -221,6 +221,12 @@ internal static class UnitTestRunner
             UnitTestsDocCam.DocCam_PalmContact_ClassifiesBySizeAndBaseline),
         (nameof(UnitTestsDocCam.DocCam_PalmErase_UsesDynamicEraserAndRestoresTool),
             UnitTestsDocCam.DocCam_PalmErase_UsesDynamicEraserAndRestoresTool),
+        (nameof(UnitTestsDocCam.PalmErase_ShowsEraserCursor_WhileErasing),
+            UnitTestsDocCam.PalmErase_ShowsEraserCursor_WhileErasing),
+        (nameof(UnitTestsDocCam.PalmDetector_Thresholds_MatchReferenceProduct),
+            UnitTestsDocCam.PalmDetector_Thresholds_MatchReferenceProduct),
+        (nameof(UnitTestsDocCam.PalmErase_GuardWindow_BlocksRightAfterPen),
+            UnitTestsDocCam.PalmErase_GuardWindow_BlocksRightAfterPen),
     };
 
     public static int Run(string[] args)

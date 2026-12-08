@@ -96,10 +96,10 @@ internal sealed class DocCamSession : IDisposable
     private bool _palmErasing;
     private uint _palmPointerId;
     private long _lastPenContactTick;
-    private float _fingerSizeLogical;
+    /// <summary>手掌尺寸判定 + 手指基线自适应（主界面共用同一套，见 PalmDetector）。</summary>
+    private readonly PalmDetector _palm = new();
     private bool _penDown;
     private uint _penPointerId;
-    private long _lastPalmLogTick;
 
     // ---- 双指手势（2026-12-07）：主触摸层在 DocCam 激活时转进来 ----
     private bool _touchGesture;
@@ -1565,36 +1565,21 @@ internal sealed class DocCamSession : IDisposable
     }
 
     /// <summary>
-    /// 手掌尺寸判定（参考 Ink-Canvas-Ultra 的 BoundsWidth / ThresholdValue）：
-    ///   · 手指基线：&lt;45 逻辑像素的触点当作手指样本，EMA 学习这台屏的"指纹"；
-    ///   · 手掌：≥75 逻辑像素（= Ultra 的 30 × 2.5），或明显大于本机基线（&gt;2.5 倍且 &gt;40）。
-    /// 接触面积为 0 的屏（部分红外/驱动）直接禁用，绝不按坐标猜。
+    /// 手掌尺寸判定（2026-12-08 改为转调 <see cref="PalmDetector"/>）。
+    ///
+    /// **为什么要抽走**：这条判定原先只活在展台里，主界面完全没有手掌擦。
+    /// 抽成 <see cref="PalmDetector"/> 之后，主界面和展台共用同一套阈值与手指基线，
+    /// 不会出现"展台判定手掌、桌面判定手指"这种两边不一致的情况。
+    ///
+    /// 规则见 <see cref="PalmDetector.IsPalmContact"/>：≥75 逻辑像素，
+    /// 或 &gt; 本机基线 × 2.5 且 &gt; 40。接触面积为 0 的屏直接禁用。
     /// </summary>
     private bool IsPalmSized(InkEngine engine, float touchSizePx)
-    {
-        float dpi = MathF.Max(1f, engine?.DpiScale ?? 1f);
-        float logical = touchSizePx / dpi;
-        if (logical <= 0f) return false;
-        float baseline = _fingerSizeLogical;
-
-        if (logical < 45f)
-        {
-            _fingerSizeLogical = baseline <= 0f ? logical : baseline * 0.75f + logical * 0.25f;
-            return false;
-        }
-        bool palm = IsPalmContactForTest(logical, _fingerSizeLogical);
-        long nowTick = Environment.TickCount64;
-        if (nowTick - _lastPalmLogTick >= 1000)
-        {
-            _lastPalmLogTick = nowTick;
-            Console.WriteLine($"[DocCam] 宽触点 {logical:F0} 逻辑px（手指基线 {_fingerSizeLogical:F0}）→ {(palm ? "手掌擦" : "按手指处理")}");
-        }
-        return palm;
-    }
+        => _palm.Feed(touchSizePx, engine?.DpiScale ?? 1f, "[DocCam]");
 
     /// <summary>纯判定（单元测试用）：接触宽度（逻辑px）是否按手掌处理。</summary>
     internal static bool IsPalmContactForTest(float logical, float baseline)
-        => logical >= 75f || (baseline > 0f && logical > 40f && logical > baseline * 2.5f);
+        => PalmDetector.IsPalmContact(logical, baseline);
 
     private void StartPalmErase(InkEngine engine, float canvasX, float canvasY, float touchSizePx, uint pointerId)
     {
