@@ -10,15 +10,15 @@
 | 产物 | 路径 | 大小 |
 | --- | --- | ---: |
 | AOT 目录 | `dist/InkTeach-10.3.0-win-x64/` | 12 MB |
-| 精简版 zip | `dist/InkTeach-10.3.0-win-x64.zip` | 6.1 MB |
+| 精简版 zip | `dist/InkTeach-10.3.0-win-x64.zip` | 6.4 MB |
 | 安装包 | `dist/InkTeach-Setup-10.3.0.exe` | 6.3 MB |
-| 更新清单 | `dist/update.json`（`-NoManifest` 演练，仓库根未动） | — |
+| 更新清单 | `update.json` / `dist/update.json` | — |
 | 发版说明 | `dist/release-notes-10.3.0.md` | — |
 
-`InkTeach.exe` 版本：`10.3.0.0`，AOT 单文件，11.74 MB。  
-zip SHA-256：`7bd5a7661cec5a5e4f368e468ce34691caeab8f7e97daf9cf5890fb160335cd6`（与 `dist/update.json` 一致）。  
+`InkTeach.exe` 版本：`10.3.0.0`，AOT 单文件，12.34 MB。  
+zip SHA-256：`a019bc1492156c8679522113c14f9244b05d7c93235d656164a638499d96713c`（与 `update.json` 一致）。  
 `dist/InkTeach-gate-win-x64/` 是带自检代码的门禁包，**不要发给用户**。  
-⚠ 当前包是 **RC（候选包）**，还没有提交 / 打 tag / 推送 / 建 Release。
+⚠ 当前为最终包；发布由 `tools/release.ps1 -ReuseDist` 完成（源码已提交，清单待 release 脚本提交）。
 
 ## 2. 功能自检
 
