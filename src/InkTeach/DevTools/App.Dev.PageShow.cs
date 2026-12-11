@@ -189,6 +189,16 @@ internal sealed partial class App
             bool wantBall = Environment.GetCommandLineArgs().Contains("--ball");
             ui.SetExpandForTest(wantBall ? 0f : 1f);
             if (wantHide) ui.ForcePeekForTest(0f);
+            // --dock-bottom：把面板钉到屏幕最底，出「展开态贴边隐藏」的图
+            //（默认位置离底 52px，根本触发不了贴边隐藏）。
+            if (Environment.GetCommandLineArgs().Contains("--dock-bottom"))
+            {
+                var s = ui.ScreenForTest;
+                ui.SetAnchorForTest(new Vector2(
+                    s.MinX + (s.MaxX - s.MinX - ui.ExpandedWidthForTest) * 0.5f,
+                    s.MaxY - 48f));
+                if (wantHide) ui.ForcePeekForTest(0f);
+            }
             // --expand <0..1>：把"球 → 带子"的展开进度钉在中间某一帧（核对动画用）
             {
                 var argv = Environment.GetCommandLineArgs();
@@ -277,6 +287,14 @@ internal sealed partial class App
             {
                 Host.Commands.SetWidth(widthArg);
                 SettleFrames(120);
+            }
+            // 属性卡片出图开关（--card / --hlcard / --lasercard / --textcard /
+            // --erasercard / --selectcard / --capturecard）见 App.Dev.PageShow.Cards.cs。
+            ShowCardForDev(cli, ui);
+            if (cli.Contains("--stack"))
+            {
+                ui.SetupCardStackForTest();
+                SettleFrames(300);
             }
             if (cli.Contains("--preview")) ui.ShowSizePreviewForTest();
             // --dashline N：把「直线」那一格的档位往后切 N 下（看"图标跟着线型换"那三档：

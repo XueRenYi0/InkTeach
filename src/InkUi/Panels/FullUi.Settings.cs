@@ -36,8 +36,8 @@ public sealed partial class FullUi
     //（另一条是"开穿透会自动关板"的互斥，那是自动的、不是入口）。
     //
     // 位置：上带**最右端**。2026-11-15 起橡皮带不再挂「清空」，
-    // 清屏统一走主条垃圾桶；这里的动作只剩白板关闭、选择三连、截图粘贴、文本完成。
-    private enum BandAction { None = 0, SelectAll, Copy, Paste, CloseBoard, PasteImage, TextDone, AiMenu }
+    // 清屏统一走主条垃圾桶；这里的动作只剩选择三连、截图粘贴。
+    private enum BandAction { None = 0, SelectAll, Copy, Paste, PasteImage, AiMenu }
 
     /// <summary>
     /// 「选择」上带右端的三连（2026-11-03 用户定）：全选 / 复制 / 粘贴。
@@ -58,9 +58,6 @@ public sealed partial class FullUi
 
     private BandAction ActionOf(int bandCell) => bandCell switch
     {
-        2 => BandAction.CloseBoard,   // 白板那条：最右端一个"关闭白板"
-        // 橡皮带不再放「清空墨迹」：2026-11-15 起清屏统一走主条垃圾桶（单击 + 可撤销）。
-        7 => _host?.State.TextBoxEditing == true ? BandAction.TextDone : BandAction.None,
         8 => BandAction.SelectAll,    // 单动作口径的兜底；实际按 ActionAt 取三连
         // 2026-11-03：**截图格是 9、图形格是 10**（文本插到 7 之后整体后移了一格）。
         // 以前这里写的是 10，结果「粘贴图片」挂到了图形那条上，截图条反而没有按钮。
@@ -85,22 +82,12 @@ public sealed partial class FullUi
     private BandAction CurAction => ActionOf(_bandCell);
 
     private const float ActionW = 92f;
-    /// <summary>
-    /// **窄的那个动作按钮**（白板的"关闭白板"用它，只有图标、没有文字）。
-    ///
-    /// 为什么单独给一个宽度：白板那条带子本来就满——8 段（翻页器 ＋ 三色 ＋ 底纹 ＋ 间距）
-    /// 要 420，加上 146 的透明度滑条只剩 25 的余量；再塞一个 92 宽的动作按钮，
-    /// 段会被挤到 89% 缩放（`SegmentRect` 里的等比缩）。"关闭"这件事一个 ✕ 就够，
-    /// 46 宽刚好（图标 18 ＋ 左右各 14），段就不用缩那么狠。
-    /// </summary>
-    private const float ActionWNarrow = 46f;
 
     /// <summary>窄动作按钮的宽（62 = 图标 16 + 两字 + 留白；选择三连是纯文字）。</summary>
     private const float ActionWTight = 62f;
 
     private float ActionWidthOf(BandAction a) => a switch
     {
-        BandAction.CloseBoard => ActionWNarrow,
         // 全选 / 复制 / 粘贴：两字 + 留白
         BandAction.SelectAll or BandAction.Copy or BandAction.Paste => ActionWTight,
         BandAction.AiMenu => AiCellW,
@@ -169,6 +156,12 @@ public sealed partial class FullUi
 
     /// <summary>"刚按完闪一下"的时刻（动作按钮的点击反馈）。</summary>
     private double _actionFlashUntil = double.NegativeInfinity;
+    /// <summary>
+    /// 垃圾桶自己的闪烁时刻。**不能和 `_actionFlashUntil` 共用**：
+    /// 双击「选择」格（= 全选）也会设 `_actionFlashUntil`，共用会让垃圾桶跟着闪
+    /// （2026-12-11 用户实测："双击选中的时候垃圾桶清屏图标会闪一下"）。
+    /// </summary>
+    private double _trashFlashUntil = double.NegativeInfinity;
 
     /// <summary>
     /// **双击选择格 = 全选**（用户 2026-09-27 定）。照的是 InkClass 那个"经典交互"：
@@ -197,22 +190,9 @@ public sealed partial class FullUi
         if (_host == null) return;
         switch (ActionAt(i))
         {
-            case BandAction.CloseBoard:
-                // 关闭白板：**点一下就执行**（和全选一样）——关板可逆，不必按住。
-                // ⚠ 板已经关着时这一下什么都不做（按钮也是压暗的，见 DrawOneBandAction）。
-                if (_host.State.Board)
-                {
-                    _host.Commands.SetBoard(false);
-                    _actionFlashUntil = _host.NowMs + 260;
-                }
-                return;
             case BandAction.PasteImage:
                 // 粘贴图片：点一下就执行——就是批注内的 Ctrl+V。
                 _host.Commands.Paste();
-                break;
-            case BandAction.TextDone:
-                // 文本工具的「完成」：触摸屏没有 Ctrl+Enter，必须有一颗明确的结束键。
-                _host.Commands.CommitTextEdit();
                 break;
             case BandAction.Copy:
                 _host.Commands.Copy();
@@ -233,12 +213,9 @@ public sealed partial class FullUi
     /// <summary>
     /// 动作按钮：图标 ＋ 文字；点击后闪一下。
     ///
-    /// 白板那条的「关闭白板」只有**一个 ✕**（窄版，没有文字，见 <see cref="ActionWNarrow"/>），
-    /// 而且**板已经关着时整块压暗、点了也不动**——那时候关板没有意义
-    ///（压暗的写法沿用"到顶时上一屏"那一套：同色降到 30% 不透明度）。
-    ///
     /// 2026-11-03：「选择」那条右端变成**三连**（全选 / 复制 / 粘贴），纯文字、无图标——
     /// 三个都是两个字，加图标会挤成小方块；其余带子仍是一个图标 + 文字。
+    /// 2026-12-10：白板的「关闭白板 ✕」随旧白板带一起删除，退出白板走 ☰ 菜单。
     /// </summary>
     private void DrawBandAction(ID2D1DeviceContext ctx)
     {
@@ -252,25 +229,13 @@ public sealed partial class FullUi
     {
         if (a == BandAction.None) return;
         if (a == BandAction.AiMenu) { DrawAiCell(ctx, r); return; }
-        bool closeBoard = a == BandAction.CloseBoard;
         bool paste = a == BandAction.PasteImage;
-        bool textDone = a == BandAction.TextDone;
-        bool dim = closeBoard && (_host == null || !_host.State.Board);
-        var ink = dim ? new Color4(InkCol.R, InkCol.G, InkCol.B, 0.30f) : InkCol;
+        var ink = InkCol;
         var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 7f, 7f);
         var tint = Tokens.Accent;
 
-        ctx.FillRoundedRectangle(rr, Brush(ctx, new Color4(tint.R, tint.G, tint.B, (dim ? 0.03f : 0.08f))));
+        ctx.FillRoundedRectangle(rr, Brush(ctx, new Color4(tint.R, tint.G, tint.B, 0.08f)));
         ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
-
-        // 窄版（关闭白板）：图标居中占满，没有文字那一栏
-        if (closeBoard)
-        {
-            IconAtlas.DrawCentered(ctx, "dismiss", r, 16f, Brush(ctx, ink));
-            if (_host != null && _host.NowMs < _actionFlashUntil)
-                ctx.DrawRoundedRectangle(rr, Brush(ctx, Tokens.Accent), 2f);
-            return;
-        }
 
         // 三连（全选 / 复制 / 粘贴）：纯文字居中，不画图标
         if (textOnly)
@@ -289,12 +254,11 @@ public sealed partial class FullUi
         }
 
         var iconBox = new RectF { MinX = r.MinX + 6f, MinY = r.MinY, MaxX = r.MinX + 28f, MaxY = r.MaxY };
-        IconAtlas.DrawCentered(ctx, textDone ? "check" : paste ? "image" : "selectAll",
+        IconAtlas.DrawCentered(ctx, paste ? "image" : "selectAll",
                                 iconBox, 16f, Brush(ctx, ink));
         var labelBox = new RectF { MinX = r.MinX + 28f, MinY = r.MinY, MaxX = r.MaxX - 6f, MaxY = r.MaxY };
         bool tight = Density <= BandDensity.Compact;
-        _widgets.Text(ctx, textDone ? "完成"
-                              : paste ? (tight ? "粘贴" : "粘贴图片")
+        _widgets.Text(ctx, paste ? (tight ? "粘贴" : "粘贴图片")
                               : "全选",
                       labelBox, 12.5f, Brush(ctx, InkCol));
 
@@ -323,15 +287,13 @@ public sealed partial class FullUi
     // 笔 / 荧光笔 / 激光 / 白板（板色片）照旧。
     private bool SizePreviewVisible =>
         BandOpen() && BandHasSlider && !BandHasTextSize
-        && (_bandCell == 2 || _host == null
+        && (_host == null
             || _host.State.Tool is not (Tool.Eraser or Tool.PixelEraser))
         && (_sliderDragging || _hover == 300);
 
     /// <summary>真实落点的宽高（逻辑像素）。**和引擎里那套落点同源**（都读 st.Width）。</summary>
     private (float W, float H) TrueSize(in UiState st)
     {
-        // 白板那一格：预览的不是"落点"，而是**板色在这个不透明度下的样子**（一块小色片）
-        if (_bandCell == 2) return (56f, 34f);
         return st.Tool switch
         {
             Tool.Eraser => (st.Width * 2f, st.Width * 2f),      // 引擎给的是半径 → 画出来是直径
@@ -364,7 +326,6 @@ public sealed partial class FullUi
     /// <summary>读数。全是**逻辑像素**，和引擎里那个值同源（面积橡皮报"宽×高"）。</summary>
     private string SizeLabel(in UiState st)
     {
-        if (_bandCell == 2) return $"{st.BoardOpacity * 100f:F0}%";
         return st.Tool switch
         {
             Tool.PixelEraser => $"{st.Width:F0}×{st.Width * 1.618f:F0}",
@@ -401,16 +362,6 @@ public sealed partial class FullUi
         var white = new Color4(1f, 1f, 1f, 0.85f);
         var dark = new Color4(0.22f, 0.28f, 0.38f, 0.9f);
 
-        // 白板那一格：一块**板色在这个不透明度下的色片**——所见即所得
-        if (_bandCell == 2)
-        {
-            var r = new Vortice.RawRectF(c.X - w * 0.5f, c.Y - h * 0.5f, c.X + w * 0.5f, c.Y + h * 0.5f);
-            var b = st.BoardColor;
-            ctx.FillRoundedRectangle(new RoundedRectangle(r, 6f, 6f),
-                                     Brush(ctx, new Color4(b.R, b.G, b.B, b.A * st.BoardOpacity)));
-            ctx.DrawRoundedRectangle(new RoundedRectangle(r, 6f, 6f), Brush(ctx, dark), 1.4f);
-            return;
-        }
         switch (st.Tool)
         {
             case Tool.Eraser:                       // 和整笔橡皮的落点圆环同一套
@@ -473,13 +424,35 @@ public sealed partial class FullUi
         int n = BandSegmentCount;
         if (!RailOpen) return -1;
         for (int i = 0; i < n; i++)
-        {
-            // 白板那一格中间那块「第 N 屏」是**只读**的（不是按钮）：它夹在两个翻页箭头
-            // 中间、和它们贴在一起组成一个"翻页器"，点它什么都不该发生。
-            if (_bandCell == 2 && BoardSegAt(i).Kind == BoardSegKind.PageLabel) continue;
             if (SegmentRect(i, n).Contains(x, y)) return i;
-        }
         return -1;
+    }
+
+    /// <summary>
+    /// 色带的**强制状态**（先于一切悬停规则）：取色板 / 字号菜单打开时必须张开；
+    /// 用属性卡片的格（阶段 1 = 笔）时必须保持收起那条 10px 色线——属性在卡片里
+    /// （2026-12-09）。返回 true = 状态已定，<see cref="UpdateRail"/> 直接返回。
+    /// </summary>
+    private bool ApplyRailForcedState()
+    {
+        if (UsesCard(_bandCell))
+        {
+            // 它顺手把"当前是什么色"留在了屏幕上（色线就是当前笔色），和球里那道色环呼应。
+            // **排在取色板之前**：笔的取色板现在从卡片里长出来（贴在卡片上方），
+            // 不再需要把旧色带撑开——撑开会把卡片挤到一边、还露出已经搬走的旧控件。
+            _railHover = false;
+            _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
+            if (_rail.Value >= 0.001f) _rail.To(0f, Tokens.RailMs);
+            return true;
+        }
+        if (_penPickerOpen || _textFontMenuOpen)
+        {
+            _railHover = true;
+            _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
+            _rail.To(1f, Tokens.RailMs);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>色线 / 设置条该不该张开。判据：指针碰到它、或者正在拖滑条。</summary>
@@ -490,17 +463,12 @@ public sealed partial class FullUi
             _penPickerOpen = false;
             _penPickDragging = false;
             CloseTextFontMenu();
+            HideCardsForChrome();         // 面板整个藏起来（贴边/隐藏模式）时临时卡收、锁定卡暂藏
             _rail.To(0f, 0);
             _railHover = false;
             return;
         }
-        if (_penPickerOpen || _textFontMenuOpen)
-        {
-            _railHover = true;
-            _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
-            _rail.To(1f, Tokens.RailMs);
-            return;
-        }
+        if (ApplyRailForcedState()) return;
 
         // ---- 写字与色带的边界（2026-10-09 二轮定稿，用户原话：
         //      "只要收起来，它就一定是色带，不能是那种格子状的；只有退出来以后才能变成卡片"）----
@@ -511,7 +479,7 @@ public sealed partial class FullUi
         //   ② 整笔期间：冻结（不张不收）。
         //   ③ 抬手之后：进"余温"，且**必须让指针离开判定区一次**，再停回来（并距抬手 >
         //      RailRestMs），才允许重新张开——写字间歇的停顿不再把卡片弹出来。
-        bool drawingNow = _host.State.IsDrawing;
+        bool drawingNow = _host.IsDrawingNow;
         double now = _host.NowMs;
         if (drawingNow && !_railWasDrawing)
         {
@@ -690,7 +658,7 @@ public sealed partial class FullUi
         get
         {
             // 用**展开后的整条宽**判断，不用动画中的宽度：否则色带张开到一半
-            // 会从 3 格跳成 4 格，看着像闪了一下（和 BoardCompactBand 同一条经验）。
+            // 会从 3 格跳成 4 格，看着像闪了一下（和色带张开动画同一条经验）。
             float avail = ExpandedWidth() - BarInset() * 2f - TextSizeReserve - ActionReserve;
             const float minCell = 34f;
             return avail >= minCell * 4 + 4f * 3
@@ -1190,61 +1158,6 @@ public sealed partial class FullUi
         _lastSelCellClickMs = double.NegativeInfinity;
         switch (_bandCell)
         {
-            case 2:                       // 白板：[‹] 第 N 屏 [›] │ [白][绿][黑] │ [底纹][间距]
-            {
-                // 这一格**只管白板的事**：翻页永远是白板的"上一屏 / 下一屏"。
-                //
-                // ⚠ 2026-09-26 改回来过一次：中间曾让它"放映时变成 PPT 的上一页/下一页"，
-                // 用户的结论是**不要**——原话"取消掉白板区的翻页，白板区不需要 ppt 翻页"。
-                // 语义上也是对的：这一格是"这块板怎么摆"，不该管幻灯片翻到第几张。
-                // PPT 的翻页入口只有**底部那两条**（`PptBar`）＋ PPT 自己的遥控器/键盘。
-                //
-                // 段序**不写死下标**，一律问 `BoardSegAt`（段表只有 BoardBand 那一份；
-                // 2026-09-27 重排之前这里写的是 `i == 0` / `i == 4`，段序一动就会静默点错）。
-                var seg = BoardSegAt(i);
-                switch (seg.Kind)
-                {
-                    // 这一格只属于白板。板没开时不能再落到 FlipPage 的文档分支上，
-                    // 否则白板色带会把底下的 PDF / 图片翻走。
-                    case BoardSegKind.PageUp:
-                        if (_host.State.Board) _host.Commands.FlipPage(false);
-                        break;
-                    case BoardSegKind.PageDown:
-                        if (_host.State.Board) _host.Commands.FlipPage(true);
-                        break;
-                    case BoardSegKind.PageLabel: break;    // 只读的一块，点它什么都不做
-
-                    // 板色 / 底纹 / 间距：都是"要用板"的意思，所以都顺手把板打开
-                    //（底纹只在板面上画得出来，不打开就等于改了看不见——这一条原来是靠
-                    //  "白板没开就把那两行压暗"来守的，搬进色带之后改成"顺手打开"更好用）。
-                    case BoardSegKind.Color:
-                        _host.Commands.SetBoardColor(InkPalette.BoardPresets[seg.Idx].Color);
-                        _host.Commands.SetBoard(true);
-                        break;
-                    case BoardSegKind.Pattern:
-                    {
-                        var st = _host.State;
-                        int next = (st.BoardPattern + 1) % PatternNames.Length;
-                        _host.Commands.SetBoardPattern(next, st.BoardPatternStep);
-                        _host.Commands.SetBoard(true);
-                        SavePrefs();
-                        Invalidate();
-                        break;
-                    }
-                    case BoardSegKind.Step:
-                    {
-                        var st = _host.State;
-                        int idx = Array.FindIndex(PatternSteps, v => MathF.Abs(v - st.BoardPatternStep) < 0.5f);
-                        float next = PatternSteps[(idx + 1 + PatternSteps.Length) % PatternSteps.Length];
-                        _host.Commands.SetBoardPattern(st.BoardPattern, next);
-                        _host.Commands.SetBoard(true);
-                        SavePrefs();
-                        Invalidate();
-                        break;
-                    }
-                }
-                break;
-            }
             case 6:                       // 面积擦 / 整笔擦 —— 引擎里是**两个工具**
                 _host.Commands.SetTool(i == 0 ? Tool.PixelEraser : Tool.Eraser);
                 break;
@@ -1348,8 +1261,8 @@ public sealed partial class FullUi
     /// 这一行现在是不是压暗（点了没反应）。
     /// 目前只有一种来源：表里写死的（检查更新还没做）。
     ///
-    /// ⚠ 2026-09-27 之前还有一条"白板没开时底纹两行压暗"——那两行已经搬进白板色带
-    /// （见 <see cref="BoardSegKind"/>），所以这条特例跟着删了。
+    /// ⚠ 2026-09-27 之前还有一条"白板没开时底纹两行压暗"——那两行已经搬进 PptBar ☰
+    /// 「白板背景…」浮层，所以这条特例跟着删了。
     /// </summary>
     private bool IsGrayRow(int i) => Rows[i].Gray;
 

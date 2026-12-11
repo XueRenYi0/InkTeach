@@ -702,17 +702,8 @@ internal sealed partial class OverlayWindow
             var cur = RectF.Empty;
             if (app.PageBarVisible)
             {
-                cur = app.PptBarRect();
-                if (app.DocZoomBar) cur.Add(app.DocZoomBarRect());
-                if (app.PptPagePanelOpen) { app.PptPanelRect(out var pp); cur.Add(pp.MinX, pp.MinY); cur.Add(pp.MaxX, pp.MaxY); }
-                // 菜单和首次引导都长在条的上方（引导还比菜单窄一点，用同一个矩形兜住就够）
-                if ((!app.BoardOn && app.PptMode && app.PptHintVisible) || app.PptMenuOpen)
-                { app.PptMenuRect(out var pm); cur.Add(pm.MinX, pm.MinY); cur.Add(pm.MaxX, pm.MaxY); }
-                // 缩放档位浮层（文档模式）同理：它开在条的上方，不收进脏区就不上屏。
-                if (app.PptZoomMenuOpen)
-                { app.PptZoomMenuRect(out var zm); cur.Add(zm.MinX, zm.MinY); cur.Add(zm.MaxX, zm.MaxY); }
-                // 这一条的几何是**屏幕坐标**（ScreenRectPhysical 那一套），脏区一律窗口坐标
-                cur = ScreenRectToWindow(cur);
+                // 几何统一在 Ppt.PptChromeBounds（含白板背景二级浮层；2026-12-11 修）。
+                cur = ScreenRectToWindow(app.PptChromeBounds());
                 float barPad = 4f + app.FloatingTheme.ShadowReachLogical * Dpi / 96f;
                 r.Add(cur.Inflate(barPad));
             }

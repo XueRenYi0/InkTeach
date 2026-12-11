@@ -35,6 +35,12 @@ internal readonly struct PptSnapshot
     public bool Connected { get; init; }
     /// <summary>正在放映（全屏放映窗口存在）。</summary>
     public bool Showing { get; init; }
+    /// <summary>
+    /// "没在放映"这个结论是**确定读到的**（`ViewType != 9` / 放映窗已消失），
+    /// 不是 COM 读空。确定不再放映时立即退出，不给 10 秒自愈宽限——
+    /// 2026-12-11 用户实测：关掉放映后 WPS 编辑窗还在，条一直不退。
+    /// </summary>
+    public bool ShowStateKnown { get; init; }
     /// <summary>当前是第几页（1 起）。</summary>
     public int Slide { get; init; }
     /// <summary>一共几页。</summary>
@@ -46,8 +52,8 @@ internal readonly struct PptSnapshot
 
     /// <summary>两个快照在"对我们的状态机有意义"的维度上相等吗。</summary>
     public bool SameAs(in PptSnapshot o) =>
-        Connected == o.Connected && Showing == o.Showing && Slide == o.Slide &&
-        Total == o.Total && SlideId == o.SlideId && Key == o.Key;
+        Connected == o.Connected && Showing == o.Showing && ShowStateKnown == o.ShowStateKnown &&
+        Slide == o.Slide && Total == o.Total && SlideId == o.SlideId && Key == o.Key;
 }
 
 /// <summary>
@@ -113,6 +119,9 @@ internal sealed class PptWatcher
 
     private void Run()
     {
+        // WPS 12 的 ActiveWindow / SlideShowWindows 在 MTA + IDispatch 下会读空；
+        // 轮询线程走 STA（2026-12-11 实测）。只有出站调用，不需要消息泵。
+        ComLate.EnsureComSta();
         while (!_stop)
         {
             // ① 先执行命令（按钮点下去最多等一个醒来周期，而不是一个轮询周期）
@@ -147,6 +156,9 @@ internal sealed class PptWatcher
                     _snap = s;
                     if (changed) _dirty = true;
                 }
+                if (changed && PptComSource.Debug)
+                    Console.WriteLine($"[PptWatch] connected={s.Connected} showing={s.Showing} "
+                                      + $"slide={s.Slide}/{s.Total} id={s.SlideId} key={s.Key}");
                 if (changed && _wakeThreadId != 0)
                     Native.PostThreadMessage(_wakeThreadId, WakeMessage, IntPtr.Zero, IntPtr.Zero);
             }

@@ -420,10 +420,13 @@ internal static class Native
 
     // ---- user32 ----------------------------------------------------------
 
-    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    // ⚠ 同样显式写 W 版（2026-12-10 AOT 实测）：NativeAOT 下不带 EntryPoint 的
+    //   Unicode P/Invoke 有解析到 A 版的风险，UTF-16 字符串会被按 ANSI 截成第一个字符
+    //   （点击目标窗口标题只剩 "I"）。窗口类名 / 标题必须走 W 版。
+    [DllImport("user32.dll", EntryPoint = "RegisterClassExW", SetLastError = true, CharSet = CharSet.Unicode)]
     public static extern ushort RegisterClassEx(ref WNDCLASSEX lpwcx);
 
-    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, CharSet = CharSet.Unicode)]
     public static extern IntPtr CreateWindowEx(long dwExStyle, string lpClassName, string lpWindowName,
         long dwStyle, int x, int y, int w, int h, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
 
@@ -543,10 +546,15 @@ internal static class Native
 
     public const uint LWA_ALPHA = 0x00000002;
 
-    [DllImport("user32.dll", SetLastError = true)]
+    // ⚠ 必须显式写 W 版入口（2026-12-10 AOT 实测）：
+    //   user32.dll **没有** `SetWindowLongPtr` / `GetWindowLongPtr` 这两个导出，
+    //   只有 `...A` / `...W`。JIT 的 P/Invoke 会按默认 CharSet 退到 A 版，
+    //   NativeAOT 却可能绑定失败并静默返回 0——穿透的 WS_EX_LAYERED 设不上，
+    //   AOT 包里“穿透后点下层窗口”就失效（`--passtest` 的 LAYERED+TRANSPARENT 档）。
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
 
     [DllImport("user32.dll")]

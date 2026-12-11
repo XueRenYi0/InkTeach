@@ -121,13 +121,15 @@ public sealed partial class FullUi
     private void OpenPenColorPicker(int slot) => OpenColorPicker(slot, highlighter: false);
     private void OpenHighlighterColorPicker(int slot) => OpenColorPicker(slot, highlighter: true);
     private void OpenTextColorPicker(int slot) => OpenColorPicker(slot, highlighter: false, text: true);
+    private void OpenLaserColorPicker(int slot) => OpenColorPicker(slot, highlighter: false, laser: true);
 
-    private void OpenColorPicker(int slot, bool highlighter, bool text = false)
+    private void OpenColorPicker(int slot, bool highlighter, bool text = false, bool laser = false)
     {
         if (_hexEditing) CancelHexEdit();
         if (_textFontMenuOpen) CloseTextFontMenu();
         _pickerReturnAfterPick = false;
         _pickerReturnArmed = false;
+        _pickerReturnLaser = false;
         var st = _host.State;
         Color4 c;
         if (text)
@@ -140,6 +142,12 @@ public sealed partial class FullUi
             c = colors != null && slot >= 0 && slot < colors.Length
                 ? colors[slot] : Tokens.HighlighterPalette[0].Color;
         }
+        else if (laser)
+        {
+            var colors = st.LaserSwatchColors;
+            c = colors != null && slot >= 0 && slot < colors.Length
+                ? colors[slot] : Tokens.Palette[0].Color;
+        }
         else
         {
             var colors = st.PenSwatchColors;
@@ -147,6 +155,7 @@ public sealed partial class FullUi
                 ? colors[slot] : Tokens.Palette[0].Color;
         }
         _pickerHighlighter = highlighter;
+        _pickerLaser = laser;
         _pickerText = text;
         _penPickerSlot = slot;
         (_penPickH, _penPickS, _penPickV) = Hsv.FromRgb(c);
@@ -192,8 +201,17 @@ public sealed partial class FullUi
     private RectF PenPickerRect()
     {
         var band = BandRect();
+        // 2026-12-09：笔 / 荧光笔的属性卡片开着时，取色板贴**卡片**放。还贴那条 10px 色线的话，
+        // 取色板正好落在卡片底下（卡片后画、把它整个盖住），看起来像"点了没反应"。
+        // 2026-12-10：文本卡片同理（编辑框打开时卡片已收，编辑态也没有底部色带）。
+        bool onCard = ActiveCardOpen && _host != null
+                      && _host.State.Tool is Tool.Pen or Tool.Highlighter or Tool.Text or Tool.Laser;
+        var card = onCard ? CardRect() : band;
         int pos = PenPickerBandPos();
-        var anchor = pos >= 0 ? SwatchRect(pos) : band;
+        int cardSlot = _penPickerSlot;
+        var anchor = onCard && cardSlot >= 0 && cardSlot < CardSwatchCount
+            ? CardSwatchRect(cardSlot)
+            : pos >= 0 ? SwatchRect(pos) : card;
         // **局部坐标**（RenderShifted 会整体平移 Shift）。夹取也要按"局部坐标系里的
         // 屏幕"来夹：色板打开时贴边位移被冻结，Shift 可能不是 0；直接拿 _screen
         // 夹局部坐标会错一块（画出来跑到屏幕外/脏区对不上）。
@@ -202,10 +220,29 @@ public sealed partial class FullUi
         float minY = _screen.MinY - shift.Y, maxY = _screen.MaxY - shift.Y;
         float x = (anchor.MinX + anchor.MaxX - PenPickCardW) * 0.5f;
         float y = BandAbove()
-            ? band.MinY - PenPickGap - PickerCardH
-            : band.MaxY + PenPickGap;
+            ? card.MinY - PenPickGap - PickerCardH
+            : card.MaxY + PenPickGap;
         x = Math.Clamp(x, minX + 8f, MathF.Max(minX + 8f, maxX - 8f - PenPickCardW));
         y = Math.Clamp(y, minY + 8f, MathF.Max(minY + 8f, maxY - 8f - PickerCardH));
+        if (onCard)
+        {
+            // 卡片被拖到屏幕上方时，"放它上面"会把取色板夹到卡片上——卡片后画，
+            // 就把取色板整个盖住了。这时改放卡片右侧/左侧，保证两者永不重叠。
+            bool overlaps = x < card.MaxX && x + PenPickCardW > card.MinX
+                         && y < card.MaxY && y + PickerCardH > card.MinY;
+            if (overlaps)
+            {
+                float side = card.MaxX + PenPickGap;
+                if (side + PenPickCardW <= maxX - 8f) x = side;
+                else
+                {
+                    side = card.MinX - PenPickGap - PenPickCardW;
+                    if (side >= minX + 8f) x = side;
+                }
+                y = Math.Clamp(card.MinY, minY + 8f,
+                               MathF.Max(minY + 8f, maxY - 8f - PickerCardH));
+            }
+        }
         return new RectF { MinX = x, MinY = y, MaxX = x + PenPickCardW, MaxY = y + PickerCardH };
     }
 
@@ -334,8 +371,10 @@ public sealed partial class FullUi
             _pickerReturnArmed = true;
             _pickerReturnSlot = slot;
             _pickerReturnHighlighter = _pickerHighlighter;
+            _pickerReturnLaser = _pickerLaser;
             ClosePenColorPicker();
-            _host.Commands.BeginScreenColorPickAt(slot);
+            if (_pickerLaser) _host.Commands.BeginLaserColorPick(slot);
+            else _host.Commands.BeginScreenColorPickAt(slot);
             return true;
         }
 
@@ -350,6 +389,8 @@ public sealed partial class FullUi
                 _host.Commands.SetTextColor(recent[i]);
             else if (_pickerHighlighter)
                 _host.Commands.SetHighlighterSwatchColor(slot, recent[i], rememberRecent: true, normalize: false);
+            else if (_pickerLaser)
+                _host.Commands.SetLaserSwatchColor(slot, recent[i], rememberRecent: true);
             else
                 _host.Commands.SetPenSwatchColor(slot, recent[i], rememberRecent: true);
             ClosePenColorPicker(consumeUp: true);
@@ -365,6 +406,8 @@ public sealed partial class FullUi
             else if (_pickerHighlighter)
                 _host.Commands.SetHighlighterSwatchColor(
                     slot, PickerCommonColor(common), rememberRecent: false, normalize: false);
+            else if (_pickerLaser)
+                _host.Commands.SetLaserSwatchColor(slot, PickerCommonColor(common), rememberRecent: false);
             else
                 _host.Commands.SetPenSwatchColor(slot, PickerCommonColor(common), rememberRecent: false);
             ClosePenColorPicker(consumeUp: true);
@@ -407,21 +450,52 @@ public sealed partial class FullUi
         //
         // 点当前色片 = 只关；点别的色片 = 选中那个色位并关。两种都吃掉这一次按下，
         // `ClosePenColorPicker` 会把抬起也记成"已消费"。
-        int sw = HitSwatch(x, y);
-        if (sw >= 0)
+        return PenPickerOutsideDown(x, y);
+    }
+
+    /// <summary>
+    /// 取色板外的按下。**卡片模式**下色片在卡片里（色带只剩一条线），
+    /// 按卡片那 8 格判；其余工具仍按色带色片判。返回 true = 被取色板吃掉。
+    /// </summary>
+    private bool PenPickerOutsideDown(float x, float y)
+    {
+        int slot = _penPickerSlot;
+        if (ActiveCardOpen && _host != null
+            && _host.State.Tool is Tool.Pen or Tool.Highlighter or Tool.Text or Tool.Laser)
         {
-            if (_pickerText)
+            int ci = CardSwatchHit(x, y);
+            if (ci >= 0 && ci != slot)
             {
-                if (!SameColor(_host.State.TextColor, SwatchColor(sw)))
-                    _host.Commands.SetTextColor(SwatchColor(sw));
+                if (_pickerHighlighter) _host.Commands.SelectHighlighterSwatch(ci);
+                else if (_pickerText) _host.Commands.SelectTextSwatch(ci);
+                else if (_pickerLaser) _host.Commands.SelectLaserSwatch(ci);
+                else _host.Commands.SelectPenSwatch(ci);
             }
-            else
+            if (ci >= 0)
             {
-                int hitSlot = SwatchIdx[sw];
-                if (hitSlot != slot)
+                ClosePenColorPicker(consumeUp: true);
+                return true;
+            }
+        }
+        else
+        {
+            int sw = HitSwatch(x, y);
+            if (sw >= 0)
+            {
+                if (_pickerText)
                 {
-                    if (_pickerHighlighter) _host.Commands.SelectHighlighterSwatch(hitSlot);
-                    else _host.Commands.SelectPenSwatch(hitSlot);
+                    if (!SameColor(_host.State.TextColor, SwatchColor(sw)))
+                        _host.Commands.SetTextColor(SwatchColor(sw));
+                }
+                else
+                {
+                    int hitSlot = SwatchIdx[sw];
+                    if (hitSlot != slot)
+                    {
+                        if (_pickerHighlighter) _host.Commands.SelectHighlighterSwatch(hitSlot);
+                        else if (_pickerLaser) _host.Commands.SelectLaserSwatch(hitSlot);
+                        else _host.Commands.SelectPenSwatch(hitSlot);
+                    }
                 }
             }
         }
@@ -457,6 +531,8 @@ public sealed partial class FullUi
             _host.Commands.SetTextColor(c);
         else if (_pickerHighlighter)
             _host.Commands.SetHighlighterSwatchColor(_penPickerSlot, c, rememberRecent: true, normalize: true);
+        else if (_pickerLaser)
+            _host.Commands.SetLaserSwatchColor(_penPickerSlot, c, rememberRecent: true);
         else
             _host.Commands.SetPenSwatchColor(_penPickerSlot, c, rememberRecent: true);
         return true;
@@ -504,6 +580,8 @@ public sealed partial class FullUi
                 else if (_pickerHighlighter)
                     _host.Commands.SetHighlighterSwatchColor(
                         _penPickerSlot, baseColor, rememberRecent: true, normalize: false);
+                else if (_pickerLaser)
+                    _host.Commands.SetLaserSwatchColor(_penPickerSlot, baseColor, rememberRecent: true);
                 else
                     _host.Commands.SetPenSwatchColor(_penPickerSlot, baseColor, rememberRecent: true);
                 (_penPickH, _penPickS, _penPickV) = Hsv.FromRgb(baseColor);

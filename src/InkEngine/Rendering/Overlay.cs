@@ -1398,6 +1398,26 @@ internal sealed partial class OverlayWindow : IDisposable
             : new Color4(1f, 1f, 1f, 0.20f);
         var brush = Brush(line);
 
+        // 点阵（2026-12-10，菜单里的第三档）：在网格交点上画小圆点。
+        // 仍然烘进分块缓存，不参与每帧绘制。
+        if (kind == 3)
+        {
+            float leftD = app.PageLeftCanvas, topD = app.PageTopCanvas;
+            float firstYD = MathF.Floor((canvas.MinY - topD) / step) * step + topD;
+            float firstXD = MathF.Floor((canvas.MinX - leftD) / step) * step + leftD;
+            float r = MathF.Max(1f, step * 0.035f);
+            for (float y = firstYD; y <= canvas.MaxY + 0.5f; y += step)
+            {
+                if (y < canvas.MinY - 0.5f) continue;
+                for (float x = firstXD; x <= canvas.MaxX + 0.5f; x += step)
+                {
+                    if (x < canvas.MinX - 0.5f) continue;
+                    _ctx.FillEllipse(new Ellipse(new Vector2(x, y), r, r), brush);
+                }
+            }
+            return;
+        }
+
         // 对齐到"第一页的左上角"（= 虚拟桌面左上角）：底纹与页界线共用同一个锚点，
         // 翻页之后横线还在原来的高度上，不会跟页边界错开。
         float left = app.PageLeftCanvas, top = app.PageTopCanvas;

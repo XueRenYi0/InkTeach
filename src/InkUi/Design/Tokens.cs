@@ -133,9 +133,9 @@ internal static class Tokens
 
     /// <summary>
     /// 平时那条**色线**：**10 像素**（2026-10-09 用户从 6 调上来：大屏上"从上往下看
-    /// 好像看不大见"；顺带触摸也更好点中）。它是纯颜色的一条，展开成 34 高的设置条。
-    /// 它不只是装饰——色片压成一条线以后**仍然可以直接点**，
-    /// 不用先"展开再选"（用户明确说喜欢这个）。
+    /// <summary>
+    /// **历史值**：旧上带收起的 10px 色线。2026-12-10 用户选 C 方案后，普通工具条
+    /// 改成干净的 48px 药丸，当前色用**底边 2px 细线**；这里保留常量只为兼容旧代码/旧注释。
     /// </summary>
     public const float BandLine = 10f;
 
@@ -172,6 +172,64 @@ internal static class Tokens
     /// <summary>色片：26 的方块，缝 6。缝是必须的——挨在一起会糊成一条彩带。</summary>
     public const float Swatch = 26f;
     public const float SwatchGap = 6f;
+
+    // ---- 属性卡片（2026-12-09）----------------------------------------------
+    //
+    // 为什么单独一套尺寸、不复用 Swatch/SegmentHeight：
+    //   上带（BandHeight=34）是"贴着主条的一条带子"，色片只能 26；
+    //   卡片是**浮在板书上的独立浮层**，老师在大屏上用手指点，要更大的命中区。
+    //   48 是主条按钮（Button=40）的加强档，大屏上（1.5× DPI）折合 72 物理像素。
+    //
+    // 主题搭配（照现有 Tokens，不另起色）：
+    //   · 底   = PopoverPanelLight/Dark（近实心；卡片浮在板书上，不能透出笔画）
+    //   · 边   = BorderLight/Dark（1px；没有它圆角会糊进背景）
+    //   · 投影 = ShadowLight/Dark（8 层，和「更多」面板同一套）
+    //   · 圆角 = 12 = BandRadius（继承它替代的那条上带，观感连续）
+    //   · 文字 = InkLight/Dark，强调 = Accent/AccentInk，悬停 = HoverLight/Dark
+
+    /// <summary>卡片宽：4 个色片（48）＋3 个缝（8）＋左右内边距（12）＝ 240。
+    /// 比极简档主条（270）窄一点，贴着主条时不显得比主条还大。</summary>
+    public const float CardW = 240f;
+    /// <summary>标题栏高。44 = 4 的倍数，比行高 48 略矮（视觉上"头"比"身"轻）。</summary>
+    public const float CardTitleH = 44f;
+    /// <summary>内容行高。＝ BarHeight，和主条同节奏。</summary>
+    public const float CardRowH = 48f;
+    /// <summary>卡片内边距（左右 12、上下 8）。12 = SegmentPad/BandRadius，同一档。</summary>
+    public const float CardPadX = 12f;
+    public const float CardPadY = 8f;
+    /// <summary>卡片圆角。＝ BandRadius（12）：它就是上带的替代品，圆角要连续。</summary>
+    public const float CardRadius = 12f;
+    /// <summary>卡片和主条之间的缝。8 = GroupDivider 的一半，和「更多」面板同一量级。</summary>
+    public const float CardGap = 8f;
+    /// <summary>色片命中格边长（48）。**可见形状是圆点**（见 CardSwatchDot），格子只负责点击。</summary>
+    public const float CardSwatch = 48f;
+    public const float CardSwatchGap = 8f;
+    /// <summary>
+    /// 色片可见圆点的直径（36）。48 格内留 6 的呼吸边——8 个实心方块排满会像"色块墙"，
+    /// 圆点＋留白才是调色盘的感觉（ICU 的板色、OneNote / Whiteboard 的笔色都是圆）。
+    /// </summary>
+    public const float CardSwatchDot = 36f;
+    /// <summary>选中 / 悬停的外环直径（44）。环和圆点之间留 3 的卡片底色，才是"环"而不是"描边"。</summary>
+    public const float CardSwatchRing = 44f;
+    /// <summary>
+    /// 卡片上的常用粗细档数 = 5（点选，不拖动）。全量 20 档仍由 Ctrl+Alt+… 热键覆盖；
+    /// 卡片的 5 档是"细 / 中 / 粗 / 特粗 / 极粗"，大屏上手指能直接点中。
+    /// </summary>
+    public const int CardWidthCount = 5;
+    /// <summary>标题栏小按钮（图钉/关闭）。28 = 4×7，够点又不占地方。</summary>
+    public const float CardBtn = 28f;
+    public const float CardBtnGap = 4f;
+    /// <summary>标题栏笔槽边长 / 缝。4 个 28 + 3 个 6 = 130，刚好和两个按钮排进 240。</summary>
+    public const float CardPenSlot = 28f;
+    public const float CardPenSlotGap = 6f;
+    /// <summary>标题栏文字（"笔属性"）。13 和上带里的段文字（12.5）一档。</summary>
+    public const float CardTitleSize = 13f;
+    /// <summary>行内文字（滑条读数）。12.5 = 上带段文字。</summary>
+    public const float CardRowTextSize = 12.5f;
+    /// <summary>拖动阈值。手指抖一点不算拖（鼠标 4 已够，触摸给 8）。</summary>
+    public const float CardDragThreshold = 4f;
+    public const float CardDragThresholdTouch = 8f;
+
 
     /// <summary>分段选择框（整笔/面积、矩形/套索、小/中/大）的高与内边距。</summary>
     public const float SegmentHeight = 26f;

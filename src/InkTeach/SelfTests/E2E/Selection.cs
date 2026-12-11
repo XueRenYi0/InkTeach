@@ -2875,17 +2875,18 @@ internal sealed partial class App
             int imgsBefore = Doc.Strokes.Count(s => s.IsImage);
             DragCapture();
             {
-                CaptureButtons(out var bCancel, out var bBoard, out var bOk);
+                CaptureButtons(out var bCancel, out var bSave, out var bBoard, out var bOk);
                 boardBtnCount = (bBoard.MaxX - bBoard.MinX > 40f
-                                 && bCancel.MaxX <= bBoard.MinX && bBoard.MaxX <= bOk.MinX) ? 1 : 0;
+                                 && bCancel.MaxX <= bSave.MinX && bSave.MaxX <= bBoard.MinX
+                                 && bBoard.MaxX <= bOk.MinX) ? 1 : 0;
             }
             PostKey(0x42);                           // B = 贴到白板
             SettleFrames(700);
 
             var shotBoard = Doc.Strokes.FindLast(s => s.IsImage);
-            Check("贴到白板：调整态有第 3 颗按钮（✕ / 贴到白板 / ✓ 左到右）",
+            Check("贴到白板：调整态四颗按钮顺序正确（✕ / 保存 / 贴白板 / ✓）",
                   boardBtnCount == 1 && !CaptureAdjusting,
-                  $"三颗按钮顺序正确={boardBtnCount == 1}，调整={CaptureAdjusting}");
+                  $"四颗按钮顺序正确={boardBtnCount == 1}，调整={CaptureAdjusting}");
             Check("贴到白板：B 键触发后落到**新的空白白板页**",
                   BoardOn && Doc.PageKey == InkDocument.BoardPageKey && ScreenIndex >= pageBefore + 1,
                   $"白板={BoardOn}，页键={Doc.PageKey}，屏号 {pageBefore} → {ScreenIndex}");
@@ -2959,6 +2960,35 @@ internal sealed partial class App
         SettleFrames(150);
         Check("收尾：模式还原成「隐藏批注截取」", Host.State.CaptureHideInk,
               $"hideInk = {Host.State.CaptureHideInk}");
+
+        // ---- 全屏截图：一进来就套满整个虚拟桌面（还能拖边角改）----
+        Host.Commands.SetCaptureFullScreen(true);
+        Host.Commands.EnterCapture();
+        SettleFrames(150);
+        var fs = CaptureFrameScreen();
+        Check("全屏截图：进来即整屏框选、可直接确认",
+              CaptureActive && CaptureAdjusting
+              && MathF.Abs(fs.MinX - _virtualX) < 2f && MathF.Abs(fs.MinY - _virtualY) < 2f
+              && MathF.Abs(fs.MaxX - (_virtualX + _virtualW)) < 2f
+              && MathF.Abs(fs.MaxY - (_virtualY + _virtualH)) < 2f,
+              $"调整={CaptureAdjusting}，框 {fs.MinX:F0},{fs.MinY:F0}..{fs.MaxX:F0},{fs.MaxY:F0}");
+        CancelCapture();
+        SettleFrames(150);
+        Check("全屏截图：只生效一次（取消后复位）", !CaptureFullScreen,
+              $"全屏标记={CaptureFullScreen}");
+
+        // ---- 保存截图：编码/写盘（自检不弹另存为）----
+        Host.Commands.SetTool(Tool.Pen);
+        DragCapture();
+        string savePath = System.IO.Path.Combine(SelfTestTemp.Root, "capture-save.png");
+        bool saved = ConfirmCaptureToPathForTest(savePath);
+        byte[] head = null;
+        try { if (System.IO.File.Exists(savePath)) head = System.IO.File.ReadAllBytes(savePath); }
+        catch { /* 有意忽略：失败由下面的判据报 */ }
+        Check("保存截图：写到指定路径、PNG 签名正确",
+              saved && head != null && head.Length > 8
+              && head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47,
+              saved ? $"{head?.Length ?? 0} 字节" : "写盘失败");
 
         Console.WriteLine();
         Console.WriteLine(fail == 0 ? $"  PASS: 截图全通（{pass} 项）" : $"  FAIL: {fail} 项不对");

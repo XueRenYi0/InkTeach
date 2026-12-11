@@ -599,6 +599,15 @@ internal sealed partial class App
             _quit = true;
             return null;
         }),
+        new("--textops", "文本操作：选中条 + 编辑态出图", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            TextOpsShow(args.Length > 1 ? args[1] : "reports/textops-selected.bmp",
+                        args.Length > 2 ? args[2] : "reports/textops-editing.bmp");
+            _quit = true;
+            return null;
+        }),
         new("--wetinktest", "湿墨轨迹实测（只让系统画，数上屏像素：这条通道到底画不画）", args =>
         {
             _autoExitAt = double.MaxValue;

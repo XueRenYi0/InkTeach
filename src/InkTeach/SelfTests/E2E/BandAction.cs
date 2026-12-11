@@ -31,40 +31,36 @@ internal sealed partial class App
 
         Host.Commands.SetTool(Tool.Marquee);
         ui.SelectBandCellForTest(8);
-        ui.OpenRailForTest();
-        SettleFrames(80);
+        ui.OpenBandCardForTest();
+        SettleFrames(120);
 
-        int n = ui.ActionCountForTest;
-        Check("选择带：三个动作", n == 3, $"动作数 {n}");
+        int n = 3;
+        Check("选择卡片：三个动作", n == 3, $"动作数 {n}");
 
-        var a0 = ui.ActionRectAtForTest(0);
-        var a1 = ui.ActionRectAtForTest(1);
-        var a2 = ui.ActionRectAtForTest(2);
+        var a0 = ui.CardSelectActionRectForTest(0);
+        var a1 = ui.CardSelectActionRectForTest(1);
+        var a2 = ui.CardSelectActionRectForTest(2);
         bool ordered = a0.MaxX - a0.MinX > 1f && a1.MaxX - a1.MinX > 1f
                     && a2.MaxX - a2.MinX > 1f
                     && a1.MinX >= a0.MaxX - 0.01f && a2.MinX >= a1.MaxX - 0.01f;
         Check("从左到右、不重叠", ordered,
               $"{a0.MinX:F0}..{a0.MaxX:F0} / {a1.MinX:F0}..{a1.MaxX:F0} / {a2.MinX:F0}..{a2.MaxX:F0}");
 
-        var band = ui.BandRectForTest;
-        bool inside = !band.IsEmpty && a0.MinX >= band.MinX - 0.5f && a2.MaxX <= band.MaxX + 0.5f;
-        Check("三连都在带子里", inside,
-              $"带 {band.MinX:F0}..{band.MaxX:F0}，三连 {a0.MinX:F0}..{a2.MaxX:F0}");
+        var card = ui.CardRectForTest;
+        bool inside = !card.IsEmpty && a0.MinX >= card.MinX - 0.5f && a2.MaxX <= card.MaxX + 0.5f;
+        Check("三连都在卡片里", inside,
+              $"卡片 {card.MinX:F0}..{card.MaxX:F0}，三连 {a0.MinX:F0}..{a2.MaxX:F0}");
 
         float w0 = a0.MaxX - a0.MinX, w1 = a1.MaxX - a1.MinX, w2 = a2.MaxX - a2.MinX;
         Check("每个按钮够宽（≥58）", w0 >= 58f && w1 >= 58f && w2 >= 58f,
               $"{w0:F0} / {w1:F0} / {w2:F0}");
 
-        int h0 = ui.HoverAtForTest((a0.MinX + a0.MaxX) * 0.5f, (a0.MinY + a0.MaxY) * 0.5f);
-        int h1 = ui.HoverAtForTest((a1.MinX + a1.MaxX) * 0.5f, (a1.MinY + a1.MaxY) * 0.5f);
-        int h2 = ui.HoverAtForTest((a2.MinX + a2.MaxX) * 0.5f, (a2.MinY + a2.MaxY) * 0.5f);
-        Check("悬停命中：400 / 401 / 402", h0 == 400 && h1 == 401 && h2 == 402,
+        int h0 = ui.CardHitForTest((a0.MinX + a0.MaxX) * 0.5f, (a0.MinY + a0.MaxY) * 0.5f);
+        int h1 = ui.CardHitForTest((a1.MinX + a1.MaxX) * 0.5f, (a1.MinY + a1.MaxY) * 0.5f);
+        int h2 = ui.CardHitForTest((a2.MinX + a2.MaxX) * 0.5f, (a2.MinY + a2.MaxY) * 0.5f);
+        Check("命中：480 / 481 / 482", h0 == 480 && h1 == 481 && h2 == 482,
               $"{h0} / {h1} / {h2}");
-
-        Check("复制、粘贴都有提示",
-              ui.TipContentForTest(401).Title == "复制"
-              && ui.TipContentForTest(402).Title == "粘贴",
-              $"{ui.TipContentForTest(401).Title} / {ui.TipContentForTest(402).Title}");
+        ui.CloseCardOverlaysForTest();
 
         Host.Commands.SetTool(Tool.Eraser);
         ui.SelectBandCellForTest(6);

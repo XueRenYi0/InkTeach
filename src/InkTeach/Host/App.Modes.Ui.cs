@@ -197,6 +197,36 @@ internal sealed partial class App
             PanelShow(args.Length > 1 ? args[1] : "reports/panel-第一版.png");
             return null;
         }),
+        new("--cardtest", "属性卡片自检（零输入：开关 / 锁定 / 点外面关 / 命中分区 / 夹屏幕）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            SetUiFactory(() => new InkUi.FullUi());
+            SettleFrames(120);
+            ExitCode = CurrentUi is InkUi.FullUi ui ? ui.CardSelfTest() : 1;
+            _quit = true;
+            return null;
+        }),
+        new("--hidetest", "贴边隐藏自检（零输入：正常态不画色带 / 贴底只露色带 / 展开整条宽 / 球 48px）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            SetUiFactory(() => new InkUi.FullUi());
+            SettleFrames(120);
+            ExitCode = CurrentUi is InkUi.FullUi ui ? ui.HideSelfTest() : 1;
+            _quit = true;
+            return null;
+        }),
+        new("--cardstacktest", "多卡独立自检（锁定 / 位置 / 穿透恢复 / 关闭解钉 / 重启复位）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            SetUiFactory(() => new InkUi.FullUi());
+            SettleFrames(120);
+            ExitCode = CurrentUi is InkUi.FullUi ui ? ui.CardStackSelfTest() : 1;
+            _quit = true;
+            return null;
+        }),
         new("--paneltest", "产品界面自检（球 → 按钮带这条最小闭环）", args =>
         {
             _autoExitAt = double.MaxValue;

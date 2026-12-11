@@ -176,23 +176,24 @@ internal static class UnitTestsCore
                 "tail must be emitted inside the next segment", file: "RawInputSegmentBuffer");
     }
 
-    // ---- 截图框选条：三颗按钮的布局 / 贴到白板的落图位置 ----------------------
+    // ---- 截图框选条：四颗按钮的布局 / 贴到白板的落图位置 ----------------------
 
     [UnitTest]
-    internal static void CaptureButtons_ThreeButtons_OrderAndClampedInViewport()
+    internal static void CaptureButtons_FourButtons_OrderAndClampedInViewport()
     {
         // 视口 (0,0)..(1600,900)，框在右下角：按钮必须整体夹回视口内、且仍是
-        // 左→右 cancel < toBoard < ok、三颗等宽等距。
+        // 左→右 cancel < save < toBoard < ok、四颗等宽等距。
         var vp = new RectF { MinX = 0f, MinY = 0f, MaxX = 1600f, MaxY = 900f };
         InkEngine.InkEngine.ComputeCaptureButtons(vp, 1200f, 700f, 1590f, 890f,
                                                   96f, 30f, 8f,
-                                                  out var cancel, out var toBoard, out var ok);
+                                                  out var cancel, out var save, out var toBoard, out var ok);
 
-        Check.True(cancel.MaxX <= toBoard.MinX && toBoard.MaxX <= ok.MinX, "从左到右必须 cancel < toBoard < ok",
-                   file: "ComputeCaptureButtons");
+        Check.True(cancel.MaxX <= save.MinX && save.MaxX <= toBoard.MinX && toBoard.MaxX <= ok.MinX,
+                   "从左到右必须 cancel < save < toBoard < ok", file: "ComputeCaptureButtons");
         Check.Near(96f, cancel.MaxX - cancel.MinX, 0.001f, file: "按钮宽");
-        Check.Near(8f, toBoard.MinX - cancel.MaxX, 0.001f, file: "间距 1");
-        Check.Near(8f, ok.MinX - toBoard.MaxX, 0.001f, file: "间距 2");
+        Check.Near(8f, save.MinX - cancel.MaxX, 0.001f, file: "间距 1");
+        Check.Near(8f, toBoard.MinX - save.MaxX, 0.001f, file: "间距 2");
+        Check.Near(8f, ok.MinX - toBoard.MaxX, 0.001f, file: "间距 3");
         Check.True(ok.MaxX <= vp.MaxX - 3.9f, "最后一颗不能出右边", file: "ComputeCaptureButtons");
         Check.True(ok.MaxY <= vp.MaxY - 3.9f, "按钮不能出底边", file: "ComputeCaptureButtons");
         Check.True(cancel.MinY >= vp.MinY, "按钮不能出顶边", file: "ComputeCaptureButtons");
@@ -202,9 +203,9 @@ internal static class UnitTestsCore
         // 框在左上角、下方放得下：按钮贴框下面，且不越过框的左缘太多
         InkEngine.InkEngine.ComputeCaptureButtons(vp, 100f, 100f, 400f, 260f,
                                                   96f, 30f, 8f,
-                                                  out var c2, out var b2, out var o2);
+                                                  out var c2, out var s2, out var b2, out var o2);
         Check.True(MathF.Abs(c2.MinY - 268f) < 0.001f, "放得下时按钮贴在框下方 gap 处", file: "ComputeCaptureButtons");
-        Check.True(o2.MaxX - c2.MinX < vp.MaxX, "三颗按钮不超视口", file: "ComputeCaptureButtons");
+        Check.True(o2.MaxX - c2.MinX < vp.MaxX, "四颗按钮不超视口", file: "ComputeCaptureButtons");
     }
 
     [UnitTest]

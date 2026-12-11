@@ -418,9 +418,10 @@ public partial class InkEngine
         }
         else if (PptMode)
         {
-            // 放映窗**还在屏幕上** = 可能是 WPS 断线那毛病 → 给自愈宽限（见字段注释）；
-            // 窗都没了 = 真结束（按了 Esc 等）→ 立即收，一秒都不多留。
-            if (PptLaunch.FindShowWindow(out _) == IntPtr.Zero)
+            // **确定读到"不在放映"就立即收**（2026-12-11 用户实测：关掉放映后
+            // WPS 编辑窗还在，`SlideShowWindows` 里留着旧窗口，条一直不退）。
+            // 只有"COM 读空、但放映窗还在屏幕上"才给自愈宽限（WPS 断线那毛病）。
+            if (s.ShowStateKnown || PptLaunch.FindShowWindow(out _) == IntPtr.Zero)
             {
                 ExitPptMode();
                 return;
@@ -712,10 +713,35 @@ public partial class InkEngine
     /// <summary>自检用：缩放条位置清回"未定"（默认 = 右下角）。</summary>
     internal void ResetDocZoomBarPosForTest() { _docZoomBar.X = float.NaN; _docZoomBar.Y = float.NaN; }
 
+    /// <summary>出图用：直接开菜单（boardBg = 连白板背景二级浮层一起开）。</summary>
+    internal void OpenPptMenuForTest(bool boardBg = false)
+    {
+        PptMenuOpen = true;
+        PptBoardBgOpen = boardBg;
+        PptPagePanelOpen = false;
+        PptZoomMenuOpen = false;
+        PptClearConfirm = false;
+        _dirty = true;
+    }
+
+    /// <summary>自检用：关掉菜单/二级浮层（不动白板本身）。</summary>
+    internal void ClosePptMenuForTest()
+    {
+        PptMenuOpen = false;
+        PptBoardBgOpen = false;
+        PptPagePanelOpen = false;
+        PptZoomMenuOpen = false;
+        PptClearConfirm = false;
+        _dirty = true;
+    }
+
     // ---- 交互状态 ------------------------------------------------------------
 
     /// <summary>菜单开着的（点最右 ☰ 开 / 收；点菜单外 = 先收起、这一下照常往下走）。</summary>
     internal bool PptMenuOpen { get; private set; }
+
+    /// <summary>白板 ☰ 里的「白板背景…」二级浮层开着吗（只会在 <see cref="PptMenuOpen"/> 时有效）。</summary>
+    internal bool PptBoardBgOpen { get; private set; }
 
     /// <summary>缩放档位浮层开着的（点百分比格开 / 收；三层浮层互不并存）。</summary>
     internal bool PptZoomMenuOpen { get; private set; }
@@ -830,12 +856,13 @@ public partial class InkEngine
         { "自动保存墨迹", "回放本页墨迹", "清除全部墨迹", "结束本次放映" };
 
     /// <summary>
-    /// 白板打开时底部页码条的菜单。和 PPT/文档菜单共用同一个壳（四行、同一份分隔规则），
-    /// 但**动作完全不同**：播放本屏、清空整个白板槽、历史板书、退出白板。
+    /// 白板打开时底部页码条的菜单。和 PPT/文档菜单共用同一个壳（同一份分隔规则），
+    /// 2026-12-10 起第一项是「白板背景…」：点开**二级浮层**（6 个板色 3×2 + 3 档底纹），
+    /// 不再把板色/底纹挂在白板色带上。其余仍是：播放本屏、清空整个白板槽、历史板书、退出白板。
     /// 退出放最后：和 PPT/文档菜单的"退出/关闭"末位保持一致。
     /// </summary>
     private static readonly string[] BoardMenuItems =
-        { "播放本屏墨迹", "清空白板全部墨迹", "历史板书", "退出白板" };
+        { "白板背景…", "播放本屏墨迹", "清空白板全部墨迹", "历史板书", "退出白板" };
 
     /// <summary>文档模式的菜单：和 PPT 差两处文案（"这一屏" / "退出文档"）＋一个「深色护眼」开关，
     /// 所以单独一张表，而不是在 <see cref="PptMenuItemText"/> 里写 switch
@@ -916,10 +943,12 @@ public partial class InkEngine
         => BoardOn ? BoardMenuItems : (!PptMode && DocView.IsOpen) ? DocMenuItems : PptMenuItems;
 
     /// <summary>菜单项之间画分隔线的位置（在第 i 项**之前**画）。
-    /// PPT / 白板四项：`[存/放] | [清空] | [退出]` → 2、3；
+    /// 白板五项：`[背景] | [播放/清空] | [历史] | [退出]` → 1、3、4；
+    /// PPT 四项：`[存/放] | [清空] | [退出]` → 2、3；
     /// 文档五项（多了「深色护眼」）：`[存/护眼] | [回放] | [清空] | [退出]` → 3、4。</summary>
     internal bool PptMenuDividerBefore(int i)
     {
+        if (BoardOn) return i is 1 or 3 or 4;   // [背景] | [播放/清空] | [历史] | [退出]
         bool doc = !BoardOn && !PptMode && DocView.IsOpen;
         return doc ? i is 3 or 4 : i is 2 or 3;
     }
@@ -927,7 +956,7 @@ public partial class InkEngine
     /// <summary>"清除全部墨迹"是第几项（文档多一项「深色护眼」，所以是 3；白板是 1、PPT 是 2）。
     /// 写成属性而不是散在几处 `i == 3`，改名单时只改这里。</summary>
     internal int PptMenuDangerIndex
-        => BoardOn ? 1 : (!PptMode && DocView.IsOpen ? 3 : 2);
+        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? 3 : 2);
 
     /// <summary>这一项是危险动作吗（"清除全部墨迹"）——绘制据此上强调色（等确认时也用它）。</summary>
     internal bool PptMenuItemDanger(int i) => i == PptMenuDangerIndex;
@@ -944,7 +973,7 @@ public partial class InkEngine
     /// 文档菜单：0 自动保存、1 深色护眼（都是开关）、2 回放；PPT：0 保存、1 回放。</summary>
     internal string PptMenuItemStatus(int i)
     {
-        if (BoardOn) return i == 0 ? $"{BoardScreenStrokeCount()} 笔" : null;
+        if (BoardOn) return i == 1 ? $"{BoardScreenStrokeCount()} 笔" : null;
         if (!PptMode && DocView.IsOpen)
             return i switch
             {
@@ -975,7 +1004,7 @@ public partial class InkEngine
     /// 文档菜单回放在第 2 项（前面多了「深色护眼」）。</summary>
     internal bool PptMenuItemEnabled(int i)
     {
-        if (BoardOn) return i != 0 || BoardScreenStrokeCount() > 0;
+        if (BoardOn) return i != 1 || BoardScreenStrokeCount() > 0;
         if (!PptMode && DocView.IsOpen) return i != 2 || Doc.Strokes.Count > 0;
         return i != 1 || Doc.Strokes.Count > 0;
     }
@@ -1109,6 +1138,27 @@ public partial class InkEngine
     /// <summary>缩放条正在被拖动（绘制据此把整条描边变强调色）。</summary>
     internal bool DocZoomBarDragging => _docZoomBar.Dragging;
 
+    /// <summary>
+    /// 页码条这一组浮层的外接矩形（脏区用）：条 + 缩放条 + 页号面板 + 菜单 + 白板背景浮层。
+    /// 抽出来是为了让「白板背景…」也进脏区——2026-12-11 用户截图里它只上屏了和菜单重叠的一小条。
+    /// 返回**物理屏幕坐标**；调用方再转窗口坐标。
+    /// </summary>
+    internal RectF PptChromeBounds()
+    {
+        var cur = RectF.Empty;
+        if (!PageBarVisible) return cur;
+        cur = PptBarRect();
+        if (DocZoomBar) cur.Add(DocZoomBarRect());
+        if (PptPagePanelOpen) { PptPanelRect(out var pp); cur.Add(pp.MinX, pp.MinY); cur.Add(pp.MaxX, pp.MaxY); }
+        if ((!BoardOn && PptMode && PptHintVisible) || PptMenuOpen)
+        { PptMenuRect(out var pm); cur.Add(pm.MinX, pm.MinY); cur.Add(pm.MaxX, pm.MaxY); }
+        if (PptMenuOpen && PptBoardBgOpen)
+        { PptBoardBgRect(out var bg); cur.Add(bg.MinX, bg.MinY); cur.Add(bg.MaxX, bg.MaxY); }
+        if (PptZoomMenuOpen)
+        { PptZoomMenuRect(out var zm); cur.Add(zm.MinX, zm.MinY); cur.Add(zm.MaxX, zm.MaxY); }
+        return cur;
+    }
+
     /// <summary>菜单矩形。</summary>
     internal void PptMenuRect(out RectF rect)
         => rect = PptBar.MenuRect(PptBarRect(), PptMenuItemCount, UiUnit, ScreenRectPhysical());
@@ -1132,6 +1182,168 @@ public partial class InkEngine
         rect = PptBar.MenuItemRect(menu, index, UiUnit);
     }
 
+    // ---- 白板背景二级浮层（2026-12-10）--------------------------------------
+    //
+    // 白板 ☰ 里的「白板背景…」点开这张小卡：6 个板色 3×2 + 4 档底纹。
+    // 它**挂在菜单旁边**（菜单在屏幕右半就开在左边，反之亦然），
+    // 不改变主菜单"纯文字"的结构，也不会把菜单撑高。
+
+    private const float BoardBgW = 200f;
+    private const float BoardBgH = 326f;
+    private const float BoardBgGap = 8f;
+    private const float BoardBgPad = 12f;
+    private const float BoardBgColorCell = 44f;
+    private const float BoardBgColorGap = 6f;
+    private const float BoardBgPatternW = 38f;   // 4 档要塞进 200 宽的面板（原 48 只够 3 档）
+    private const float BoardBgPatternH = 36f;
+    private const float BoardBgPatternGap = 6f;
+    private const float BoardBgChoiceW = 32f;
+    private const float BoardBgChoiceH = 30f;
+    private const float BoardBgChoiceGap = 4f;
+
+    /// <summary>不透明度 5 档（引擎范围 0.35~1.0；0.40 是给"最透"留的整档）。</summary>
+    private static readonly float[] BoardBgOpacities = { 1f, 0.85f, 0.70f, 0.55f, 0.40f };
+    /// <summary>底纹间距 5 档（和旧色带的 20/30/40/64/96 一致）。</summary>
+    private static readonly float[] BoardBgSteps = { 20f, 30f, 40f, 64f, 96f };
+
+    /// <summary>二级浮层矩形（菜单旁边，夹进屏幕）。</summary>
+    internal void PptBoardBgRect(out RectF rect)
+    {
+        PptMenuRect(out var menu);
+        float dpi = UiUnit, w = BoardBgW * dpi, h = BoardBgH * dpi, gap = BoardBgGap * dpi;
+        var screen = ScreenRectPhysical();
+        bool menuInRightHalf = (menu.MinX + menu.MaxX) * 0.5f > (screen.MinX + screen.MaxX) * 0.5f;
+        float x = menuInRightHalf ? menu.MinX - gap - w : menu.MaxX + gap;
+        // 底边和菜单对齐：浮层比菜单高时向上长，不会压到下面的条。
+        float y = menu.MaxY - h;
+        float m = PptBar.MenuMargin * dpi;
+        float minX = screen.MinX + m, maxX = screen.MaxX - m - w;
+        if (maxX < minX) maxX = minX;
+        x = Math.Clamp(x, minX, maxX);
+        float minY = screen.MinY + m, maxY = screen.MaxY - m - h;
+        if (maxY < minY) maxY = minY;
+        y = Math.Clamp(y, minY, maxY);
+        rect = new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
+    /// <summary>6 个板色格（3×2，44 见方）。</summary>
+    internal void PptBoardBgColorRectAt(int index, out RectF rect)
+    {
+        PptBoardBgRect(out var bg);
+        float dpi = UiUnit;
+        float cell = BoardBgColorCell * dpi, gap = BoardBgColorGap * dpi;
+        float gridW = cell * 3f + gap * 2f;
+        float left = (bg.MinX + bg.MaxX) * 0.5f - gridW * 0.5f;
+        int col = index % 3, row = index / 3;
+        float x = left + col * (cell + gap);
+        float y = bg.MinY + 30f * dpi + row * (cell + gap);
+        rect = new RectF { MinX = x, MinY = y, MaxX = x + cell, MaxY = y + cell };
+    }
+
+    /// <summary>4 档底纹格（空白 / 横线 / 网格 / 点阵）。</summary>
+    internal void PptBoardBgPatternRectAt(int index, out RectF rect)
+    {
+        PptBoardBgRect(out var bg);
+        float dpi = UiUnit;
+        float w = BoardBgPatternW * dpi, h = BoardBgPatternH * dpi, gap = BoardBgPatternGap * dpi;
+        float rowW = w * 4f + gap * 3f;
+        float left = (bg.MinX + bg.MaxX) * 0.5f - rowW * 0.5f;
+        float x = left + index * (w + gap);
+        float y = bg.MinY + 152f * dpi;
+        rect = new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
+    /// <summary>第 i 个不透明度档（100 / 85 / 70 / 55 / 40%）。</summary>
+    internal void PptBoardBgOpacityRectAt(int index, out RectF rect)
+    {
+        PptBoardBgRect(out var bg);
+        float dpi = UiUnit;
+        float w = BoardBgChoiceW * dpi, h = BoardBgChoiceH * dpi, gap = BoardBgChoiceGap * dpi;
+        float rowW = w * 5f + gap * 4f;
+        float left = (bg.MinX + bg.MaxX) * 0.5f - rowW * 0.5f;
+        float x = left + index * (w + gap);
+        float y = bg.MinY + 216f * dpi;
+        rect = new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
+    /// <summary>第 i 个底纹间距档（20 / 30 / 40 / 64 / 96）。</summary>
+    internal void PptBoardBgSpacingRectAt(int index, out RectF rect)
+    {
+        PptBoardBgRect(out var bg);
+        float dpi = UiUnit;
+        float w = BoardBgChoiceW * dpi, h = BoardBgChoiceH * dpi, gap = BoardBgChoiceGap * dpi;
+        float rowW = w * 5f + gap * 4f;
+        float left = (bg.MinX + bg.MaxX) * 0.5f - rowW * 0.5f;
+        float x = left + index * (w + gap);
+        float y = bg.MinY + 280f * dpi;
+        rect = new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
+    /// <summary>这一档底纹在浮层里是不是选中（空白=0 / 横线=2 / 网格=1 / 点阵=3）。</summary>
+    internal bool PptBoardBgPatternChecked(int index)
+        => BoardPattern == (index == 0 ? 0 : index == 1 ? 2 : index == 2 ? 1 : 3);
+
+    private static int NearestBoardBgIndex(float[] values, float v)
+    {
+        int best = 0;
+        float bestD = float.MaxValue;
+        for (int i = 0; i < values.Length; i++)
+        {
+            float d = MathF.Abs(values[i] - v);
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return best;
+    }
+
+    /// <summary>当前不透明度离哪一档最近（实际值可以不是整档，画面上亮最近那档）。</summary>
+    internal bool PptBoardBgOpacityChecked(int index)
+        => index == NearestBoardBgIndex(BoardBgOpacities, BoardOpacity);
+
+    /// <summary>当前底纹间距离哪一档最近。</summary>
+    internal bool PptBoardBgSpacingChecked(int index)
+        => index == NearestBoardBgIndex(BoardBgSteps, BoardPatternStepLogical);
+
+    /// <summary>点二级浮层：命中色块 / 底纹就应用；点空白吃掉；点外面收起并放行。</summary>
+    private bool PptBoardBgPress(float x, float y)
+    {
+        PptBoardBgRect(out var bg);
+        if (!bg.Contains(x, y)) return false;   // 点外面交给主菜单/画布处理（二级浮层由菜单开合兜底）
+        for (int i = 0; i < InkPalette.BoardPresets.Length; i++)
+        {
+            PptBoardBgColorRectAt(i, out var r);
+            if (!r.Contains(x, y)) continue;
+            SetBoardColorFromUi(InkPalette.BoardPresets[i].Color);
+            _dirty = true;
+            return true;
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            PptBoardBgPatternRectAt(i, out var r);
+            if (!r.Contains(x, y)) continue;
+            int pattern = i == 0 ? 0 : i == 1 ? 2 : i == 2 ? 1 : 3;   // 空白 / 横线 / 网格 / 点阵
+            SetBoardPatternFromUi(pattern, BoardPatternStepLogical);
+            _dirty = true;
+            return true;
+        }
+        for (int i = 0; i < BoardBgOpacities.Length; i++)
+        {
+            PptBoardBgOpacityRectAt(i, out var r);
+            if (!r.Contains(x, y)) continue;
+            SetBoardOpacityFromUi(BoardBgOpacities[i]);
+            _dirty = true;
+            return true;
+        }
+        for (int i = 0; i < BoardBgSteps.Length; i++)
+        {
+            PptBoardBgSpacingRectAt(i, out var r);
+            if (!r.Contains(x, y)) continue;
+            SetBoardPatternFromUi(BoardPattern, BoardBgSteps[i]);
+            _dirty = true;
+            return true;
+        }
+        return true;
+    }
+
     /// <summary>页号面板矩形（点页码弹出来的那张）。</summary>
     internal void PptPanelRect(out RectF rect)
         => rect = PptBar.PanelRect(PptBarRect(), Math.Max(1, BarTotal), UiUnit, ScreenRectPhysical());
@@ -1151,6 +1363,7 @@ public partial class InkEngine
         if (PptBarRect().Contains(x, y)) return true;
         if (DocZoomBar && DocZoomBarRect().Contains(x, y)) return true;
         if (PptMenuOpen) { PptMenuRect(out var menu); if (menu.Contains(x, y)) return true; }
+        if (PptMenuOpen && PptBoardBgOpen) { PptBoardBgRect(out var bg); if (bg.Contains(x, y)) return true; }
         if (PptPagePanelOpen) { PptPanelRect(out var panel); if (panel.Contains(x, y)) return true; }
         if (PptZoomMenuOpen) { PptZoomMenuRect(out var zm); if (zm.Contains(x, y)) return true; }
         return false;
@@ -1177,6 +1390,7 @@ public partial class InkEngine
     {
         if (!PageBarVisible) return false;
         if (PptZoomMenuOpen && ZoomMenuPress(x, y)) return true;
+        if (PptMenuOpen && PptBoardBgOpen && PptBoardBgPress(x, y)) return true;
         if (PptMenuOpen && MainMenuPress(x, y)) return true;
         if (PptPagePanelOpen && PagePanelPress(x, y)) return true;
         if (DocBarPress(x, y)) return true;
@@ -1258,6 +1472,7 @@ public partial class InkEngine
         {
             // 三层浮层**不并存**：开菜单就把另外两层收掉（每颗键各管一层）。
             PptMenuOpen = true;
+            PptBoardBgOpen = false;      // 新开菜单 = 二级浮层先收起
             PptPagePanelOpen = false;
             PptZoomMenuOpen = false;
             PptClearConfirm = false;
@@ -1750,7 +1965,7 @@ public partial class InkEngine
     }
 
     /// <summary>
-    /// 白板专用菜单：0 播放本屏 / 1 清空整个白板槽 / 2 历史板书 / 3 退出白板。
+    /// 白板专用菜单：0 白板背景… / 1 播放本屏 / 2 清空整个白板槽 / 3 历史板书 / 4 退出白板。
     /// 所有动作只碰白板槽，不碰下面的文档 / PPT。
     /// </summary>
     private void RunBoardBarMenuItem(int index)
@@ -1758,12 +1973,17 @@ public partial class InkEngine
         switch (index)
         {
             case 0:
+                PptBoardBgOpen = !PptBoardBgOpen;   // 二级浮层：菜单留着，方便连着调色
+                _dirty = true;
+                return;
+            case 1:
                 PptMenuOpen = false;
+                PptBoardBgOpen = false;
                 PptClearConfirm = false;
                 _dirty = true;
                 StartReplay();                    // 只取当前视口内的白板笔迹
                 return;
-            case 1:
+            case 2:
                 if (!PptClearConfirm)
                 {
                     PptClearConfirm = true;
@@ -1775,16 +1995,19 @@ public partial class InkEngine
                 PptClearConfirm = false;
                 ClearAllInkFromUi();              // BoardOn 分支：只清白板槽、回第 1 屏
                 PptMenuOpen = false;
+                PptBoardBgOpen = false;
                 _dirty = true;
                 return;
-            case 2:
+            case 3:
                 PptMenuOpen = false;
+                PptBoardBgOpen = false;
                 PptClearConfirm = false;
                 _dirty = true;
                 OpenInkHistoryFromUi();
                 return;
-            case 3:
+            case 4:
                 PptMenuOpen = false;
+                PptBoardBgOpen = false;
                 PptClearConfirm = false;
                 _dirty = true;
                 SetBoardFromUi(false);             // 只退出白板，不关文档/PPT/软件

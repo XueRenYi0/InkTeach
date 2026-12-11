@@ -178,6 +178,17 @@ public sealed partial class FullUi
         // 而现在下沿有**投影 ＋ 描边 ＋ 底沿内阴影**三条，这句话不用它承担了；
         // 留下的坏处更实在——颜色跟着笔走（红笔时它是整块白面板上最响的东西，像根进度条），
         // 而它想表达的"现在拿的是哪支笔"，球里那道色环已经说了、还更准。
+        //
+        // 当前色底边细线**必须排在卡片收边之后**：收边那道 1px 暗线正好落在底边，
+        // 先画色线会被它盖得只剩一点毛边（2026-12-10 实测截图里整条线几乎看不见）。
+        // **收起成球时不画**（2026-12-11 用户：球下面那条色线不需要，展开有就行）。
+        if (e >= 0.5f) DrawBottomColorLine(ctx, st);
+
+        // 展开态贴边隐藏：露在屏幕上的那一条也画成**当前色、整条宽度**。
+        // 收起态（球）走上面的 DrawPeekTab 短把手；这里只补展开态——
+        // 没有它的话，C 方案取消 10px 上带后，露出来的是工具条顶部白边。
+        if (PeekTabShown && e >= 0.5f) DrawPeekTab(ctx);
+
         // 粗细预览**最后画**：它可能伸到面板外面，压在上面的东西得过它一层
         DrawSizePreview(ctx, st);
         // 「更多」面板**比一切都后**：遮罩要压住主条和粗细预览，面板再压住遮罩。
@@ -185,6 +196,10 @@ public sealed partial class FullUi
         if (_moreOpen || _more.Running) DrawMorePanel(ctx);
         // AI 面板和「更多」互斥；它也画在最后，遮罩压住主条。
         if (_aiOpen || _ai.Running) DrawAiPanel(ctx);
+        // 属性卡片（2026-12-09）：压在最后——它是浮层，要盖住主条和上带。
+        // 「更多」/ AI 打开时**不画**：那两块是全屏模态，卡片跟着藏在遮罩下没有意义。
+        if (CardAnyOpen && !_moreOpen && !_aiOpen && !_more.Running && !_ai.Running)
+            DrawBandCards(ctx, st);
     }
 
     // ---- 颜色（深色主题只是一整套换过来，形状一个都不动）------------------
@@ -354,7 +369,7 @@ public sealed partial class FullUi
     /// 这里只负责"照单子一层层画"。**从最大的一层往最小的一层画**：大的先铺、小的后盖，
     /// 靠近面板的地方叠得最厚，往外逐渐变薄——落差就是这么来的。
     /// </summary>
-    private void DrawCard(ID2D1DeviceContext ctx, RectF r, float radius)
+    private void DrawCard(ID2D1DeviceContext ctx, RectF r, float radius, Color4? fill = null)
     {
         if (!PerfSkipShadow)
         {
@@ -374,7 +389,7 @@ public sealed partial class FullUi
 
         var box = new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY);
         var rr = new RoundedRectangle(box, radius, radius);
-        ctx.FillRoundedRectangle(rr, Brush(ctx, PanelFill));
+        ctx.FillRoundedRectangle(rr, Brush(ctx, fill ?? PanelFill));
         ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
     }
 
@@ -387,10 +402,16 @@ public sealed partial class FullUi
     ///
     /// 贴着左右边时露出来的那条是**竖的**，所以长边要按方向选。
     /// </summary>
-    private void DrawPeekTab(ID2D1DeviceContext ctx)
+    /// <summary>
+    /// 贴边隐藏露头色带的**实际矩形**（局部坐标）。
+    ///
+    /// 抽出来是因为 `--hidetest` 要断言"展开态整条宽、收起态 48px"，
+    /// 不能再复制一份几何——复制一份就迟早和画的那份对不上。
+    /// </summary>
+    private RectF PeekTabBox()
     {
         var vis = QueryBounds();
-        if (vis.IsEmpty) return;
+        if (vis.IsEmpty) return RectF.Empty;
 
         // 渲染时外面套着一层"贴边平移"的变换（见 RenderShifted），这里先减掉，
         // 画出来的位置才和占用矩形对得上。
@@ -404,25 +425,34 @@ public sealed partial class FullUi
         bool horiz = (sliver.MaxX - sliver.MinX) >= (sliver.MaxY - sliver.MinY);
         float cx = (sliver.MinX + sliver.MaxX) * 0.5f;
         float cy = (sliver.MinY + sliver.MaxY) * 0.5f;
-        // 长边 = 把手长度（但不比露头那一条本身更长）；短边 = 露头有多厚（就填满它）
-        float half = MathF.Min(Tokens.PeekTab,
-                               horiz ? sliver.MaxX - sliver.MinX : sliver.MaxY - sliver.MinY) * 0.5f;
+        // 收起态（球）= 48px 短把手；展开态（主条）= **整条宽度**，
+        // 和旧 10px 色带一样“露出来的就是当前色、宽度不缩” （用户 2026-12-10）。
+        bool fullWidth = _expand.Value >= 0.5f;
+        float along = horiz ? sliver.MaxX - sliver.MinX : sliver.MaxY - sliver.MinY;
+        float half = (fullWidth ? along : MathF.Min(Tokens.PeekTab, along)) * 0.5f;
         float halfT = (horiz ? sliver.MaxY - sliver.MinY : sliver.MaxX - sliver.MinX) * 0.5f;
 
-        var box = horiz
-            ? new Vortice.RawRectF(cx - half, cy - halfT, cx + half, cy + halfT)
-            : new Vortice.RawRectF(cx - halfT, cy - half, cx + halfT, cy + half);
-        float rad = MathF.Min(halfT, half);
+        return horiz
+            ? new RectF { MinX = cx - half, MinY = cy - halfT, MaxX = cx + half, MaxY = cy + halfT }
+            : new RectF { MinX = cx - halfT, MinY = cy - half, MaxX = cx + halfT, MaxY = cy + half };
+    }
+
+    private void DrawPeekTab(ID2D1DeviceContext ctx)
+    {
+        var b = PeekTabBox();
+        if (b.IsEmpty) return;
+        var box = new Vortice.RawRectF(b.MinX, b.MinY, b.MaxX, b.MaxY);
+        float rad = MathF.Min((b.MaxX - b.MinX) * 0.5f, (b.MaxY - b.MinY) * 0.5f);
         var shape = new RoundedRectangle(box, rad, rad);
 
-        // **颜色 = 当前笔色**，和展开态露出来的那条色线一模一样（用户 2026-09-18：
+        // **颜色 = 当前笔色**，和球里的色环 / 工具条底边细线同一个颜色（用户 2026-09-18：
         // "展开条贴边以后有颜色的，这个小圆球贴边没颜色"）。
         // 它顺手把"手里是哪支笔"这件事也说了——露头时球里的色环是看不见的。
         var ink = _host.State.PaletteBase;
         ctx.FillRoundedRectangle(shape, Brush(ctx, new Color4(ink.R, ink.G, ink.B, 1f)));
 
         // 近白的时候补一道暗边：白笔的把手落在浅色桌面上会**什么都看不见**。
-        // 这条规矩和色线（`DrawBandLine`）是同一条——那边早就这么干了。
+        // 这条规矩和底边色线（`DrawBottomColorLine`）是同一条。
         // 深色主题不用管：白在暗底上本来就看得见。
         if (!_dark && ink.R > 0.9f && ink.G > 0.9f && ink.B > 0.9f)
             ctx.DrawRoundedRectangle(shape, Brush(ctx, new Color4(0f, 0f, 0f, 0.2f)), 1f);
@@ -431,360 +461,59 @@ public sealed partial class FullUi
     /// <summary>画上带的内容。每一项都对应引擎里真实存在的能力，摆不出来的就不摆。</summary>
     private void DrawBand(ID2D1DeviceContext ctx, in UiState st)
     {
-        // 平时就是一条 **10 像素的色线，整条用当前笔色**（照假面板：不分段、没有文字），
-        // 碰到才长成完整的设置条。中间那一段是"线淡出、控件淡入"的过渡
-        // ——假面板的公式：t = (带高 - 12) / 14，0 = 还是一条线，1 = 完全是控件。
-        float t = Math.Clamp((BandHeightFull() - 12f) / 14f, 0f, 1f);
-        if (t < 0.999f) DrawBandLine(ctx, st, 1f - t);
-        if (t <= 0.001f) return;
-
-        if (!RailOpen) return;
-
-        if (BandHasTextSize) DrawTextSize(ctx, st);
-
-        if (BandHasSwatches)
-        {
-            for (int i = 0; i < SwatchCount; i++)
-            {
-                var r = SwatchRect(i);
-                var box = new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY);
-                var rr = new RoundedRectangle(box, 7f, 7f);
-                ctx.FillRoundedRectangle(rr, Brush(ctx, SwatchColor(i)));
-                ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
-
-                // 一道内高光：色片才有"实体感"（假面板里写着"颜值上最便宜的一笔"）
-                if (!PerfSkipSwatchDetail)
-                {
-                    var hl = new Vortice.RawRectF(r.MinX + 2, r.MinY + 1, r.MaxX - 2, r.MinY + 1 + (r.MaxY - r.MinY) * 0.26f);
-                    ctx.FillRoundedRectangle(new RoundedRectangle(hl, 3f, 3f),
-                        Brush(ctx, new Color4(1f, 1f, 1f, _dark ? 0.13f : 0.35f)));
-                }
-
-                if (!PerfSkipSwatchDetail && IsSwatchActive(st, i))
-                {
-                    // 选中的色块要有**第二重标记**（只靠颜色区分不符合无障碍要求）：
-                    // 往里缩 2 像素再描一圈（照假面板的 1.6 线宽）。
-                    var inner = new Vortice.RawRectF(r.MinX + 2, r.MinY + 2, r.MaxX - 2, r.MaxY - 2);
-                    ctx.DrawRoundedRectangle(new RoundedRectangle(inner, 5f, 5f), Brush(ctx, InkCol), 1.6f);
-                }
-                else if (_hover == 100 + i)
-                {
-                    var outer = new Vortice.RawRectF(r.MinX - 2, r.MinY - 2, r.MaxX + 2, r.MaxY + 2);
-                    ctx.DrawRoundedRectangle(new RoundedRectangle(outer, 9f, 9f), Brush(ctx, InkCol), 1.5f);
-                }
-
-                // 2026-10-28：8 个色位是同一种东西，不再给最后一格画“自定义”徽标。
-            }
-        }
-
-        DrawDashToggle(ctx, st);
-
+        // 旧展开带只剩图形那一格在用（三行图形段）；别的工具都走卡片 / ☰。
+        if (_bandCell != ShapeCell || !RailOpen) return;
         int n = BandSegmentCount;
         for (int i = 0; i < n; i++) DrawSegment(ctx, i, n, st);
-
-        if (BandHasSlider) DrawBandSlider(ctx, st);
-        else if (BandHasWidthButton) DrawWidthButton(ctx, st);
         DrawBandAction(ctx);
-        if (_aiMenuOpen) DrawAiMenu(ctx);
-
-        // ⚠ 「第 N 屏」原来是**单画在带子右边**的一段文字（用的是写死的 `SegmentRect(4, 5)`），
-        // 2026-09-27 改成翻页器中间那一段（见 <see cref="BoardSegKind.PageLabel"/>）——
-        // 那块就是原来那个入口，只是搬到了两个箭头中间，成了"翻页器"的一部分。
     }
 
     /// <summary>
-    /// 设置条右端的**粗细滑条**：底轨 ＋ 已选段（用当前颜色）＋ 滑钮 ＋ 右端一个
-    /// 跟着变大的笔尖预览（粗细一眼看得见，比数字直观）。
-    ///
-    /// 滑钮**一直画**、不再"只有拖动/悬停才浮出来"：设置条本来就只在
-    /// "焦点在面板上"时才出现（见 RailHoverZone），等于永远处在悬停态。
-    /// 只在拖动时才出现的话，老师会以为那是个静态的分隔符。
+    /// 工具条底边的当前色细线：2px、两端渐隐、跟着药丸底部的圆角走。
+    /// 白 / 近黑颜色在浅 / 深底上会“消失”，所以额外垫一根 1px 对比线。
     /// </summary>
-    /// <summary>4 格及以下的紧凑粗细按钮：三根不同粗细的横线，点一下换档。</summary>
-    private void DrawWidthButton(ID2D1DeviceContext ctx, in UiState st)
+    private void DrawBottomColorLine(ID2D1DeviceContext ctx, in UiState st)
     {
-        var r = WidthButtonRect();
-        var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 7f, 7f);
-        if (_hover == 501) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
-        ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
+        var bar = BarRect();
+        if (bar.MaxY - bar.MinY < 4f) return;
 
-        float cx = (r.MinX + r.MaxX) * 0.5f;
-        float cy = (r.MinY + r.MaxY) * 0.5f;
-        var ink = st.PaletteBase;
-        // 三根递增的横线 = 粗细语义；当前档用一根圆点标在右下角。
-        for (int i = 0; i < 3; i++)
+        var col = st.PaletteBase;
+        bool nearWhite = col.R > 0.9f && col.G > 0.9f && col.B > 0.9f;
+        float luma = 0.299f * col.R + 0.587f * col.G + 0.114f * col.B;
+        bool nearBlack = _dark && luma < 0.22f;
+
+        // 底边正中：两端各收 18px 再渐隐，避免直线穿过药丸两端的圆角。
+        float x0 = bar.MinX + 8f, x1 = bar.MaxX - 8f;
+        float y = bar.MaxY - 1f;
+
+        if (nearWhite || nearBlack)
         {
-            float y = cy - 6f + i * 6f;
-            float half = 4f + i * 1.8f;
-            ctx.DrawLine(new Vector2(cx - half, y), new Vector2(cx + half, y),
-                         Brush(ctx, ink), 1f + i * 0.8f);
+            var outline = nearWhite
+                ? new Color4(0f, 0f, 0f, _dark ? 0.38f : 0.22f)
+                : new Color4(1f, 1f, 1f, 0.24f);
+            DrawFadedBottomLine(ctx, x0, x1, y + 1.4f, 1f, outline, 34f, 0.9f);
         }
-        float t = SliderT(st);
-        float dot = 2.2f + t * 2.2f;
-        ctx.FillEllipse(new Ellipse(new Vector2(r.MaxX - 7f, r.MaxY - 7f), dot, dot),
-                        Brush(ctx, ink));
+        DrawFadedBottomLine(ctx, x0, x1, y, 2.2f, col, 36f, 1f);
     }
 
-    private void DrawTextSize(ID2D1DeviceContext ctx, in UiState st)
+    /// <summary>底边线：按段画 + 两端 alpha 渐隐（比 D2D 渐变刷稳，也避免药丸圆角处露头）。</summary>
+    private void DrawFadedBottomLine(ID2D1DeviceContext ctx, float x0, float x1, float y,
+                                     float thickness, in Color4 color, float fade, float alphaMax)
     {
-        var r = TextSizeButtonRect();
-        var rr = new RoundedRectangle(
-            new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 7f, 7f);
-        if (_hover == 610 || _textFontMenuOpen) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
-        ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
-        _widgets.Text(ctx, $"{st.TextFontSize:F0} ▾", r, 12.5f, Brush(ctx, InkCol));
-    }
-
-    private void DrawTextFontMenu(ID2D1DeviceContext ctx, in UiState st)
-    {
-        var p = TextFontMenuRect();
-        DrawCard(ctx, p, 10f);
-        _widgets.Text(ctx, "字号",
-                      new RectF
-                      {
-                          MinX = p.MinX + TextFontPad, MinY = p.MinY + 6f,
-                          MaxX = p.MaxX - TextFontPad, MaxY = p.MinY + 6f + TextFontHeaderH,
-                      },
-                      11.5f, Brush(ctx, MutedCol), center: false);
-
-        for (int i = 0; i < TextFontSizes.Length; i++)
+        const int segs = 192;
+        float w = (x1 - x0) / segs;
+        if (w <= 0.1f) return;
+        for (int i = 0; i < segs; i++)
         {
-            var r = TextFontCellRect(i);
-            bool active = MathF.Abs(st.TextFontSize - TextFontSizes[i]) < 0.1f;
-            bool hover = _hover == 620 + i;
-            var rr = new RoundedRectangle(
-                new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 7f, 7f);
-            if (active) ctx.FillRoundedRectangle(rr, Brush(ctx, Tokens.Accent));
-            else if (hover) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
-            ctx.DrawRoundedRectangle(rr, Brush(ctx, active ? Tokens.Accent : BorderCol), 1f);
-            _widgets.Text(ctx, $"{TextFontSizes[i]:F0}", r, 12.5f,
-                          Brush(ctx, active ? Tokens.AccentInk : InkCol));
-        }
-    }
-
-    private void DrawBandSlider(ID2D1DeviceContext ctx, in UiState st)
-    {
-        var box = SliderRect();
-        var (left, right) = SliderTrackRange();
-        float cy = (box.MinY + box.MaxY) * 0.5f;
-        float t = SliderT(st);
-        var ink = st.PaletteBase;
-
-        float h = _sliderDragging ? 6f : 5f;
-        ctx.FillRoundedRectangle(
-            new RoundedRectangle(new Vortice.RawRectF(left, cy - h * 0.5f, right, cy + h * 0.5f),
-                                 h * 0.5f, h * 0.5f),
-            Brush(ctx, _dark ? Tokens.TrackDark : Tokens.TrackLight));
-
-        float kx = left + (right - left) * t;
-        if (kx - left > 0.5f)
-            ctx.FillRoundedRectangle(
-                new RoundedRectangle(new Vortice.RawRectF(left, cy - h * 0.5f, kx, cy + h * 0.5f),
-                                     h * 0.5f, h * 0.5f),
-                Brush(ctx, new Color4(ink.R, ink.G, ink.B, _sliderDragging ? 0.85f : 0.55f)));
-
-        // （档位点 2026-10-09 白天加、当晚撤：用户"不大好看，直接滑动取大小"——
-        //   现在拖动吸附到最近一档，滑条上不再画小点。）
-
-        ctx.FillEllipse(new Ellipse(new Vector2(kx, cy), 7f, 7f), Brush(ctx, Tokens.AccentInk));
-        ctx.DrawEllipse(new Ellipse(new Vector2(kx, cy), 7f, 7f),
-                        Brush(ctx, new Color4(0.19f, 0.20f, 0.24f, 1f)), 1f);
-
-        // 右端那个"笔尖预览"：**白板那一格不画**。
-        // 它画的是"这一笔有多粗"（半径跟着滑条位置变），而白板这一格拖的是**板面不透明度**，
-        // 跟笔宽没有半点关系——它还会拿**当前笔色**（所以在白板上是颗红点）。
-        // 用户 2026-09-27 就是在图上看见它才问的："调整透明的的滑块似乎后面跟着一个小圆点？"
-        // 拖滑条 / 悬停时本来就有气泡在显示板色和百分比（DrawSizePreview），信息不缺。
-        if (_bandCell != 2)
-        {
-            float pr = Math.Clamp(2f + t * 6.5f, 2f, 8.5f);
-            ctx.FillEllipse(new Ellipse(new Vector2(box.MaxX - SliderPreviewW * 0.5f - 2f, cy), pr, pr),
-                            Brush(ctx, ink));
-        }
-    }
-
-    /// <summary>
-    /// 虚实线切换那一格。**画的是"下一笔会长什么样"**：一小段按当前线型画出来的线
-    /// （和选中面板里那三格同一个语言——老师看的是线本身，不是文字）。
-    ///
-    /// 样本线的节长比例照抄引擎那两条 D2D dash 图案（虚线"节 3 缝 2"、点线"节≈0 缝 2"，
-    /// 单位都是笔宽，见 <c>Gfx</c>），但**不能直接用那条描边样式**：
-    /// 它的节长按**真实笔宽**算，46×26 的小格子里会碎成一串看不清的点。
-    /// 这里按这一格自己的样本线宽算节长，看着才是"缩小的虚线"。
-    /// </summary>
-    private void DrawDashToggle(ID2D1DeviceContext ctx, in UiState st)
-    {
-        if (!BandHasDashToggle || !RailOpen) return;
-        var r = DashToggleRect();
-        var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f);
-
-        if (_hover == 500) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
-        ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
-
-        // 样本线用**当前笔色**：这一格顺手把"下一笔是什么颜色"也说了一遍。
-        float lx0 = r.MinX + 9f, lx1 = r.MaxX - 9f;
-        float ly = (r.MinY + r.MaxY) * 0.5f;
-        float v = _dashFade.Value;                    // 0 = 全是旧档，1 = 全是新档
-        if (v < 0.999f) DrawDashSample(ctx, _dashFadeFrom, lx0, lx1, ly, st.PaletteBase, 1f - v);
-        DrawDashSample(ctx, st.Dash, lx0, lx1, ly, st.PaletteBase, v);
-
-        // 换挡那一瞬间描一道强调色：三档的样本线在 46 像素里差别不大，
-        // 光看"线变了"不容易确认"我刚才按到了没有"。
-        if (v < 0.999f)
-            ctx.DrawRoundedRectangle(rr, Brush(ctx, Alpha(Tokens.Accent, 1f - v)), 1.6f);
-    }
-
-    /// <summary>
-    /// 按线型画一小段样本。<paramref name="alpha"/> ≤ 0.01 就整段不画（换挡动画的淡出那半程走这条）。
-    /// </summary>
-    private void DrawDashSample(ID2D1DeviceContext ctx, StrokeDash dash, float x0, float x1, float y,
-                                in Color4 ink, float alpha)
-    {
-        if (alpha <= 0.01f) return;
-        var brush = Brush(ctx, Alpha(ink, alpha));
-        const float w = 2.4f;                  // 样本线宽（和选中面板那三格的 2.6 一个量级）
-        switch (dash)
-        {
-            case StrokeDash.Dashed:
-                // 节 3w、缝 2w —— 和 Gfx 里那对数字同一个比例
-                for (float x = x0; x < x1; x += w * 5f)
-                    ctx.DrawLine(new Vector2(x, y),
-                                 new Vector2(MathF.Min(x + w * 3f, x1), y), brush, w);
-                break;
-            case StrokeDash.Dotted:
-                // 缝 2w、每个点是一个"直径 = w"的圆（引擎那边靠圆头 dash cap 鼓出来，同一个样子）
-                for (float x = x0 + w * 0.5f; x < x1; x += w * 2f)
-                    ctx.FillEllipse(new Ellipse(new Vector2(x, y), w * 0.5f, w * 0.5f), brush);
-                break;
-            default:
-                ctx.DrawLine(new Vector2(x0, y), new Vector2(x1, y), brush, w);
-                break;
-        }
-    }
-
-    /// <summary>
-    /// 换个透明度（换挡动画要淡入淡出用）。
-    ///
-    /// **透明度按 1/32 量化**：<see cref="Brush"/> 那个缓存是按颜色查的，
-    /// 每帧一个新透明度就是一"把"新笔刷（167 毫秒 × 每帧两次 ≈ 几十把）。
-    /// 量化之后一趟动画最多用 33 个值——肉眼看不出差别，缓存也不再被动画撑大。
-    /// </summary>
-    private static Color4 Alpha(in Color4 c, float a)
-        => new(c.R, c.G, c.B, Math.Clamp(MathF.Round(a * 32f) / 32f, 0f, 1f));
-
-    /// <summary>这一片色片是不是"当前色"（笔/荧光笔都按色位编号判）。</summary>
-    private bool IsSwatchActive(in UiState st, int i)
-    {
-        if (UsingTextSwatches) return SameColor(st.TextColor, SwatchColor(i));
-        if (st.Tool == Tool.Highlighter) return st.HighlighterSwatchSelected == SwatchIdx[i];
-        return st.PenSwatchSelected == SwatchIdx[i];
-    }
-
-    /// <summary>
-    /// 平时那条色线：**整条用当前笔色**，不分段、没有文字（照假面板）。
-    /// `alpha` 是过渡用的——它长成设置条的过程中，这条线淡出。
-    ///
-    /// 一处细节：**白笔在浅底上会看不见**，所以给白线补一道极淡的描边兜底
-    /// （假面板里专门为这一种情况写了这个分支）。
-    /// </summary>
-    private void DrawBandLine(ID2D1DeviceContext ctx, in UiState st, float alpha)
-    {
-        var r = BandRect();
-        if (r.MaxY - r.MinY < 0.5f) return;
-
-        var panel = UnionRect();
-        float radius = Tokens.PillRadius(Tokens.BarHeight) - 6f * _expand.Value;
-        var rr = new RoundedRectangle(
-            new Vortice.RawRectF(panel.MinX, panel.MinY, panel.MaxX, panel.MaxY), radius, radius);
-        var line = st.PaletteBase;
-
-        // **贴着面板顶边的圆角走**（照假面板）：整条线的两端跟着面板的圆角收进去，
-        // 而不是在面板里缩进一条独立的小线——那样看着像"贴了张纸条"。
-        ctx.PushAxisAlignedClip(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY),
-                                AntialiasMode.Aliased);
-        ctx.FillRoundedRectangle(rr, Brush(ctx, new Color4(line.R, line.G, line.B, alpha)));
-        ctx.PopAxisAlignedClip();
-
-        bool nearWhite = line.R > 0.9f && line.G > 0.9f && line.B > 0.9f;
-        if (nearWhite && !_dark)
-            ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(0f, 0f, 0f, 0.2f * alpha)), 1f);
-    }
-
-    /// <summary>
-    /// 画白板色带上的一段（段表见 <see cref="BoardBand"/>）。六种段各有各的画法：
-    ///   · **上一屏 / 下一屏**：圆角小格 ＋ 上下箭头；到顶了"上一屏"压暗（反馈在这里给）；
-    ///   · **第 N 屏**：**光写字，不画框、不响应悬停**——它夹在两个箭头中间，和它们是一体的；
-    ///   · **板色**：直接把那块板的颜色铺出来（颜色本身就是内容，写字反而多余），
-    ///     当前板色描一圈品牌色 ＋ 里面再套一圈白（第二重标记，不靠颜色单独区分）；
-    ///   · **底纹 / 间距**：文字写"现在在哪一档" ＋ 右边一竖列**档位点**。
-    ///
-    /// 底纹 / 间距这两格是**循环档**（点一下换下一档），这套手感是它们原来在「更多」抽屉里
-    /// 就有的，搬过来没改。档位点是 2026-09-20 在图形那一格上定的规矩：
-    /// **只换文字不给点的话，"这一格还能点"是隐形的**。
-    /// </summary>
-    private void DrawBoardSegment(ID2D1DeviceContext ctx, int i, in RectF r, in UiState st)
-    {
-        var seg = BoardSegAt(i);
-        var box = new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY);
-        var rr = new RoundedRectangle(box, 8f, 8f);
-        bool hover = _hover == 200 + i;
-
-        switch (seg.Kind)
-        {
-            case BoardSegKind.PageUp:
-            case BoardSegKind.PageDown:
-            {
-                // 这条判据**与放映状态无关**——这一格只管白板（见 ActivateSegment 的说明）。
-                bool enabled = _host.State.Board
-                               && (seg.Kind == BoardSegKind.PageDown || _host.State.CanFlipPageUp);
-                var fg = enabled ? InkCol : new Color4(InkCol.R, InkCol.G, InkCol.B, 0.30f);
-                if (hover && enabled) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
-                ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
-                IconAtlas.DrawCentered(ctx,
-                    seg.Kind == BoardSegKind.PageUp ? "chevronUp" : "chevronDown",
-                    r, 16f, Brush(ctx, fg));
-                return;
-            }
-
-            case BoardSegKind.PageLabel:
-                _widgets.Text(ctx, $"第 {st.ScreenIndex} 屏", r, 12.5f, Brush(ctx, InkCol));
-                return;
-
-            case BoardSegKind.Color:
-            {
-                ctx.FillRoundedRectangle(rr, Brush(ctx, InkPalette.BoardPresets[seg.Idx].Color));
-                bool active = BoardColorIs(st, seg.Idx);
-                ctx.DrawRoundedRectangle(rr, active ? Brush(ctx, Tokens.Accent) : Brush(ctx, BorderCol),
-                                         active ? 2f : 1f);
-                if (active)
-                {
-                    var inner = new Vortice.RawRectF(r.MinX + 2, r.MinY + 2, r.MaxX - 2, r.MaxY - 2);
-                    ctx.DrawRoundedRectangle(new RoundedRectangle(inner, 6f, 6f),
-                                             Brush(ctx, Tokens.AccentInk), 1.5f);
-                }
-                return;
-            }
-
-            default:                       // 底纹 / 间距
-            {
-                if (hover) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
-                ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
-
-                // 右边留一条给竖排的档位点（宽度和图形那一格同一个 12，见 DrawSegment）
-                const float PipStripW = 12f;
-                var textBox = new RectF
-                {
-                    MinX = r.MinX, MinY = r.MinY, MaxX = r.MaxX - PipStripW, MaxY = r.MaxY,
-                };
-                string label = seg.Kind == BoardSegKind.Pattern
-                    ? PatternName(st.BoardPattern)
-                    : $"{st.BoardPatternStep:F0}";
-                _widgets.Text(ctx, label, textBox, 12.5f, Brush(ctx, InkCol));
-
-                var (count, cur) = BoardPips(seg.Kind, st);
-                DrawPips(ctx, r.MaxX - PipStripW * 0.5f, (r.MinY + r.MaxY) * 0.5f, cur, count, InkCol);
-                return;
-            }
+            float a = i * w / fade;
+            float b = (x1 - (x0 + (i + 1) * w)) / fade;
+            float k = MathF.Min(1f, MathF.Min(a, b));
+            if (k <= 0.01f) continue;
+            // 量化到 1/20，控制画刷缓存数量
+            k = MathF.Round(k * 20f) / 20f;
+            ctx.DrawLine(new Vector2(x0 + i * w, y), new Vector2(x0 + (i + 1) * w + 0.5f, y),
+                         Brush(ctx, new Color4(color.R, color.G, color.B, color.A * alphaMax * k)),
+                         thickness);
         }
     }
 
@@ -794,9 +523,6 @@ public sealed partial class FullUi
         bool active = IsSegmentActive(st, i);
         var box = new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY);
         var rr = new RoundedRectangle(box, 8f, 8f);
-
-        // 白板那一格：段表说了算（见 BoardBand / DrawBoardSegment）
-        if (_bandCell == 2) { DrawBoardSegment(ctx, i, r, st); return; }
 
         if (active)
         {
@@ -1046,21 +772,12 @@ public sealed partial class FullUi
 
     private bool IsSegmentActive(in UiState st, int i) => _bandCell switch
     {
-        2 => BoardSegAt(i).Kind == BoardSegKind.Color && BoardColorIs(st, BoardSegAt(i).Idx),
         6 => i == 0 ? st.Tool == Tool.PixelEraser : st.Tool == Tool.Eraser,
         8 => i == 0 ? st.SelectMode == SelectMode.Rect : st.SelectMode == SelectMode.Lasso,
         10 => i >= 0 && i < ShapeSegmentCount && st.Tool == ShapeToolAt(i),
         9 => i == (st.CaptureHideInk ? 1 : 0),    // 截图：当前是哪一种截法就高亮哪一段
         _ => false,
     };
-
-    private static bool BoardColorIs(in UiState st, int i)
-    {
-        var c = InkPalette.BoardPresets[i].Color;
-        return MathF.Abs(c.R - st.BoardColor.R) < 0.02f
-            && MathF.Abs(c.G - st.BoardColor.G) < 0.02f
-            && MathF.Abs(c.B - st.BoardColor.B) < 0.02f;
-    }
 
     private bool IsOn(int i) => Rows[i].Kind switch
     {
@@ -1168,7 +885,7 @@ public sealed partial class FullUi
         if (CellUnavailable(i, st)) ink = new Color4(ink.R, ink.G, ink.B, 0.30f);
         // 垃圾桶是“点一下立刻执行”的动作格，没有设置条可看；点击后闪一圈强调色，
         // 空页清空时老师也能确认“点到了”（否则只有状态行变化，屏幕上像没反应）。
-        if (i == (int)Cell.Trash && _host != null && _host.NowMs < _actionFlashUntil)
+        if (i == (int)Cell.Trash && _host != null && _host.NowMs < _trashFlashUntil)
             ctx.DrawRoundedRectangle(
                 new RoundedRectangle(new Vortice.RawRectF(r.MinX + 2, r.MinY + 4, r.MaxX - 2, r.MaxY - 4), 8f, 8f),
                 Brush(ctx, Tokens.Accent), 2f);
@@ -1457,7 +1174,6 @@ public sealed partial class FullUi
     {
         return ActionAt(i) switch
         {
-            BandAction.CloseBoard => ("关闭白板", Key(KeyAction.ToggleBoard), "只关白板，墨迹留着"),
             BandAction.SelectAll => ("全选", Key(KeyAction.SelectAll), "选中当前这一屏的全部对象"),
             BandAction.Copy => ("复制", Key(KeyAction.Copy), "复制选中对象到剪贴板；可粘到本软件或别的程序"),
             BandAction.Paste => ("粘贴", Key(KeyAction.Paste), "落在原件旁边 24px；剪贴板里是图就贴图"),
@@ -1534,7 +1250,7 @@ public sealed partial class FullUi
                            : "打开后点击落到底下的程序；再点回来是画笔"),
                 2 => (c.Tip, Key(KeyAction.ToggleBoard),
                       Loc.T("{0} / {1} 翻屏", Key(KeyAction.FlipPageUp), Key(KeyAction.FlipPageDown))),
-                3 => (c.Tip, Key(KeyAction.ToolPen), "已经是笔 → 再按换颜色"),
+                3 => (c.Tip, Key(KeyAction.ToolPen), "已经是笔 → 再点开/关属性卡片；Ctrl+P 换色"),
                 4 => (c.Tip, Key(KeyAction.ToolHighlighter), ""),
                 5 => (c.Tip, Key(KeyAction.ToolLaser), ""),
                 6 => (c.Tip, Key(KeyAction.ToolEraser), "整笔橡皮 / 像素橡皮在上带里选"),
@@ -1584,17 +1300,6 @@ public sealed partial class FullUi
     {
         switch (_bandCell)
         {
-            case 2:
-            {
-                // 白板：只留翻页两个（有键）；页码读数、板色、底纹、间距都"点一下就知道"，不配（收窄）
-                var seg = BoardSegAt(i);
-                return seg.Kind switch
-                {
-                    BoardSegKind.PageUp => ("上一屏", Key(KeyAction.FlipPageUp), ""),
-                    BoardSegKind.PageDown => ("下一屏", Key(KeyAction.FlipPageDown), ""),
-                    _ => default,
-                };
-            }
             // 橡皮 / 框选 / 截图的分段上已经写着"整笔擦 / 面积擦 / 矩形 / 套索 / 截图…"，
             // 不配（收窄）；只有图形那 22 段是纯图标，全配。
             case 10:
@@ -1719,10 +1424,10 @@ public sealed partial class FullUi
     /// </summary>
     internal RectF CellRectForTest(int cell) => CellRect(PosOf(cell));
 
-    /// <summary>自检用：上带这一刻的矩形（没长出来就是空；穿透里是那条 10 像素色线，不为空）。</summary>
+    /// <summary>自检用：上带这一刻的矩形。普通工具为**零高**（底边细线不占布局）；图形格才长到 34。</summary>
     internal RectF BandRectForTest => BandVisible() ? BandRect() : RectF.Empty;
 
-    /// <summary>自检用：设置条张开到什么程度（0 = 平时那条色线，1 = 完整设置条）。
+    /// <summary>自检用：设置条张开到什么程度（0 = 收起，普通工具没有上带；1 = 图形带完全张开）。
     /// "穿透只收成线、不许张开"这条自检靠它——判的是折叠动画真的走完了。</summary>
     internal float RailValueForTest => _rail.Value;
 
@@ -1754,31 +1459,6 @@ public sealed partial class FullUi
     /// 光靠它数不出上界。
     /// </summary>
     internal int BandSegmentCountForTest => BandSegmentCount;
-
-    /// <summary>
-    /// 自检用：白板色带上"某一种段"排第几个（找不到 -1）。名字：翻页那两个是 `PageUp` /
-    /// `PageDown`、页码是 `PageLabel`、底纹 `Pattern`、间距 `Step`；板色带下标，`Color0/1/2`
-    /// （0/1/2 ＝ 白/绿/黑）。
-    ///
-    /// 为什么要这么一个入口：**自检不许写死段下标**。段序是会被重排的——2026-09-27 这一轮
-    /// 就把 `[上一屏][白][绿][黑][下一屏]` 重排成了 `[‹] 第 N 屏 [›] [白][绿][黑] [底纹][间距]`，
-    /// 而写死下标的自检**改错了是静默的**：点到了别的段，红的却是那一条断言（这条教训
-    /// 在抽屉那几行上吃过一次，见 `RowRectByLabelForTest` 的注释）。
-    /// </summary>
-    internal int BoardSegIndexOfForTest(string name)
-    {
-        if (_bandCell != 2) return -1;
-        var segs = BoardBand;
-        for (int i = 0; i < segs.Length; i++)
-            if (BoardSegName(segs[i]) == name) return i;
-        return -1;
-    }
-
-    /// <summary>自检用：白板色带这一刻走的是**紧凑布局**（极简档那种，没有翻页和滑条）。</summary>
-    internal bool BoardCompactBandForTest => BoardCompactBand;
-
-    private static string BoardSegName((BoardSegKind Kind, int Idx) s) =>
-        s.Kind == BoardSegKind.Color ? $"Color{s.Idx}" : s.Kind.ToString();
 
     /// <summary>
     /// 自检用：某一格现在画的是哪个图标名。
@@ -2152,6 +1832,18 @@ public sealed partial class FullUi
     /// <summary>自检/出图用：把色线张开成设置条（产品里是鼠标碰到它）。</summary>
     internal void OpenRailForTest() { _railHover = true; _rail.Jump(1f); }
 
+    /// <summary>自检用：把色带相关的临时状态全部清干净（滑条拖拽 / 常开 / 取色板 / 字号菜单 / 悬停）。</summary>
+    internal void ForceRailClosedForTest()
+    {
+        _sliderDragging = false;
+        _railPinned = false;
+        _railHover = false;
+        _penPickerOpen = false;
+        _textFontMenuOpen = false;
+        _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
+        _rail.Jump(0f);
+    }
+
     /// <summary>出图用：把上带掰到某一格（等价于点它一下，但不执行那一格的动作）。</summary>
     internal void SelectBandCellForTest(int cell)
     {
@@ -2195,6 +1887,7 @@ public sealed partial class FullUi
 
     /// <summary>自检/截图用：自定义色取色板是否打开、卡片矩形。</summary>
     internal bool PenPickerOpenForTest => _penPickerOpen;
+    internal bool PenPickerLaserForTest => _pickerLaser;
     internal bool PenPickerTextForTest => _pickerText;
     internal RectF PenPickerRectForTest => PenPickerRect();
     internal RectF PenPickerSvRectForTest => PenPickerSvRect();
@@ -2359,6 +2052,22 @@ public sealed partial class FullUi
     {
         _peekArmed = true;
         _peek.Jump(v);
+        _frameShiftValid = false;
+    }
+
+    /// <summary>自检用：露头色带这一刻该不该画。</summary>
+    internal bool PeekTabShownForTest => PeekTabShown;
+
+    /// <summary>自检用：露头色带的实际矩形（和 <see cref="PeekTabBox"/> 同一份几何）。</summary>
+    internal RectF PeekTabBoxForTest => PeekTabBox();
+
+    /// <summary>自检用：露头色带的颜色（当前笔色）。</summary>
+    internal Color4 PeekTabColorForTest => _host != null ? _host.State.PaletteBase : default;
+
+    /// <summary>自检用：直接开关贴边隐藏，不经过设置页。</summary>
+    internal void SetHideEnabledForTest(bool on)
+    {
+        _hideEnabled = on;
         _frameShiftValid = false;
     }
 
@@ -2815,5 +2524,65 @@ public sealed partial class FullUi
         _recentPageAtMs = 0;
         RefreshRecentPage();
         Invalidate();
+    }
+
+    /// <summary>按线型画一小段样本（属性卡片的线型行还在用）。</summary>
+    private void DrawDashSample(ID2D1DeviceContext ctx, StrokeDash dash, float x0, float x1, float y,
+                                in Color4 ink, float alpha)
+    {
+        if (alpha <= 0.01f) return;
+        var brush = Brush(ctx, new Color4(ink.R, ink.G, ink.B, alpha));
+        const float w = 2.4f;
+        switch (dash)
+        {
+            case StrokeDash.Dashed:
+                for (float x = x0; x < x1; x += w * 5f)
+                    ctx.DrawLine(new Vector2(x, y),
+                                 new Vector2(MathF.Min(x + w * 3f, x1), y), brush, w);
+                break;
+            case StrokeDash.Dotted:
+                for (float x = x0 + w * 0.5f; x < x1; x += w * 2f)
+                    ctx.FillEllipse(new Ellipse(new Vector2(x, y), w * 0.5f, w * 0.5f), brush);
+                break;
+            default:
+                ctx.DrawLine(new Vector2(x0, y), new Vector2(x1, y), brush, w);
+                break;
+        }
+    }
+
+    /// <summary>当前色片是不是这一格（荧光笔循环换色还在用）。</summary>
+    private bool IsSwatchActive(in UiState st, int i)
+    {
+        if (UsingTextSwatches) return SameColor(st.TextColor, SwatchColor(i));
+        if (st.Tool == Tool.Highlighter) return st.HighlighterSwatchSelected == SwatchIdx[i];
+        return st.PenSwatchSelected == SwatchIdx[i];
+    }
+
+    /// <summary>字号菜单（旧文字色带用；编辑态已撤，保留绘制避免空引用）。</summary>
+    private void DrawTextFontMenu(ID2D1DeviceContext ctx, in UiState st)
+    {
+        var p = TextFontMenuRect();
+        DrawCard(ctx, p, 10f);
+        _widgets.Text(ctx, "字号",
+                      new RectF
+                      {
+                          MinX = p.MinX + TextFontPad, MinY = p.MinY + 6f,
+                          MaxX = p.MaxX - TextFontPad, MaxY = p.MinY + 6f + TextFontHeaderH,
+                      },
+                      11.5f, Brush(ctx, MutedCol), center: false);
+
+        for (int i = 0; i < TextFontSizes.Length; i++)
+        {
+            var r = TextFontCellRect(i);
+            bool active = MathF.Abs(st.TextFontSize - TextFontSizes[i]) < 0.1f;
+            bool hover = _hover == 620 + i;
+            var rr = new RoundedRectangle(
+                new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 7f, 7f);
+            if (active) ctx.FillRoundedRectangle(rr, Brush(ctx, Tokens.Accent));
+            else if (hover) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
+            ctx.DrawRoundedRectangle(rr, Brush(ctx, active ? Tokens.Accent : BorderCol), 1f);
+            _widgets.Text(ctx, $"{TextFontSizes[i]:F0}", r, 12.5f,
+                          Brush(ctx, active ? Tokens.AccentInk : InkCol));
+        }
     }
 }

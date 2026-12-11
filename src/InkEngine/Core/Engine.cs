@@ -638,6 +638,15 @@ public partial class InkEngine
     internal bool CaptureHideInk = true;
 
     /// <summary>
+    /// 下一次进截图取景时**直接套满整个虚拟桌面**（2026-12-11 用户要的"全屏截图"）。
+    /// 只对这一次生效：抓完/取消后自动回 false，下一次还是正常拖框。
+    /// </summary>
+    internal bool CaptureFullScreen;
+
+    /// <summary>全屏截图：抓完冻结帧后到点自动弹「另存为」（-1 = 没有待办）。</summary>
+    internal double CaptureAutoSaveAtMs = -1;
+
+    /// <summary>
     /// 这一帧不画"我们自己盖在画面上的东西"——取景框**和落点光标**（只在"直接截取"
     /// 抓屏的那一瞬为真）。光标也得藏：它是琥珀色的，留着就会被拍进图里。
     /// 8.3.0 起连**遮罩/准线**一起不画（冻结帧就抓在这一瞬，一丁点我们自己的东西都不能进图）。
@@ -773,7 +782,7 @@ public partial class InkEngine
 
     internal void SetBoardPatternFromUi(int pattern, float stepLogical)
     {
-        pattern = Math.Clamp(pattern, 0, 2);
+        pattern = Math.Clamp(pattern, 0, 3);   // 0 无 / 1 网格 / 2 横线 / 3 点阵（2026-12-10）
         stepLogical = Math.Clamp(stepLogical, 8f, 240f);
         if (BoardPattern == pattern && MathF.Abs(BoardPatternStepLogical - stepLogical) < 0.01f) return;
         BoardPattern = pattern;
@@ -791,11 +800,32 @@ public partial class InkEngine
         NotifyUiStateChanged();
     }
 
+    internal void SetCaptureFullScreenFromUi(bool full)
+    {
+        if (CaptureFullScreen == full) return;
+        CaptureFullScreen = full;
+        NotifyUiStateChanged();
+    }
+
     /// <summary>引擎入口：进入截图取景（面板上点模式段走它，见 IEngineCommands.EnterCapture）。</summary>
     internal void BeginCaptureModeFromUi()
     {
         ExitReplayForEdit("截图");
         BeginCaptureMode();
+        // 全屏截图（2026-12-11 用户定）：点一下就已经截好，不再停在调整阶段；
+        // 下一拍直接弹「另存为」，选路径 → 保存。
+        if (CaptureActive && CaptureFullScreen)
+            CaptureAutoSaveAtMs = NowMs + 120;
+    }
+
+    /// <summary>主循环每拍调：全屏截图的自动「另存为」到点执行。</summary>
+    internal void StepCaptureAutoSave()
+    {
+        if (SelfCheckMode || CaptureAutoSaveAtMs < 0) return;
+        if (NowMs < CaptureAutoSaveAtMs) return;
+        CaptureAutoSaveAtMs = -1;
+        if (!CaptureActive || !CaptureFullScreen) return;
+        if (!ConfirmCaptureToFile() && CaptureActive) CancelCapture();
     }
 
     /// <summary>
@@ -805,12 +835,13 @@ public partial class InkEngine
     /// 再抓虚拟桌面到 `CaptureFrozenBgra`。之后只在这张冻结图上取像素，所以不会取到
     /// 我们自己的工具栏、墨迹或取色板；也不需要每次移动都隐藏窗口。
     /// </summary>
-    internal void BeginScreenColorPickFromUi(int targetSlot = -1)
+    internal void BeginScreenColorPickFromUi(int targetSlot = -1, bool laser = false)
     {
         if (ColorPickActive) return;
         if (CaptureActive) CancelCapture();
-        int targetCount = Tool == Tool.Highlighter
-            ? HighlighterSwatchColors.Length : PenSwatchColors.Length;
+        int targetCount = laser ? LaserSwatchColors.Length
+            : Tool == Tool.Highlighter ? HighlighterSwatchColors.Length : PenSwatchColors.Length;
+        ColorPickTargetLaser = laser;
         ColorPickTargetSlot = targetSlot >= 0 && targetSlot < targetCount ? targetSlot : -1;
 
         if (Native.GetCursorPos(out var p))
@@ -888,18 +919,24 @@ public partial class InkEngine
     private void CommitColorPickAt(float x, float y)
     {
         var c = SampleFrozenColorAt(x, y);
-        bool highlighter = Tool == Tool.Highlighter;
-        int count = highlighter ? HighlighterSwatchColors.Length : PenSwatchColors.Length;
-        int selected = highlighter ? HighlighterSwatchSelected : PenSwatchSelected;
+        bool laser = ColorPickTargetLaser;
+        bool highlighter = !laser && Tool == Tool.Highlighter;
+        int count = laser ? LaserSwatchColors.Length
+            : highlighter ? HighlighterSwatchColors.Length : PenSwatchColors.Length;
+        int selected = laser ? LaserSwatchSelected
+            : highlighter ? HighlighterSwatchSelected : PenSwatchSelected;
         int slot = ColorPickTargetSlot >= 0
             ? ColorPickTargetSlot
             : selected >= 0 ? selected : count - 1;
         ColorPickTargetSlot = -1;
+        ColorPickTargetLaser = false;
         ColorPickActive = false;
         ReleaseCaptureFrozen();
         if (c.HasValue)
         {
-            if (highlighter)
+            if (laser)
+                SetLaserSwatchColorFromUi(slot, c.Value, rememberRecent: true);
+            else if (highlighter)
                 SetHighlighterSwatchColorFromUi(slot, c.Value, rememberRecent: true, normalize: true);
             else
                 SetPenSwatchColorFromUi(slot, c.Value, rememberRecent: true);
@@ -916,6 +953,7 @@ public partial class InkEngine
         if (!ColorPickActive) return;
         ColorPickActive = false;
         ColorPickTargetSlot = -1;
+        ColorPickTargetLaser = false;
         ReleaseCaptureFrozen();
         _dirty = true;
         ApplyCursor();
@@ -2742,6 +2780,21 @@ public partial class InkEngine
     internal IOverlayUi Ui;
     internal bool UiInvalidatePending;
     internal Color4 CurrentColor = InkPalette.PenDefault;
+    /// <summary>
+    /// 激光笔自己的颜色（2026-12-11 用户要求：激光要有自己的调色板）。
+    /// **不和笔色共用**：改激光颜色不能把笔也改掉；重启后各自恢复。
+    /// </summary>
+    internal Color4 LaserColor = new(0.95f, 0.18f, 0.18f, 1f);
+    /// <summary>激光自己的 8 个色位（默认抄笔的常用色，之后各改各的）。</summary>
+    internal Color4[] LaserSwatchColors = NewLaserSwatches();
+    /// <summary>激光当前色来自第几个色位；-1 = 外部改色。</summary>
+    internal int LaserSwatchSelected = 1;
+    private static Color4[] NewLaserSwatches()
+    {
+        var a = new Color4[InkPalette.PenBand.Length];
+        for (int i = 0; i < a.Length; i++) a[i] = InkPalette.PenBand[i].Color;
+        return a;
+    }
     internal Color4 HighlighterCurrent = InkPalette.HighlighterDefault;
 
     // ---- 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位）----
@@ -2754,6 +2807,8 @@ public partial class InkEngine
     internal int PenSwatchSelected = -1;
     /// <summary>屏幕吸管这次要把颜色写回哪个色位；-1 = 按当前选中/最后一格兜底。</summary>
     internal int ColorPickTargetSlot = -1;
+    /// <summary>吸管取到色以后写进激光色位（而不是笔 / 荧光笔）。</summary>
+    internal bool ColorPickTargetLaser;
     /// <summary>兼容旧接口：最后一格就是原来的“自定义槽”。</summary>
     internal Color4 CustomPenColor
     {
@@ -2773,13 +2828,13 @@ public partial class InkEngine
     private const int RecentPenColorMax = 8;
     private readonly List<Color4> _recentPenColors = new();
 
-    // ---- 荧光笔的 5 个色位 / 5 档浓度（2026-10-28）----------------------------
-    /// <summary>5 个色位的基色（不透明）；实际画的时候按对应档位加 alpha。</summary>
+    // ---- 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8）----------------------
+    /// <summary>8 个色位的基色（不透明）；实际画的时候按对应档位加 alpha。</summary>
     internal Color4[] HighlighterSwatchColors = Array.ConvertAll(
         InkPalette.HighlighterBand,
         p => new Color4(p.Color.R, p.Color.G, p.Color.B, 1f));
-    /// <summary>5 个色位各自的透明度档位下标（0..4）；默认都是第 3 档 0.32。</summary>
-    internal int[] HighlighterSwatchOpacity = { 2, 2, 2, 2, 2 };
+    /// <summary>8 个色位各自的透明度档位下标（0..4）；默认都是第 3 档 0.32。</summary>
+    internal int[] HighlighterSwatchOpacity = { 2, 2, 2, 2, 2, 2, 2, 2 };
     /// <summary>当前荧光色来自第几个色位；-1 = 外部改色。</summary>
     internal int HighlighterSwatchSelected = -1;
     private const int RecentHighlighterColorMax = 8;

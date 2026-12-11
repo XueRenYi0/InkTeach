@@ -871,7 +871,7 @@ internal static class ExportFileDialog
     /// 两个入口分明：选中导出 = 导出选中的内容；保存图片 = 保存板书图片。
     /// </summary>
     public static string AskForImage(IntPtr owner, string suggestedName, int defaultFilterIndex,
-                                     string title, out int filterIndex)
+                                     string title, out int filterIndex, string initialDir = null)
     {
         filterIndex = defaultFilterIndex;
         StartDialogWatcher();          // 看门线程：对话框出现后置顶 + 激活 + 防系统再摆
@@ -886,6 +886,7 @@ internal static class ExportFileDialog
             // 缓冲要**预分配成 nMaxFile 那么长**，再把建议的文件名写进开头
             lpstrFile = suggestedName + new string('\0', Math.Max(0, 512 - suggestedName.Length)),
             nMaxFile = 512,
+            lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
             lpstrTitle = title,
             lpstrDefExt = ExportFormats.ExtensionFor(defaultFilterIndex).TrimStart('.').Split(';')[0],
             Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,

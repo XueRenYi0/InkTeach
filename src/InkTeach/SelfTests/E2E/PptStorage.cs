@@ -408,6 +408,10 @@ internal sealed partial class App
         Console.WriteLine();
         Console.WriteLine("=== PPT 模式自检（假页码源驱动）===");
 
+        // 假源驱动时，真实桌面上如果还开着一个放映窗（老师没关），
+        // "退出放映"会走 10 秒自愈宽限，后面一串全假失败。自检期间关掉窗口扫描。
+        PptLaunch.NoShowWindowForTest = true;
+
         int pass = 0, fail = 0;
         void Check(string name, bool ok, string detail)
         {
@@ -1264,10 +1268,11 @@ internal sealed partial class App
             SettleFrames(150);
             Check("白板盖 PPT：进入白板槽、页码条改白板",
                   BoardOn && Doc.PageKey == InkDocument.BoardPageKey
-                  && PptMenuItemText(0) == "播放本屏墨迹"
-                  && PptMenuItemText(1) == "清空白板全部墨迹"
-                  && PptMenuItemText(2) == "历史板书"
-                  && PptMenuItemText(3) == "退出白板",
+                  && PptMenuItemText(0) == "白板背景…"
+                  && PptMenuItemText(1) == "播放本屏墨迹"
+                  && PptMenuItemText(2) == "清空白板全部墨迹"
+                  && PptMenuItemText(3) == "历史板书"
+                  && PptMenuItemText(4) == "退出白板",
                   $"板开={BoardOn} slot={Doc.PageKey} 菜单={PptMenuItemText(1)} / {PptMenuItemText(2)} / {PptMenuItemText(3)}");
 
             // 白板开着时 ↑↓ 仍然是滚白板，绝不翻 PPT（2026-11-23 的方向键改动不能带偏它）。
@@ -1308,13 +1313,13 @@ internal sealed partial class App
                 float bmy = (bbar.MinY + bbar.MaxY) * 0.5f;
                 PptBarPointerDown(bmx, bmy);
                 Check("白板页码条：点 ☰ 开白板菜单", PptMenuOpen, $"菜单={PptMenuOpen}");
-                PptMenuItemRectAt(1, out var miClearBoard);
+                PptMenuItemRectAt(2, out var miClearBoard);
                 PptBarPointerDown((miClearBoard.MinX + miClearBoard.MaxX) * 0.5f,
                                   (miClearBoard.MinY + miClearBoard.MaxY) * 0.5f);
                 Check("白板清空第一下：等确认、还没清",
-                      PptClearConfirm && PptMenuItemText(1) == "再点确认"
+                      PptClearConfirm && PptMenuItemText(2) == "再点确认"
                       && Doc.Strokes.Count == 1,
-                      $"等确认={PptClearConfirm} 文字={PptMenuItemText(1)} 笔={Doc.Strokes.Count}");
+                      $"等确认={PptClearConfirm} 文字={PptMenuItemText(2)} 笔={Doc.Strokes.Count}");
                 PptBarPointerDown((miClearBoard.MinX + miClearBoard.MaxX) * 0.5f,
                                   (miClearBoard.MinY + miClearBoard.MaxY) * 0.5f);
                 SettleFrames(150);
@@ -1323,6 +1328,71 @@ internal sealed partial class App
                       && Doc.Strokes.Count == 0 && !PptMenuOpen
                       && Math.Abs(ViewOffsetY) < 1f,
                       $"板开={BoardOn} PPT={PptMode} slot={Doc.PageKey} 笔={Doc.Strokes.Count} cam={ViewOffsetY:F0}");
+            }
+
+            // 白板背景二级浮层：菜单第一项打开，6 色 + 4 档底纹（空白/横线/网格/点阵）。
+            {
+                OpenPptMenuForTest(boardBg: true);
+                Check("白板菜单：5 项，第一项「白板背景…」",
+                      PptMenuItemCount == 5 && PptMenuItemText(0) == "白板背景…",
+                      $"项数={PptMenuItemCount} 首项={PptMenuItemText(0)}");
+
+                PptBoardBgRect(out var bg);
+                bool inside = true;
+                for (int i = 0; i < InkPalette.BoardPresets.Length; i++)
+                {
+                    PptBoardBgColorRectAt(i, out var c);
+                    inside &= c.MinX >= bg.MinX - 0.5f && c.MaxX <= bg.MaxX + 0.5f
+                           && c.MinY >= bg.MinY - 0.5f && c.MaxY <= bg.MaxY + 0.5f;
+                }
+                for (int i = 0; i < 4; i++)
+                {
+                    PptBoardBgPatternRectAt(i, out var p);
+                    inside &= p.MinX >= bg.MinX - 0.5f && p.MaxX <= bg.MaxX + 0.5f
+                           && p.MinY >= bg.MinY - 0.5f && p.MaxY <= bg.MaxY + 0.5f;
+                }
+                for (int i = 0; i < 5; i++)
+                {
+                    PptBoardBgOpacityRectAt(i, out var o);
+                    PptBoardBgSpacingRectAt(i, out var s);
+                    inside &= o.MinX >= bg.MinX - 0.5f && o.MaxX <= bg.MaxX + 0.5f
+                           && o.MinY >= bg.MinY - 0.5f && o.MaxY <= bg.MaxY + 0.5f
+                           && s.MinX >= bg.MinX - 0.5f && s.MaxX <= bg.MaxX + 0.5f
+                           && s.MinY >= bg.MinY - 0.5f && s.MaxY <= bg.MaxY + 0.5f;
+                }
+                Check("白板背景浮层：6 色 3×2 + 4 档底纹 + 5 不透明度 + 5 间距都在框内", inside,
+                      $"浮层 {bg.MaxX - bg.MinX:F0}×{bg.MaxY - bg.MinY:F0}，"
+                      + $"板色={InkPalette.BoardPresets.Length}");
+
+                PptBoardBgColorRectAt(4, out var deepBlue);
+                PptBarPointerDown((deepBlue.MinX + deepBlue.MaxX) * 0.5f,
+                                  (deepBlue.MinY + deepBlue.MaxY) * 0.5f);
+                var wantBlue = InkPalette.BoardPresets[4].Color;
+                Check("点第 5 个板色：板色跟着变",
+                      MathF.Abs(BoardColor.R - wantBlue.R) < 0.02f
+                      && MathF.Abs(BoardColor.G - wantBlue.G) < 0.02f
+                      && MathF.Abs(BoardColor.B - wantBlue.B) < 0.02f,
+                      $"板色 = {BoardColor}");
+
+                PptBoardBgPatternRectAt(1, out var lines);
+                PptBarPointerDown((lines.MinX + lines.MaxX) * 0.5f,
+                                  (lines.MinY + lines.MaxY) * 0.5f);
+                Check("点「横线」：底纹 = 2（横线）", BoardPattern == 2,
+                      $"底纹 = {BoardPattern}");
+
+                PptBoardBgPatternRectAt(3, out var dots);
+                PptBarPointerDown((dots.MinX + dots.MaxX) * 0.5f,
+                                  (dots.MinY + dots.MaxY) * 0.5f);
+                Check("点「点阵」：底纹 = 3（点阵）", BoardPattern == 3,
+                      $"底纹 = {BoardPattern}");
+
+                // 还原并收菜单，别把后面的白板用例带偏。
+                SetBoardColorFromUi(InkPalette.BoardPresets[0].Color);
+                SetBoardPatternFromUi(0, BoardPatternStepLogical);
+                var bm0 = PptBar.MenuCell(PptBarRect(), DpiScale);
+                PptBarPointerDown((bm0.MinX + bm0.MaxX) * 0.5f,
+                                  (bm0.MinY + bm0.MaxY) * 0.5f);
+                SettleFrames(120);
             }
 
             // 给后面的“白板保持”用例补一笔
@@ -1365,7 +1435,7 @@ internal sealed partial class App
             float endY = (endBar.MinY + endBar.MaxY) * 0.5f;
             PptBarPointerDown(endX, endY);
             Check("PPT 结束后白板页码条还能开菜单", PptMenuOpen, $"菜单={PptMenuOpen}");
-            PptMenuItemRectAt(3, out var miExitBoard);
+            PptMenuItemRectAt(4, out var miExitBoard);
             PptBarPointerDown((miExitBoard.MinX + miExitBoard.MaxX) * 0.5f,
                               (miExitBoard.MinY + miExitBoard.MaxY) * 0.5f);
             SettleFrames(120);
@@ -1452,6 +1522,8 @@ internal sealed partial class App
                   $"间隙 {rRect.MinX - lRect.MaxX:F0}（应 > 半屏）");
 
             // 平时几乎不可见（alpha = IdleAlpha），靠近才淡到 1。
+            // 判据读的是**系统光标**；先按到 0，免得上一段测试把光标留在边缘。
+            _pageEdge.ForceRevealForTest(0);
             Check("边缘翻页条：平时几乎不可见（10%）",
                   MathF.Abs(_pageEdge.Alpha - PageEdge.IdleAlpha) < 0.02f,
                   $"alpha={_pageEdge.Alpha:F3}");
@@ -1505,6 +1577,24 @@ internal sealed partial class App
             PageEdgeOn = false;
             SettleFrames(80);
             Check("边缘翻页条：退出放映后不可见", !PageEdgeVisible, $"可见={PageEdgeVisible}");
+        }
+
+        // ---- 白板背景二级浮层必须进脏区 ----
+        // 2026-12-11 用户截图：浮层只上屏了和菜单重叠的一小条，因为 Overlay.Frame 的脏区
+        // 漏了 PptBoardBgRect。这里直接钉住"并集包含整个浮层"。
+        {
+            SetBoardFromUi(true);
+            SettleFrames(80);
+            OpenPptMenuForTest(boardBg: true);
+            SettleFrames(50);
+            PptBoardBgRect(out var bg);
+            var chrome = PptChromeBounds();
+            Check("白板背景浮层在脏区并集内",
+                  chrome.Contains(bg.MinX, bg.MinY) && chrome.Contains(bg.MaxX, bg.MaxY),
+                  $"浮层 {bg.MinX:F0},{bg.MinY:F0}..{bg.MaxX:F0},{bg.MaxY:F0}；并集 {chrome.MinX:F0},{chrome.MinY:F0}..{chrome.MaxX:F0},{chrome.MaxY:F0}");
+            ClosePptMenuForTest();
+            SetBoardFromUi(false);
+            SettleFrames(80);
         }
 
         Console.WriteLine();

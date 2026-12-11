@@ -207,6 +207,9 @@ public partial class InkEngine
         HighlighterSwatchSelected = HighlighterSwatchSelected,
         RecentHighlighterColors = _recentHighlighterColors.ToArray(),
         LaserWidth = LaserWidthLogical,
+        LaserColor = LaserColor,
+        LaserSwatchColors = (Color4[])LaserSwatchColors.Clone(),
+        LaserSwatchSelected = LaserSwatchSelected,
         TextFontSize = TextToolFontSize,
         TextColor = TextToolColor,
         TextSwatchColors = (Color4[])TextSwatchColors.Clone(),
@@ -226,6 +229,7 @@ public partial class InkEngine
         BarIdleMode = BarIdleMode,
         BarSuppressed = BarSuppressedNow,
         CaptureHideInk = CaptureHideInk,
+        CaptureFullScreen = CaptureFullScreen,
         SelectMode = SelMode,
         CoordGridDefault = CoordGridDefault,
         DwellShapeOn = DwellShapeEnabled,
@@ -335,6 +339,20 @@ public partial class InkEngine
 
     /// <summary>自检用：拖动中移动指针（选择手势）。</summary>
     internal void UpdateSelectionGestureForTest(float x, float y) => UpdateSelDrag(x, y);
+
+    internal void SelectLaserSwatchFromUiBridge(int slot) => SelectLaserSwatchFromUi(slot);
+    internal void BeginLaserColorPickFromUi(int slot)
+        => BeginScreenColorPickFromUi(slot, laser: true);
+
+    /// <summary>激光笔自己的颜色（不动笔色 / 荧光笔色）。</summary>
+    internal void SetLaserColorFromUi(Color4 color)
+    {
+        color = new Color4(color.R, color.G, color.B, 1f);
+        LaserColor = color;
+        SetUiPref("laserColorValue", FormatColorPref(color));
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
 
     internal void SetColorFromUi(Color4 color)
     {

@@ -251,6 +251,16 @@ public interface IUiHost
     double NowMs { get; }
 
     /// <summary>
+    /// 引擎的实时"正在写"标志（**不走 <see cref="State"/> 快照**）。
+    ///
+    /// 为什么需要它：`State` 是缓存快照，落笔 / 抬手这种高频动作不一定每次都
+    /// 把它打脏；界面读 `State.IsDrawing` 可能拿到上一帧的 false（2026-12-09
+    /// 自检实测：写完整整一秒仍是 false，色带冻结 / 写字余温全部失效）。
+    /// 这里只是读一个 bool 字段，O(1)、无分配。
+    /// </summary>
+    bool IsDrawingNow => false;
+
+    /// <summary>
     /// 新加的笔画数量。界面每帧拿它和自己上次看到的值比一下，就能知道
     /// "画布刚变了"，从而立刻刷新按钮的可用状态。
     ///
@@ -441,7 +451,7 @@ public interface IEngineCommands
     void SelectTextSwatch(int slot);
     /// <summary>打开文字取色板前记下要改的是哪个色位（取色板提交时写回这一格）。</summary>
     void BeginTextColorPick(int slot);
-    /// <summary>文本工具：结束当前文字编辑（色带上的「完成」和 Ctrl+Enter 走这里）。</summary>
+    /// <summary>文本工具：结束当前文字编辑（Ctrl+Enter / 再点文本格 / 点画布外面都走这里）。</summary>
     void CommitTextEdit();
 
     /// <summary>收藏面板：切到某个分类（`"all"` = 全部）。只改筛选，不搬条目。</summary>
@@ -467,6 +477,14 @@ public interface IEngineCommands
     /// </summary>
     void CycleEllipseFocusTriangle();
     void SetColor(Color4 color);
+    /// <summary>激光笔自己的颜色（不改笔色 / 荧光笔色）。</summary>
+    void SetLaserColor(Color4 color);
+    /// <summary>选中激光自己的第 <paramref name="slot"/> 个色位。</summary>
+    void SelectLaserSwatch(int slot);
+    /// <summary>把颜色写进激光的第 <paramref name="slot"/> 个色位并立即使用。</summary>
+    void SetLaserSwatchColor(int slot, Color4 color, bool rememberRecent);
+    /// <summary>对激光色位开屏幕吸管。</summary>
+    void BeginLaserColorPick(int slot);
     /// <summary>选中工具带里的自定义色（不改变已保存的自定义颜色）。</summary>
     void SelectCustomPenColor();
     /// <summary>把颜色写入自定义槽并立即选中；取色板 / 屏幕吸管提交时调用。</summary>
@@ -567,6 +585,8 @@ public interface IEngineCommands
     /// 面板上点哪一段，就用哪种模式进屋）。
     /// </summary>
     void SetCaptureHideInk(bool hideInk);
+    /// <summary>下一次进截图直接套满整个虚拟桌面（只生效一次）。</summary>
+    void SetCaptureFullScreen(bool full);
 
     /// <summary>
     /// **进入截图取景**（8.3.1，照微信的节奏）：整屏立刻灰下来（遮罩 + 冻结帧当底）、
@@ -1068,17 +1088,25 @@ public static class InkPalette
         ("荧光青", new Color4(0.43f, 0.92f, 0.96f, 1f)),
         ("荧光粉", new Color4(1.00f, 0.51f, 0.71f, 1f)),
         ("荧光橙", new Color4(1.00f, 0.67f, 0.27f, 1f)),
+        // 2026-12-09：从 5 色扩到 8 色，和画笔一样排 4×2；这 3 个是新加的荧光色。
+        ("荧光紫", new Color4(0.72f, 0.53f, 1.00f, 1f)),
+        ("荧光蓝", new Color4(0.35f, 0.73f, 1.00f, 1f)),
+        ("荧光红", new Color4(1.00f, 0.40f, 0.40f, 1f)),
     };
 
     /// <summary>
-    /// 白板的三种底色。老师实际就这三种用法：白板讲课、绿板（像传统黑板）、
-    /// 黑板（投影暗的时候不刺眼）。界面直接拿它画那三格。
+    /// 白板的六种底色（2026-12-10 从 3 色扩到 6 色）：白 / 绿 / 黑 / 深蓝 / 浅灰 / 米黄。
+    /// 参照 ICU / Inkeys 的取舍：**低饱和中性色，久看不刺眼**；不用纯红纯绿。
+    /// 前 3 个保持旧顺序（旧配置的索引不变），后 3 个是新增。
     /// </summary>
     public static readonly (string Name, Color4 Color)[] BoardPresets =
     {
         ("白板", new Color4(0.99f, 0.99f, 0.98f, 1f)),
         ("绿板", new Color4(0.13f, 0.36f, 0.24f, 1f)),
         ("黑板", new Color4(0.10f, 0.11f, 0.13f, 1f)),
+        ("深蓝", new Color4(0.10f, 0.20f, 0.36f, 1f)),
+        ("浅灰", new Color4(0.86f, 0.88f, 0.90f, 1f)),
+        ("米黄", new Color4(0.96f, 0.93f, 0.82f, 1f)),
     };
 
     /// <summary>
@@ -1395,7 +1423,7 @@ public readonly struct UiState
     public float PenWidth { get; init; }
     public float HighlighterWidth { get; init; }
     public Color4 HighlighterColor { get; init; }
-    /// <summary>荧光笔 5 个色位的基色（不透明）；实际画的时候按 <see cref="HighlighterSwatchOpacity"/> 加 alpha。</summary>
+    /// <summary>荧光笔 8 个色位的基色（不透明）；实际画的时候按 <see cref="HighlighterSwatchOpacity"/> 加 alpha。</summary>
     public Color4[] HighlighterSwatchColors { get; init; }
     /// <summary>荧光笔 5 个色位各自的透明度档位下标（0..4，对应 15/22/32/45/60%）。</summary>
     public int[] HighlighterSwatchOpacity { get; init; }
@@ -1404,6 +1432,12 @@ public readonly struct UiState
     /// <summary>荧光笔的最近自定义颜色（基色，不透明），最新的在前。</summary>
     public Color4[] RecentHighlighterColors { get; init; }
     public float LaserWidth { get; init; }
+    /// <summary>激光笔自己的颜色（和笔色分开）。</summary>
+    public Color4 LaserColor { get; init; }
+    /// <summary>激光自己的 8 个色位。</summary>
+    public Color4[] LaserSwatchColors { get; init; }
+    /// <summary>激光当前色来自第几个色位；-1 = 外部改色。</summary>
+    public int LaserSwatchSelected { get; init; }
     /// <summary>
     /// 文本工具：**下一次输入**的默认字号（选中文本框时**不**变成它的字号——
     /// 当前选中文字的字号在文字操作条上改，色带永远只表态"下一段文字"）。
@@ -1412,11 +1446,12 @@ public readonly struct UiState
     /// <summary>文本工具：**下一次输入**的默认文字颜色（同上，选中文字改的是操作条）。</summary>
     public Color4 TextColor { get; init; }
     /// <summary>
-    /// 文字色带的 4 个色位（红 / 黑 / 白 / 自定义），和笔一样各自独立保存。
-    /// 色带按宽度只取前 3 或 4 个；点已选中的色位再点一次 = 换这个色位的颜色。
+    /// 文字的 8 个色位（红 / 黑 / 白 / 自定义 ＋ 绿 / 黄 / 橙 / 紫），和笔一样各自独立保存。
+    /// 编辑中的旧色带按宽度只取前 3 或 4 个；属性卡片显示全部 8 个。
+    /// 点已选中的色位再点一次 = 换这个色位的颜色。
     /// </summary>
     public Color4[] TextSwatchColors { get; init; }
-    /// <summary>文本工具：正在编辑文字（界面据此显示「完成」按钮）。</summary>
+    /// <summary>文本工具：正在编辑文字（界面据此隐藏选中框 / 操作条；编辑态不再有底部色带）。</summary>
     public bool TextBoxEditing { get; init; }
     /// <summary>
     /// **笔的线型**（实线 / 虚线 / 点线）。界面色带条上那个"虚实线切换"按它显示当前档。
@@ -1503,7 +1538,7 @@ public readonly struct UiState
     public bool Board { get; init; }
     /// <summary>白板底色（界面用它高亮"现在是哪种板"）。</summary>
     public Color4 BoardColor { get; init; }
-    /// <summary>白板底纹：0 = 无，1 = 方格，2 = 横线（界面用它高亮当前那一档）。</summary>
+    /// <summary>白板底纹：0 = 无，1 = 方格，2 = 横线，3 = 点阵（界面用它高亮当前那一档）。</summary>
     public int BoardPattern { get; init; }
     /// <summary>底纹间距（逻辑像素）。</summary>
     public float BoardPatternStep { get; init; }
@@ -1529,6 +1564,8 @@ public readonly struct UiState
     public bool PageEdgeOn { get; init; }
     /// <summary>截图模式：true = 隐藏批注截取（只有下层内容），false = 直接截取（连板书一起拍）。</summary>
     public bool CaptureHideInk { get; init; }
+    /// <summary>下一次截图直接套满整个虚拟桌面（「全屏截图」那一格）。</summary>
+    public bool CaptureFullScreen { get; init; }
     /// <summary>框选的选择方式（界面用它高亮"矩形/套索"那一格）。</summary>
     public SelectMode SelectMode { get; init; }
     /// <summary>

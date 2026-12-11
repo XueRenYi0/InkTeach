@@ -421,6 +421,40 @@ public partial class InkEngine
         SetUiPref("penCustomSelected", PenSwatchSelected == PenSwatchColors.Length - 1 ? "1" : "0");
     }
 
+    // ---- 激光自己的 8 个色位（2026-12-11 用户要"激光也有自己的色板"）----
+
+    internal void SelectLaserSwatchFromUi(int slot)
+    {
+        if (slot < 0 || slot >= LaserSwatchColors.Length) return;
+        LaserSwatchSelected = slot;
+        LaserColor = LaserSwatchColors[slot];
+        PersistLaserSwatches();
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    internal void SetLaserSwatchColorFromUi(int slot, Color4 color, bool rememberRecent)
+    {
+        if (slot < 0 || slot >= LaserSwatchColors.Length) return;
+        color = new Color4(color.R, color.G, color.B, 1f);
+        LaserSwatchColors[slot] = color;
+        LaserSwatchSelected = slot;
+        LaserColor = color;
+        // 激光不写"笔的最近色"：两边色位独立，混在一起下次改笔时会被激光色干扰。
+        PersistLaserSwatches();
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    private void PersistLaserSwatches()
+    {
+        var parts = new string[LaserSwatchColors.Length];
+        for (int i = 0; i < parts.Length; i++) parts[i] = FormatColorPref(LaserSwatchColors[i]);
+        SetUiPref("laserSwatches", string.Join(';', parts));
+        SetUiPref("laserSwatchSelected", LaserSwatchSelected.ToString());
+        SetUiPref("laserColorValue", FormatColorPref(LaserColor));
+    }
+
     private void RememberRecentPenColor(Color4 color)
     {
         for (int i = _recentPenColors.Count - 1; i >= 0; i--)

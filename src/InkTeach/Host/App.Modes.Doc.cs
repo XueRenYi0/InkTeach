@@ -44,6 +44,14 @@ internal sealed partial class App
             DocMem();
             return null;
         }),
+        new("--doccloseprobe", "<pdf> [zoom]  关文档耗时探针（打开→等页渲染→缩放→关）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            DocCloseProbe(args.Length > 1 ? args[1] : null,
+                          args.Length > 2 && float.TryParse(args[2], out var z) ? z : 2f);
+            return null;
+        }),
         new("--handocr", "", args =>
         {
             _autoExitAt = double.MaxValue;
@@ -81,6 +89,14 @@ internal sealed partial class App
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;
             PptShow(args.Length > 1 ? args[1] : null);
+            return null;
+        }),
+        new("--boardbgshow", "白板 ☰ 菜单 / 白板背景浮层出图", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            BoardBgShow(args.Length > 1 ? args[1] : "reports/boardbg-menu.bmp",
+                        args.Length > 2 ? args[2] : "reports/boardbg-flyout.bmp");
             return null;
         }),
         new("--ppttest", "PPT 模式自检（假页码源：隔离 / 页内滚动 / 清除全部墨迹=所有页且可撤销 / 退出写盘 / 再进读回）", args =>

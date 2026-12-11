@@ -122,4 +122,50 @@ internal sealed partial class App
         Console.WriteLine($"字体列表：{FontListEntries.Length} 个；写出={shot} {outPath}");
         ExitCode = shot ? 0 : 1;
     }
+
+    /// <summary>
+    /// `--textops &lt;selected.bmp&gt; &lt;editing.bmp&gt;`：文本操作三态出图——
+    /// ① 文本框被选中：操作条（字号/颜色/复制/AI/删除/⋯）；
+    /// ② 光标进入编辑：只留光标和文字（没有底部色带、没有完成按钮）。
+    /// 只出图，不判定。
+    /// </summary>
+    private void TextOpsShow(string selectedPath, string editingPath)
+    {
+        SetUiFactory(() => new InkUi.FullUi());
+        SettleFrames(200);
+        PassThrough = false;
+        SetBoardFromUi(true);
+        SetBoardColorFromUi(new Color4(0.97f, 0.97f, 0.95f, 1f));
+        Doc.Clear();
+        Doc.ClearHistory();
+        ShowHud = false;
+
+        InsertPlainTextBoxForTest("文本操作逻辑\n第二行：看选中条和编辑色带");
+        var st = Doc.Selected.Count == 1 ? Doc.Selected[0] : null;
+        if (st == null) { Console.WriteLine("FAIL：没有文本框"); ExitCode = 1; return; }
+
+        Tool = Tool.Marquee;
+        SettleFrames(400);
+
+        var box = st.PaddedBounds;
+        var bounds = new RectF
+        {
+            MinX = MathF.Max(_virtualX, box.MinX - 420f),
+            MinY = MathF.Max(_virtualY, box.MinY - 300f),
+            MaxX = MathF.Min(_virtualX + _virtualW, box.MaxX + 520f),
+            MaxY = MathF.Min(_virtualY + _virtualH, box.MaxY + 420f),
+        };
+        bool shot1 = OffscreenFloatingShot(selectedPath, bounds);
+        Console.WriteLine($"文本选中条：写出={shot1} {selectedPath}");
+
+        BeginTextBoxEdit(st);
+        SettleFrames(450);
+        // 编辑态：只留光标和文字；UI 色带已经撤掉，改拍真实屏幕核对"没有多余控件"。
+        bool shot2 = ScreenProbe.SaveBmp(editingPath,
+                                        (int)_virtualX, (int)_virtualY,
+                                        (int)_virtualW, (int)_virtualH);
+        Console.WriteLine($"文本编辑态（无底部色带）：写出={shot2} {editingPath}");
+        EndTextBoxEditFromUi(false);
+        ExitCode = shot1 && shot2 ? 0 : 1;
+    }
 }

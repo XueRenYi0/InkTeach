@@ -368,6 +368,8 @@ internal sealed partial class OverlayWindow
                 DrawLibraryPanel(app);
                 DrawShapeInclination(app);
                 DrawCaptureOverlay(app, _ctx.Transform);   // 截图取景（含遮罩/冻结帧）——不在截图态就直接返回
+                // PPT / 白板底栏 + ☰ 菜单：出图路径原本不画它，导致白板菜单截图是空白。
+                if (app.PageBarVisible) DrawPptBar(app);
             }
             else
             {

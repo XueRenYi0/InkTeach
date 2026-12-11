@@ -569,8 +569,9 @@ internal sealed partial class OverlayWindow
     {
         float r = MathF.Max(app.CursorDotRadius, 2f);
         _ctx.FillEllipse(new Ellipse(c, r + 1f, r + 1f), Brush(new Color4(1f, 1f, 1f, 0.85f)));
-        // 和激光轨迹同色（DrawLaser 里用的就是这组红）
-        _ctx.FillEllipse(new Ellipse(c, r, r), Brush(new Color4(1f, 0.16f, 0.16f, 0.95f)));
+        // 和激光轨迹同色（激光有自己的颜色，见 Engine.LaserColor）
+        var col = app.LaserColor;
+        _ctx.FillEllipse(new Ellipse(c, r, r), Brush(new Color4(col.R, col.G, col.B, 0.95f)));
     }
 
     /// <summary>

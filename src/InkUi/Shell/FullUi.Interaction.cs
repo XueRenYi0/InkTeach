@@ -1286,7 +1286,7 @@ public sealed partial class FullUi
         // 但它原来和下面 `keepOpen` 用的是同一句 `_peek.To(1f)`，于是"不许收"变成了"必须展开"：
         // **藏好的露头一落笔就被拽出来**（用户 2026-09-18 报的"贴边隐藏以后我一写它就取消贴边了"）。
         // 现在单独拎出来**原样返回**：本来只剩露头就继续露头，本来就开着就继续开着。
-        if (_host.State.IsDrawing)
+        if (_host.IsDrawingNow)
         {
             // 写字这段时间不算"离开"，写完还要等满 700 毫秒才允许收（防误触那条规则照旧）。
             _leftAtMs = _host.NowMs;
@@ -1362,11 +1362,16 @@ public sealed partial class FullUi
         _peekArmed = true;                 // 碰过了 → 之后允许"离开就收"
         _leftAtMs = _host.NowMs;
         _pressPos = p;
+        // 取色板先判：卡片开着时，取色板是从卡片里长出来的浮层，压在卡片上方。
+        // 点它的那一下不能被当成"点卡片外面"（否则一碰取色板卡片就关了）。
         if (_penPickerOpen)
         {
             PenPickerPointerDown(p.X, p.Y);
             return true;
         }
+        // 属性卡片（2026-12-09）：浮层，压在画布和主条上方。
+        // 点卡片外会被"关掉但不吞这一下"（见 CardPointerDown），所以老师点画布照样能画。
+        if (CardPointerDown(p.X, p.Y, e.FromTouch || e.FromPen)) return true;
         if (_textFontMenuOpen)
         {
             int fi = HitTextFontCell(p.X, p.Y);
@@ -1522,7 +1527,7 @@ public sealed partial class FullUi
         //
         // 鼠标**不走这里**（鼠标按住 = 拖动/划滑条，语义一个字不变）。这一块只服务
         // "按下即生效、必须改成'按住候选、抬起生效'才能长按"的几个：虚实线格、
-        // 图形段的 22 格、关闭白板 ✕。别的元素各自有安排：
+        // 图形段的 22 格。别的元素各自有安排：
         //   · 工具格本来就在抬起时执行（见 PointerUp），在下面 idx 分支武装；
         //   · 清屏 = 主条垃圾桶单击（不长按）、滑条 = 拖动、PPT 页码格 = 长按菜单 → **排除**；
         //   · 色片 / 文字段没有提示（收窄清单）→ 不武装，按下即生效照旧。
@@ -1535,8 +1540,6 @@ public sealed partial class FullUi
                 int sg = HitSegment(p.X, p.Y);
                 if (sg >= 0) holdTarget = 200 + sg;
             }
-            else if (CurAction == BandAction.CloseBoard && ActionRect().Contains(p.X, p.Y))
-                holdTarget = 400;
             if (holdTarget >= 0 && TipContent(holdTarget).Title != null)
             {
                 ArmTipHold(holdTarget);
@@ -1612,9 +1615,9 @@ public sealed partial class FullUi
         // 收起的色线：**点一下就张开**（2026-10-09 方案 A①，见 调研-色带-全盘复查与优化.md）。
         // 明确动作立即响应——跳过悬停延迟、写字余温、"离开一次"这三道门槛；
         // 悬停那条路保持"慢一步"的沉稳（240ms + 余温，一个字不动）。
-        // 穿透里除外（口径同 UpdateRail："永远保持收起的那条色线"）。
-        // ⚠ 命中用**当前那条色线的矩形**（收起态 = 10px），不能用 RailZone（那是"张开后全高"，
-        //    图形格能到 ~110px——会把面板正上方画布上的落笔也吃掉）。上下各放宽 10px 好点。
+        // 穿透里除外（口径同 UpdateRail：收起；普通工具没有上带）。
+        // ⚠ 命中用**当前上带的矩形**（普通工具零高，只有图形格 34），不能用 RailZone
+        //    （那是"张开后全高"，图形格能到 ~110px——会把面板正上方画布上的落笔也吃掉）。
         if (!BandOpen() && !_host.State.PassThrough && BandVisible())
         {
             var bandNow = BandRect();
@@ -1623,9 +1626,10 @@ public sealed partial class FullUi
                 MinX = bandNow.MinX, MinY = bandNow.MinY - Tokens.RailHoverPad,
                 MaxX = bandNow.MaxX, MaxY = bandNow.MaxY + Tokens.RailHoverPad,
             };
-            if (bandHit.Contains(p.X, p.Y))
+            if (bandHit.Contains(p.X, p.Y) && !UsesCard(_bandCell))
             {
-                _railRequireLeave = false;  // 明确点击 = 老师主动"回来"了，不再要求先离开一次
+                // 普通工具的底边细线只是装饰，不再当开关；只有图形那一格还靠这条窄带开旧上带。
+                _railRequireLeave = false;
                 _railEnterAtMs = double.NegativeInfinity;
                 _rail.To(1f, Tokens.RailMs);
                 return true;
@@ -1660,6 +1664,10 @@ public sealed partial class FullUi
         if (_hoverInside) _peekArmed = true;   // 指针进过面板 → 之后允许"离开就收"
         _leftAtMs = _host.NowMs;
         var p = Local(e);
+        // 属性卡片（2026-12-09）：拖动标题栏 / 拖滑条 / 更新悬停。
+        // 排在取色板之前——卡片开着时，取色板是从卡片里长出来的，两者会同时存在；
+        // 取色板的命中在它自己那一段判，这里只处理卡片本体。
+        if (CardAnyOpen && !_penPickerOpen && CardPointerMove(p.X, p.Y)) return true;
         if (_penPickerOpen)
         {
             PenPickerPointerMove(p.X, p.Y);
@@ -1923,6 +1931,9 @@ public sealed partial class FullUi
             PenPickerPointerUp();
             return true;
         }
+        // 属性卡片（2026-12-09）：收尾拖动状态。**不吃这一下**（返回 false 让调用方照常收尾，
+        // 和旧上带"抬起不吃"同一个口径——按下那一下已经把动作做完了）。
+        CardPointerUp();
         // 触摸长按/提示停留期间，只有**按下的那根手指**的抬起才算数（别的指针抬起忽略）。
         if ((_tipHoldStart > double.NegativeInfinity || _tipHoldFired)
             && e.PointerId != _pressId)
@@ -2144,12 +2155,16 @@ public sealed partial class FullUi
             // 快速点格反而比只悬停更晚亮，与注释意图相反。
             _bandCell = idx;
             _railEnterAtMs = double.NegativeInfinity;
-            _rail.To(1f, Tokens.RailMs);
+            // 用属性卡片的格**不再张开上带**：它的属性在卡片里；工具条底边细线只是装饰。
+            if (!UsesCard(idx)) _rail.To(1f, Tokens.RailMs);
         }
 
         switch (idx)
         {
             case 1:
+                // 展台 / 文档手掌是模式切换，卡片全收；穿透只收临时卡，锁定卡隐藏、退出后回来。
+                if (st.DocCamActive || st.DocOpen) CloseAllBandCards();
+                else HideCardsForChrome();
                 if (st.DocCamActive)
                 {
                     cmd.ToggleDocCamHand();
@@ -2184,13 +2199,11 @@ public sealed partial class FullUi
             // ② 那条判据必须带 `prevBand == 2`：老师从图形面板点回白板那一格，
             // 意思是"把板拿回来用"，那时候不该顺手把它关掉（同笔 / 荧光笔 / 图形那几格）。
             case 2:
-                // "两张纸"模型（2026-10-09 用户定）：白板画在文档上面。文档开着时这一格就是
-                // **开板/关板**——开板＝白板盖住 PDF（页图/条让位），关板＝回到文档。
-                // 打开文档的那一下会把白板自动收掉（先让你看见文档，见 DocImport.StartDocView），
-                // 所以刚开完文档这里必然是"灭"的，点一下才把白板铺上来。
-                if (!st.Board) cmd.SetBoard(true);             // ① 开板
-                else if (prevBand == 2) cmd.SetBoard(false);   // ③ 关板
-                break;                                         // ② 只把色带拿过来，板不动
+                CloseUnpinnedCards();          // 开/关板：临时卡收，锁定卡留着
+                // 白板格 **只做开关**（2026-12-10 白板属性搬进 ☰ 后，不再有"把色带拿过来"这一档）：
+                // 点一下开板，再点一下关板。板色/底纹/透明度/间距都在 PptBar 的「白板背景…」里。
+                cmd.SetBoard(!st.Board);
+                break;
             // 笔 / 荧光笔那两格：**已经是它、而且色带本来就在这一格 → 换下一个颜色**
             //（用户 2026-09-27 定的"已经是它了，点击切换颜色"）。
             //
@@ -2203,25 +2216,41 @@ public sealed partial class FullUi
             //   "点笔格换了色、但还在穿透"——自检里"点工具格＝顺手关掉穿透"那两条当场就红。
             //   `SetTool` 是幂等的（工具没变时只做清理），重复调没有副作用。
             case 3:
+                // 2026-12-09：笔改用**属性卡片**。
+                //   · 第一次点（工具不是笔）→ 只切工具；
+                //   · 再点一次（已经在笔上）→ 开 / 关卡片。
+                // 旧的"再点一次循环换色"在这里**去掉**（用户 2026-12-09 定）——
+                // 快捷键 Ctrl+P 连按换色保留（Engine.CycleBandColor），那条路不受影响。
                 cmd.SetTool(Tool.Pen);
-                if (prevBand == 3 && !wasPassThrough && !wasDocPan) CycleColor();
+                if (prevBand == 3 && !wasPassThrough && !wasDocPan) ToggleBandCard();
                 break;
             case 4:
+                // 2026-12-09：荧光笔也改用属性卡片；再点一次开/关卡片，
+                // 不再"再点循环换色"（卡片里 8 个色位直接点）。
                 cmd.SetTool(Tool.Highlighter);
-                if (prevBand == 4 && !wasPassThrough && !wasDocPan) CycleColor();
+                if (prevBand == 4 && !wasPassThrough && !wasDocPan) ToggleBandCard();
                 break;
-            case 5: cmd.SetTool(Tool.Laser); break;
+            case 5:
+                // 2026-12-09：激光也改用属性卡片；第二下开/关卡片。
+                cmd.SetTool(Tool.Laser);
+                if (prevBand == 5 && !wasPassThrough && !wasDocPan) ToggleBandCard();
+                break;
             case 6:
                 // [2026-10-05 用户定] 橡皮子类型不再"点一下换一次"：点这一格 = 进橡皮
-                //（上一次用整笔就整笔、用面积就面积）；整笔/面积去上带那两段里选。
+                //（上一次用整笔就整笔、用面积就面积）；整笔/面积去卡片里选。
+                // 2026-12-10：再点一次开/关属性卡片（类型 + 5 档大小）。
                 cmd.SetEraserPreferred();
+                if (prevBand == 6 && !wasPassThrough && !wasDocPan) ToggleBandCard();
                 break;
             case 7:
-                // 文本：和画笔一样是常驻工具。选中后点画布空白 = 在点击处输入；
-                // 点已有文字 = 选中它。色带跟着这一格出来（字号 + 颜色 + 完成）。
-                // 正在输入时再点这一格 = 完成（触摸屏没有 Ctrl+Enter）。
+                // 文本：和画笔一样是常驻工具；点画布输入，点已有文字编辑。
+                // 再点一次这一格 = 开/关属性卡片（正在输入时这一下仍是"完成"）。
                 if (st.TextBoxEditing) cmd.CommitTextEdit();
-                else cmd.SetTool(Tool.Text);
+                else
+                {
+                    cmd.SetTool(Tool.Text);
+                    if (prevBand == 7 && !wasPassThrough && !wasDocPan) ToggleBandCard();
+                }
                 break;
             case 8:
                 // 选择那一格：**不再"再点一下换档"**（矩形/套索去上带那两段里选，2026-10-05）。
@@ -2240,8 +2269,15 @@ public sealed partial class FullUi
                 _lastSelCellClickMs = _host.NowMs;
                 _selModeBeforeDoubleClick = st.SelectMode;
                 cmd.SetTool(Tool.Marquee);
+                // 2026-12-10：选择也改用属性卡片；第二下开/关（双击全选仍保留，
+                // 见上面的分支：双击的第一下会开卡片，第二下执行全选，卡片留着）。
+                if (prevBand == 8 && !wasPassThrough && !wasDocPan) ToggleBandCard();
                 break;
-            case 9: cmd.SetTool(Tool.Capture); break;
+            case 9:
+                // 2026-12-10：截屏也改用属性卡片；第二下开/关。
+                cmd.SetTool(Tool.Capture);
+                if (prevBand == 9 && !wasPassThrough && !wasDocPan) ToggleBandCard();
+                break;
             case 10: cmd.ToggleShapesPanel(); break;
             case 11:
                 // 收藏：打开/关闭收藏弹窗；色带保持当前工具的色线，不参与收藏。
@@ -2257,14 +2293,14 @@ public sealed partial class FullUi
                 // 垃圾桶：清空当前页 / 当前幻灯片 / 当前这一屏。**不换工具、不收设置条**；
                 // 引擎侧 ClearCurrentPageFromUi 可一步撤销，快捷键沿用 Ctrl+Shift+C。
                 cmd.Clear();
-                _actionFlashUntil = _host.NowMs + 260;
+                _trashFlashUntil = _host.NowMs + 260;
                 break;
         }
         Invalidate();
     }
 
     /// <summary>哪些格子有上带。没有的（后撤/重做/更多/截屏）点了不长出一条空带子。</summary>
-    private static bool HasBand(int cell) => cell is >= 2 and <= 9;
+    private static bool HasBand(int cell) => cell is >= 3 and <= 9;
 
     /// <summary>当前工具对应的格子——键盘换工具时用它把上带掰回来。</summary>
     private static int CellForTool(Tool t)
@@ -2313,8 +2349,12 @@ public sealed partial class FullUi
                 _pickerReturnAfterPick = false;
                 _pickerReturnArmed = false;
                 bool wantHl = _pickerReturnHighlighter;
-                if ((wantHl && state.Tool == Tool.Highlighter)
-                    || (!wantHl && state.Tool == Tool.Pen))
+                bool wantLaser = _pickerReturnLaser;
+                _pickerReturnLaser = false;
+                if (wantLaser && state.Tool == Tool.Laser)
+                    OpenLaserColorPicker(_pickerReturnSlot);
+                else if ((wantHl && state.Tool == Tool.Highlighter)
+                    || (!wantHl && !wantLaser && state.Tool == Tool.Pen))
                 {
                     if (wantHl) OpenHighlighterColorPicker(_pickerReturnSlot);
                     else OpenPenColorPicker(_pickerReturnSlot);
@@ -2326,6 +2366,9 @@ public sealed partial class FullUi
         // 判据是"工具真的换了"，不是"当前带子对不对"：点白板之后带子显示的是板色，
         // 那时工具没变、带子也不该被掰走；而一旦换成别的工具，带子必须跟上，
         // 不然会出现"手里是橡皮、上带还是色板"。
+        if (!_penShelfLoaded) EnsurePenShelf(state);
+        SyncPenShelf(state);
+
         if (state.Tool != _lastTool)
         {
             _lastTool = state.Tool;
@@ -2340,27 +2383,34 @@ public sealed partial class FullUi
                 _railHover = false;
                 _rail.To(0f, Tokens.RailMs);
             }
-            if (_penPickerOpen
-                && state.Tool != (_pickerHighlighter ? Tool.Highlighter : Tool.Pen))
-                ClosePenColorPicker();
+            // 属性卡片（2026-12-09）：**换成没有卡片的工具就关**，锁定也不例外。
+            // 锁定的语义是"卡片别自己消失"（点画布也不关），不是"把笔的属性挂在橡皮上"——
+            // 内容要跟着工具走（同 ICU / SMART）。
+            // 2026-12-10 晚：没钉住时**从主条换工具就关**（第一下只切工具，卡片先不开）；
+            // 卡片内部控件引起的换工具（橡皮的像素/整笔段）例外，卡片留着。
+            bool fromCard = _cardToolChangeFromCard;
+            _cardToolChangeFromCard = false;
+            // 2026-12-11：锁定卡不跟工具走；临时卡换工具就关。
+            // 卡片内部控件引起的换工具（橡皮像素/整笔）保留当前这张。
+            if (fromCard) CloseUnpinnedCards(except: _bandCell);
+            else CloseUnpinnedCards();
+            if (_penPickerOpen)
+            {
+                var pickerTool = _pickerHighlighter ? Tool.Highlighter
+                               : _pickerText ? Tool.Text : Tool.Pen;
+                if (state.Tool != pickerTool) ClosePenColorPicker();
+            }
         }
 
-        // ---- 编辑文本框：把底部文字色带张开（选中文字后点色片改色）----
-        // 编辑时操作条是隐藏的，没有这一条就没有改色入口；色带只留色片，不显示字号。
+        // ---- 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入）----
+        // 输入时只留光标；结束靠点画布外面 / 再点文本格 / Esc / Ctrl+Enter。
         if (state.TextBoxEditing != _lastTextBoxEditing)
         {
             _lastTextBoxEditing = state.TextBoxEditing;
             _railHover = false;
             _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
-            if (state.TextBoxEditing)
-            {
-                _bandCell = 7;
-                _rail.To(1f, Tokens.RailMs);
-            }
-            else
-            {
-                _rail.To(0f, Tokens.RailMs);
-            }
+            HideCardsForChrome();
+            if (_rail.Value >= 0.001f) _rail.To(0f, Tokens.RailMs);
             Invalidate();
         }
 
@@ -2375,11 +2425,11 @@ public sealed partial class FullUi
             Invalidate();
         }
 
-        // ---- 穿透开的那一刻：上带收回那条 10 像素色线（2026-10-02 用户口径）----
+        // ---- 穿透开的那一刻：上带收起（普通工具本来就没有上带）----
         //
         // 用户原话（第二次澄清）："点击穿透以后，色带是横起来的（收起来）。不是说我点了个
         // 穿透，色带就完全没有了。我说的色带消失，就是把它折叠起来，而不是像其他一样，
-        // 点过来以后还是展开的。"——所以：**面板高度不变**（贴边隐藏露出来的还是那条线），
+        // 点过来以后还是展开的。"——所以：**面板高度不变**（贴边隐藏露出来的还是工具条），
         // 只是把设置条收回去、而且穿透期间不许再张开（没有设置可放）。
         // **不动 `_bandCell`**：这里只负责把设置条收起来。退出后带子停在哪一格，
         // 由 `state.Tool` 那一支跟着工具走——2026-10-24 起"用户主动退出穿透 = 画笔"，
@@ -2394,7 +2444,7 @@ public sealed partial class FullUi
             {
                 _railHover = false;
                 _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
-                _rail.To(0f, Tokens.RailMs);     // 设置条 → 那条 10 像素色线
+                _rail.To(0f, Tokens.RailMs);     // 设置条 → 收起
                 Invalidate();
             }
         }

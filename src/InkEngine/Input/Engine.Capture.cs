@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using InkLocalization;
@@ -113,11 +114,96 @@ public partial class InkEngine
         {
             Doc.SelectOnly(new[] { placed });
             Tool = Tool.Marquee;             // 刚截完图，最可能的下一件事是摆放它
+            // 工具直接赋值没走 SwitchTool：界面那份 UiState 是缓存的，不主动失效，
+            // 选择带（全选 / 复制 / 粘贴）不会出来——2026-12-11 用户实测"画完矩形
+            // 下面三个属性栏没了"。
+            NotifyUiStateChanged();
             SetInkStatus(Loc.T("截图 {0}×{1} 已落图并选中", w, h));
         }
         Console.WriteLine($"截图 {w}×{h} 物理像素 → 原位落在画布 ({px:F0},{py:F0})，已选中");
         RegainKeyboardFocus();          // 回到批注态：前台/键盘要回来（见那段注释）
         return placed != null;
+    }
+
+    /// <summary>
+    /// **保存截图…**（2026-12-11）：弹系统的"另存为"，自己选路径/格式，落盘后收场。
+    /// 取消保存 = **留在取景里**（老师还能重新框/改模式），不能把截图弄丢。
+    /// 自检模式不弹框（和导出同一条纪律），由 `--capturetest` 直接测编码/写盘。
+    /// </summary>
+    internal bool ConfirmCaptureToFile()
+    {
+        if (!CaptureActive) return false;
+        CaptureAutoSaveAtMs = -1;       // 手动点「保存…」时作废待办，避免弹两次
+        if (!ExportDialogEnabled)
+        {
+            Console.WriteLine("截图保存：自检模式不弹另存为对话框");
+            return false;
+        }
+
+        string suggested = $"截图-{DateTime.Now:yyyyMMdd-HHmm}.png";
+        int want = int.TryParse(GetUiPref("captureSaveFilter"), out int f)
+                   && f >= 1 && f <= ExportFormats.Count ? f : 1;
+        string lastDir = GetUiPref("captureSaveDir");
+        string path;
+        int chosen = want;
+        BorrowFocusForDialog();
+        ExportDialogOpen = true;
+        try
+        {
+            path = ExportFileDialog.AskForImage(OwnerHwnd(), suggested, want, "保存截图",
+                                                out chosen, lastDir);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"截图保存：弹另存为失败（{ex.GetType().Name}: {ex.Message}）");
+            return false;
+        }
+        finally
+        {
+            ExportDialogOpen = false;
+            ReturnFocusAfterDialog();
+        }
+        if (path == null) return false;      // 取消：留在取景里
+
+        // 记住上一次的目录/格式：下一次全屏截图直接落在这里。
+        try
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(dir)) SetUiPref("captureSaveDir", dir);
+            SetUiPref("captureSaveFilter", chosen.ToString());
+            FlushSettings();
+        }
+        catch { /* 记住偏好失败不影响保存本身 */ }
+
+        var img = GrabAndCloseCapture();
+        if (img == null) return false;
+        bool ok = WriteExport(img.Bgra, img.Width, img.Height, path, chosen);
+        var back = _toolBeforeCapture;
+        if (back == Tool.Capture) back = Tool.Pen;
+        SwitchTool(back);
+        SetInkStatus(ok ? $"截图已保存：{path}" : "截图保存失败");
+        Console.WriteLine(ok
+            ? $"截图已保存：{path}（{img.Width}×{img.Height}）"
+            : $"截图保存失败：{path}");
+        _dirty = true;
+        NotifyUiStateChanged();
+        RegainKeyboardFocus();
+        return ok;
+    }
+
+    /// <summary>自检用：不弹另存为，直接写到指定路径（编码/写盘和产品同一条路）。</summary>
+    internal bool ConfirmCaptureToPathForTest(string path, int filterIndex = 1)
+    {
+        if (!CaptureActive) return false;
+        var img = GrabAndCloseCapture();
+        if (img == null) return false;
+        bool ok = WriteExport(img.Bgra, img.Width, img.Height, path, filterIndex);
+        var back = _toolBeforeCapture;
+        if (back == Tool.Capture) back = Tool.Pen;
+        SwitchTool(back);
+        _dirty = true;
+        NotifyUiStateChanged();
+        return ok;
     }
 
     /// <summary>
@@ -143,6 +229,8 @@ public partial class InkEngine
         // 状态先收干净：遮罩/框/冻结帧立刻消失（屏幕上"啪"地回到常态）
         CaptureActive = false;
         CaptureAdjusting = false;
+        CaptureFullScreen = false;      // 全屏只对这一次生效
+        CaptureAutoSaveAtMs = -1;
         _capDrag = CaptureDrag.None;
         _capturePressHandled = false;
         ReleaseCaptureFrozen();
@@ -317,6 +405,8 @@ public partial class InkEngine
         if (!CaptureActive) return;
         CaptureActive = false;
         CaptureAdjusting = false;
+        CaptureFullScreen = false;      // 全屏只对这一次生效
+        CaptureAutoSaveAtMs = -1;
         _capDrag = CaptureDrag.None;
         _capturePressHandled = false;
         ReleaseCaptureFrozen();
@@ -347,49 +437,55 @@ public partial class InkEngine
     internal bool CaptureCancelHit(float x, float y) => CaptureCancelRect().Contains(x, y);
 
     /// <summary>
-    /// 调整阶段的三颗按钮，从左到右：`[ ✕ 取消 ] [ 贴到白板 ] [ ✓ 完成 ]`。
+    /// 调整阶段的四颗按钮，从左到右：`[ ✕ 取消 ] [ 保存… ] [ 贴到白板 ] [ ✓ 完成 ]`。
     /// AI 不放在这里（2026-11-11 用户定）：截完就是一张图片，选中后按 AI 即可；
-    /// 2026-11-22 加「贴到白板」：单题摘录批注的主路径（贴上去就能写，Ctrl+B 回来）。
+    /// 2026-11-22 加「贴到白板」；2026-12-11 加「保存…」（自己选路径/格式）。
     /// </summary>
-    internal void CaptureButtons(out RectF cancel, out RectF toBoard, out RectF ok)
+    internal void CaptureButtons(out RectF cancel, out RectF save, out RectF toBoard, out RectF ok)
         => ComputeCaptureButtons(ViewportCanvas, CapMinX, CapMinY, CapMaxX, CapMaxY,
                                  CaptureBtnWLogical * DpiScale, CaptureBtnHLogical * DpiScale,
                                  CaptureBtnGapLogical * DpiScale,
-                                 out cancel, out toBoard, out ok);
+                                 out cancel, out save, out toBoard, out ok);
 
     /// <summary>
-    /// 三颗按钮的纯计算版（单元测试直接调）：贴框右下、放不下翻到框上方，
-    /// 整体夹进视口；三颗**等宽等距**，顺序固定 cancel → toBoard → ok。
+    /// 四颗按钮的纯计算版（单元测试直接调）：贴框右下、放不下翻到框上方，
+    /// 整体夹进视口；四颗**等宽等距**，顺序固定 cancel → save → toBoard → ok。
     /// </summary>
     internal static void ComputeCaptureButtons(
         RectF vp, float capMinX, float capMinY, float capMaxX, float capMaxY,
         float btnW, float btnH, float gap,
-        out RectF cancel, out RectF toBoard, out RectF ok)
+        out RectF cancel, out RectF save, out RectF toBoard, out RectF ok)
     {
-        float total = btnW * 3 + gap * 2;
+        float total = btnW * 4 + gap * 3;
         float x0 = Math.Clamp(capMaxX - total, vp.MinX + 4f,
                               MathF.Max(vp.MinX + 4f, vp.MaxX - total - 4f));
         float y0 = capMaxY + gap;
         if (y0 + btnH > vp.MaxY) y0 = capMinY - gap - btnH;         // 下方放不下 → 放框上方
         y0 = Math.Clamp(y0, vp.MinY + 4f, MathF.Max(vp.MinY + 4f, vp.MaxY - btnH - 4f));
         cancel = new RectF { MinX = x0, MinY = y0, MaxX = x0 + btnW, MaxY = y0 + btnH };
-        toBoard = new RectF
+        save = new RectF
         {
             MinX = x0 + btnW + gap, MinY = y0,
             MaxX = x0 + btnW + gap + btnW, MaxY = y0 + btnH,
         };
-        ok = new RectF
+        toBoard = new RectF
         {
             MinX = x0 + (btnW + gap) * 2f, MinY = y0,
             MaxX = x0 + (btnW + gap) * 2f + btnW, MaxY = y0 + btnH,
         };
+        ok = new RectF
+        {
+            MinX = x0 + (btnW + gap) * 3f, MinY = y0,
+            MaxX = x0 + (btnW + gap) * 3f + btnW, MaxY = y0 + btnH,
+        };
     }
 
-    /// <summary>指针压在哪颗按钮上（✓ / 贴到白板 / ✕）——光标形状要用。</summary>
+    /// <summary>指针压在哪颗按钮上（✓ / 保存 / 贴到白板 / ✕）——光标形状要用。</summary>
     internal bool CaptureButtonHit(float x, float y)
     {
-        CaptureButtons(out var cancel, out var toBoard, out var ok);
-        return ok.Contains(x, y) || toBoard.Contains(x, y) || cancel.Contains(x, y);
+        CaptureButtons(out var cancel, out var save, out var toBoard, out var ok);
+        return ok.Contains(x, y) || toBoard.Contains(x, y)
+            || save.Contains(x, y) || cancel.Contains(x, y);
     }
 
     /// <summary>调整阶段 8 个手柄里，指针压在哪个上（没有 = None）。拖动与光标共用同一套判据。</summary>
@@ -423,9 +519,10 @@ public partial class InkEngine
         }
 
         // ---- 调整阶段 ----
-        CaptureButtons(out var cancel, out var toBoard, out var ok);
+        CaptureButtons(out var cancel, out var save, out var toBoard, out var ok);
         if (ok.Contains(x, y)) { ConfirmCapture(); return true; }
         if (toBoard.Contains(x, y)) { ConfirmCaptureToBoard(); return true; }
+        if (save.Contains(x, y)) { ConfirmCaptureToFile(); return true; }
         if (cancel.Contains(x, y)) { CancelCapture(); return true; }
 
         _capDragX = x; _capDragY = y;

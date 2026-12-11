@@ -190,8 +190,36 @@ internal static class PptLaunch
     /// 找"正在放映"的窗口：PowerPoint 的 `screenClass`，或标题带"幻灯片放映 / Slide Show"
     /// 的（WPS / 各播放器）。找到返回窗口句柄（顺带给出进程号），没有返回 0。
     /// </summary>
+    /// <summary>
+    /// 自检开关：`--ppttest` 用假源，但机器上可能真的开着放映窗（老师没关）。
+    /// 不关掉窗口扫描，退出放映那几条会被"窗还在 → 10 秒自愈宽限"挂住，
+    /// 一次跑出 19 条假失败（2026-12-11 实测）。只在自检期间置 true。
+    /// </summary>
+    internal static bool NoShowWindowForTest;
+
+    /// <summary>
+    /// 这个放映窗的进程是不是 PowerPoint / WPS。COM 读不到放映状态时，
+    /// 用它和"屏幕上确实有放映窗"交叉验证，避免把别的同名窗口当成放映。
+    /// </summary>
+    internal static bool IsPptShowProcess(uint pid)
+    {
+        if (pid == 0) return false;
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            string n = p.ProcessName;
+            return n.Equals("POWERPNT", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("wpp", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("wps", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("wpspresentation", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("PPTVIEW", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
     internal static IntPtr FindShowWindow(out uint pid)
     {
+        if (NoShowWindowForTest) { pid = 0; return IntPtr.Zero; }
         IntPtr found = IntPtr.Zero;
         uint foundPid = 0;
         Native.EnumWindows((h, _) =>

@@ -1,3 +1,5 @@
+// [职责] 开发期性能 / 延迟探针（帧耗时、内存、书写延迟基准）。
+// [测试] 自身即探针，由 --metrics / --latbench 等入口调用。
 using System.Buffers;
 using System.Diagnostics;
 using System.Numerics;
@@ -585,6 +587,35 @@ internal sealed partial class App
             UpdatePredictTail();       // B4：预测尾的每帧更新（主循环里挂了同一句；自检不走主循环）
             RenderAll();
         }
+    }
+
+    /// <summary>`--doccloseprobe &lt;pdf&gt; [zoom]`：打开真实 PDF → 等页渲染 → 缩放触发补丁 → 关，
+    /// 打印 CloseDocument 的总耗时和分段耗时（见 DocImport 里的 [关文档] 日志）。</summary>
+    private void DocCloseProbe(string path, float zoom)
+    {
+        if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path))
+        {
+            Console.WriteLine($"[doccloseprobe] 文件不存在：{path}");
+            ExitCode = 1;
+            _quit = true;
+            return;
+        }
+        Console.WriteLine($"[doccloseprobe] open {path}");
+        var err = OpenDocuments(new[] { path });
+        Console.WriteLine($"[doccloseprobe] open err={err ?? "ok"}");
+        SettleFrames(800);
+        Console.WriteLine($"[doccloseprobe] docOpen={DocView.IsOpen}");
+        if (DocView.IsOpen)
+        {
+            Host.Commands.SetDocZoom(zoom);
+            Console.WriteLine($"[doccloseprobe] zoom={zoom:F2}");
+            SettleFrames(120);        // 让补丁 worker 正忙的时候关
+        }
+        var sw = Stopwatch.StartNew();
+        CloseDocument();
+        sw.Stop();
+        Console.WriteLine($"[doccloseprobe] CloseDocument returned in {sw.Elapsed.TotalMilliseconds:F1} ms");
+        _quit = true;
     }
 
 }

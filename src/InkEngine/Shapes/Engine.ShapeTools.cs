@@ -1453,6 +1453,17 @@ public partial class InkEngine
         CapMinX = CapMaxX = PointerX;
         CapMinY = CapMaxY = PointerY;
 
+        // 全屏截图：框直接套满整个虚拟桌面，进来就是"调整阶段"（还能拖边角改）。
+        if (CaptureFullScreen)
+        {
+            var vs = VirtualScreen;
+            CapMinX = ScreenToCanvasX(vs.MinX);
+            CapMaxX = ScreenToCanvasX(vs.MaxX);
+            CapMinY = ScreenToCanvasY(vs.MinY);
+            CapMaxY = ScreenToCanvasY(vs.MaxY);
+            CaptureAdjusting = true;
+        }
+
         if (freeze) BeginCaptureFreeze();
         _dirty = true;
         ApplyCursor();

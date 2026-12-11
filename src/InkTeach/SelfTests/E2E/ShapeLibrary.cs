@@ -319,8 +319,8 @@ internal sealed partial class App
                   $"入口 主条，面板 {LibraryPanelOpen}，"
                   + $"条目 {LibraryEntries.Count} 个，更多开着 {ui.MoreOpenForTest}，"
                   + $"uiK={uiK:F2}，格 ({cell.MinX:F0},{cell.MinY:F0})-({cell.MaxX:F0},{cell.MaxY:F0})");
-            Check("B：收藏打开时色带收回成色线、不切专用条",
-                  ui.BandCellForTest != 100 && (ui.BandHeightForTest <= 12f),
+            Check("B：收藏打开时工具条保持干净（不切专用条、不长上带）",
+                  ui.BandCellForTest != 100 && ui.BandHeightForTest < 1f,
                   $"bandCell {ui.BandCellForTest}，带高 {ui.BandHeightForTest:F1}");
         }
 
@@ -1091,21 +1091,6 @@ internal sealed partial class App
                   && !keys.Contains("import") && !keys.Contains("export")
                   && !keys.Contains("deletecat") && !keys.Contains("help"),
                   $"菜单 {string.Join(",", keys)}");
-
-            var bandLine = ui.BandRectForTest;
-            Check("J：收藏打开时色带线还在", !bandLine.IsEmpty,
-                  $"band {bandLine.MinX:F0}-{bandLine.MaxX:F0}");
-            ClickUi(bandLine);
-            SettleFrames(350);
-            Check("J：点色带线 → 色带能展开", ui.RailOpenForTest,
-                  $"rail {ui.RailOpenForTest}");
-            Check("J：色带展开时收藏仍在",
-                  LibraryPanelVisibleNow && LibraryPanelOpen,
-                  $"可见 {LibraryPanelVisibleNow}，打开 {LibraryPanelOpen}");
-            SendMouse((int)(_virtualX + 100), (int)(_virtualY + 100), 0);
-            SettleFrames(900);
-            Check("J：色带收起后收藏仍在", LibraryPanelVisibleNow,
-                  $"可见 {LibraryPanelVisibleNow}，rail {ui.RailOpenForTest}");
 
             // ---- K. 框选 ----
             SetLibraryCategory(catJ2.Id);

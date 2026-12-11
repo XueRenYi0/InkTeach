@@ -632,7 +632,31 @@ public partial class InkEngine
                 CurrentColor = PenSwatchColors[penIdx];
         }
 
-        // 旧字段只给“恢复上一版”用；新代码不再读它。
+        // 激光自己的颜色 / 色位（和笔分开存；旧版本没有这一项 → 默认红）。
+    {
+        var savedLaserSwatches = GetUiPref("laserSwatches");
+        if (!string.IsNullOrEmpty(savedLaserSwatches))
+        {
+            var parts = savedLaserSwatches.Split(';', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length && i < LaserSwatchColors.Length; i++)
+            {
+                var c = ParseColorPref(parts[i], default);
+                if (c.A > 0.5f) LaserSwatchColors[i] = c;
+            }
+        }
+        if (int.TryParse(GetUiPref("laserSwatchSelected"), out int ls)
+            && ls >= -1 && ls < LaserSwatchColors.Length)
+            LaserSwatchSelected = ls;
+        if (LaserSwatchSelected >= 0)
+            LaserColor = LaserSwatchColors[LaserSwatchSelected];
+        else
+        {
+            var savedLaser = ParseColorPref(GetUiPref("laserColorValue"), default);
+            if (savedLaser.A > 0.5f) LaserColor = savedLaser;
+        }
+    }
+
+    // 旧字段只给“恢复上一版”用；新代码不再读它。
 
         _recentPenColors.Clear();
         foreach (var s in (GetUiPref("penRecent") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
@@ -641,7 +665,7 @@ public partial class InkEngine
             if (c.A > 0.5f && _recentPenColors.Count < RecentPenColorMax) _recentPenColors.Add(c);
         }
 
-        // ---- 荧光笔的 5 个色位 + 5 档浓度 ----
+        // ---- 荧光笔的 8 个色位 + 5 档浓度（旧配置 5 个会自动补后 3 个默认）----
         for (int i = 0; i < HighlighterSwatchColors.Length; i++)
         {
             var c = InkPalette.HighlighterBand[i].Color;
@@ -1499,6 +1523,7 @@ public partial class InkEngine
             StepDocAutoSave();                // 文档批注的节流保存（自动保存开着才写）
             StepDocResume();                  // 文档阅读位置的节流保存（跨会话"继续"用）
             StepPptBar();                     // 底部那条：引导过期 / "再点确认"过期（没有长按了）
+            StepCaptureAutoSave();            // 全屏截图：抓完自动弹「另存为」
             StepPageEdge();                   // 左右翻页条：显隐动画 / 穿透下的接输入小窗
             _tray?.Update(WantTray);          // 托盘：「仅 PPT 显示」桌面零痕迹时常驻（幂等）
             StepToast();                      // 轻提示到点自动消失（2s，不吞输入）
@@ -1887,6 +1912,7 @@ public partial class InkEngine
         // 两边都是幂等的（TakeDirty 取走就清、SameAs 挡重复）。
         StepPpt();
         StepPptBar();     // 底部那条：引导过期 / "再点确认"过期（理由同上，自检那条路也走它）
+        StepCaptureAutoSave();  // 全屏截图自动保存（自检里内部会跳过）
         StepPageEdge();   // 左右翻页条：显隐动画 / 穿透下的接输入小窗（理由同上）
         StepDocResume();  // 阅读位置节流保存（自检用"抽消息＋渲染"驱动，也走它）
         StepToast();      // 轻提示到点消失（2s；自检也用"抽消息＋渲染"驱动）

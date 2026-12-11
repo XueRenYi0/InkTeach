@@ -310,6 +310,8 @@ public sealed partial class FullUi : IOverlayUi
     private bool _penPickerOpen;
     /// <summary>取色板是在改荧光笔（true）还是画笔（false）。</summary>
     private bool _pickerHighlighter;
+    /// <summary>取色板是在改激光自己的色位（true）。</summary>
+    private bool _pickerLaser;
     /// <summary>取色板是在改普通文本框的文字颜色（true）——此时没有色位，直接写 TextColor。</summary>
     private bool _pickerText;
     /// <summary>取色板正在改哪个色位（0..7 画笔 / 0..4 荧光笔）。</summary>
@@ -326,6 +328,7 @@ public sealed partial class FullUi : IOverlayUi
     private bool _pickerReturnArmed;
     private int _pickerReturnSlot;
     private bool _pickerReturnHighlighter;
+    private bool _pickerReturnLaser;
     private float _penPickH = 0f, _penPickS = 0f, _penPickV = 1f;
     private bool _penPickDragging;
     private bool _penPickOnHue;
@@ -373,7 +376,7 @@ public sealed partial class FullUi : IOverlayUi
     private bool _autoStowPendingPeek;
 
     /// <summary>上一次看到的穿透状态。用它认**进穿透的那一刻**（边沿）——
-    /// 进穿透时把上带收回那条 10 像素色线，穿透期间不许再张，见 <see cref="OnStateChanged"/>。</summary>
+    /// 进穿透时把上带收起（普通工具本来就没有上带），穿透期间不许再张，见 <see cref="OnStateChanged"/>。</summary>
     private bool _lastPass;
 
     private bool _sliderDragging;
@@ -397,7 +400,7 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>贴边隐藏：默认关（用户定的）。开了以后贴边时只露 8 像素的头。</summary>
     private bool _hideEnabled;
     private readonly Anim _peek;           // 0 = 只剩露头，1 = 完全显示
-    private readonly Anim _rail;           // 0 = 平时那条 10 像素色线，1 = 完整设置条
+    private readonly Anim _rail;           // 0 = 收起（普通工具无上带），1 = 图形带完全张开
     /// <summary>色带常开（「设置 → 外观 → 色带常开」，2026-10-05）：一直摊着，不参与悬停收放。</summary>
     private bool _railPinned;
     /// <summary>触摸把设置条"带出来"后的保持截止（触摸没有悬停，不能靠指针位置维持展开）。</summary>
@@ -650,6 +653,7 @@ public sealed partial class FullUi : IOverlayUi
         _lastPass = host.State.PassThrough;
         _lastLibraryOpen = host.State.LibraryOpen;
         LoadPrefs();
+        EnsurePenShelf(host.State);
         Layout(host.Screen, host.DpiScale);
         PushFloatingTheme();       // 浮层（操作条/小面板/旋转读数）跟着走同一套令牌
     }
@@ -769,7 +773,7 @@ public sealed partial class FullUi : IOverlayUi
         int pat = int.TryParse(_host.GetPref("boardPattern"), out int p) ? p : 0;
         float step = float.TryParse(_host.GetPref("boardStep"), out float stepPref) ? stepPref : 40f;
         _host.Commands.SetBoardPattern(pat, SnapPatternStep(step));
-        float op = float.TryParse(_host.GetPref("boardOpacity"), out float opPref) ? opPref : BoardOpacityMax;
+        float op = float.TryParse(_host.GetPref("boardOpacity"), out float opPref) ? opPref : 1f;
         _host.Commands.SetBoardOpacity(op);
 
         // 坐标系网格也是**引擎状态**（它决定新画的坐标系带不带格），同一套做法：
@@ -804,7 +808,7 @@ public sealed partial class FullUi : IOverlayUi
         _host.SetPref("boardPattern", st.BoardPattern == 0 ? null : st.BoardPattern.ToString());
         _host.SetPref("boardStep", MathF.Abs(st.BoardPatternStep - 40f) < 0.5f
                                    ? null : st.BoardPatternStep.ToString("F0"));
-        _host.SetPref("boardOpacity", st.BoardOpacity >= BoardOpacityMax - 0.005f
+        _host.SetPref("boardOpacity", st.BoardOpacity >= 0.995f
                                       ? null : st.BoardOpacity.ToString("F2"));
         // 坐标系网格：默认关，只写"开了"这一种情况。
         _host.SetPref("coordGrid", st.CoordGridDefault ? "1" : null);
@@ -865,8 +869,18 @@ public sealed partial class FullUi : IOverlayUi
         UpdatePeek();                    // 贴边隐藏该不该收
         UpdateRail();                    // 色线该不该长成设置条
         UpdateTip();                     // 悬停提示"到点没有"
+        StepPenShelfSave();              // 笔槽预设：停手 400ms 后落盘
         _frameShift = ComputeShift();
         _frameShiftValid = true;
+
+        // 进入穿透 / 工具栏隐藏 / 贴边隐藏 / 模态 / 文本编辑：临时卡关掉，锁定卡留着但不画；
+        // 退出时锁定卡自动回来，临时卡不恢复（用户 2026-12-11 定）。
+        bool cardsHidden = CardsHidden;
+        if (cardsHidden != _cardsHiddenLast)
+        {
+            if (cardsHidden) HideCardsForChrome();
+            _cardsHiddenLast = cardsHidden;
+        }
     }
 
     public RectF QueryBounds()
@@ -889,6 +903,17 @@ public sealed partial class FullUi : IOverlayUi
         if (_penPickerOpen) u = Union(u, PenPickerRect());
         if (_textFontMenuOpen) u = Union(u, TextFontMenuRect());
         if (_aiMenuOpen) u = Union(u, AiMenuRect());
+        // 属性卡片（2026-12-11：可能同时开着多张，逐张并入占用）
+        if (CardAnyOpen && !CardsHidden)
+        {
+            int savedCtx = _cardCtx;
+            foreach (var s in OpenCardsByZ(desc: false))
+            {
+                _cardCtx = s.Cell;
+                u = Union(u, CardRect());
+            }
+            _cardCtx = savedCtx;
+        }
         return FinishBounds(u);
     }
 
@@ -1018,9 +1043,14 @@ public sealed partial class FullUi : IOverlayUi
     private const float BandGap = 0f;
     private float BandProgress() => _expand.Value;
 
-    /// <summary>上带这一刻的高度：平时 10 像素的色线，碰到了长成 34 像素的设置条。</summary>
-    private float BandHeightFull() =>
-        Tokens.BandLine + (BandHeightLogical() - Tokens.BandLine) * _rail.Value;
+    /// <summary>
+    /// 上带这一刻的高度。2026-12-10 起普通工具不再有“收起的 10px 色线”：
+    /// 工具条本身就是干净的 48px 药丸，当前色改成**底边 2px 细线**（画在条内，不占布局）。
+    /// 只有图形那一格（10）仍用旧展开带，按滑出的进度长到 34。
+    /// </summary>
+    private float BandHeightFull() => _bandCell == ShapeCell
+        ? BandHeightLogical() * _rail.Value
+        : 0f;
 
     /// <summary>
     /// 这一格的上带**完全张开**时有多高（逻辑像素）。
@@ -1034,7 +1064,7 @@ public sealed partial class FullUi : IOverlayUi
     /// 上带**完全张开**时那一整块占多高（含它与主条之间的缝）——
     /// 夹取屏幕、判定区都问它（见 <see cref="BandHeightLogical"/> 那条注释）。
     /// </summary>
-    private float BandBlockFull() => BandGap + BandHeightLogical();
+    private float BandBlockFull() => BandGap + (_bandCell == ShapeCell ? BandHeightLogical() : 0f);
 
     /// <summary>上带**这一刻**占多高（跟着"展开"那一档动画长/收）。</summary>
     private float BandBlockNow() => BandBlockFull() * BandProgress();
@@ -1048,9 +1078,9 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>
     /// 上带这一刻是不是**张开成了设置条**：张开完成、而且不在穿透里。
     ///
-    /// 穿透里永远不成立（2026-10-02 用户口径）：点穿透后色带只是**收回平时那条
-    /// 10 像素色线**，不是消失——面板高度不变、贴边隐藏露出来的还是它；
-    /// 但绝不像别的格子那样张着设置条（穿透没有设置可放）。
+    /// 穿透里永远不成立（2026-10-02 用户口径）：点穿透后上带收起（普通工具本来就没有上带），
+    /// 面板高度不变、贴边隐藏露出来的还是工具条本身；
+    /// 但绝不像图形格那样张着设置条（穿透没有设置可放）。
     /// 绘制那几处也跟着它让路：折叠动画进行到一半时旧内容就已经点不到了。
     /// </summary>
     private bool BandOpen() => BandVisible() && RailOpen && !_host.State.PassThrough;
@@ -1345,26 +1375,6 @@ public sealed partial class FullUi : IOverlayUi
                     - (BandHasSlider ? SliderTrackW + 14f : 0f)
                     - (BandHasWidthButton ? WidthButtonW + WidthButtonGap : 0f)
                     - ActionReserve;
-        // 白板那一格：**按内容定宽的几段**（见 BoardBand），放不下就整体等比缩。
-        // 原来这里是"5 段固定 70 宽"，结果极简档那条带子只有 315 宽，5×70 直接把
-        // 色带撑爆（滑条压在黑板上、页码被挤出面板）——2026-09-27 重排时修掉。
-        if (_bandCell == 2)
-        {
-            var segs = BoardBand;
-            // ⚠ 也要给最右端的动作按钮（关闭白板那个 ✕）让位——漏了这一项的话，
-            //    段会铺到按钮底下去（2026-09-27 加关闭按钮时补的）。
-            float avail = band.MaxX - band.MinX - BarInset() * 2
-                        - (BandHasSlider ? SliderTrackW + 14f : 0f)
-                        - ActionReserve;
-            float need = BoardBandWidth(segs);
-            float k = need <= 0f || avail >= need ? 1f : avail / need;   // 放不下等比缩，绝不越界
-            float sx = BandContentLeft();
-            for (int j = 0; j < i && j < segs.Length; j++)
-                sx += (BoardSegW(segs[j].Kind) + BoardSegGap(segs[j].Kind, segs[j + 1].Kind)) * k;
-            float bw = (i < segs.Length ? BoardSegW(segs[i].Kind) : 0f) * k;
-            float by = BandCenterY() - Tokens.SegmentHeight * 0.5f;
-            return new RectF { MinX = sx, MinY = by, MaxX = sx + bw, MaxY = by + Tokens.SegmentHeight };
-        }
         // **图形那一格是好几行**（2026-09-20 第十三批起是 3 行，见 `ShapeRows`）。
         // 行/列从"这一段排第几"推出来（`ShapeSegmentRow` / `ShapeSegmentCol`），
         // 每行的段宽各自按"可用宽度 ÷ **本行**段数"算——所以 4 段的曲线那行反而更宽。
@@ -1412,120 +1422,11 @@ public sealed partial class FullUi : IOverlayUi
     // ⚠ 只搬**界面入口**：引擎接口 `SetBoardPattern` 和偏好键 `boardPattern/boardStep`
     //   一个没动，所以**存档格式不变**。
 
-    /// <summary>白板色带上的一段是干什么的。**名单只有这一份**：布局 / 绘制 / 命中 / 激活都问它。</summary>
-    private enum BoardSegKind { PageUp, PageLabel, PageDown, Color, Pattern, Step }
-
-    /// <summary>
-    /// 白板色带的段表。`Idx` 只有 <see cref="BoardSegKind.Color"/> 用得上
-    /// （0/1/2 ＝ 白/绿/黑，就是 `InkPalette.BoardPresets` 的下标）。
-    ///
-    /// 两份布局是**同一套逻辑的两种裁剪**，不是两套代码：
-    ///   · 完整：翻页器 ＋ 板色 ＋ 底纹 ＋ 间距（带子够宽时用这份）；
-    ///   · 紧凑：板色 ＋ 底纹 ＋ 间距（极简档用——用户 2026-09-27 定的原话：
-    ///     "翻页不要，保留黑白色，底纹 间距"）。
-    /// </summary>
-    private static readonly (BoardSegKind Kind, int Idx)[] BoardBandFull =
-    {
-        (BoardSegKind.PageUp, 0), (BoardSegKind.PageLabel, 0), (BoardSegKind.PageDown, 0),
-        (BoardSegKind.Color, 0), (BoardSegKind.Color, 1), (BoardSegKind.Color, 2),
-        (BoardSegKind.Pattern, 0), (BoardSegKind.Step, 0),
-    };
-    private static readonly (BoardSegKind Kind, int Idx)[] BoardBandCompact =
-    {
-        (BoardSegKind.Color, 0), (BoardSegKind.Color, 1), (BoardSegKind.Color, 2),
-        (BoardSegKind.Pattern, 0), (BoardSegKind.Step, 0),
-    };
-
-    /// <summary>
-    /// 每一段多宽（逻辑像素）。**按内容给**、不平摊：翻页那两个箭头只要一格窄的，
-    /// "第 N 屏"和"底纹 / 间距"要放得下两三个字。
-    /// </summary>
-    private static float BoardSegW(BoardSegKind k) => k switch
-    {
-        BoardSegKind.PageUp or BoardSegKind.PageDown => 34f,
-        BoardSegKind.PageLabel => 58f,
-        BoardSegKind.Color => 44f,        // 用户 2026-09-27："你把颜色缩短，颜色不用那么宽"
-        _ => 58f,                          // 底纹 / 间距
-    };
-
-    /// <summary>
-    /// 段与段之间的缝。**翻页器那三件贴紧（2）**，其余 6；组与组之间让开 12
-    /// ——"第 N 屏"夹在两个箭头中间不贴紧的话，看着还是三块东西，不是"一个翻页器"。
-    /// </summary>
-    private static float BoardSegGap(BoardSegKind a, BoardSegKind b) => (a, b) switch
-    {
-        (BoardSegKind.PageUp, BoardSegKind.PageLabel) => 2f,
-        (BoardSegKind.PageLabel, BoardSegKind.PageDown) => 2f,
-        (BoardSegKind.PageDown, BoardSegKind.Color) => 12f,
-        (BoardSegKind.Color, BoardSegKind.Pattern) => 12f,
-        _ => 6f,
-    };
-
-    /// <summary>这一份段表一共要占多宽（含缝）。</summary>
-    private static float BoardBandWidth((BoardSegKind Kind, int Idx)[] segs)
-    {
-        float w = 0;
-        for (int i = 0; i < segs.Length; i++)
-        {
-            w += BoardSegW(segs[i].Kind);
-            if (i + 1 < segs.Length) w += BoardSegGap(segs[i].Kind, segs[i + 1].Kind);
-        }
-        return w;
-    }
-
-    /// <summary>
-    /// 完整布局**最少要占这么多比例的可用宽度**才还留着它，否则退到紧凑布局。
-    ///
-    /// 为什么不写成"放不下才退"（也就是比例 = 1.0）：完整档 623 宽时可用 445，而完整布局
-    /// 要 420——只有 25 的余量。自定义档**只要取消钉住一格**（少 ~44 宽）就会掉到 420 以下，
-    /// 那一格就会突然从"有翻页器、有透明度滑条"跳成"都没有"，看着像个 bug。
-    /// 让它在 85% 以上都还走完整布局（差的那点靠 `SegmentRect` 里的等比缩补上），
-    /// 就平滑多了；再窄下去文字该碰边了，那时候退紧凑才是对的。
-    /// </summary>
-    private const float BoardBandMinSqueeze = 0.85f;
-
-    /// <summary>
-    /// 白板这一格用**紧凑**布局吗？
-    ///
-    /// 判据是**真的量一下放不放得下**（不是写死"极简档"）：完整布局要占"段总宽 ＋ 滑条 ＋
-    /// 最右端那个动作按钮（关闭白板 ✕，2026-09-27 加）＋ 两侧内边距"，放不下就退到紧凑布局。
-    /// 这样"自定义档里把格子取消钉得只剩几格"也照样不会撑爆——那正是这一格原来坏掉的根因。
-    /// ⚠ 量的是 <see cref="ExpandedWidth"/>（展开后的整条宽），不是当前动画中的宽：
-    ///    跟着动画走的话，色线张开到一半就会从完整布局跳成紧凑布局，看着像闪了一下。
-    /// ⚠ 滑条那一项这里**写死常量、不走 `BandHasSlider`**：那个属性要先问 `BoardCompactBand`，
-    ///    反过来问它就是自己咬自己（无限递归）。完整布局下滑条一定在（见 `BandHasSlider`），
-    ///    所以写死是对的。动作按钮那边可以直接用 `ActionReserve`——它只看 `_bandCell`，不回环。
-    /// </summary>
-    private bool BoardCompactBand =>
-        ExpandedWidth() - BarInset() * 2f - (SliderTrackW + 14f) - ActionReserve
-        < BoardBandWidth(BoardBandFull) * BoardBandMinSqueeze;
-
-    private (BoardSegKind Kind, int Idx)[] BoardBand =>
-        BoardCompactBand ? BoardBandCompact : BoardBandFull;
+    // 白板的板色 / 底纹 / 间距 / 不透明度已经搬进 PptBar 的 ☰「白板背景…」二级浮层
+    // （2026-12-10），旧的 `BoardBand` 段表 / 翻页器 / 段宽在这里整块删除。
+    // 仍保留 `PatternSteps` / `SnapPatternStep`：盘上旧配置和菜单里的间距档还要用。
 
     /// <summary>第 i 段是什么（越界给"只读文字"那种无动作的，省得调用处判空）。</summary>
-    private (BoardSegKind Kind, int Idx) BoardSegAt(int i)
-    {
-        var segs = BoardBand;
-        return i >= 0 && i < segs.Length ? segs[i] : (BoardSegKind.PageLabel, 0);
-    }
-
-    /// <summary>
-    /// 白板那两格（底纹 / 间距）各有几档、现在第几档（给 <see cref="DrawPips"/> 用）。
-    /// 和图形那一格的 <see cref="PipsOf"/> 同一个意思，只是这两格不是"工具"、是白板的状态。
-    /// </summary>
-    private static (int Count, int Current) BoardPips(BoardSegKind kind, in UiState st)
-    {
-        if (kind == BoardSegKind.Pattern)
-            return (PatternNames.Length, Math.Clamp(st.BoardPattern, 0, PatternNames.Length - 1));
-        // ⚠ 先把值抄到局部再进 lambda：`in` 参数不许被 lambda 捕获（CS1628）。
-        float step = st.BoardPatternStep;
-        int idx = Array.FindIndex(PatternSteps, v => MathF.Abs(v - step) < 0.5f);
-        return (PatternSteps.Length, idx < 0 ? 0 : idx);
-    }
-
-    /// <summary>
-    /// 把盘上读回来的间距**吸附到最近的档位**。
     /// 档位表是换过的（原来是 24/40/64，2026-09-27 改成 20/30/40/64/96），
     /// 老配置里存的 24 不在新表里——不吸附的话档位点会指到第 1 档上，等于显示一个谎。
     /// </summary>
@@ -1639,31 +1540,16 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private bool BandHasDashToggle => _bandCell == 3 && Density != BandDensity.Minimal;
     /// <summary>
-    /// 哪几格的设置条右边有滑条。
-    ///
-    /// 白板那一格**看布局**：它控制的是"板面不透明度"（用户 2026-09-17："增加一个透明度的
-    /// 拖动功能，这样可以批注的时候隐约看见下面的题目"），但紧凑布局（极简档那条带子只有
-    /// 315 宽）里"板色 + 底纹 + 间距"已经占满，塞不下 146 宽的滑条——所以退到紧凑布局时
-    /// 滑条一起去掉（用户 2026-09-27 选的口径：极简档"翻页不要，保留黑白色，底纹 间距"）。
+    /// 上带里还有滑条吗。2026-12-10 白板属性搬进 ☰ 后：旧带只剩文本编辑用，
+    /// 不再有任何滑条（笔 / 荧光笔 / 激光 / 橡皮 / 白板都已迁走）。
     /// </summary>
-    private bool BandHasSlider => !BandHasWidthButton
-        && (_bandCell == 2 ? !BoardCompactBand : _bandCell is 3 or 4 or 5 or 6);
+    private bool BandHasSlider => false;
     /// <summary>
-    /// 上带里有几段。白板那一格取自 <see cref="BoardBand"/>（完整 8 段 / 紧凑 5 段，
-    /// **不写死数字**——2026-09-27 重排时就是靠这条把"5 段写死"的旧账还掉的）。
-    /// 截图那一格是 3 段：**[直接截取][隐藏界面][粘贴图片]**——前两段照 InkClass 的两项菜单，
-    /// 第三段是用户 2026-09-17 要的："粘贴功能，因为其他地方使用复制功能可以到剪贴板，
-    /// 但如果是触摸屏或者手写板可能没有键盘"（等于把 `Ctrl+V` 搬到屏幕上）。
-    ///
-    /// 图形那一格是**整块图形面板**（18 段、三行）：段数和顺序都取自
-    /// <see cref="ShapeRows"/>，不再写死数字——段宽是按"可用宽度 ÷ **本行**段数"算的
-    /// （见 <see cref="SegmentRect"/>），加图形不用再动布局，也不会挤成一团
-    /// （挤不下会有 `--shapebandtest` 里"每段 ≥ 60 宽"那条兜着）。
+    /// 上带里有几段。2026-12-10 起只剩**图形那一格**（整块图形面板，18 段、三行）；
+    /// 白板 / 截图 / 选择 / 橡皮的段都随卡片或 ☰ 菜单撤掉了。
+    /// 图形段数和顺序取自 <see cref="ShapeRows"/>，段宽按"可用宽度 ÷ 本行段数"算。
     /// </summary>
-    private int BandSegmentCount => _bandCell switch
-    {
-        2 => BoardBand.Length, 6 => 2, 8 => 2, 9 => 2, _ => 0,
-    };
+    private int BandSegmentCount => _bandCell == ShapeCell ? ShapeSegmentCount : 0;
 
     /// <summary>
     /// **图形那一格的段表**（一行一个数组，从上到下、从左到右）——这是整个面板里
@@ -1873,18 +1759,10 @@ public sealed partial class FullUi : IOverlayUi
 
     private float SliderT(in UiState st)
     {
-        // 白板那一格：滑条 = **板面不透明度**（不是粗细）。
-        // 左边的数字要和引擎里的 BoardOpacityMin/Max 一致（界面拿不到引擎的 internal 常量，
-        // 靠 --paneltest 把滑条拖到两端来卡住这两边）。
-        if (_bandCell == 2)
-            return Math.Clamp((st.BoardOpacity - BoardOpacityMin) / (BoardOpacityMax - BoardOpacityMin), 0f, 1f);
         var (min, max) = WidthRange(st.Tool);
         if (max <= min) return 0f;
         return Math.Clamp((st.Width - min) / (max - min), 0f, 1f);
     }
-
-    /// <summary>板面透明度的可调范围（要和引擎里那两个常量一致）。</summary>
-    private const float BoardOpacityMin = 0.35f, BoardOpacityMax = 1f;
 
     /// <summary>拖滑条：只在**值真的变了**的时候提交（每帧几十次 SetWidth 会连带动画与重画）。</summary>
     /// <summary>紧凑粗细按钮：点一下切到当前工具的下一个有效档位。</summary>
@@ -1905,13 +1783,6 @@ public sealed partial class FullUi : IOverlayUi
         var (left, right) = SliderTrackRange();
         float t = right <= left ? 0f : Math.Clamp((x - left) / (right - left), 0f, 1f);
 
-        if (_bandCell == 2)
-        {
-            float wantOpacity = BoardOpacityMin + (BoardOpacityMax - BoardOpacityMin) * t;
-            if (MathF.Abs(wantOpacity - _host.State.BoardOpacity) < 0.005f) return;
-            _host.Commands.SetBoardOpacity(wantOpacity);
-            return;
-        }
         var (min, max) = WidthRange(_host.State.Tool);
         float want = min + (max - min) * t;
         // 窄档只吸附到这一档可见的 5/7/10 个位置；完整档仍是全档表。

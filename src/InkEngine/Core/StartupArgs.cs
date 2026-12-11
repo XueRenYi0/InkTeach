@@ -56,7 +56,7 @@ internal static class StartupArgs
             or "--hud" or "--nohud" or "--fullpresent" or "--warp"
             or "--pdflowmem" or "--pdfhighmem"
             or "--recink" or "--recinkp" or "--reclive"
-            or "--doc" or "--startup"
+            or "--doc" or "--startup" or "--board" or "--pptdebug" or "--pptcmd"
             or "--nosmooth" or "--printersafe"
             or "--mean2gauss" or "--mean2guniform" or "--mean2gsigma" or "--mean2gfast"
             or "--mean2glo" or "--mean2ghi" or "--mean2gtip"

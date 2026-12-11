@@ -20,6 +20,10 @@
 #
 #  发版前置检查（2026-10-12 新规矩）：运行时自动做"代码 vs 文档对账"（tools\doc-audit.ps1），
 #  清单落 dist\doc-audit-v<ver>.md，发布前逐项核对；-StrictDocs 在"代码有改动但文档零更新"时直接停。
+#
+#  门禁包（2026-12-10 起）：正式发布会自动再打一个带自检代码的 AOT 包
+#  dist\InkTeach-gate-...，perf / photon / latency 门禁只跑它；正式包本身仍剔除
+#  SelfTests / DevTools。门禁包不发布，发版后还能拿它跑真笔 `--penlive`。
 # =====================================================================================
 [CmdletBinding()]
 param(
@@ -651,9 +655,59 @@ if ($SkipChecks) {
     Write-Host ""
     Write-Host "  （测试版：跳过性能门禁；正式发布会自动跑）" -ForegroundColor DarkGray
 } elseif (Test-Path $perfGate) {
+    # ---- 门禁包（2026-12-10 修）----------------------------------------------------
+    #
+    # 正式包按 ADR-006 剔除了 SelfTests / DevTools，`--photongate` / `--latbench`
+    # 这些入口在正式包里**根本不存在**——以前门禁直接跑 $outDir\InkTeach.exe，
+    # 进程会当成普通启动一直跑，脚本只能等到超时（10.3.0 发版前实测到）。
+    #
+    # 现在：正式发布时按同一份工程 / 同一套参数再打一个**带自检代码的临时 AOT 包**，
+    # 门禁只跑它；正式包仍然是干净的。门禁包留在 dist\InkTeach-gate-...，
+    # 发版后还可以拿它跑真笔 `--penlive` / 复跑延迟门禁。
+    $gateExe = Join-Path $outDir 'InkTeach.exe'
+    if (-not $IncludeSelfTests) {
+        $gateDir = Join-Path $root "dist\InkTeach-gate$editionSuffix-win-x64"
+        if (Test-Path $gateDir) {
+            Remove-Item -LiteralPath $gateDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        New-Item -ItemType Directory -Path $gateDir -Force | Out-Null
+
+        # 上一轮若是 false、这一轮 true，增量编译可能复用旧 IL；清掉 InkTeach 的
+        # obj/bin 强制按 IncludeSelfTests=true 重编（依赖库不用清）。
+        # 先关掉 build server：否则刚 publish 完的文件句柄可能让 Remove-Item 删不干净。
+        & dotnet build-server shutdown 2>&1 | Out-Null
+        $projDir = Split-Path $proj -Parent
+        foreach ($d in 'obj', 'bin') {
+            $p = Join-Path $projDir $d
+            if (Test-Path $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+        }
+
+        $gateArgs = @($pubArgs)
+        for ($i = 0; $i -lt $gateArgs.Count; $i++) {
+            if ($gateArgs[$i] -like '-p:IncludeSelfTests=*') {
+                $gateArgs[$i] = '-p:IncludeSelfTests=true'
+            } elseif ($gateArgs[$i] -eq '-o' -and $i + 1 -lt $gateArgs.Count) {
+                $gateArgs[$i + 1] = $gateDir
+                $i++
+            }
+        }
+
+        Write-Host ""
+        Write-Host "=== 构建发布门禁包（带自检代码，仅用于跑门禁）===" -ForegroundColor Cyan
+        $eapGate = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & dotnet @gateArgs
+        $gateCode = $LASTEXITCODE
+        $ErrorActionPreference = $eapGate
+        if ($gateCode -ne 0) { throw "门禁包 dotnet publish 失败（退出码 $gateCode）" }
+        $gateExe = Join-Path $gateDir 'InkTeach.exe'
+        if (-not (Test-Path $gateExe)) { throw "门禁包没有生成 InkTeach.exe：$gateExe" }
+        Get-ChildItem $gateDir -Filter *.pdb -ErrorAction SilentlyContinue | Remove-Item -Force
+        Write-Host "  门禁包：$gateExe" -ForegroundColor DarkGray
+    }
+
     Write-Host ""
     Write-Host "=== 性能门禁（发布前必跑，最高原则 3）===" -ForegroundColor Cyan
-    $gateExe = Join-Path $outDir 'InkTeach.exe'
 
     # 自动读上一版的记录均值当基线（2026-12-08 补）。
     #   ⚠ 以前这里**没传 -Baseline**，于是门禁实际只查绝对阈值（8ms / 20ms）。
@@ -662,7 +716,10 @@ if ($SkipChecks) {
     $baselineVal = 0
     $perfDir = Join-Path $root 'reports\perf'
     if (Test-Path $perfDir) {
+        # 排除**当前版本**自己的记录：发版当天往往已经先跑过一次 perf-gate 并存档，
+        # 拿它当基线等于自己跟自己比（10.3.0 发版前实测到）。取上一版/更早的记录。
         $prevPerf = Get-ChildItem $perfDir -Filter 'perf-*.md' -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -notlike "perf-$ver-*" } |
                     Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if ($prevPerf) {
             # 从上一版的记录里抓「记录 ... x.xx ms」。各版格式不完全统一

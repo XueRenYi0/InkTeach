@@ -80,8 +80,10 @@ public partial class InkEngine
     private bool _textColorExplicit;
 
     /// <summary>
-    /// 文字色带的 4 个色位：红 / 黑 / 白 / 自定义。和笔的 8 个色位是**两套独立状态**，
-    /// 改文字色不会改笔色，反之亦然。窄带只显示前 3 个（见 FullUi.TextSwatchCount）。
+    /// 文字卡片的 8 个色位：红 / 黑 / 白 / 自定义（默认蓝）＋ 绿 / 黄 / 橙 / 紫。
+    /// 前 4 格保持旧色带的顺序（编辑中的窄带仍只取前 3 格，红/黑/白不会因为换卡片而变），
+    /// 后 4 格是 2026-12-10 随文字卡片补上的常用色。和笔的 8 个色位是**两套独立状态**，
+    /// 改文字色不会改笔色，反之亦然。旧配置只存了 4 个时，后 4 格用默认值补齐。
     /// </summary>
     private readonly Color4[] _textSwatchColors =
     {
@@ -89,9 +91,13 @@ public partial class InkEngine
         InkPalette.PenBand[0].Color,   // 黑
         InkPalette.PenBand[7].Color,   // 白
         InkPalette.PenBand[2].Color,   // 自定义（默认蓝）
+        InkPalette.PenBand[3].Color,   // 绿
+        InkPalette.PenBand[4].Color,   // 黄
+        InkPalette.PenBand[5].Color,   // 橙
+        InkPalette.PenBand[6].Color,   // 紫
     };
 
-    /// <summary>色带要显示的 4 个色位（快照用；界面只取前 N 个）。</summary>
+    /// <summary>文字色位（快照用）；旧窄带只取前 N 个，属性卡片显示全部 8 个。</summary>
     internal Color4[] TextSwatchColors => _textSwatchColors;
 
     /// <summary>取色板这次要改的色位；-1 = 按当前颜色反找。</summary>
@@ -125,7 +131,7 @@ public partial class InkEngine
     }
 
     /// <summary>
-    /// 文字色带永远表示**下一次输入**的默认字号；选中文字的字号在文字操作条上改。
+    /// 下一次输入的默认字号由文本工具卡片给；选中文字的字号在文字操作条上改。
     /// （2026-11-01 用户拍板，照 ClassIn 的"文本工具面板 vs 选中操作条"分工。）
     /// </summary>
     /// <summary>选中对象里的第一个文本框（普通文字和 AI 题卡都算；操作条字号用）。</summary>
@@ -148,7 +154,7 @@ public partial class InkEngine
         }
     }
 
-    /// <summary>文字色带永远表示**下一次输入**的默认颜色。</summary>
+    /// <summary>下一次输入的默认颜色由文本工具卡片给；选中文字的颜色在文字操作条上改。</summary>
     internal Color4 TextToolColor
     {
         get
@@ -214,7 +220,7 @@ public partial class InkEngine
         return best;
     }
 
-    /// <summary>当前色在 4 个色位里的下标；不比任何一格接近时返回 -1。</summary>
+    /// <summary>当前色在 8 个色位里的下标；不比任何一格接近时返回 -1。</summary>
     private int FindTextSwatchSlot(Color4 color)
     {
         for (int i = 0; i < _textSwatchColors.Length; i++)
@@ -292,7 +298,7 @@ public partial class InkEngine
         int slot = _textPickerSlot;
         if (slot < 0 || slot >= _textSwatchColors.Length)
             slot = FindTextSwatchSlot(_textColor);
-        if (slot < 0) slot = _textSwatchColors.Length - 1;
+        if (slot < 0) slot = 3;   // 第 4 格仍是“自定义位”（后 4 格是 2026-12-10 补的常用色）
         _textSwatchColors[slot] = color;
         _textColor = color;
         _textColorExplicit = true;

@@ -1,6 +1,7 @@
 // [职责] 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
 // [测试] --doctest
 
+using System.Diagnostics;
 using Vortice.Mathematics;
 using InkLocalization;
 
@@ -749,14 +750,24 @@ public partial class InkEngine
     internal void CloseDocument()
     {
         if (!DocView.IsOpen && _pdfDoc == null) return;
+        var swClose = Stopwatch.StartNew();
+        void T(string what)
+        {
+            long ms = swClose.ElapsedMilliseconds;
+            Console.WriteLine($"[关文档] {what,-28} {ms,5} ms");
+            // 卡顿现场：老师的机器没有控制台，导出日志时这条能告诉我们是哪一段等了。
+            DiagLog.LogOnly($"[关文档] {what} {ms}ms");
+        }
         // 关文档 = 换目标：在途的"打开墨迹"不许迟到地把白板换掉（同 OpenDocuments）。
         CancelInkOpen();
+        T("CancelInkOpen");
         // 退出文档也先提交文本框：关掉页图/切回桌面后，编辑宿主不能还挂着。
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
         // 手掌是"文档模式"的一部分：关文档就关掉（退出文档 = 回到桌面 + 那格恢复成穿透箭头）。
         ExitDocPan("关文档");
         PptZoomMenuOpen = false;            // 缩放浮层同理：文档都没了，别留一个孤儿浮层吃点击
         CloseDocZoomBarUi();                // 缩放条的按下 / 拖动状态一起收（无孤儿状态）
+        T("EndEdit/ExitDocPan");
         string title = DocView.Title;
 
         // 白板是独立槽：关文档前先退出白板，回到文档页，避免出现
@@ -764,14 +775,21 @@ public partial class InkEngine
         if (BoardOn) SetBoardFromUi(false); BarTempShown = false;
 
         SaveDocInk();                       // 关闭时兜底存一次（节流之外的那一下）
+        T("SaveDocInk");
         SaveDocResumeOnClose();             // 阅读位置也兜底存一次（卡片还开着时保留旧位置）
+        T("SaveDocResume");
         DismissDocResume("关文档");         // 卡不能跟到桌面上去
         ClearBoardFreeze();                 // 文档都关了，白板下面没有页可冻结
+        T("ClearBoardFreeze");
 
         DocView.Close();
+        T("DocView.Close");
         DocImageSource.TrimCache();
+        T("TrimCache");
         DisposeDocPatch();                  // 补丁线程先停，PDF 文档随后才安全释放
+        T("DisposeDocPatch");
         _pdfDoc?.Dispose();
+        T("pdfDoc.Dispose");
         _pdfDoc = null;
         DiagLog.PdfNote = "";
 
@@ -783,6 +801,7 @@ public partial class InkEngine
         DocView.SetViewScale(1f);
 
         LeaveDocPageSpace();                // 回桌面（含相机位置恢复）
+        T("LeaveDocPageSpace");
 
         // 关文档时课堂窗（计时 / 点名）还开着 → 补回普通穿透路径（2026-11-16）；关文档即回桌面穿透
         // （2026-11-23）——不留"白板关、穿透也关"那块点不到下层的透明全屏窗。顺序要在下面那句之前：
@@ -793,6 +812,7 @@ public partial class InkEngine
         // 白板是**另一张纸**：文档的开关不动它——打开时替你把它收过一次（好让你看见文档），
         // 这里不回补（想要白板再点一下那一格就行）。
         DocStoreKey = "";
+        T("Done");
 
         SetInkStatus($"已关闭文档：{title}");
         Console.WriteLine($"[文档] 已关闭：{title}（批注已存；页位图 / 解码缓存 / PDF 文档都已释放）");

@@ -125,6 +125,16 @@ internal sealed class UiHost : IUiHost, IEngineCommands
 
     public double NowMs => _engine.NowMs;
 
+    /// <summary>
+    /// 这一笔是不是真的在写（引擎的实时字段，不走 UiState 快照）。
+    ///
+    /// 为什么单独开一个口：`UiState` 是**缓存快照**，只在 `MarkStateDirty` 后重建；
+    /// 落笔 / 抬手这种高频动作不一定每次都把快照打脏，界面读 `State.IsDrawing`
+    /// 可能拿到上一帧的 false（2026-12-09 自检实测：写完整整一秒仍是 false，
+    /// 色带冻结 / 写字余温全部失效）。这里只是读一个 bool 字段，O(1)、无分配。
+    /// </summary>
+    public bool IsDrawingNow => _engine.IsDrawingNow;
+
     public int DocumentVersion => _engine.Doc.Version;
 
     public void InvalidateUi() => _engine.InvalidateUi();
@@ -185,6 +195,11 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void UpdateLibraryEntryFromSelection() => _engine.UpdateLibraryEntryFromSelection();
     public void CycleEllipseFocusTriangle() => _engine.CycleEllipseFocusTriangle();
     public void SetColor(Color4 color) => _engine.SetColorFromUi(color);
+    public void SetLaserColor(Color4 color) => _engine.SetLaserColorFromUi(color);
+    public void SelectLaserSwatch(int slot) => _engine.SelectLaserSwatchFromUiBridge(slot);
+    public void SetLaserSwatchColor(int slot, Color4 color, bool rememberRecent)
+        => _engine.SetLaserSwatchColorFromUi(slot, color, rememberRecent);
+    public void BeginLaserColorPick(int slot) => _engine.BeginLaserColorPickFromUi(slot);
     public void SelectCustomPenColor() => _engine.SelectCustomPenColorFromUi();
     public void SetCustomPenColor(Color4 color) => _engine.SetCustomPenColorFromUi(color);
     public void SelectPenSwatch(int slot) => _engine.SelectPenSwatchFromUi(slot);
@@ -235,6 +250,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
         => _engine.SetBoardPatternFromUi(pattern, stepLogical);
 
     public void SetCaptureHideInk(bool hideInk) => _engine.SetCaptureHideInkFromUi(hideInk);
+    public void SetCaptureFullScreen(bool full) => _engine.SetCaptureFullScreenFromUi(full);
     public void EnterCapture() => _engine.BeginCaptureModeFromUi();
 
     public void SetBoardOpacity(float opacity) => _engine.SetBoardOpacityFromUi(opacity);

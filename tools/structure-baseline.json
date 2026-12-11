@@ -15,6 +15,7 @@
                          "src/InkEngine/Core/Model.Stroke.Tangent.cs",
                          "src/InkEngine/Core/Model.Types.cs",
                          "src/InkEngine/Core/Selection.cs",
+                         "src/InkEngine/Doc/DocImport.cs",
                          "src/InkEngine/DocCam/DocCamCamera.cs",
                          "src/InkEngine/DocCam/DocCamRender.cs",
                          "src/InkEngine/DocCam/DocCamSession.cs",
@@ -28,6 +29,7 @@
                          "src/InkEngine/Platform/Native.cs",
                          "src/InkEngine/Platform/Update.cs",
                          "src/InkEngine/Ppt/Ppt.cs",
+                         "src/InkEngine/Ppt/PptComSource.cs",
                          "src/InkEngine/Rendering/Engine.Cursor.cs",
                          "src/InkEngine/Rendering/Engine.UiBridge.cs",
                          "src/InkEngine/Rendering/Overlay.Capture.cs",
@@ -63,6 +65,7 @@
                          "src/InkTeach/SelfTests/E2E/ShapePanel.cs",
                          "src/InkTeach/SelfTests/E2E/Touch.cs",
                          "src/InkUi/Design/IconAtlas.cs",
+                         "src/InkUi/Panels/FullUi.BandCard.cs",
                          "src/InkUi/Panels/FullUi.MorePanel.cs",
                          "src/InkUi/Panels/FullUi.Settings.cs",
                          "src/InkUi/Shell/FullUi.cs",
@@ -155,10 +158,10 @@
                      },
     "partialCounts":  {
                           "Model":  8,
-                          "App":  29,
+                          "App":  30,
                           "Engine":  24,
-                          "Overlay":  14,
-                          "FullUi":  9
+                          "Overlay":  15,
+                          "FullUi":  19
                       },
     "wideFields":  [
                        "Engine._dirty",

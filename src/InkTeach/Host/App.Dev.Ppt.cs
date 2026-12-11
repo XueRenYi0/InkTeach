@@ -17,11 +17,55 @@ namespace InkTeach;
 
 internal sealed partial class App
 {
+    /// <summary>
+    /// `--boardbgshow &lt;menu.bmp&gt; &lt;flyout.bmp&gt;`：白板 ☰ 菜单 + 「白板背景…」二级浮层出图。
+    /// 走离屏浮动层渲染，不依赖桌面截图（本机 ScreenProbe 拍不到 DirectComposition 覆盖层）。
+    /// </summary>
+    private void BoardBgShow(string menuPath, string flyoutPath)
+    {
+        SetUiFactory(() => new InkUi.FullUi());
+        SettleFrames(200);
+        ResetPptBarPosForTest();
+        SetBoardFromUi(true);
+        SetBoardColorFromUi(InkPalette.BoardPresets[0].Color);
+        SetBoardPatternFromUi(3, 40f);   // 点阵，能看出底纹菜单
+        SettleFrames(300);
+
+        OpenPptMenuForTest(boardBg: false);
+        SettleFrames(200);
+        var box1 = PptBarRect();
+        if (PptMenuOpen)
+        {
+            PptMenuRect(out var m1);
+            box1.Add(m1.MinX, m1.MinY); box1.Add(m1.MaxX, m1.MaxY);
+        }
+        bool ok1 = OffscreenFloatingShot(menuPath, box1);
+        Console.WriteLine($"白板菜单：写出={ok1} {menuPath}");
+
+        OpenPptMenuForTest(boardBg: true);
+        SettleFrames(200);
+        var box2 = PptBarRect();
+        if (PptMenuOpen)
+        {
+            PptMenuRect(out var m2);
+            box2.Add(m2.MinX, m2.MinY); box2.Add(m2.MaxX, m2.MaxY);
+        }
+        if (PptMenuOpen && PptBoardBgOpen)
+        {
+            PptBoardBgRect(out var bg);
+            box2.Add(bg.MinX, bg.MinY); box2.Add(bg.MaxX, bg.MaxY);
+        }
+        bool ok2 = OffscreenFloatingShot(flyoutPath, box2);
+        Console.WriteLine($"白板背景浮层：写出={ok2} {flyoutPath}");
+        ExitCode = ok1 && ok2 ? 0 : 1;
+        _quit = true;
+    }
+
     private void PptShow(string path)
     {
         if (path == null)
         {
-            Console.WriteLine("  用法：--pptshow <图.bmp> [--panel] [--menu] [--ink] [--wide] [--pass]");
+            Console.WriteLine("  用法：--pptshow <图.bmp> [--panel] [--menu] [--boardbg] [--ink] [--wide] [--pass]");
             _quit = true;
             return;
         }
@@ -87,7 +131,14 @@ internal sealed partial class App
         var menuCell = PptBar.MenuCell(bar, UiUnit);
         float menuX = (menuCell.MinX + menuCell.MaxX) * 0.5f;
 
-        if (argv.Contains("--menu"))
+        if (argv.Contains("--boardbg"))
+        {
+            // 白板 + ☰ + 二级「白板背景…」浮层（设计验收用）
+            SetBoardFromUi(true);
+            SettleFrames(150);
+            OpenPptMenuForTest(boardBg: true);
+        }
+        else if (argv.Contains("--menu"))
         {
             PptBarPointerDown(menuX, midY);     // 2026-11-15：菜单在 ☰ 上（按下即开）
         }
@@ -108,6 +159,7 @@ internal sealed partial class App
         var box = PptBarRect();
         if (PptPagePanelOpen) { PptPanelRect(out var p); box.Add(p.MinX, p.MinY); box.Add(p.MaxX, p.MaxY); }
         if (PptMenuOpen || PptHintVisible) { PptMenuRect(out var m); box.Add(m.MinX, m.MinY); box.Add(m.MaxX, m.MaxY); }
+        if (PptMenuOpen && PptBoardBgOpen) { PptBoardBgRect(out var bg); box.Add(bg.MinX, bg.MinY); box.Add(bg.MaxX, bg.MaxY); }
         float pad = argv.Contains("--wide") ? 160f : 24f;   // --wide：出图带上一圈周围，查"条外面有什么"
         int sx = (int)Math.Max(_virtualX, box.MinX - pad);
         int sy = (int)Math.Max(_virtualY, box.MinY - pad);
@@ -144,6 +196,11 @@ internal sealed partial class App
         bool cmdTest = Array.Exists(Environment.GetCommandLineArgs(), a => a == "--pptcmd");
         bool cmdDone = !cmdTest;
 
+        var showHwnd = PptLaunch.FindShowWindow(out uint showPid);
+        Console.WriteLine($"  [环境] wpp={System.Diagnostics.Process.GetProcessesByName("wpp").Length} "
+                        + $"POWERPNT={System.Diagnostics.Process.GetProcessesByName("POWERPNT").Length} "
+                        + $"放映窗=0x{showHwnd.ToInt64():X} pid={showPid} "
+                        + $"是PPT进程={PptLaunch.IsPptShowProcess(showPid)} 调试={PptComSource.Debug}");
         var src = new PptComSource();
         int connectedSamples = 0, showingSamples = 0;
         double t0 = NowMs;

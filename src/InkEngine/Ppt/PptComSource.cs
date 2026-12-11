@@ -1,3 +1,5 @@
+// [职责] PPT 放映联动：真实 COM 源（ROT / GetActiveObject / ViewType + 放映窗交叉验证）。
+// [测试] --ppttest（假源）/ --pptprobe（真机连接探针）
 // =====================================================================================
 //  PPT 放映联动：真实 COM 源（AOT 安全版）
 //
@@ -31,6 +33,7 @@ internal sealed class PptComSource : IPptSource
     private long _nextHealMs;                 // 下一次允许"连接自愈重连"的时刻（见 TryHealConnection）
     private long _nextPresRecoverMs;          // 下一次允许"ActivePresentation 读空 → 重扫 ROT"的时刻
     private long _nextRotRescanMs;            // 下一次允许"不在放映 → 看别家是否在放映"的时刻
+    private int _lastShowingSlide;            // 上次读到的放映页号（COM 读空时兜底用）
 
     // ---- 身份 / 页号缓存（2026-11-23：削减 200ms 轮询的跨进程 RPC）----
     // 同一个 pres 下，1 秒内重复读 Name/FullName/Slides.Count 没有意义（只会卡动画）；
@@ -67,6 +70,11 @@ internal sealed class PptComSource : IPptSource
             if (Process.GetProcessesByName("wpp").Length > 0) return true;
         }
         catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
+        // **窗口兜底**（2026-12-11 真机踩到）：本机 `Process.GetProcesses()` 只返回 19 个
+        // 进程（WPS 在内），`GetProcessesByName("wpp")` 却是 0——于是 Poll 连 COM 都不碰，
+        // 手动打开的放映永远识别不到。屏幕上有 PPT 放映窗就说明有目标进程。
+        if (PptLaunch.FindShowWindow(out uint pid) != IntPtr.Zero && PptLaunch.IsPptShowProcess(pid))
+            return true;
         return false;
     }
 
@@ -98,7 +106,7 @@ internal sealed class PptComSource : IPptSource
             }
             if (pres == IntPtr.Zero) return default;
             D("Poll: ActivePresentation 拿到了");
-            try { return ReadSnapshot(pres); }
+            try { return ReadSnapshot(app, pres); }
             finally { ComLate.Release(pres); }
         }
         catch
@@ -107,37 +115,181 @@ internal sealed class PptComSource : IPptSource
         }
     }
 
+    /// <summary>
+    /// 拿放映窗口：PowerPoint 走 `Presentation.SlideShowWindow`；
+    /// WPS 12 的 IDispatch 有时不认这个属性，退回 `Application.SlideShowWindows.Item(1)`。
+    /// 返回的引用归调用者，须 Release。
+    /// </summary>
+    private static IntPtr ShowWindowOf(IntPtr app, IntPtr pres)
+    {
+        var ssw = ComLate.GetObject(pres, "SlideShowWindow");
+        if (ssw != IntPtr.Zero) return ssw;
+        if (app == IntPtr.Zero) return IntPtr.Zero;
+        var ssws = ComLate.GetObject(app, "SlideShowWindows");
+        if (ssws == IntPtr.Zero) return IntPtr.Zero;
+        try
+        {
+            if (!ComLate.TryGetInt(ssws, "Count", out int count) || count <= 0) return IntPtr.Zero;
+            return ComLate.GetObject1Int(ssws, "Item", 1);
+        }
+        finally { ComLate.Release(ssws); }
+    }
+
+    /// <summary>放映视图的读数结果。**Unknown ≠ NotShowing**：前者是 COM 读不到，
+    /// 后者是明确读到"当前不是放映视图"（关掉放映后退出要靠这个区分）。</summary>
+    private enum ShowViewState { Unknown, NotShowing, Showing }
+
+    /// <summary>屏幕上真的有一个 PowerPoint / WPS 放映窗。
+    /// WPS 退出放映后 `ActiveWindow.ViewType` 还会停在 9，必须用它交叉验证。</summary>
+    private static bool ShowWindowVisible()
+        => PptLaunch.FindShowWindow(out uint pid) != IntPtr.Zero && PptLaunch.IsPptShowProcess(pid);
+
+    /// <summary>
+    /// WPS 12 的 IDispatch 对 `Presentation.SlideShowWindow` / `Application.SlideShowWindows`
+    /// 返回空（PowerShell 走 dual interface 能读到，IDispatch 不行）。改用
+    /// `Application.ActiveWindow.ViewType == 9`（ppViewSlideShow）判断，再从
+    /// `ActiveWindow.View.CurrentShowPosition` 读页号。
+    /// 返回的 <paramref name="view"/> 归调用者，须 Release。
+    /// </summary>
+    private static ShowViewState ReadShowView(IntPtr app, out IntPtr view, out int slide, out int slideId)
+    {
+        view = IntPtr.Zero;
+        slide = 0;
+        slideId = 0;
+        var win = ComLate.GetObject(app, "ActiveWindow");
+        if (win == IntPtr.Zero) return ShowViewState.Unknown;
+        try
+        {
+            // ViewType 读得到 = 这是**确定结论**：不是 9 就是没在放映。
+            if (!ComLate.TryGetInt(win, "ViewType", out int viewType))
+                return ShowViewState.Unknown;
+            if (viewType != 9) return ShowViewState.NotShowing;
+
+            view = ComLate.GetObject(win, "View");
+            if (view == IntPtr.Zero) return ShowViewState.Showing;   // 视图类型已是放映
+            ComLate.TryGetInt(view, "CurrentShowPosition", out slide);
+            var slideObj = ComLate.GetObject(view, "Slide");
+            if (slideObj != IntPtr.Zero)
+            {
+                ComLate.TryGetInt(slideObj, "SlideID", out slideId);
+                // WPS 的 View.CurrentShowPosition 有时读不到（0），用 Slide.SlideIndex 补。
+                if (slide <= 0 && ComLate.TryGetInt(slideObj, "SlideIndex", out int idx) && idx > 0)
+                    slide = idx;
+                ComLate.Release(slideObj);
+            }
+            return ShowViewState.Showing;
+        }
+        finally { ComLate.Release(win); }
+    }
+
     /// <summary>读一份文稿的当前状态（身份/页数走 1 秒缓存，页号按位置缓存）。</summary>
-    private PptSnapshot ReadSnapshot(IntPtr pres)
+    private PptSnapshot ReadSnapshot(IntPtr app, IntPtr pres)
     {
         EnsureMeta(pres, out int total);
         string key = MakeKey(_metaName, _metaFull);
 
-        // 放映窗口存在 = 正在全屏放映（非放映时属性为空）。
+        // ① PowerPoint：`Presentation.SlideShowWindow` 是权威读数。
         var ssw = ComLate.GetObject(pres, "SlideShowWindow");
-        if (ssw == IntPtr.Zero)
+        if (ssw != IntPtr.Zero)
         {
-            // 这家没在放映：每秒看一眼别家是不是正在放（不能被编辑态的 WPS 挡住 PowerPoint）。
-            TrySwitchToShowing();
-            return new PptSnapshot { Connected = true, Key = key, Total = total };
+            try { return ShowingFrom(ssw, pres, total, key); }
+            finally { ComLate.Release(ssw); }
         }
-        try
+
+        // ② WPS 12：SlideShowWindow 的 IDispatch 读不到，但 ActiveWindow.ViewType 能读到。
+        //    **NotShowing 是确定结论**——这里绝不能再退回 `SlideShowWindows`：
+        //    WPS 退出放映后那个集合里还会留着旧窗口，用它会让翻页条永远不退
+        //    （2026-12-11 用户实测）。
+        var viewState = ReadShowView(app, out var av, out int aslide, out int asid);
+        if (viewState == ShowViewState.Showing)
         {
-            int slide = 0, slideId = 0;
-            var view = ComLate.GetObject(ssw, "View");
-            if (view != IntPtr.Zero)
+            try
             {
-                ComLate.TryGetInt(view, "CurrentShowPosition", out slide);
-                slideId = ReadSlideId(pres, view, slide);
-                ComLate.Release(view);
+                // **WPS 退出放映后 ViewType 仍是 9**（2026-12-11 实测），
+                // 没有放映窗就不能认，否则翻页条永远不退。
+                if (!ShowWindowVisible())
+                {
+                    TrySwitchToShowing();
+                    return new PptSnapshot
+                    {
+                        Connected = true, ShowStateKnown = true, Key = key, Total = total,
+                    };
+                }
+                if (aslide > 0) _lastShowingSlide = aslide;
+                return new PptSnapshot
+                {
+                    Connected = true, Showing = true, ShowStateKnown = true,
+                    Slide = aslide, Total = total, SlideId = asid, Key = key,
+                };
             }
+            finally { ComLate.Release(av); }
+        }
+        if (viewState == ShowViewState.NotShowing)
+        {
+            TrySwitchToShowing();       // 别家还在放映就切过去
             return new PptSnapshot
             {
-                Connected = true, Showing = true, Slide = slide, Total = total,
-                SlideId = slideId, Key = key,
+                Connected = true, ShowStateKnown = true, Key = key, Total = total,
             };
         }
-        finally { ComLate.Release(ssw); }
+
+        // ③ 读不到 ViewType（Unknown）：才试 `Application.SlideShowWindows`。
+        var appSsw = AppShowWindows(app);
+        if (appSsw != IntPtr.Zero)
+        {
+            try { return ShowingFrom(appSsw, pres, total, key); }
+            finally { ComLate.Release(appSsw); }
+        }
+
+        // ④ 最后一道兜底：COM 读不到，但屏幕上确实有一个 PowerPoint / WPS 放映窗。
+        if (PptLaunch.FindShowWindow(out uint showPid) != IntPtr.Zero
+            && PptLaunch.IsPptShowProcess(showPid))
+        {
+            int slide = _lastShowingSlide > 0 ? Math.Min(_lastShowingSlide, Math.Max(1, total)) : 1;
+            D($"读不到放映窗，但屏幕上有放映窗（pid={showPid}）→ 按放映处理（第 {slide}/{total} 页）");
+            return new PptSnapshot
+            {
+                Connected = true, Showing = true, Slide = slide, Total = total, Key = key,
+            };
+        }
+
+        // 这家没在放映：每秒看一眼别家是不是正在放（不能被编辑态的 WPS 挡住 PowerPoint）。
+        TrySwitchToShowing();
+        return new PptSnapshot { Connected = true, Key = key, Total = total };
+    }
+
+    /// <summary>从放映窗口对象读页号，供第 ① / ③ 条共用。</summary>
+    private PptSnapshot ShowingFrom(IntPtr ssw, IntPtr pres, int total, string key)
+    {
+        int slide = 0, slideId = 0;
+        var view = ComLate.GetObject(ssw, "View");
+        if (view != IntPtr.Zero)
+        {
+            ComLate.TryGetInt(view, "CurrentShowPosition", out slide);
+            slideId = ReadSlideId(pres, view, slide);
+            ComLate.Release(view);
+        }
+        if (slide > 0) _lastShowingSlide = slide;
+        return new PptSnapshot
+        {
+            Connected = true, Showing = true, ShowStateKnown = true,
+            Slide = slide, Total = total, SlideId = slideId, Key = key,
+        };
+    }
+
+    /// <summary>`Application.SlideShowWindows.Item(1)`（WPS 的兼容读数）。
+    /// **只在 ViewType 读不到时用**：WPS 退出放映后这里可能留着旧窗口。</summary>
+    private static IntPtr AppShowWindows(IntPtr app)
+    {
+        if (app == IntPtr.Zero) return IntPtr.Zero;
+        var ssws = ComLate.GetObject(app, "SlideShowWindows");
+        if (ssws == IntPtr.Zero) return IntPtr.Zero;
+        try
+        {
+            if (!ComLate.TryGetInt(ssws, "Count", out int count) || count <= 0) return IntPtr.Zero;
+            return ComLate.GetObject1Int(ssws, "Item", 1);
+        }
+        finally { ComLate.Release(ssws); }
     }
 
     /// <summary>Name / FullName / Slides.Count：同一个 pres 下 1 秒最多读一次。</summary>
@@ -215,6 +367,37 @@ internal sealed class PptComSource : IPptSource
     /// 当前实例有文稿但没在放映（例如 WPS 停在编辑态）时，每秒看一次 ROT：
     /// 若另一家 PowerPoint/WPS 正在全屏放映，立刻切过去——不能被未放映的那家挡住。
     /// </summary>
+    /// <summary>
+    /// `GetActiveObject` 兜底：PowerShell / 自动化拿过放映窗的那条实例，ROT 逐条扫
+    /// 有时读不到 `SlideShowWindow`（WPS 12 实测）。返回优先级最高的一个；没有返回 0。
+    /// </summary>
+    private static IntPtr TryGetActiveObjectShow(out string progId)
+    {
+        progId = "";
+        IntPtr best = IntPtr.Zero;
+        int bestPriority = 1;
+        foreach (var id in ProgIds)
+        {
+            if (CLSIDFromProgID(id, out var clsid) != 0 || clsid == Guid.Empty) continue;
+            int hr = GetActiveObject(ref clsid, IntPtr.Zero, out var unk);
+            if (hr != 0 || unk == IntPtr.Zero) continue;
+            var disp = ComLate.QiDispatch(unk);
+            ComLate.Release(unk);
+            if (disp == IntPtr.Zero) continue;
+            int pr = PriorityOf(disp);
+            D($"GetActiveObject({id}) priority={pr}");
+            if (pr > bestPriority)
+            {
+                if (best != IntPtr.Zero) ComLate.Release(best);
+                best = disp;
+                bestPriority = pr;
+                progId = id;
+            }
+            else ComLate.Release(disp);
+        }
+        return best;
+    }
+
     private void TrySwitchToShowing()
     {
         long now = Environment.TickCount64;
@@ -222,6 +405,14 @@ internal sealed class PptComSource : IPptSource
         _nextRotRescanMs = now + 1000;
 
         var found = RotFindApplication(out string progId);
+        // WPS 12 把放映窗挂在**最后注册**的 KWPP 实例上，ROT 逐条扫却读不到
+        // `SlideShowWindow`（2026-12-11 实测）。用 GetActiveObject 补一次：
+        // 它拿的是最后注册的那个实例，正好是放映窗所在的那份。
+        if (found == IntPtr.Zero || PriorityOf(found) < 2)
+        {
+            if (found != IntPtr.Zero) { ComLate.Release(found); found = IntPtr.Zero; }
+            found = TryGetActiveObjectShow(out progId);
+        }
         if (found == IntPtr.Zero) return;
         if (PriorityOf(found) < 2) { ComLate.Release(found); return; }   // 不是"有放映窗"的
         D($"发现正在放映的实例（{progId}）：切换连接");
@@ -252,17 +443,21 @@ internal sealed class PptComSource : IPptSource
             if (pres == IntPtr.Zero) return;
             try
             {
-                var ssw = ComLate.GetObject(pres, "SlideShowWindow");
-                if (ssw == IntPtr.Zero) return;
-                try
+                var ssw = ShowWindowOf(_app, pres);
+                IntPtr view = IntPtr.Zero;
+                if (ssw == IntPtr.Zero)
                 {
-                    var view = ComLate.GetObject(ssw, "View");
-                    if (view == IntPtr.Zero) return;
-                    // 带 ResetSlide = msoTrue：从页号面板跳回已播过的页时，动画会重新播放。
-                    try { ComLate.Invoke2Int(view, "GotoSlide", slide, ComLate.MsoTrue); }
-                    finally { ComLate.Release(view); }
+                    if (ReadShowView(_app, out view, out _, out _) != ShowViewState.Showing) return;
                 }
-                finally { ComLate.Release(ssw); }
+                else
+                {
+                    try { view = ComLate.GetObject(ssw, "View"); }
+                    finally { ComLate.Release(ssw); }
+                }
+                if (view == IntPtr.Zero) return;
+                // 带 ResetSlide = msoTrue：从页号面板跳回已播过的页时，动画会重新播放。
+                try { ComLate.Invoke2Int(view, "GotoSlide", slide, ComLate.MsoTrue); }
+                finally { ComLate.Release(view); }
             }
             finally { ComLate.Release(pres); }
         }
@@ -280,8 +475,18 @@ internal sealed class PptComSource : IPptSource
             if (pres == IntPtr.Zero) { D($"InvokeView({what}): pres 空"); return; }
             try
             {
-                var ssw = ComLate.GetObject(pres, "SlideShowWindow");
-                if (ssw == IntPtr.Zero) { D($"InvokeView({what}): ssw 空"); return; }
+                var ssw = ShowWindowOf(_app, pres);
+                if (ssw == IntPtr.Zero)
+                {
+                    // WPS 12：没有 SlideShowWindow，但 ActiveWindow.View 能拿到。
+                    if (ReadShowView(_app, out var av, out _, out _) == ShowViewState.Showing)
+                    {
+                        try { D($"InvokeView({what}): 调用（ActiveWindow.View）"); ComLate.Invoke0(av, what); }
+                        finally { ComLate.Release(av); }
+                    }
+                    else D($"InvokeView({what}): ssw 空");
+                    return;
+                }
                 try
                 {
                     var view = ComLate.GetObject(ssw, "View");
@@ -310,7 +515,36 @@ internal sealed class PptComSource : IPptSource
         }
 
         _app = RotFindApplication(out _appProgId);
+        if (_app == IntPtr.Zero && TryAttachActiveObject()) return _app;
         return _app;
+    }
+
+    /// <summary>
+    /// `GetActiveObject` 直连：ROT 枚举在部分机器上会失败（2026-12-11 本机实测
+    /// `EnumRunning` 读空，但 PowerShell 的 GetActiveObject 正常）。这条和 PowerShell
+    /// 走的是同一个 API，能拿到正在运行的那家。
+    /// </summary>
+    private bool TryAttachActiveObject()
+    {
+        foreach (var id in ProgIds)
+        {
+            if (CLSIDFromProgID(id, out var clsid) != 0 || clsid == Guid.Empty) continue;
+            if (GetActiveObject(ref clsid, IntPtr.Zero, out var unk) != 0 || unk == IntPtr.Zero) continue;
+            var disp = ComLate.QiDispatch(unk);
+            ComLate.Release(unk);
+            if (disp == IntPtr.Zero) continue;
+            var chk = ComLate.GetObject(disp, "ActivePresentation");
+            if (chk != IntPtr.Zero)
+            {
+                ComLate.Release(chk);
+                _app = disp;
+                _appProgId = id;
+                D($"GetActiveObject 直连成功：{id}");
+                return true;
+            }
+            ComLate.Release(disp);
+        }
+        return false;
     }
 
     // =====================================================================
@@ -345,9 +579,16 @@ internal sealed class PptComSource : IPptSource
         _app = RotFindApplication(out _appProgId);
         if (_app != IntPtr.Zero) { D($"ROT 重连成功：{_appProgId}"); return true; }
 
+        // ROT 枚举失败（EnumRunning 读空）→ GetActiveObject；它和 ROT 是两条独立的路。
+        if (TryAttachActiveObject()) { D($"GetActiveObject 重连成功：{_appProgId}"); return true; }
+
         // ROT 里没有（自动化实例没注册）：才退回 CoCreateInstance。
-        if (ProcRunning("wpp") && TryAttach("KWPP.Application")) return true;
-        if (ProcRunning("POWERPNT") && TryAttach("PowerPoint.Application")) return true;
+        // ⚠ 不能靠 `ProcRunning` 当门槛：本机进程枚举会漏（见 AnyProcessRunning），
+        // 有放映窗就直接试，失败很快返回。
+        bool showOnScreen = PptLaunch.FindShowWindow(out uint showPid) != IntPtr.Zero
+                            && PptLaunch.IsPptShowProcess(showPid);
+        if ((showOnScreen || ProcRunning("wpp")) && TryAttach("KWPP.Application")) return true;
+        if ((showOnScreen || ProcRunning("POWERPNT")) && TryAttach("PowerPoint.Application")) return true;
         return false;
     }
 
@@ -440,6 +681,12 @@ internal sealed class PptComSource : IPptSource
                         }
                         else
                         {
+                            // 文件 moniker：先看**这个 Presentation 自己**有没有放映窗。
+                            // WPS 手动打开时，放映窗挂在文件 moniker 的 Presentation 上，
+                            // 反查 Application 再读 ActivePresentation 会丢掉它。
+                            var fssw = ComLate.GetObject(disp, "SlideShowWindow");
+                            D($"    文件 moniker SlideShowWindow={(fssw != IntPtr.Zero)}");
+                            if (fssw != IntPtr.Zero) ComLate.Release(fssw);
                             // 文件 moniker：从 Presentation 反查 Application。
                             app = ComLate.GetObject(disp, "Application");
                             ComLate.Release(disp);
@@ -527,8 +774,20 @@ internal sealed class PptComSource : IPptSource
             if (pres == IntPtr.Zero) return 0;
             try
             {
+                // 只认权威读数，**不碰 `Application.SlideShowWindows`**：
+                // WPS 退出放映后那个集合里还会留着旧窗口，用它会把"已退出"判成"还在放"。
                 var ssw = ComLate.GetObject(pres, "SlideShowWindow");
-                if (ssw == IntPtr.Zero) return 1;
+                if (ssw == IntPtr.Zero)
+                {
+                    var vs = ReadShowView(app, out var av, out _, out _);
+                    if (vs == ShowViewState.Showing)
+                    {
+                        ComLate.Release(av);
+                        // 同 ReadSnapshot：ViewType=9 但放映窗没了 = WPS 退出的残留。
+                        return ShowWindowVisible() ? 2 : 1;
+                    }
+                    return 1;
+                }
                 try
                 {
                     if (ComLate.TryGetInt(ssw, "HWND", out int hwnd) && hwnd != 0
@@ -558,4 +817,7 @@ internal sealed class PptComSource : IPptSource
 
     [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
     private static extern int CLSIDFromProgID(string lpszProgID, out Guid pclsid);
+
+    [DllImport("oleaut32.dll")]
+    private static extern int GetActiveObject(ref Guid rclsid, IntPtr pvReserved, out IntPtr ppunk);
 }

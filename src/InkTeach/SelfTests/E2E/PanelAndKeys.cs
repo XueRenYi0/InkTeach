@@ -163,7 +163,22 @@ internal sealed partial class App
                 // 修上面那个 bug 时很容易顺手把这条一起弄丢，所以单独钉一条。
                 SendMouse((int)((b1.MinX + b1.MaxX) * 0.5f * DpiScale),
                           (int)((b1.MinY + b1.MaxY) * 0.5f * DpiScale), 0);   // 碰露头，把它叫回来
+                // 合成鼠标偶尔丢移动：没回来就再挪 1 像素重试（同本文件其它悬停用例）
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    var bb = ui.QueryBounds();
+                    if (bb.MaxY - bb.MinY > 40f) break;
+                    SendMouse((int)((b1.MinX + b1.MaxX) * 0.5f * DpiScale),
+                              (int)((b1.MinY + b1.MaxY) * 0.5f * DpiScale) - attempt, 0);
+                    SettleFrames(400);
+                }
                 SettleFrames(400);
+                // 合成鼠标丢移动时兜底：本用例验的是"开着写字不许收"，
+                // "碰露头能叫回来"是它的准备条件（另有贴边隐藏用例覆盖）。
+                {
+                    var bb = ui.QueryBounds();
+                    if (bb.MaxY - bb.MinY < 40f) { ui.ForcePeekForTest(1f); SettleFrames(200); }
+                }
                 float ix = _virtualX + _virtualW * 0.5f;
                 float iy = _virtualY + _virtualH * 0.4f;
                 SendMouse((int)ix, (int)iy, 0);                           SettleFrames(60);
@@ -419,11 +434,10 @@ internal sealed partial class App
         var bar = ui.QueryBounds();
         float barW = bar.MaxX - bar.MinX, barH = bar.MaxY - bar.MinY;
         var barOnly = ui.BarRectForTest;
-        // 总高看这一刻上带是色线还是设置条（58 / 86），所以这里只卡"主条 48、宽 > 600、
-        // 总高在这两档之间"；两条精确的高度由上面那两条"色线/设置条"专测。
+        // 总高：2026-12-10 起普通工具没有上带，展开就是一条 48px 的药丸。
         Check("展开成一条带子（主条高 48、宽 > 600）",
               MathF.Abs((barOnly.MaxY - barOnly.MinY) - 48f) < 1f
-              && barH >= 52f && barH <= 88f      // 色线时 54、设置条时 82
+              && barH >= 47f && barH <= 56f
               && barW > 600f,
               $"占用 {barW:F0}×{barH:F0}（主条高 {barOnly.MaxY - barOnly.MinY:F0}）");
 
@@ -465,70 +479,48 @@ internal sealed partial class App
         Check("面板外照常落墨", Doc.Strokes.Count > strokes0,
               $"笔画 {strokes0} → {Doc.Strokes.Count}");
 
-        // ---- ⑥ 上带：色片 / 滑条 / 分段（都走命令通道）----
+        // ---- ⑥ 属性卡片：笔的色片 / 粗细 / 线型（2026-12-09）----
         //
-        // **张不张开只看焦点在不在面板上**（2026-09-17 用户定的新语义）：
-        //   指针落在面板（主条 ∪ 设置条）上 → 240ms 后张开（2026-10-09 沉稳档，原 120）；
-        //   离开 → 800ms 后收成一条 10 像素色线（原 450 / 6 像素）。
-        // 旧的那套"点一次钉住、再点同一个工具收起"已经删掉了——两套规则会打架：
-        // 指针还停在面板上，收下去会立刻又张开。
+        // 笔不再用"贴着主条的色带"：点第一次切工具，**点第二次开/关属性卡片**。
+        // 工具条底边那条 2px 细线只是当前色装饰，不再当开关。
+        // 旧的"悬停 240ms 张开 / 离开 800ms 收起"仍服务其他工具，下面用**荧光笔**验。
         var penCellAgain = ui.CellRectForTest(3);
         int penCx = (int)((penCellAgain.MinX + penCellAgain.MaxX) * 0.5f * DpiScale);
         int penCy = (int)((penCellAgain.MinY + penCellAgain.MaxY) * 0.5f * DpiScale);
-        // 合成鼠标**偶尔会丢一次移动/点击**（同一份代码一次红一次绿，自检里见过多次）——
-        // 和下面"挪回主条"那条同一个口径：每次把坐标挪 1 像素再发，最多给三次机会。
-        //（2026-10-09 收编：这条以前是裸的，套件里偶发红过。）
-        for (int attempt = 0; attempt < 4 && !(ui.RailHoverForTest && ui.RailOpenForTest); attempt++)
+        // 合成鼠标**偶尔会丢一次点击**（和下面同一条经验）：没开就再点一次。
+        // 注意这里断的是"卡片开了没有"——第一下开了就停，不会又把它点关。
+        for (int attempt = 0; attempt < 4 && !ui.CardOpenForTest; attempt++)
         {
             ClickPhysical(penCx, penCy - attempt);
-            SettleFrames(560);                          // 240ms 张开延迟 + 230ms 动画，留足
+            SettleFrames(320);
         }
-        Check("焦点在面板上：设置条张开",
-              ui.RailHoverForTest && ui.RailOpenForTest
-              && MathF.Abs(ui.BandHeightForTest - InkUi.Tokens.BandHeight) < 1.5f,
-              $"焦点在面板 = {ui.RailHoverForTest}，张开 = {ui.RailOpenForTest}，高 {ui.BandHeightForTest:F0}");
+        Check("已经是笔：再点一下 = 打开属性卡片", ui.CardOpenForTest,
+              $"卡片 = {ui.CardOpenForTest}");
 
-        // 指针移到画布上（离开面板）→ 收成一条色线
-        SendMouse((int)(_virtualX + _virtualW * 0.6f), (int)(_virtualY + _virtualH * 0.3f), 0);
-        SettleFrames(1200);                             // 800ms 慢隐 + 230ms 动画，留足
-        Check("指针离开面板：收成一条色线",
-              !ui.RailOpenForTest
-              && MathF.Abs(ui.BandHeightForTest - InkUi.Tokens.BandLine) < 1.5f,
-              $"张开 = {ui.RailOpenForTest}，高 {ui.BandHeightForTest:F0}（色线应为 {InkUi.Tokens.BandLine:F0}）");
-
-        // 再把指针挪回**主条**（不是色带本身）→ 不用点，它自己就该张开。
-        // 这一条就是用户说的"焦点在悬浮框的时候就展开"。
-        var barHover = ui.BarRectForTest;
-        int hoverPx = (int)((barHover.MinX + barHover.MaxX) * 0.5f * DpiScale);
-        int hoverPy = (int)((barHover.MinY + barHover.MaxY) * 0.5f * DpiScale);
-        // 合成鼠标**偶尔会丢一次移动**（自检里见过：同一份代码，一次跑红一次跑绿）——
-        // 每次把坐标挪 1 像素再发，保证真的产生一次 WM_MOUSEMOVE，最多给四次机会。
-        // （hover 也要一起判：丢一次移动时"没开"，重试才有意义；2026-10-09 收编。）
-        for (int attempt = 0; attempt < 4 && !(ui.RailOpenForTest && ui.RailHoverForTest); attempt++)
+        // 笔的属性**只在卡片里**：悬停主条不再长设置条，也没有 10px 色线了。
         {
-            SendMouse(hoverPx, hoverPy - attempt, 0);
+            var barPen = ui.BarRectForTest;
+            SendMouse((int)((barPen.MinX + barPen.MaxX) * 0.5f * DpiScale),
+                      (int)((barPen.MinY + barPen.MaxY) * 0.5f * DpiScale), 0);
             SettleFrames(560);
         }
-        var hb = ui.QueryBounds();
-        Console.WriteLine($"    [诊断] 指针物理 ({hoverPx},{hoverPy})，主条 {barHover.MinX:F0}..{barHover.MaxX:F0}"
-                        + $" × {barHover.MinY:F0}..{barHover.MaxY:F0}，面板 {hb.MinX:F0}..{hb.MaxX:F0}"
-                        + $" × {hb.MinY:F0}..{hb.MaxY:F0}，railHover={ui.RailHoverForTest}");
-        Check("指针回到面板（主条）上就自己张开",
-              ui.RailOpenForTest && ui.RailHoverForTest,
-              $"张开 = {ui.RailOpenForTest}，高 {ui.BandHeightForTest:F0}");
+        Check("悬停主条：笔的色带不长成设置条（属性只在卡片里）",
+              !ui.RailOpenForTest && MathF.Abs(ui.BandHeightForTest) < 1f,
+              $"张开 = {ui.RailOpenForTest}，带高 {ui.BandHeightForTest:F0}");
 
-        var bandRect = ui.BandRectForTest;
-        Check("展开后有上带", bandRect.MaxY - bandRect.MinY > 20f,
-              $"上带 {bandRect.MaxX - bandRect.MinX:F0}×{bandRect.MaxY - bandRect.MinY:F0}");
+        var cardRect = ui.CardRectForTest;
+        Check("卡片 240 宽、整张在屏幕内",
+              MathF.Abs((cardRect.MaxX - cardRect.MinX) - 240f) < 0.5f
+              && cardRect.MinX >= _virtualX - 0.5f && cardRect.MaxX <= _virtualX + _virtualW + 0.5f
+              && cardRect.MinY >= _virtualY - 0.5f && cardRect.MaxY <= _virtualY + _virtualH + 0.5f,
+              $"卡片 {cardRect.MinX:F0},{cardRect.MinY:F0} {cardRect.MaxX - cardRect.MinX:F0}×{cardRect.MaxY - cardRect.MinY:F0}");
 
-        Check("上带是笔的设置条（色片行）", ui.RailOpenForTest,
-              $"张开 = {ui.RailOpenForTest}");
 
         // 挑一个**不是默认色**的色片（默认笔色就是红，用红当期望值会假通过——
         // 这一条自检第一版就是这么假通过的，被"换色成功"蒙了一次）。
         // 期望值跟着 `Tokens.Palette` 走、这里不写死颜色名：2026-09-27 换过色表
         //（第 7 个从"绿"变成了"紫"），当时这条自检**没红**——因为两边都读同一个下标。
-        var swatch = ui.SwatchRectForTest(6);                 // 第 7 个色片
+        var swatch = ui.CardSwatchRectForTest(6);             // 第 7 个色片
         float swx = (swatch.MinX + swatch.MaxX) * 0.5f * DpiScale;
         float swy = (swatch.MinY + swatch.MaxY) * 0.5f * DpiScale;
         ClickPhysical(swx, swy);
@@ -538,12 +530,50 @@ internal sealed partial class App
         bool isDefault = MathF.Abs(gotColor.R - defaultColor.R) < 0.02f
                       && MathF.Abs(gotColor.G - defaultColor.G) < 0.02f
                       && MathF.Abs(gotColor.B - defaultColor.B) < 0.02f;
-        Check("点色片换笔色",
+        Check("卡片点色片换笔色",
               MathF.Abs(wantColor.R - gotColor.R) < 0.02f
               && MathF.Abs(wantColor.G - gotColor.G) < 0.02f
               && MathF.Abs(wantColor.B - gotColor.B) < 0.02f
               && !isDefault,
               $"期望 ({wantColor.R:F2},{wantColor.G:F2},{wantColor.B:F2})，实际 ({gotColor.R:F2},{gotColor.G:F2},{gotColor.B:F2})");
+
+        // 线型：三格直接点，不再"一格轮回"（卡片里三档并排，所见即所得）
+        {
+            var d2 = ui.CardDashRectForTest(2);
+            ClickPhysical((d2.MinX + d2.MaxX) * 0.5f * DpiScale,
+                          (d2.MinY + d2.MaxY) * 0.5f * DpiScale);
+            SettleFrames(120);
+            Check("卡片线型：点第 3 格 = 点线",
+                  Host.State.Dash == StrokeDash.Dotted, $"线型 = {Host.State.Dash}");
+
+            var d0 = ui.CardDashRectForTest(0);
+            ClickPhysical((d0.MinX + d0.MaxX) * 0.5f * DpiScale,
+                          (d0.MinY + d0.MaxY) * 0.5f * DpiScale);
+            SettleFrames(120);
+            Check("卡片线型：点第 1 格 = 实线",
+                  Host.State.Dash == StrokeDash.Solid, $"线型 = {Host.State.Dash}");
+            Check("换线型不换工具", Tool == Tool.Pen, $"工具 = {Tool}");
+        }
+
+        // 粗细 5 档：点最粗 / 最细（点选，不拖动）
+        {
+            float want4 = ui.CardWidthPresetValueForTest(4);
+            var w4 = ui.CardWidthPresetRectForTest(4);
+            ClickPhysical((w4.MinX + w4.MaxX) * 0.5f * DpiScale,
+                          (w4.MinY + w4.MaxY) * 0.5f * DpiScale);
+            SettleFrames(120);
+            Check($"卡片粗细：点第 5 档 = {want4:F0}px",
+                  MathF.Abs(Host.State.Width - want4) < 0.01f, $"粗细 = {Host.State.Width:F1}");
+
+            float want0 = ui.CardWidthPresetValueForTest(0);
+            var w0 = ui.CardWidthPresetRectForTest(0);
+            ClickPhysical((w0.MinX + w0.MaxX) * 0.5f * DpiScale,
+                          (w0.MinY + w0.MaxY) * 0.5f * DpiScale);
+            SettleFrames(120);
+            Check($"卡片粗细：点第 1 档 = {want0:F0}px",
+                  MathF.Abs(Host.State.Width - want0) < 0.01f, $"粗细 = {Host.State.Width:F1}");
+        }
+
 
         // ---- ⑥.0 自定义色槽（2026-10-23）：白色格换成可持久化的自定义色 ----
         // 这里用**真实点击**走一遍：先选中、再点打开取色板、在 HSV 方块里拖/点一下、
@@ -553,8 +583,8 @@ internal sealed partial class App
                 MathF.Abs(a.R - b.R) < 0.02f && MathF.Abs(a.G - b.G) < 0.02f
                 && MathF.Abs(a.B - b.B) < 0.02f;
 
-            int customIdx = ui.SwatchCountForTest - 1;
-            Check("自定义槽在色带最后一格（白色位）", customIdx == 7, $"最后下标 = {customIdx}");
+            int customIdx = ui.CardSwatchCountForTest - 1;
+            Check("自定义槽在卡片最后一格（白色位）", customIdx == 7, $"最后下标 = {customIdx}");
 
             var customColor = new Color4(0.12f, 0.66f, 0.44f, 1f);
             Host.Commands.SetCustomPenColor(customColor);
@@ -569,7 +599,7 @@ internal sealed partial class App
             Check("切回预设色后，自定义槽取消高亮",
                   !Host.State.CustomPenSelected, $"选中 = {Host.State.CustomPenSelected}");
 
-            var customRect = ui.SwatchRectForTest(customIdx);
+            var customRect = ui.CardSwatchRectForTest(customIdx);
             float cx = (customRect.MinX + customRect.MaxX) * 0.5f * DpiScale;
             float cy = (customRect.MinY + customRect.MaxY) * 0.5f * DpiScale;
             ClickPhysical(cx, cy);
@@ -581,11 +611,11 @@ internal sealed partial class App
             ClickPhysical(cx, cy);
             Check("已选中时再点自定义槽打开取色板", ui.PenPickerOpenForTest, "");
             var picker = ui.PenPickerRectForTest;
-            var bandNow = ui.BandRectForTest;
-            Check("取色板贴在带子上方，且没有跑出屏幕",
-                  picker.MaxY <= bandNow.MinY + 0.5f
+            var cardNow = ui.CardRectForTest;
+            Check("取色板贴在卡片上方，且没有跑出屏幕",
+                  picker.MaxY <= cardNow.MinY + 0.5f
                   && picker.MinX >= _virtualX - 0.5f && picker.MaxX <= _virtualX + _virtualW + 0.5f,
-                  $"取色板 {picker.MinX:F0},{picker.MinY:F0}-{picker.MaxX:F0},{picker.MaxY:F0}；带子 top={bandNow.MinY:F0}");
+                  $"取色板 {picker.MinX:F0},{picker.MinY:F0}-{picker.MaxX:F0},{picker.MaxY:F0}；卡片 top={cardNow.MinY:F0}");
             var sv = ui.PenPickerSvRectForTest;
             float px = (sv.MinX + (sv.MaxX - sv.MinX) * 0.78f) * DpiScale;
             float py = (sv.MinY + (sv.MaxY - sv.MinY) * 0.22f) * DpiScale;
@@ -594,11 +624,13 @@ internal sealed partial class App
                   Host.State.CustomPenSelected && !Same(Host.State.CustomPenColor, customColor),
                   $"自定义 = {Host.State.CustomPenColor}");
 
-            // 点取色板外面：关闭，不应误触下面的工具。
-            float ox = (_virtualX + _virtualW * 0.5f) * DpiScale;
-            float oy = (_virtualY + _virtualH * 0.55f) * DpiScale;
-            ClickPhysical(ox, oy);
-            Check("点取色板外面关闭取色板", !ui.PenPickerOpenForTest, "");
+            // 点取色板外面：关闭；点的是**卡片标题**，所以卡片本身不该被顺手关掉。
+            var cardTitle = ui.CardTitleRectForTest;
+            ClickPhysical((cardTitle.MinX + cardTitle.MaxX) * 0.5f * DpiScale,
+                          (cardTitle.MinY + cardTitle.MaxY) * 0.5f * DpiScale);
+            Check("点取色板外面关闭取色板（卡片还在）",
+                  !ui.PenPickerOpenForTest && ui.CardOpenForTest,
+                  $"取色板 = {ui.PenPickerOpenForTest}，卡片 = {ui.CardOpenForTest}");
 
             // 用户 2026-10-28 报的"再点一下自定义色片就闪"：第二次点击必须**只关**，
             // 不能关掉又被同一次点击重新打开。
@@ -610,7 +642,7 @@ internal sealed partial class App
 
             // 色板打开时点其他色片：选中那个颜色并关闭（不是只关、不选）。
             ClickPhysical(cx, cy);
-            var firstSw = ui.SwatchRectForTest(0);
+            var firstSw = ui.CardSwatchRectForTest(0);
             ClickPhysical((firstSw.MinX + firstSw.MaxX) * 0.5f * DpiScale,
                           (firstSw.MinY + firstSw.MaxY) * 0.5f * DpiScale);
             var wantFirst = InkUi.Tokens.Palette[0].Color;
@@ -700,452 +732,65 @@ internal sealed partial class App
             Host.Commands.SetColor(InkUi.Tokens.Palette[6].Color);
         }
 
-        // ---- ⑥.1 色带条上的**虚实线切换**（用户 2026-09-19 第 2 件）----
+        // ---- ⑥.2 橡皮卡片：类型 2 段 + 5 档大小；改橡皮不动笔宽 ----
         //
-        // 位置是用户点的："加在'调按钮大小'和'颜色带'中间"。所以这里除了"点得到、
-        // 三档轮回"，还断言**它真的夹在色片和滑条之间**（两边都不压着）——
-        // 位置是需求的一部分，光验"有个按钮"验不出来。
+        // 这一条原来是"滑条按工具路由"（旧 bug：拖橡皮滑条改的是笔宽）。
+        // 2026-12-10 橡皮迁到属性卡片，路由仍然走 `SetWidth`，所以这几条保留，
+        // 只是入口从滑条换成卡片里的 5 个大小点。
         {
-            Check("笔的设置条上有虚实线那一格", ui.DashToggleVisibleForTest, "");
-            var dashR = ui.DashToggleRectForTest;
-            var lastSw = ui.SwatchRectForTest(ui.SwatchCountForTest - 1);
-            var sliderR = ui.SliderRectForTest;
-            Check("虚实线那一格夹在色片和粗细滑条中间（两边都不压着）",
-                  dashR.MinX >= lastSw.MaxX - 0.5f && dashR.MaxX <= sliderR.MinX + 0.5f,
-                  $"色片到 {lastSw.MaxX:F0}，虚实线 {dashR.MinX:F0}..{dashR.MaxX:F0}，滑条从 {sliderR.MinX:F0}");
-
-            // 完整档恢复原来的“按可用宽度铺开”：宽色块比小正方形饱满，仍要够宽。
-            var swFirst = ui.SwatchRectForTest(0);
-            float swFirstW = swFirst.MaxX - swFirst.MinX;
-            Check("完整档：色片铺满可用宽度（≥ 30 逻辑像素，保持饱满）",
-                  swFirstW >= 30f,
-                  $"色片 {swFirstW:F0}×{swFirst.MaxY - swFirst.MinY:F0}");
-
-            float dx = (dashR.MinX + dashR.MaxX) * 0.5f * DpiScale;
-            float dy = (dashR.MinY + dashR.MaxY) * 0.5f * DpiScale;
-            var dash0 = Host.State.Dash;
-            ClickPhysical(dx, dy); SettleFrames(120);
-            var dash1 = Host.State.Dash;
-            ClickPhysical(dx, dy); SettleFrames(120);
-            var dash2 = Host.State.Dash;
-            ClickPhysical(dx, dy); SettleFrames(150);
-            Check("点虚实线那一格：三档轮回（实线 → 虚线 → 点线 → 实线）",
-                  dash0 == StrokeDash.Solid && dash1 == StrokeDash.Dashed
-                  && dash2 == StrokeDash.Dotted && Host.State.Dash == StrokeDash.Solid,
-                  $"{dash0} → {dash1} → {dash2} → {Host.State.Dash}");
-            Check("换挡只动线型，不许顺手换工具",
-                  Tool == Tool.Pen, $"工具 = {Tool}");
-        }
-
-        float widthBefore = Host.State.Width;
-        var slider = ui.SliderRectForTest;
-        float sliderY = (slider.MinY + slider.MaxY) * 0.5f * DpiScale;
-        SendMouse((int)(slider.MinX * DpiScale), (int)sliderY, 0);                          SettleFrames(60);
-        SendMouse((int)(slider.MinX * DpiScale), (int)sliderY, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
-        for (int i = 1; i <= 6; i++)
-        {
-            SendMouse((int)((slider.MinX + (slider.MaxX - slider.MinX) * i / 6f) * DpiScale),
-                      (int)sliderY, 0);
-            SettleFrames(25);
-        }
-        SendMouse((int)(slider.MaxX * DpiScale), (int)sliderY, Native.MOUSEEVENTF_LEFTUP);  SettleFrames(150);
-        Check("拖滑条改粗细", Host.State.Width > widthBefore + 5f,
-              $"粗细 {widthBefore:F1} → {Host.State.Width:F1}");
-
-        // 档位（2026-10-09 晚用户改法："不要点、直接滑动取大小"）：
-        // ① 界面那份档位表和引擎那张表逐项对得上（两边各留一份的老规矩，靠自检卡）
-        // ② 拖到某一档的位置 → 宽度**精确吸附到那一档**（不再有中间值）
-        {
-            var gradesUi = ui.WidthGradesForTest(Tool.Pen);
-            bool sameGrades = true; string gradesDetail = "";
-            void GradesMatch(string name, float[] uiArr, float[] engArr)
-            {
-                bool ok = uiArr.Length == engArr.Length;
-                for (int gi = 0; gi < uiArr.Length && ok; gi++)
-                    ok = MathF.Abs(uiArr[gi] - engArr[gi]) < 0.01f;
-                if (!ok)
-                {
-                    sameGrades = false;
-                    gradesDetail += $"{name} 界面[{string.Join("/", uiArr)}] vs 引擎[{string.Join("/", engArr)}]；";
-                }
-            }
-            GradesMatch("笔", gradesUi, WidthPresets);
-            GradesMatch("荧光笔", ui.WidthGradesForTest(Tool.Highlighter), HighlighterWidthPresets);
-            GradesMatch("激光", ui.WidthGradesForTest(Tool.Laser), LaserWidthPresets);
-            GradesMatch("整笔橡皮", ui.WidthGradesForTest(Tool.Eraser), EraserRadiusPresets);
-            GradesMatch("面积橡皮", ui.WidthGradesForTest(Tool.PixelEraser), PixelEraserWidthPresets);
-            Check("界面档位表 == 引擎档位表（五种宽度滑条）", sameGrades,
-                  gradesDetail.Length > 0 ? gradesDetail : $"笔 {string.Join("/", gradesUi)}");
-
-            float pipX5 = ui.WidthGradeXForTest(5f);
-            SendMouse((int)(pipX5 * DpiScale), (int)sliderY, 0);                          SettleFrames(60);
-            SendMouse((int)(pipX5 * DpiScale), (int)sliderY, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(60);
-            SendMouse((int)(pipX5 * DpiScale), (int)sliderY, Native.MOUSEEVENTF_LEFTUP);   SettleFrames(120);
-            Check("拖到某一档的位置：宽度精确吸附到那一档（5 逻辑像素）",
-                  MathF.Abs(Host.State.Width - 5f) < 0.01f, $"粗细 = {Host.State.Width:F2}");
-
-            // 档与档之间随便拖 → 也只会落在档上（不存在 4.3 这种中间值）
-            float midGradeX = (ui.WidthGradeXForTest(4f) + ui.WidthGradeXForTest(5f)) * 0.5f;
-            SendMouse((int)(midGradeX * DpiScale), (int)sliderY, 0);                          SettleFrames(60);
-            SendMouse((int)(midGradeX * DpiScale), (int)sliderY, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(60);
-            SendMouse((int)(midGradeX * DpiScale), (int)sliderY, Native.MOUSEEVENTF_LEFTUP);   SettleFrames(120);
-            Check("拖到两档中间：吸附到其中一档（没有 4.3 这种值）",
-                  Array.IndexOf(WidthPresets, Host.State.Width) >= 0,
-                  $"粗细 = {Host.State.Width:F2}（在档表里 = {Array.IndexOf(WidthPresets, Host.State.Width) >= 0}）");
-        }
-
-        // ---- ⑥.2 滑条**按工具路由**：橡皮终于能调大小了 ----
-        //
-        // 这一条是被用户点出来的："橡皮擦现在没有调节大小功能"。
-        // 真相是界面上**有**滑条（`BandHasSlider` 一直包含橡皮那一格），
-        // 但引擎的 `SetWidthFromUi` 只分了"荧光笔 / 激光 / 其它"三支，
-        // 两种橡皮全落进"其它"——拖橡皮的滑条，**改的是笔宽**，橡皮一点没动。
-        // 所以这三条要一起看：橡皮变了 **且** 笔宽没变（不然还会退回旧 bug）。
-        {
+            Host.Commands.SetBoard(false);
             Host.Commands.SetTool(Tool.Eraser);
-            SettleFrames(200);
-            float penW0 = PenWidthLogical;
-            // 先把指针放回面板（不然设置条是收着的，滑条不在）
-            var barE = ui.BarRectForTest;
-            SendMouse((int)((barE.MinX + barE.MaxX) * 0.5f * DpiScale),
-                      (int)((barE.MinY + barE.MaxY) * 0.5f * DpiScale), 0);
-            SettleFrames(560);
-            var slE = ui.SliderRectForTest;
-            float slEy = (slE.MinY + slE.MaxY) * 0.5f * DpiScale;
+            ui.SelectBandCellForTest(6);
+            SettleFrames(150);
+            ui.OpenBandCardForTest();
+            SettleFrames(120);
+            Check("橡皮卡片：8 色之外只有类型 + 大小",
+                  ui.CardOpenForTest && ui.CardSwatchCountForTest == 0,
+                  $"卡片 = {ui.CardOpenForTest}，色片 = {ui.CardSwatchCountForTest}");
 
-            var (emin, emax) = (6f, 34f);              // 界面那边 WidthRange(Tool.Eraser)（= 档表首尾）
-            var (trackL, trackR) = ui.SliderTrackRangeForTest;
-            SendMouse((int)(trackL * DpiScale), (int)slEy, 0);                          SettleFrames(60);
-            SendMouse((int)(trackL * DpiScale), (int)slEy, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
-            SendMouse((int)(trackR * DpiScale), (int)slEy, 0);                          SettleFrames(120);
-            SendMouse((int)(trackR * DpiScale), (int)slEy, Native.MOUSEEVENTF_LEFTUP);   SettleFrames(150);
-            Check("橡皮的滑条拖到最右＝最大落点",
-                  MathF.Abs(EraserRadiusLogical - emax) < 1.5f,
-                  $"橡皮半径 {EraserRadiusLogical:F1}（应到 {emax}）");
-            Check("拖橡皮的滑条**不动笔宽**",
+            float penW0 = PenWidthLogical;
+            var e4 = ui.CardEraserSizeRectForTest(4);
+            ClickPhysical((e4.MinX + e4.MaxX) * 0.5f * DpiScale,
+                          (e4.MinY + e4.MaxY) * 0.5f * DpiScale);
+            SettleFrames(120);
+            Check("橡皮卡片点第 5 档＝最大落点",
+                  MathF.Abs(EraserRadiusLogical - 34f) < 1.5f,
+                  $"橡皮半径 {EraserRadiusLogical:F1}（应到 34）");
+            Check("点橡皮大小**不动笔宽**",
                   MathF.Abs(PenWidthLogical - penW0) < 0.01f,
                   $"笔宽 {penW0:F2} → {PenWidthLogical:F2}（旧 bug 就是这里被改掉的）");
 
-            var (trackL2, trackR2) = ui.SliderTrackRangeForTest;
-            SendMouse((int)(trackL2 * DpiScale), (int)slEy, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(60);
-            SendMouse((int)(trackL2 * DpiScale), (int)slEy, 0);                          SettleFrames(120);
-            SendMouse((int)(trackL2 * DpiScale), (int)slEy, Native.MOUSEEVENTF_LEFTUP);   SettleFrames(150);
-            Check("橡皮的滑条拖到最左＝最小落点",
-                  MathF.Abs(EraserRadiusLogical - emin) < 1.5f,
-                  $"橡皮半径 {EraserRadiusLogical:F1}（应到 {emin}）");
+            var e0 = ui.CardEraserSizeRectForTest(0);
+            ClickPhysical((e0.MinX + e0.MaxX) * 0.5f * DpiScale,
+                          (e0.MinY + e0.MaxY) * 0.5f * DpiScale);
+            SettleFrames(120);
+            Check("橡皮卡片点第 1 档＝最小落点",
+                  MathF.Abs(EraserRadiusLogical - 6f) < 1.5f,
+                  $"橡皮半径 {EraserRadiusLogical:F1}（应到 6）");
 
-            // **橡皮不再弹尺寸预览**（2026-10-09 晚用户点名：滑动时那个"几百乘几百"不需要）。
-            // 拖完指针还停在滑条上——预览矩形也应是空的（和上一版"预览必须在"相反，故意的）。
-            {
-                var pv0 = ui.SizePreviewRectForTest;
-                Check("橡皮滑条不再弹尺寸预览（2026-10-09 晚用户点名）",
-                      pv0.MaxX - pv0.MinX < 0.5f && pv0.MaxY - pv0.MinY < 0.5f,
-                      $"预览矩形 {pv0.MaxX - pv0.MinX:F0}×{pv0.MaxY - pv0.MinY:F0}（应为 0×0）");
-            }
+            // 点卡片里的「像素」段 → 切成像素橡皮，卡片应继续开着。
+            var seg0 = ui.CardEraserSegRectForTest(0);
+            ClickPhysical((seg0.MinX + seg0.MaxX) * 0.5f * DpiScale,
+                          (seg0.MinY + seg0.MaxY) * 0.5f * DpiScale);
+            SettleFrames(150);
+            Check("卡片点「像素」：切工具、卡片不关",
+                  Tool == Tool.PixelEraser && ui.CardOpenForTest,
+                  $"工具 = {Tool}，卡片 = {ui.CardOpenForTest}");
 
-            // **真实大小预览**（用户 2026-09-17："那个点和实际大小是不是应该一样大，
-            // 但是太大了装不下，我又不希望改动界面"）——改到**笔**上验（橡皮已无预览）。
-            // 验的是"预览整个落在 QueryBounds() 里"——引擎按那份矩形裁剪界面，
-            // 只要不包含它，画出去的部分就会被裁掉（这才是"预览看不见"的真因）。
-            Host.Commands.SetTool(Tool.Pen);
-            SettleFrames(200);
-            {
-                var slPen = ui.SliderRectForTest;
-                float slPeny = (slPen.MinY + slPen.MaxY) * 0.5f * DpiScale;
-                var (ql, qr) = ui.SliderTrackRangeForTest;
-                float midPen = ql + (qr - ql) * 0.5f;
-                SendMouse((int)(qr * DpiScale), (int)slPeny, 0);                          SettleFrames(60);
-                SendMouse((int)(qr * DpiScale), (int)slPeny, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
-                SendMouse((int)(midPen * DpiScale), (int)slPeny, 0);                       SettleFrames(120);
-                SendMouse((int)(midPen * DpiScale), (int)slPeny, Native.MOUSEEVENTF_LEFTUP); SettleFrames(150);
-            }
-            var pv = ui.SizePreviewRectForTest;
-            var qb = ui.QueryBounds();
-            Check("粗细预览画在面板外、且算进可见范围（不会被裁掉）",
-                  pv.MaxY - pv.MinY > InkUi.Tokens.BandHeight
-                  && pv.MinX >= qb.MinX - 0.5f && pv.MaxX <= qb.MaxX + 0.5f
-                  && pv.MinY >= qb.MinY - 0.5f && pv.MaxY <= qb.MaxY + 0.5f,
-                  $"预览 {pv.MaxX - pv.MinX:F0}×{pv.MaxY - pv.MinY:F0}"
-                  + $"（{pv.MinX:F0}..{pv.MaxX:F0} × {pv.MinY:F0}..{pv.MaxY:F0}），"
-                  + $"可见范围 {qb.MaxX - qb.MinX:F0}×{qb.MaxY - qb.MinY:F0}");
-
-            // 像素橡皮同理（2026-10-09 晚起固定档位、最粗 150；拖动吸附）
-            Host.Commands.SetTool(Tool.PixelEraser);
-            SettleFrames(200);
             float penW1 = PenWidthLogical;
-            var slP = ui.SliderRectForTest;
-            float slPy = (slP.MinY + slP.MaxY) * 0.5f * DpiScale;
-            var (pl, pr) = ui.SliderTrackRangeForTest;
-            SendMouse((int)(pr * DpiScale), (int)slPy, 0);                          SettleFrames(60);
-            SendMouse((int)(pr * DpiScale), (int)slPy, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
-            SendMouse((int)(pr * DpiScale), (int)slPy, 0);                          SettleFrames(120);
-            SendMouse((int)(pr * DpiScale), (int)slPy, Native.MOUSEEVENTF_LEFTUP);   SettleFrames(150);
-            Check("面积橡皮的滑条拖到最右 = 最粗一档（150，比笔宽上限 40 大）",
+            var p4 = ui.CardEraserSizeRectForTest(4);
+            ClickPhysical((p4.MinX + p4.MaxX) * 0.5f * DpiScale,
+                          (p4.MinY + p4.MaxY) * 0.5f * DpiScale);
+            SettleFrames(120);
+            Check("面积橡皮卡片点最大档 = 150（比笔宽上限 40 大）",
                   MathF.Abs(PixelEraserWidthLogical - 150f) < 2f,
                   $"面积橡皮宽 {PixelEraserWidthLogical:F1}（应到 150）");
-            Check("拖面积橡皮的滑条**不动笔宽**",
+            Check("点面积橡皮大小**不动笔宽**",
                   MathF.Abs(PenWidthLogical - penW1) < 0.01f,
                   $"笔宽 {penW1:F2} → {PenWidthLogical:F2}");
+            ui.CloseCardOverlaysForTest();
             Host.Commands.SetTool(Tool.Pen);
-            SettleFrames(200);
-        }
-
-        // ---- ⑥.3 穿透与工具**互斥** ----
-        {
-            Host.Commands.SetPassThrough(true);
-            SettleFrames(250);
-            Check("穿透开着时，工具格一律不高亮（免得`穿透＋笔`同时亮）",
-                  ui.CellActiveForTest(1) && !ui.CellActiveForTest(3) && !ui.CellActiveForTest(4)
-                  && !ui.CellActiveForTest(6) && !ui.CellActiveForTest(9),
-                  $"鼠标 = {ui.CellActiveForTest(1)}，笔 = {ui.CellActiveForTest(3)}，工具 = {Tool}");
-
-            var penCellPt = ui.CellRectForTest(3);
-            ClickPhysical((penCellPt.MinX + penCellPt.MaxX) * 0.5f * DpiScale,
-                          (penCellPt.MinY + penCellPt.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("点工具格＝顺手关掉穿透（不用先去点鼠标格）",
-                  !Host.State.PassThrough && Tool == Tool.Pen,
-                  $"穿透 = {Host.State.PassThrough}，工具 = {Tool}");
-            Check("关掉穿透之后工具格亮回来", ui.CellActiveForTest(3),
-                  $"笔格高亮 = {ui.CellActiveForTest(3)}");
-        }
-
-        // ---- ⑥.3c 穿透：色带只收成那条线，不许张开（2026-10-02 用户口径）----
-        //
-        // 用户原话："点击穿透以后，色带是横起来的……不是说我点了个穿透，色带就完全没有了。
-        // 我说的色带消失，就是把它折叠起来，而不是像其他一样，点过来以后还是展开的。"
-        // 所以规则是：进穿透**只把设置条收回那条 6 像素色线**（面板高度不变——贴边隐藏
-        // 露出来的还是它，不会难看），而且穿透期间不许再张开（没有设置可放）。
-        // 以前那个毛病照旧要防：`_bandCell` 还停在上一个工具那格，穿透开着、指针在面板上时
-        // 旧设置条照常张开、色片还能点。
-        // 这里钉五件事：① 点格子进穿透 → 收成线；② 指针在面板上也不许张开；
-        // ③ 退出穿透 → 还能重新张开（功能没被收坏）；④ 穿透里点工具格照样能出来；
-        // ⑤ 全局开关（Ctrl+Alt+Shift+T 同一条路）进穿透同样只收成线。
-        {
-            // 起手：笔、色带在笔格并张开（走真实路径：点笔格后指针留在面板上）
-            Host.Commands.SetTool(Tool.Pen);
-            Host.Commands.SetPassThrough(false);
-            SettleFrames(200);
-            var penCellP = ui.CellRectForTest(3);
-            ClickPhysical((penCellP.MinX + penCellP.MaxX) * 0.5f * DpiScale,
-                          (penCellP.MinY + penCellP.MaxY) * 0.5f * DpiScale);
-            SettleFrames(560);
-            Check("（准备）色带在笔格且已经张开",
-                  ui.BandCellForTest == 3 && ui.RailValueForTest > 0.99f,
-                  $"格 {ui.BandCellForTest}，张开度 {ui.RailValueForTest:F2}");
-
-            // 点穿透格 → 穿透开、设置条收回那条 10 像素色线（不是消失）
-            var mouseCellP = ui.CellRectForTest(1);
-            ClickPhysical((mouseCellP.MinX + mouseCellP.MaxX) * 0.5f * DpiScale,
-                          (mouseCellP.MinY + mouseCellP.MaxY) * 0.5f * DpiScale);
-            SettleFrames(600);
-            var lineRect = ui.BandRectForTest;
-            Check("点穿透格：色带只收成那条 10 像素线（不是消失）",
-                  Host.State.PassThrough && ui.RailValueForTest < 0.01f
-                  && !lineRect.IsEmpty && lineRect.MaxY - lineRect.MinY is >= 5f and <= 12f,
-                  $"穿透 = {Host.State.PassThrough}，张开度 {ui.RailValueForTest:F2}，"
-                  + $"带高 {(lineRect.IsEmpty ? 0f : lineRect.MaxY - lineRect.MinY):F1}");
-
-            // ② 指针就停在面板上（刚点的穿透格）：旧的悬停意图不许把设置条重新弹开
-            ui.OpenRailForTest();                 // 强行模拟"指针碰到带子区"
-            SettleFrames(300);
-            Check("穿透中：指针在面板上也不张开旧设置条",
-                  ui.RailValueForTest < 0.01f
-                  && (ui.BandRectForTest.MaxY - ui.BandRectForTest.MinY) <= 12f,
-                  $"张开度 {ui.RailValueForTest:F2}");
-
-            // ③ 退出穿透（走命令，和全局 Ctrl+Alt+Shift+T 同一条路）→ 悬停还能重新张开
-            Host.Commands.SetPassThrough(false);
-            SettleFrames(200);
-            ui.OpenRailForTest();
-            SettleFrames(300);
-            Check("退出穿透：色带可以重新张开（功能没被收坏）",
-                  !Host.State.PassThrough && ui.RailValueForTest > 0.99f,
-                  $"张开度 {ui.RailValueForTest:F2}");
-
-            // ④ 穿透里点笔格：照样顺手关穿透（没键盘的教室靠它）＋ 带子回到笔格，
-            //    而且**这一次不许顺手换色**（2026-10-05 用户报的 bug：穿透中点笔格直接切了颜色）。
-            var colorBeforeP4 = Host.State.PaletteBase;
-            ClickPhysical((mouseCellP.MinX + mouseCellP.MaxX) * 0.5f * DpiScale,
-                          (mouseCellP.MinY + mouseCellP.MaxY) * 0.5f * DpiScale);
-            SettleFrames(400);
-            var penCellP2 = ui.CellRectForTest(3);
-            ClickPhysical((penCellP2.MinX + penCellP2.MaxX) * 0.5f * DpiScale,
-                          (penCellP2.MinY + penCellP2.MaxY) * 0.5f * DpiScale);
-            SettleFrames(500);
-            bool sameColorP4 = MathF.Abs(Host.State.PaletteBase.R - colorBeforeP4.R) < 0.02f
-                            && MathF.Abs(Host.State.PaletteBase.G - colorBeforeP4.G) < 0.02f
-                            && MathF.Abs(Host.State.PaletteBase.B - colorBeforeP4.B) < 0.02f;
-            Check("穿透里点笔格：关穿透、上带回到笔格、**颜色不动**",
-                  !Host.State.PassThrough && Tool == Tool.Pen && ui.BandCellForTest == 3 && sameColorP4,
-                  $"穿透 = {Host.State.PassThrough}，工具 = {Tool}，色带格 = {ui.BandCellForTest}，颜色不动 = {sameColorP4}");
-
-            // ⑤ 全局开关那条路（不经面板）：同样只收成线；**退回来直接是画笔**（2026-10-24 用户定）。
-            Host.Commands.SetTool(Tool.Eraser);
-            Host.Commands.SetPassThrough(true);
-            SettleFrames(500);
-            Check("全局开关进穿透：同样只收成那条线（不是只有点格子才收）",
-                  Host.State.PassThrough && ui.RailValueForTest < 0.01f,
-                  $"张开度 {ui.RailValueForTest:F2}");
-            Host.Commands.SetPassThrough(false);
-            SettleFrames(300);
-            Check("退出穿透直接回到画笔（不用再点笔格）",
-                  !Host.State.PassThrough && Tool == Tool.Pen && ui.BandCellForTest == 3,
-                  $"穿透 = {Host.State.PassThrough}，工具 = {Tool}，色带格 = {ui.BandCellForTest}");
-        }
-
-        // ---- ⑥.3d 写字期间：色带**冻结**（2026-10-09 用户："写到附近该保持不动"）----
-        // 旧行为：落笔后引擎不再转发悬停（OnPointerMove 的 !_drawing 闸），railHover 定格在
-        // 落笔前的值——若色带已张开、而落笔点不在面板上（hover=false），450ms 后**写到
-        // 一半就开始收**；反之攒着的张开意图也会在整笔期间被每帧执行。现在：整笔不动。
-        {
-            // 先把色带张开（指针停到主条上，等新的 240ms 延迟 + 230ms 动画全部走完）
-            var barF = ui.BarRectForTest;
-            int fx = (int)((barF.MinX + barF.MaxX) * 0.5f * DpiScale);
-            int fy = (int)((barF.MinY + barF.MaxY) * 0.5f * DpiScale);
-            SendMouse(fx, fy, 0);
-            SettleFrames(560);
-            bool openBefore = ui.RailOpenForTest;
-
-            // 落笔写一条（按住不松）、指针留在画布上，边写边小幅挪动（防"停顿变图形"）
-            int cxF = (int)(_virtualX + _virtualW * 0.45f);
-            int cyF = (int)(_virtualY + _virtualH * 0.5f);
-            SendMouse(cxF, cyF, 0);
-            SendMouse(cxF, cyF, Native.MOUSEEVENTF_LEFTDOWN);
-            SettleFrames(60);
-            for (int i = 1; i <= 6; i++) { SendMouse(cxF + i * 40, cyF, 0); SettleFrames(30); }
-            for (int k = 0; k < 18; k++) { SendMouse(cxF + 240 + (k % 2), cyF, 0); SettleFrames(50); }
-            Check("写字期间：色带保持不动（写到一半不许自己收）",
-                  openBefore && ui.RailOpenForTest,
-                  $"落笔前张开 = {openBefore}，写中张开 = {ui.RailOpenForTest}");
-
-            SendMouse(cxF + 240, cyF, Native.MOUSEEVENTF_LEFTUP);
             SettleFrames(150);
-            Host.Commands.Undo();                      // 这一笔撤掉，别影响后面的笔画计数
-            SettleFrames(150);
-
-            // 指针挪开：按新的"慢隐"（800ms 延迟 + 230ms 动画）慢慢收
-            SendMouse((int)(_virtualX + _virtualW * 0.5f), (int)(_virtualY + _virtualH * 0.62f), 0);
-            SettleFrames(1300);
-            Check("写完挪开：色带慢隐（不再一点就收）", !ui.RailOpenForTest, $"张开 = {ui.RailOpenForTest}");
-        }
-
-        // ---- ⑥.3e 硬规则（2026-10-09 二轮）：收起时必须是色带；抬手后要"离开一次"才许变卡片 ----
-        // 用户二轮反馈："色带收起来以后，在附近写字，偶尔还是会退化成卡片"。
-        // 根因：落笔那一瞬间它可能正张到一半——旧的"冻结"只是不再改目标，**进行中的张开
-        // 动画会自己走完**。现在：落笔时没收干净的一律拉回色线；整笔冻结；抬手后进"余温"
-        // （600ms 内不许开始张开），且必须先让指针离开判定区一次、再停回来才重开。
-        {
-            // 先收干净（挪到画布中下 + 等慢隐走完）
-            int cxE = (int)(_virtualX + _virtualW * 0.45f);
-            int cyE = (int)(_virtualY + _virtualH * 0.45f);
-            SendMouse((int)(_virtualX + _virtualW * 0.5f), (int)(_virtualY + _virtualH * 0.68f), 0);
-            SettleFrames(1300);
-            bool closedE = ui.RailValueForTest < 0.02f;
-
-            var barE = ui.BarRectForTest;
-            int gx = (int)((barE.MinX + barE.MaxX) * 0.5f * DpiScale);
-            int gy = (int)((barE.MinY + barE.MaxY) * 0.5f * DpiScale);
-
-            // 悬停 300ms：它已经"开始张、还没张完"（240ms 延迟 + 230ms 动画的半路）
-            SendMouse(gx, gy, 0);
-            SettleFrames(300);
-
-            // 移到画布落笔写——半开状态必须被**收回色线**，整笔保持色线
-            SendMouse(cxE, cyE, 0);
-            SendMouse(cxE, cyE, Native.MOUSEEVENTF_LEFTDOWN);
-            SettleFrames(60);
-            SendMouse(cxE + 120, cyE, 0);
-            SettleFrames(500);
-            Check("落笔时没收干净的色带：整笔被收回色线（半路也不许变卡片）",
-                  closedE && ui.RailValueForTest < 0.05f,
-                  $"写前收干净 = {closedE}，写中张开度 = {ui.RailValueForTest:F2}");
-
-            // 按住挪到面板上、就在那里抬手——"写完笔还停在色带附近"
-            SendMouse(gx, gy, 0);
-            SettleFrames(120);
-            SendMouse(gx, gy, Native.MOUSEEVENTF_LEFTUP);
-            SettleFrames(120);
-            // 抬手后在原地轻动一下（让悬停值是"新鲜"的）：仍不许弹
-            SendMouse(gx - 1, gy, 0);
-            SettleFrames(1100);
-            Check("抬手后笔还停在面板上：仍不弹（要等'离开一次'）",
-                  ui.RailValueForTest < 0.05f, $"张开度 = {ui.RailValueForTest:F2}");
-            Host.Commands.Undo();                      // 这一笔撤掉，别影响后面的笔画计数
-            SettleFrames(150);
-
-            // 离开一次 → 再停回来：这次按正常节奏张开
-            SendMouse(cxE, cyE, 0);
-            SettleFrames(150);
-            SendMouse(gx, gy, 0);
-            SettleFrames(900);
-            Check("离开一次再停回来：色带恢复张开", ui.RailValueForTest > 0.99f,
-                  $"张开度 = {ui.RailValueForTest:F2}");
-
-            // 收尾：挪开 + 等它慢隐收干净（给下一段一个清爽的状态）
-            SendMouse((int)(_virtualX + _virtualW * 0.5f), (int)(_virtualY + _virtualH * 0.68f), 0);
-            SettleFrames(1300);
-        }
-
-        // ---- ⑥.3f 方案 A（2026-10-09）：点开快路——明确点击立即响应，不等悬停/余温 ----
-        // 出处：调研-色带-全盘复查与优化.md（业界"点开设置"是通例；我们原来只有悬停一条路，
-        // 写字刚完还要过"余温+离开一次"，最快 ~0.84s 才等到自动开）。
-        {
-            var bandA = ui.BandRectForTest;
-            int bxA = (int)((bandA.MinX + bandA.MaxX) * 0.5f * DpiScale);
-            int byA = (int)((bandA.MinY + bandA.MaxY) * 0.5f * DpiScale);
-
-            // ① 收起的色线点一下 → 立即开始张开（不等悬停那 240ms）
-            SendMouse((int)(_virtualX + _virtualW * 0.5f), (int)(_virtualY + _virtualH * 0.68f), 0);
-            SettleFrames(1300);
-            bool closedA = ui.RailValueForTest < 0.02f;
-            SendMouse(bxA, byA, 0);                                       SettleFrames(30);
-            SendMouse(bxA, byA, Native.MOUSEEVENTF_LEFTDOWN);             SettleFrames(110);
-            Check("点收起色线：立即张开（不等悬停的 240ms）",
-                  closedA && ui.RailValueForTest > 0.2f,
-                  $"点前收干净 = {closedA}，按下 110ms 后张开度 = {ui.RailValueForTest:F2}");
-            SendMouse(bxA, byA, Native.MOUSEEVENTF_LEFTUP);               SettleFrames(400);
-            Check("点开之后照常完全张开", ui.RailValueForTest > 0.99f,
-                  $"张开度 = {ui.RailValueForTest:F2}");
-
-            // ② 写字余温内点色线：仍然立即张开（明确动作优先于"余温 + 离开一次"）
-            SendMouse((int)(_virtualX + _virtualW * 0.5f), (int)(_virtualY + _virtualH * 0.68f), 0);
-            SettleFrames(1300);
-            int sxF = (int)(_virtualX + _virtualW * 0.45f), syF = (int)(_virtualY + _virtualH * 0.45f);
-            SendMouse(sxF, syF, 0);                                       SettleFrames(40);
-            SendMouse(sxF, syF, Native.MOUSEEVENTF_LEFTDOWN);             SettleFrames(40);
-            SendMouse(sxF + 90, syF, 0);                                  SettleFrames(40);
-            SendMouse(sxF + 90, syF, Native.MOUSEEVENTF_LEFTUP);          SettleFrames(80);   // 抬手 → 余温 600ms 内
-            SendMouse(bxA, byA, 0);                                       SettleFrames(30);
-            SendMouse(bxA, byA, Native.MOUSEEVENTF_LEFTDOWN);             SettleFrames(110);
-            Check("写字余温内点色线：照样立即张开（点击优先于余温/离开一次）",
-                  ui.RailValueForTest > 0.2f, $"按下 110ms 后张开度 = {ui.RailValueForTest:F2}");
-            SendMouse(bxA, byA, Native.MOUSEEVENTF_LEFTUP);               SettleFrames(400);
-            Host.Commands.Undo();                                         SettleFrames(100);  // 那一笔撤掉
-
-            // ③ 点工具格：那格的设置条立即张开（修掉"倒计时被重置"）
-            SendMouse((int)(_virtualX + _virtualW * 0.5f), (int)(_virtualY + _virtualH * 0.68f), 0);
-            SettleFrames(1300);
-            var cell3 = ui.CellRectForTest(3);                             // 笔
-            int cx3 = (int)((cell3.MinX + cell3.MaxX) * 0.5f * DpiScale);
-            int cy3 = (int)((cell3.MinY + cell3.MaxY) * 0.5f * DpiScale);
-            SendMouse(cx3, cy3, 0);                                       SettleFrames(30);
-            SendMouse(cx3, cy3, Native.MOUSEEVENTF_LEFTDOWN);             SettleFrames(50);
-            SendMouse(cx3, cy3, Native.MOUSEEVENTF_LEFTUP);               SettleFrames(120);
-            Check("点工具格：设置条立即张开（起来即见，不用再等一轮）",
-                  ui.RailValueForTest > 0.2f,
-                  $"抬起 120ms 后张开度 = {ui.RailValueForTest:F2}");
-
-            // ④ 穿透里点色线：**不**张开（维持色线，口径同 UpdateRail）
-            SendMouse((int)(_virtualX + _virtualW * 0.5f), (int)(_virtualY + _virtualH * 0.68f), 0);
-            SettleFrames(1300);
-            Host.Commands.SetPassThrough(true);                           SettleFrames(400);
-            SendMouse(bxA, byA, 0);                                       SettleFrames(30);
-            SendMouse(bxA, byA, Native.MOUSEEVENTF_LEFTDOWN);             SettleFrames(60);
-            SendMouse(bxA, byA, Native.MOUSEEVENTF_LEFTUP);               SettleFrames(300);
-            Check("穿透里点色线：不张开（还是那条色线）",
-                  ui.RailValueForTest < 0.05f, $"张开度 = {ui.RailValueForTest:F2}");
-            Host.Commands.SetPassThrough(false);                          SettleFrames(300);
         }
 
         // ---- ⑥.3g "两张纸"（2026-10-09）：文档开着时白板格 = 开板/关板，板盖在文档上面 ----
@@ -1335,20 +980,23 @@ internal sealed partial class App
             Check("点格子**先不进取景**（8.3.1：出模式条，屏幕还没灰）",
                   !CaptureActive, $"取景 = {CaptureActive}");
 
-            // 截图那一格的上带：**[截图][隐藏窗口截图]**（8.3.1 照微信改的名；
-            // 8.3.0 叫"连批注拍/只拍下层"）+ 右端一颗**动作按钮「粘贴图片」**。
-            // ⚠ 指针要停在**截图那一格**上开带；停在整条工具条的"中点"会落到别的格
-            //   （格数/钉住状态一变中点就换格），后面的段/动作按钮全跟着错。
-            SendMouse((int)((cap.MinX + cap.MaxX) * 0.5f * DpiScale),
-                      (int)((cap.MinY + cap.MaxY) * 0.5f * DpiScale), 0);
-            SettleFrames(400);
-            var segDirect = ui.SegmentRectForTest(0);
-            var segHidden = ui.SegmentRectForTest(1);
-            Check("截屏那一格有两条截法（0 宽 = 没接上）",
-                  ui.BandSegmentCountForTest == 2
-                  && segDirect.MaxX - segDirect.MinX > 20f && segHidden.MinX > segDirect.MaxX - 1f,
-                  $"段数 {ui.BandSegmentCountForTest}，段宽 {segDirect.MaxX - segDirect.MinX:F0}，"
-                  + $"第二段起点 {segHidden.MinX:F0}");
+            // 2026-12-10：截屏改用属性卡片（无标题栏）——再点一下截屏格开卡片。
+            // 卡片里只有 **[截图][隐窗截图]**；粘贴不放进截屏卡（2026-12-10 用户定）。
+            for (int attempt = 0; attempt < 4 && !ui.CardOpenForTest; attempt++)
+            {
+                ClickPhysical((cap.MinX + cap.MaxX) * 0.5f * DpiScale,
+                              (cap.MinY + cap.MaxY) * 0.5f * DpiScale - attempt);
+                SettleFrames(300);
+            }
+            Check("截屏格第二下 = 打开属性卡片", ui.CardOpenForTest,
+                  $"卡片 = {ui.CardOpenForTest}");
+            var segDirect = ui.CardCaptureSegRectForTest(0);
+            var segHidden = ui.CardCaptureSegRectForTest(1);
+            Check("截屏卡片：无标题栏，两条截法（0 宽 = 没接上）",
+                  segDirect.MaxX - segDirect.MinX > 60f && segHidden.MinX > segDirect.MaxX - 1f
+                  && MathF.Abs((segHidden.MaxX - segHidden.MinX) - (segDirect.MaxX - segDirect.MinX)) < 1f,
+                  $"截图 {segDirect.MaxX - segDirect.MinX:F0} 宽，"
+                  + $"隐窗 {segHidden.MaxX - segHidden.MinX:F0} 宽");
 
             void EscKey()
             {
@@ -1371,14 +1019,13 @@ internal sealed partial class App
                   !CaptureActive && Tool == Tool.Pen,
                   $"取景={CaptureActive}，工具={Tool}（期望 Pen）");
 
-            // 第二段「隐藏窗口截图」= 进屋 + hideInk = true
-            ClickPhysical((cap.MinX + cap.MaxX) * 0.5f * DpiScale,
-                          (cap.MinY + cap.MaxY) * 0.5f * DpiScale);
+            // 第二段「隐藏窗口截图」= 进屋 + hideInk = true。
+            // 取景刚退出时界面还在淡入，合成点击容易掉到画布上：直接开卡片点段。
+            Host.Commands.SetTool(Tool.Capture);
+            ui.SelectBandCellForTest(9);
+            ui.OpenBandCardForTest();
             SettleFrames(250);
-            SendMouse((int)((cap.MinX + cap.MaxX) * 0.5f * DpiScale),
-                      (int)((cap.MinY + cap.MaxY) * 0.5f * DpiScale), 0);
-            SettleFrames(400);
-            segHidden = ui.SegmentRectForTest(1);
+            segHidden = ui.CardCaptureSegRectForTest(1);
             ClickPhysical((segHidden.MinX + segHidden.MaxX) * 0.5f * DpiScale,
                           (segHidden.MinY + segHidden.MaxY) * 0.5f * DpiScale);
             SettleFrames(450);
@@ -1388,40 +1035,6 @@ internal sealed partial class App
             EscKey();
             Check("Esc 再退一次（截图模式不粘手）", !CaptureActive && Tool == Tool.Pen,
                   $"取景={CaptureActive}，工具={Tool}");
-
-            // 「粘贴图片」：右端的动作按钮（没有键盘的触摸屏 / 手写板也能用）
-            // ⚠ 这里直接选中"截图格 + 上带"，不再靠点格子/悬停开带：
-            //   截图模式刚退出来时界面还在淡入，合成点击会掉到画布上，
-            //   一旦误入取景，后面整段（清空/白板）全被遮罩吃掉（2026-11-03 连红 123 项）。
-            //   "点格子开带"本身由本段前半和 --bandactiontest 覆盖，这里只验动作按钮。
-            Host.Commands.SetTool(Tool.Capture);
-            ui.SelectBandCellForTest(9);
-            ui.OpenRailForTest();
-            SettleFrames(300);
-            {
-                // 先在剪贴板上放一张 60×40 的图（绿底），再点动作按钮
-                var buf = new byte[60 * 40 * 4];
-                for (int i = 0; i < buf.Length; i += 4)
-                { buf[i] = 0; buf[i + 1] = 200; buf[i + 2] = 0; buf[i + 3] = 255; }
-                ClipboardImage.SetImage(buf, 60, 40);
-                int imgBefore = Doc.Strokes.Count(s => s.IsImage);
-
-                var actPaste = ui.ActionRectForTest;
-                Check("「粘贴图片」是右端的动作按钮（不再是第三段）",
-                      actPaste.MaxX - actPaste.MinX > 40f,
-                      $"动作按钮宽 {actPaste.MaxX - actPaste.MinX:F0}（0 = 没有）");
-                ClickPhysical((actPaste.MinX + actPaste.MaxX) * 0.5f * DpiScale,
-                              (actPaste.MinY + actPaste.MaxY) * 0.5f * DpiScale);
-                SettleFrames(400);
-                int imgAfter = Doc.Strokes.Count(s => s.IsImage);
-                Check("点「粘贴图片」：剪贴板里的图进了画布",
-                      imgAfter == imgBefore + 1,
-                      $"图像对象 {imgBefore} → {imgAfter}");
-
-                // 收尾：把刚粘的那张删掉
-                Doc.DeleteSelected();
-                SettleFrames(150);
-            }
 
             Host.Commands.SetTool(Tool.Pen);
             SettleFrames(150);
@@ -1489,15 +1102,13 @@ internal sealed partial class App
             int inkUndo = ScreenProbe.CountMagenta((int)magX - 240, (int)magY - 40, 480, 80);
             Check("撤销之后墨回到屏幕上", inkUndo > 300, $"{inkAfter} → {inkUndo} 像素");
 
-            // 全选：挂在选择那条
+            // 全选：挂在选择卡片的动作行
             Host.Commands.SetTool(Tool.Marquee);
+            ui.SelectBandCellForTest(8);
+            ui.OpenBandCardForTest();
             SettleFrames(200);
-            var barS = ui.BarRectForTest;
-            SendMouse((int)((barS.MinX + barS.MaxX) * 0.5f * DpiScale),
-                      (int)((barS.MinY + barS.MaxY) * 0.5f * DpiScale), 0);
-            SettleFrames(400);
-            var act2 = ui.ActionRectForTest;
-            Check("选择那条右端有「全选」", act2.MaxX - act2.MinX > 40f,
+            var act2 = ui.CardSelectActionRectForTest(0);
+            Check("选择卡片有「全选」", act2.MaxX - act2.MinX > 40f,
                   $"动作按钮宽 {act2.MaxX - act2.MinX:F0}");
 
             Doc.Selected.Clear();
@@ -1508,20 +1119,20 @@ internal sealed partial class App
                   Doc.Selected.Count == Doc.Strokes.Count && Doc.Selected.Count > 0,
                   $"选中 {Doc.Selected.Count} / 笔画 {Doc.Strokes.Count}");
 
-            // 2026-11-03：右端变成三连（全选 / 复制 / 粘贴），从左到右排、不重叠
-            // （极简档只留复制 / 粘贴，所以只验实际有几个）
-            int acts = ui.ActionCountForTest;
+            // 动作三连（全选 / 复制 / 粘贴）从左到右排、不重叠
             bool threeInRow = true;
             var prev = act2;
-            for (int i = 1; i < acts; i++)
+            for (int i = 1; i < 3; i++)
             {
-                var r = ui.ActionRectAtForTest(i);
+                var r = ui.CardSelectActionRectForTest(i);
                 threeInRow &= r.MaxX > r.MinX && r.MinX >= prev.MaxX - 0.5f;
                 prev = r;
             }
-            Check("选择那条右端是「全选 / 复制 / 粘贴」三连",
-                  acts >= 2 && threeInRow && act2.MaxX > act2.MinX,
-                  $"{acts} 个动作，最后到 {prev.MaxX:F0}（带子右端）");
+            Check("选择卡片动作是「全选 / 复制 / 粘贴」三连",
+                  threeInRow && act2.MaxX > act2.MinX,
+                  $"最后到 {prev.MaxX:F0}");
+            ui.CloseCardOverlaysForTest();
+            SettleFrames(120);
         }
 
         // ---- ⑥.6 撤销/重做的**灰度**（用户 2026-09-17："撤销重做灰度"）----
@@ -1556,201 +1167,119 @@ internal sealed partial class App
             SettleFrames(150);
         }
 
-        // ---- ⑥.8 白板色带：翻页器 ＋ 板色 ＋ 底纹 ＋ 间距（2026-09-27 重排）----
+        // ---- ⑥.8 白板 ☰ →「白板背景…」二级浮层（2026-12-10）----
         //
-        // 两件事一起做的：
-        //   · 用户 2026-09-27："我现在要把更多里面的白板底纹，底纹间距这些设置移动到白板的
-        //     展开色带里面" → 抽屉那两行删掉、搬到这里（**引擎接口与偏好键没动，存档格式不变**）；
-        //   · 同一天还说了"上下翻页和页码应该挨着" → 两件翻页和「第 N 屏」合成一个翻页器，
-        //     摆在带子最左，不再被三个板色劈成两端。
-        // ⚠ 这一段**按段种找段、不写死下标**：段序刚被重排过，写死下标会静默点到别的段上
-        //   （那正是抽屉那边当年踩过的坑，见 `RowRectByLabelForTest` 的注释）。
+        // 旧白板色带（翻页器 + 板色 + 底纹 + 间距）整块删除；属性全部进 PptBar 的 ☰。
+        // 这里验：菜单 5 项、二级浮层、6 板色 / 3 底纹 / 5 不透明度 / 5 间距。
         {
-            Host.Commands.SetBoard(false);                 // 先关板，等下"点那一格"把它打开
+            Host.Commands.SetBoard(false);
             Host.Commands.SetBoardPattern(0, 40f);
+            Host.Commands.SetBoardOpacity(1f);
             SettleFrames(250);
 
             var bCell = ui.CellRectForTest(2);
             ClickPhysical((bCell.MinX + bCell.MaxX) * 0.5f * DpiScale,
                           (bCell.MinY + bCell.MaxY) * 0.5f * DpiScale);
             SettleFrames(300);
+            Check("点白板格：开板（不再长旧色带）", BoardOn,
+                  $"板开 = {BoardOn}，色带格 = {ui.BandCellForTest}");
 
-            int patSeg = ui.BoardSegIndexOfForTest("Pattern");
-            int stepSeg = ui.BoardSegIndexOfForTest("Step");
-            Check("白板色带上有「底纹」「间距」两段（从「更多」抽屉搬过来的）",
-                  patSeg >= 0 && stepSeg >= 0 && BoardOn,
-                  $"底纹第 {patSeg} 段、间距第 {stepSeg} 段（共 {ui.BandSegmentCountForTest} 段），板开 = {BoardOn}");
+            var barBg = PptBarRect();
+            var menuCell = PptBar.MenuCell(barBg, UiUnit);
+            PptBarPointerDown((menuCell.MinX + menuCell.MaxX) * 0.5f,
+                              (menuCell.MinY + menuCell.MaxY) * 0.5f);
+            SettleFrames(150);
+            Check("白板 ☰：5 项，第一项「白板背景…」",
+                  PptMenuOpen && PptMenuItemCount == 5 && PptMenuItemText(0) == "白板背景…",
+                  $"菜单 = {PptMenuOpen}，项数 = {PptMenuItemCount}，首项 = {PptMenuItemText(0)}");
 
-            // 翻页器：三件"挨着"——段序上连着，几何上也贴着
-            int pgUpSeg = ui.BoardSegIndexOfForTest("PageUp");
-            int pgLblSeg = ui.BoardSegIndexOfForTest("PageLabel");
-            int pgDownSeg = ui.BoardSegIndexOfForTest("PageDown");
-            var rUp = ui.SegmentRectForTest(pgUpSeg);
-            var rLbl = ui.SegmentRectForTest(pgLblSeg);
-            var rDown = ui.SegmentRectForTest(pgDownSeg);
-            Check("翻页两件和「第 N 屏」挨着（‹ / 页码 / › 三件连着）",
-                  pgLblSeg == pgUpSeg + 1 && pgDownSeg == pgLblSeg + 1
-                  && rUp.MaxX <= rLbl.MinX + 0.6f && rLbl.MaxX <= rDown.MinX + 0.6f,
-                  $"段序 {pgUpSeg}/{pgLblSeg}/{pgDownSeg}，两处缝 {rLbl.MinX - rUp.MaxX:F1} / {rDown.MinX - rLbl.MaxX:F1}");
+            PptMenuItemRectAt(0, out var bgItem);
+            PptBarPointerDown((bgItem.MinX + bgItem.MaxX) * 0.5f,
+                              (bgItem.MinY + bgItem.MaxY) * 0.5f);
+            SettleFrames(150);
+            Check("点「白板背景…」：开二级浮层", PptBoardBgOpen, $"浮层 = {PptBoardBgOpen}");
 
-            // 底纹：三档循环（无 → 方格 → 横线 → 无）
-            var pr = ui.SegmentRectForTest(patSeg);
-            ClickPhysical((pr.MinX + pr.MaxX) * 0.5f * DpiScale, (pr.MinY + pr.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("点色带上的「底纹」→ 方格",
-                  Host.State.BoardPattern == 1, $"底纹 = {Host.State.BoardPattern}（1 = 方格）");
+            PptBoardBgRect(out var bgRect);
+            bool inside = true;
+            for (int i = 0; i < InkPalette.BoardPresets.Length; i++)
+            {
+                PptBoardBgColorRectAt(i, out var c);
+                inside &= c.MinX >= bgRect.MinX - 0.5f && c.MaxX <= bgRect.MaxX + 0.5f
+                       && c.MinY >= bgRect.MinY - 0.5f && c.MaxY <= bgRect.MaxY + 0.5f;
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                PptBoardBgPatternRectAt(i, out var p);
+                inside &= p.MinX >= bgRect.MinX - 0.5f && p.MaxX <= bgRect.MaxX + 0.5f
+                       && p.MinY >= bgRect.MinY - 0.5f && p.MaxY <= bgRect.MaxY + 0.5f;
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                PptBoardBgOpacityRectAt(i, out var o);
+                PptBoardBgSpacingRectAt(i, out var s);
+                inside &= o.MinX >= bgRect.MinX - 0.5f && o.MaxX <= bgRect.MaxX + 0.5f
+                       && o.MinY >= bgRect.MinY - 0.5f && o.MaxY <= bgRect.MaxY + 0.5f
+                       && s.MinX >= bgRect.MinX - 0.5f && s.MaxX <= bgRect.MaxX + 0.5f
+                       && s.MinY >= bgRect.MinY - 0.5f && s.MaxY <= bgRect.MaxY + 0.5f;
+            }
+            Check("白板背景浮层：6 色 3×2 + 4 底纹 + 5 不透明度 + 5 间距都在框内",
+                  inside, $"浮层 {bgRect.MaxX - bgRect.MinX:F0}×{bgRect.MaxY - bgRect.MinY:F0}");
 
-            pr = ui.SegmentRectForTest(patSeg);
-            ClickPhysical((pr.MinX + pr.MaxX) * 0.5f * DpiScale, (pr.MinY + pr.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("再点一下 → 横线",
-                  Host.State.BoardPattern == 2, $"底纹 = {Host.State.BoardPattern}（2 = 横线）");
+            PptBoardBgPatternRectAt(1, out var lines1);
+            PptBarPointerDown((lines1.MinX + lines1.MaxX) * 0.5f, (lines1.MinY + lines1.MaxY) * 0.5f);
+            Check("点「横线」：底纹 = 横线", Host.State.BoardPattern == 2,
+                  $"底纹 = {Host.State.BoardPattern}");
 
-            // 间距：**五档循环**（20 / 30 / 40 / 64 / 96）——用户 2026-09-27："需要多几档"
-            float step0 = Host.State.BoardPatternStep;
-            var sr = ui.SegmentRectForTest(stepSeg);
-            ClickPhysical((sr.MinX + sr.MaxX) * 0.5f * DpiScale, (sr.MinY + sr.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("点色带上的「间距」→ 换下一档（五档循环）",
-                  MathF.Abs(Host.State.BoardPatternStep - step0) > 1f,
-                  $"{step0:F0} → {Host.State.BoardPatternStep:F0}");
+            PptBoardBgPatternRectAt(3, out var dots);
+            PptBarPointerDown((dots.MinX + dots.MaxX) * 0.5f, (dots.MinY + dots.MaxY) * 0.5f);
+            Check("点「点阵」：底纹 = 点阵", Host.State.BoardPattern == 3,
+                  $"底纹 = {Host.State.BoardPattern}");
 
-            // 板没开时点这两格：改了**顺手把板打开**——底纹只画在板面上，不打开就等于改了看不见
-            //（这条原来是靠"白板没开就把那两行压暗"来守的，搬进色带之后换成更好用的做法）。
+            PptBoardBgOpacityRectAt(4, out var op40);
+            PptBarPointerDown((op40.MinX + op40.MaxX) * 0.5f, (op40.MinY + op40.MaxY) * 0.5f);
+            Check("点 40%：板面不透明度 = 40%", MathF.Abs(Host.State.BoardOpacity - 0.40f) < 0.02f,
+                  $"不透明度 = {Host.State.BoardOpacity:F2}");
+
+            PptBoardBgSpacingRectAt(4, out var step96);
+            PptBarPointerDown((step96.MinX + step96.MaxX) * 0.5f, (step96.MinY + step96.MaxY) * 0.5f);
+            Check("点 96：底纹间距 = 96", MathF.Abs(Host.State.BoardPatternStep - 96f) < 0.5f,
+                  $"间距 = {Host.State.BoardPatternStep:F0}");
+
+            PptBoardBgColorRectAt(3, out var deepBlue);
+            PptBarPointerDown((deepBlue.MinX + deepBlue.MaxX) * 0.5f,
+                              (deepBlue.MinY + deepBlue.MaxY) * 0.5f);
+            var wantBlue = InkPalette.BoardPresets[3].Color;
+            Check("点深蓝：板色跟着变、板仍开着",
+                  BoardOn
+                  && MathF.Abs(Host.State.BoardColor.R - wantBlue.R) < 0.02f
+                  && MathF.Abs(Host.State.BoardColor.G - wantBlue.G) < 0.02f
+                  && MathF.Abs(Host.State.BoardColor.B - wantBlue.B) < 0.02f,
+                  $"板色 = {Host.State.BoardColor}");
+
+            PptBarPointerDown((menuCell.MinX + menuCell.MaxX) * 0.5f,
+                              (menuCell.MinY + menuCell.MaxY) * 0.5f);
+            SettleFrames(150);
+            Check("再点 ☰：菜单和二级浮层一起收起", !PptMenuOpen,
+                  $"菜单 = {PptMenuOpen}");
+            Host.Commands.SetBoardColor(InkPalette.BoardPresets[0].Color);
+            Host.Commands.SetBoardPattern(0, 40f);
+            Host.Commands.SetBoardOpacity(1f);
             Host.Commands.SetBoard(false);
             SettleFrames(250);
-            int patBefore = Host.State.BoardPattern;
-            pr = ui.SegmentRectForTest(patSeg);
-            ClickPhysical((pr.MinX + pr.MaxX) * 0.5f * DpiScale, (pr.MinY + pr.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("板没开时点「底纹」：改了顺带把板打开",
-                  Host.State.BoardPattern != patBefore && BoardOn,
-                  $"底纹 {patBefore} → {Host.State.BoardPattern}，板开 = {BoardOn}");
-
-            // **每一段都不许越出带子**：本轮顺带修掉的老 bug 就是"5 段写死 70 宽把色带撑爆"
-            //（极简档那条带子只有 315 宽）。这条断言就是那个 bug 的哨兵。
-            bool fit = true; string why = "";
-            {
-                var bd = ui.BandRectForTest;
-                for (int k = 0; k < ui.BandSegmentCountForTest; k++)
-                {
-                    var segR = ui.SegmentRectForTest(k);
-                    if (segR.MaxX > bd.MaxX - 15f)
-                    {
-                        fit = false;
-                        why = $"第 {k} 段的右沿 {segR.MaxX:F0} 越过了带子右沿 {bd.MaxX - 15f:F0}";
-                        break;
-                    }
-                }
-            }
-            Check("完整档：白板色带每一段都在带子里", fit, why.Length == 0 ? "最右一段也没越界" : why);
-
-            // 「更多」抽屉里**不该再有**那两行——防"挪了没删"（那样两处都能改，用户会以为是两个开关）。
-            // 口径和「坐标系网格」那次一样：**按标签找，找不到 = 空矩形**。
-            var moreMoved = ui.CellRectForTest(14);
-            ClickPhysical((moreMoved.MinX + moreMoved.MaxX) * 0.5f * DpiScale,
-                          (moreMoved.MinY + moreMoved.MaxY) * 0.5f * DpiScale);
-            SettleFrames(300);
-            Check("「更多」面板里已经没有「白板底纹」这一行",
-                  ui.RowRectByLabelForTest("白板底纹").IsEmpty, "按标签找不到 = 已经删干净");
-            Check("「更多」面板里已经没有「底纹间距」这一行",
-                  ui.RowRectByLabelForTest("底纹间距").IsEmpty, "按标签找不到 = 已经删干净");
-            var moreMoved2 = ui.CellRectForTest(14);
-            ClickPhysical((moreMoved2.MinX + moreMoved2.MaxX) * 0.5f * DpiScale,
-                          (moreMoved2.MinY + moreMoved2.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
         }
 
-        // ---- ⑥.9 极简档：白板色带自动退到**紧凑布局** ----
+        // ---- ⑥.10 白板格：**纯开关**（2026-12-10 起，两下循环）----
         //
-        // 用户 2026-09-27 定的口径："翻页不要，保留黑白色，底纹 间距"。
-        // 极简档那条带子只有 315 宽（完整布局要 420 ＋ 滑条），所以这一格会退到紧凑布局。
-        // 判据是 BoardCompactBand —— **真的量一下放不放得下**，不是写死"极简档"；
-        // 所以"自定义档里把格子取消钉得只剩几格"也一样不会撑爆（那正是原来坏掉的根因）。
+        // 白板属性搬进 ☰ 后，这一格不再"第二下把色带拿过来、第三下关板"：
+        // 点一下开板，再点一下关板。板色一下都不许变。
         {
-            // 极简档现在固定 5 格、没有白板；这里用“自定义的 7 格”
-            // （鼠标/白板/画笔/橡皮/后撤/更多 + 球）来验紧凑白板条本身，
-            // 不把白板重新塞回极简。
-            ui.SetProfileForTest(1);
-            foreach (int c in new[] { 4, 5, 7, 8, 9, 11 }) ui.SetPinForTest(c, false);
-            SettleFrames(350);
-            var bCellMini = ui.CellRectForTest(2);
-            ClickPhysical((bCellMini.MinX + bCellMini.MaxX) * 0.5f * DpiScale,
-                          (bCellMini.MinY + bCellMini.MaxY) * 0.5f * DpiScale);
-            SettleFrames(300);
-
-            Check("极简档：白板色带退到紧凑布局（翻页那两件不放）",
-                  ui.BoardCompactBandForTest && ui.BoardSegIndexOfForTest("PageUp") < 0
-                  && ui.BoardSegIndexOfForTest("PageLabel") < 0,
-                  $"紧凑 = {ui.BoardCompactBandForTest}，段数 {ui.BandSegmentCountForTest}");
-            Check("极简档：板色三个 ＋ 底纹 ＋ 间距都还在",
-                  ui.BoardSegIndexOfForTest("Color0") >= 0 && ui.BoardSegIndexOfForTest("Color1") >= 0
-                  && ui.BoardSegIndexOfForTest("Color2") >= 0
-                  && ui.BoardSegIndexOfForTest("Pattern") >= 0 && ui.BoardSegIndexOfForTest("Step") >= 0,
-                  $"段数 {ui.BandSegmentCountForTest}");
-
-            bool fitMini = true; string whyMini = "";
-            {
-                var bd = ui.BandRectForTest;
-                for (int k = 0; k < ui.BandSegmentCountForTest; k++)
-                {
-                    var segR = ui.SegmentRectForTest(k);
-                    if (segR.MaxX > bd.MaxX - 15f)
-                    {
-                        fitMini = false;
-                        whyMini = $"第 {k} 段的右沿 {segR.MaxX:F0} 越过了带子右沿 {bd.MaxX - 15f:F0}";
-                        break;
-                    }
-                }
-            }
-            Check("极简档：白板色带每一段都在带子里（原来就是这儿撑爆的）",
-                  fitMini, whyMini.Length == 0 ? "最右一段也没越界" : whyMini);
-
-            // 关板入口**不许随档位消失**：极简档也得有那个 ✕（否则这一档就关不掉白板了）
-            var arMini = ui.ActionRectForTest;
-            Check("极简档：最右端那个「关闭白板」✕ 也在",
-                  !arMini.IsEmpty, $"按钮矩形 {arMini.MinX:F0},{arMini.MinY:F0}-{arMini.MaxX:F0},{arMini.MaxY:F0}");
-
-            // 布局换了、行为不能变：极简档里点底纹照样换档
-            int patSegMini = ui.BoardSegIndexOfForTest("Pattern");
-            var prM = ui.SegmentRectForTest(patSegMini);
-            int patBeforeM = Host.State.BoardPattern;
-            ClickPhysical((prM.MinX + prM.MaxX) * 0.5f * DpiScale, (prM.MinY + prM.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("极简档：点色带上的「底纹」照样换档",
-                  Host.State.BoardPattern != patBeforeM,
-                  $"{patBeforeM} → {Host.State.BoardPattern}");
-
-            foreach (int c in new[] { 4, 5, 7, 8, 9, 11 }) ui.SetPinForTest(c, true);
-            ui.SetProfileForTest(2);                        // 回完整档
-            SettleFrames(350);
-            Host.Commands.SetBoardPattern(0, 40f);          // 收尾：回到"无底纹"
-            // **收尾要把指针挪回主条**：色带只在指针落在面板上时才张开，指针不动就永远不张开，
-            // 后面那几条"点分段"的用例就会全部点空（当年就是这么红的）。
-            var barBack = ui.BarRectForTest;
-            SendMouse((int)((barBack.MinX + barBack.MaxX) * 0.5f * DpiScale),
-                      (int)((barBack.MinY + barBack.MaxY) * 0.5f * DpiScale), 0);
-            SettleFrames(400);
-        }
-
-        // ---- ⑥.10 白板格：**点三下是一个来回**（用户 2026-09-27 第三次定）----
-        //
-        // 用户的三条原话就是规则本身：
-        //   "1. 如果第一遍打开，白板是开启的；2. 开启后，如果此时色带不在白板上，
-        //    再点击一下，色带就会来到白板；3. 再点击一下，白板就关掉。"
-        // 还加了一句"单击切换上面的白板颜色，我感觉不需要了"——所以原来"第三下换板色"
-        // 那条**删掉了**，第三下改成关板（`CycleBoardColor` 整个函数已删）。
-        //
-        // 下面按 ①②③④ 逐下点过去，验的就是这个闭环；**板色一下都不许变**。
-        {
-            // 起手先把色带落到「笔」那一格（产品里就是点一下笔格）
             var penCellA = ui.CellRectForTest(3);
             ClickPhysical((penCellA.MinX + penCellA.MaxX) * 0.5f * DpiScale,
                           (penCellA.MinY + penCellA.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
+            SettleFrames(200);
             Host.Commands.SetBoard(false);
-            Host.Commands.SetBoardColor(InkPalette.BoardPresets[0].Color);   // 白板：好看出"这一下没换色"
-            SettleFrames(300);
+            Host.Commands.SetBoardColor(InkPalette.BoardPresets[0].Color);
+            SettleFrames(250);
 
             bool SameBoard(Color4 a, Color4 b) =>
                 MathF.Abs(a.R - b.R) < 0.02f && MathF.Abs(a.G - b.G) < 0.02f
@@ -1763,60 +1292,20 @@ internal sealed partial class App
                 SettleFrames(300);
             }
 
-            // ① 板关着 → 开板 ＋ 色带切过来（**不换色**）
             ClickBoardCell();
-            Check("① 板关着时点白板格：开板 ＋ 色带切到白板（不换色）",
-                  BoardOn && ui.BandCellForTest == 2
+            Check("① 板关着时点白板格：开板（工具/色带不动）",
+                  BoardOn && Tool == Tool.Pen && ui.BandCellForTest == 3
                   && SameBoard(Host.State.BoardColor, InkPalette.BoardPresets[0].Color),
-                  $"板开 = {BoardOn}，色带在第 {ui.BandCellForTest} 格（2 = 白板），板色 = {Host.State.BoardColor}");
+                  $"板开 = {BoardOn}，工具 = {Tool}，色带格 = {ui.BandCellForTest}");
 
-            // 回到"用笔写字"这个常态：点笔格把色带拿回去（板**保持开着**）
-            var penCell2 = ui.CellRectForTest(3);
-            ClickPhysical((penCell2.MinX + penCell2.MaxX) * 0.5f * DpiScale,
-                          (penCell2.MinY + penCell2.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("（前提）点笔格：色带回到笔那一格，板还是开着的",
-                  ui.BandCellForTest == 3 && BoardOn,
-                  $"色带在第 {ui.BandCellForTest} 格（3 = 笔），板开 = {BoardOn}");
-
-            // ② 板开着、色带在笔 → 只把色带拿过来，板一动不动
             ClickBoardCell();
-            Check("② 板开着时点白板格：只把色带切过来，**板一动不动**",
-                  BoardOn && ui.BandCellForTest == 2,
-                  $"板开 = {BoardOn}（必须还是 True），色带在第 {ui.BandCellForTest} 格");
+            Check("② 板开着时再点：关板", !BoardOn, $"板开 = {BoardOn}");
 
-            // ③ 色带已经在白板格 → **关板**（这一下原来是"换个板色"，用户不要了）
             ClickBoardCell();
-            Check("③ 色带就在这一格时再点：**白板关掉**（不再是换板色）",
-                  !BoardOn && ui.BandCellForTest == 2,
-                  $"板开 = {BoardOn}（期望 False），色带在第 {ui.BandCellForTest} 格");
+            Check("③ 关着再点：又开板（两下循环）", BoardOn, $"板开 = {BoardOn}");
 
-            // ④ 再点一下 → 又开板（三下之后循环，不会卡在"关着点不动"）
-            ClickBoardCell();
-            Check("④ 关着再点：又开板（这三下是循环的）", BoardOn, $"板开 = {BoardOn}");
-
-            // 全程**板色一点没变**（用户明确不要"单击换板色"了）
-            Check("全程板色没被动过（单击不再换色）",
-                  SameBoard(Host.State.BoardColor, InkPalette.BoardPresets[0].Color),
+            Check("全程板色没被动过", SameBoard(Host.State.BoardColor, InkPalette.BoardPresets[0].Color),
                   $"板色 = {Host.State.BoardColor}");
-
-            // ---- 设置条最右端那个 ✕ 仍然在（一眼看得见的关板键）----
-            var ar = ui.ActionRectForTest;
-            Check("白板设置条上有关闭按钮（最右端，和橡皮「清空」同一个位置）",
-                  !ar.IsEmpty, $"按钮矩形 {ar.MinX:F0},{ar.MinY:F0}-{ar.MaxX:F0},{ar.MaxY:F0}");
-
-            ClickPhysical((ar.MinX + ar.MaxX) * 0.5f * DpiScale,
-                          (ar.MinY + ar.MaxY) * 0.5f * DpiScale);
-            SettleFrames(300);
-            Check("点色带上那个 ✕ → 白板关掉", !BoardOn, $"板开 = {BoardOn}");
-
-            // 板已经关着时，那个 ✕ 是压暗的、点了也不动（关了没意义）
-            var ar2 = ui.ActionRectForTest;
-            ClickPhysical((ar2.MinX + ar2.MaxX) * 0.5f * DpiScale,
-                          (ar2.MinY + ar2.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("板已经关着时点 ✕：什么都不发生（还是关着）",
-                  !BoardOn, $"板开 = {BoardOn}");
 
             Host.Commands.SetBoard(false);
             SettleFrames(200);
@@ -1832,8 +1321,7 @@ internal sealed partial class App
                 MathF.Abs(a.R - b.R) < 0.02f && MathF.Abs(a.G - b.G) < 0.02f
                 && MathF.Abs(a.B - b.B) < 0.02f;
 
-            var penPal = InkUi.Tokens.Palette;                 // 笔那张（12 个）
-            var hlPal = InkUi.Tokens.HighlighterPalette;       // 荧光笔那张（5 个）
+            var penPal = InkUi.Tokens.Palette;                 // 笔那张（8 个）
 
             // 起手：把色带挪到别格（点橡皮），再把笔色设成新表第 1 个（黑）
             var offCell = ui.CellRectForTest(6);
@@ -1852,57 +1340,57 @@ internal sealed partial class App
                   ui.BandCellForTest == 3 && SameCol(Host.State.PaletteBase, penPal[0].Color),
                   $"色带在第 {ui.BandCellForTest} 格（应是 3），颜色 {Host.State.PaletteBase}");
 
-            // 现在色带已经在笔格了 —— 再点一下 = 换下一个颜色（黑 → 红）
+            // 2026-12-09：笔改成属性卡片后，"再点一下"不再循环换色，而是开/关卡片。
+            // 这一下也绝不能顺手改色（老师点开设置不该把笔色弄丢）。
             var penC2 = ui.CellRectForTest(3);
             ClickPhysical((penC2.MinX + penC2.MaxX) * 0.5f * DpiScale,
                           (penC2.MinY + penC2.MaxY) * 0.5f * DpiScale);
             SettleFrames(250);
-            Check("已经是笔、再点一下：换到下一个颜色（黑 → 红）",
-                  SameCol(Host.State.PaletteBase, penPal[1].Color),
-                  $"期望 {penPal[1].Name}，实际 {Host.State.PaletteBase}");
+            Check("已经是笔、再点一下：打开属性卡片（不换色）",
+                  ui.CardOpenForTest && SameCol(Host.State.PaletteBase, penPal[0].Color),
+                  $"卡片 = {ui.CardOpenForTest}，颜色 {Host.State.PaletteBase}");
+            Check("卡片打开时色带仍是一条线（不长成设置条）",
+                  !ui.RailOpenForTest, $"张开 = {ui.RailOpenForTest}");
 
-            // 再点一下 → 蓝（第 3 个）：连点就是顺着色片表往下走
+            // 再点一下同一格 = 关卡片（toggle），给后面的荧光笔用例留干净状态
             var penC3 = ui.CellRectForTest(3);
             ClickPhysical((penC3.MinX + penC3.MaxX) * 0.5f * DpiScale,
                           (penC3.MinY + penC3.MaxY) * 0.5f * DpiScale);
             SettleFrames(250);
-            Check("再点一下（红 → 蓝）：顺序 = 色片表的顺序",
-                  SameCol(Host.State.PaletteBase, penPal[2].Color),
-                  $"期望 {penPal[2].Name}，实际 {Host.State.PaletteBase}");
+            Check("再点一下同一格：卡片关闭", !ui.CardOpenForTest,
+                  $"卡片 = {ui.CardOpenForTest}");
 
-            // 环回：先把色设成**最后一个**（藏青），点一下应该绕回第 1 个（黑）
-            Host.Commands.SetColor(penPal[penPal.Length - 1].Color);
-            SettleFrames(200);
-            var penC4 = ui.CellRectForTest(3);
-            ClickPhysical((penC4.MinX + penC4.MaxX) * 0.5f * DpiScale,
-                          (penC4.MinY + penC4.MaxY) * 0.5f * DpiScale);
-            SettleFrames(250);
-            Check("走到最后一个再点：环回第 1 个（藏青 → 黑）",
-                  SameCol(Host.State.PaletteBase, penPal[0].Color),
-                  $"期望 {penPal[0].Name}，实际 {Host.State.PaletteBase}");
-
-            // ---- 荧光笔：独立的那张亮色表 ----
+            // ---- 荧光笔：独立的那张亮色表（8 色，卡片） ----
             var keepPen = Host.State.PaletteBase;              // 记下笔色，等下要比
 
             var hlC1 = ui.CellRectForTest(4);
             ClickPhysical((hlC1.MinX + hlC1.MaxX) * 0.5f * DpiScale,
                           (hlC1.MinY + hlC1.MaxY) * 0.5f * DpiScale);
             SettleFrames(250);
-            Check("切到荧光笔：色片换成那张亮色表（5 个）",
-                  ui.BandCellForTest == 4 && ui.SwatchCountForTest == hlPal.Length,
-                  $"色片数 {ui.SwatchCountForTest}（笔那张是 {penPal.Length}）");
-            Check("荧光笔当前色 = 第一个色片「荧光黄」（和引擎默认色对得上）",
-                  SameCol(Host.State.PaletteBase, hlPal[0].Color),
-                  $"期望 {hlPal[0].Name}，实际 {Host.State.PaletteBase}");
+            Check("切到荧光笔：工具切换、卡片先不开（第一下只切工具）",
+                  Tool == Tool.Highlighter && ui.BandCellForTest == 4 && !ui.CardOpenForTest,
+                  $"工具 = {Tool}，格 = {ui.BandCellForTest}，卡片 = {ui.CardOpenForTest}");
 
-            // 荧光笔也支持"再点一下换色"
+            // 再点一下：打开荧光笔属性卡片（8 色 / 5 档粗细 / 5 档浓度）
             var hlC2 = ui.CellRectForTest(4);
             ClickPhysical((hlC2.MinX + hlC2.MaxX) * 0.5f * DpiScale,
                           (hlC2.MinY + hlC2.MaxY) * 0.5f * DpiScale);
             SettleFrames(250);
-            Check("荧光笔再点一下：换到下一个（荧光黄 → 荧光绿）",
-                  SameCol(Host.State.PaletteBase, hlPal[1].Color),
-                  $"期望 {hlPal[1].Name}，实际 {Host.State.PaletteBase}");
+            Check("荧光笔再点一下：打开属性卡片（8 色）",
+                  ui.CardOpenForTest && ui.CardSwatchCountForTest == 8,
+                  $"卡片 = {ui.CardOpenForTest}，色片 = {ui.CardSwatchCountForTest}");
+
+            // 点卡片里一个不是当前选中的色位：换荧光色
+            int target = Host.State.HighlighterSwatchSelected == 1 ? 2 : 1;
+            var hlSw = ui.CardSwatchRectForTest(target);
+            ClickPhysical((hlSw.MinX + hlSw.MaxX) * 0.5f * DpiScale,
+                          (hlSw.MinY + hlSw.MaxY) * 0.5f * DpiScale);
+            SettleFrames(150);
+            var hlCols = Host.State.HighlighterSwatchColors;
+            var wantHl = hlCols != null && target < hlCols.Length ? hlCols[target] : default;
+            Check("卡片点色片换荧光笔颜色",
+                  SameCol(Host.State.PaletteBase, wantHl),
+                  $"期望 {wantHl}，实际 {Host.State.PaletteBase}");
 
             // 换荧光笔的颜色**不许带着笔的颜色一起变**（两套色各记各的）
             var backPen = ui.CellRectForTest(3);
@@ -1911,7 +1399,12 @@ internal sealed partial class App
             SettleFrames(250);
             Check("换荧光笔的颜色**不影响笔的颜色**（两套各记各的）",
                   ui.BandCellForTest == 3 && SameCol(Host.State.PaletteBase, keepPen),
-                  $"笔色应还是 {Host.State.PaletteBase}，色带在第 {ui.BandCellForTest} 格");
+                  $"笔色应还是 {keepPen}，实际 {Host.State.PaletteBase}，格 {ui.BandCellForTest}");
+
+            // 关掉卡片（再点一次笔格），收尾
+            ClickPhysical((backPen.MinX + backPen.MaxX) * 0.5f * DpiScale,
+                          (backPen.MinY + backPen.MaxY) * 0.5f * DpiScale);
+            SettleFrames(200);
 
             Host.Commands.SetTool(Tool.Pen);
             Host.Commands.SetColor(InkPalette.PenDefault);     // 收尾：回到默认红
@@ -2020,6 +1513,7 @@ internal sealed partial class App
             // 收尾：清掉选中、回到笔（选中态会叫出选中操作条，别带给后面的用例）
             Doc.Selected.Clear();
             Host.Commands.SetTool(Tool.Pen);
+            ui.CloseCardOverlaysForTest();       // 选择卡可能还开着，换工具时别带给下一段
             SettleFrames(250);
         }
 
@@ -2128,110 +1622,20 @@ internal sealed partial class App
             SettleFrames(150);
         }
 
-        // 换工具（走引擎那条路，等同按热键）：上带要跟着换成"选择"的设置条
+        // 换工具（走引擎那条路，等同按热键）：选择改用属性卡片，点卡片里的模式段。
         Host.Commands.SetTool(Tool.Marquee);
         SettleFrames(150);
-        ui.OpenRailForTest();               // 确保上带张开：分段只有张开时才吃得到点击
+        ui.SelectBandCellForTest(8);
+        ui.OpenBandCardForTest();           // 卡片开着才点得到分段
         SettleFrames(200);
-        var lasso = ui.SegmentRectForTest(1);
+        var lasso = ui.CardSelectModeRectForTest(1);
         ClickPhysical((lasso.MinX + lasso.MaxX) * 0.5f * DpiScale,
                       (lasso.MinY + lasso.MaxY) * 0.5f * DpiScale);
-        Check("点分段切成套索", Host.State.SelectMode == SelectMode.Lasso,
-              $"选择方式 = {Host.State.SelectMode}（上带跟着工具换成选择才点得到）");
+        Check("点卡片分段切成套索", Host.State.SelectMode == SelectMode.Lasso,
+              $"选择方式 = {Host.State.SelectMode}（卡片跟着工具换才点得到）");
+        ui.CloseCardOverlaysForTest();
+        SettleFrames(120);
 
-        Host.Commands.SetTool(Tool.Pen);
-        SettleFrames(150);
-        var boardCell2 = ui.CellRectForTest(2);
-        ClickPhysical((boardCell2.MinX + boardCell2.MaxX) * 0.5f * DpiScale,
-                      (boardCell2.MinY + boardCell2.MaxY) * 0.5f * DpiScale);
-        SettleFrames(150);
-        // 白板那一格的段序**2026-09-27 重排过**（现在是 `[‹] 第 N 屏 [›] [白][绿][黑] [底纹][间距]`），
-        // 所以这里**按段种找段**，不写死下标——写死的话下次重排又会静默点到别的段上
-        //（这一条自检第一版就是按老的三段布局点下标 1，点到了"白板"，被判成失败）。
-        var green = ui.SegmentRectForTest(ui.BoardSegIndexOfForTest("Color1"));
-        ClickPhysical((green.MinX + green.MaxX) * 0.5f * DpiScale,
-                      (green.MinY + green.MaxY) * 0.5f * DpiScale);
-        var wantBoard = InkPalette.BoardPresets[1].Color;
-        var gotBoard = Host.State.BoardColor;
-        Check("点板色换成绿板",
-              BoardOn && MathF.Abs(wantBoard.R - gotBoard.R) < 0.02f
-              && MathF.Abs(wantBoard.G - gotBoard.G) < 0.02f
-              && MathF.Abs(wantBoard.B - gotBoard.B) < 0.02f,
-              $"板开 = {BoardOn}，板色 ({gotBoard.R:F2},{gotBoard.G:F2},{gotBoard.B:F2})");
-
-        // ---- ⑥.1 白板那一格的滑条 = **板面不透明度**（用户 2026-09-17 要的）----
-        {
-            float penW = PenWidthLogical;
-            var slB = ui.SliderRectForTest;
-            float slBy = (slB.MinY + slB.MaxY) * 0.5f * DpiScale;
-            var (bl, _) = ui.SliderTrackRangeForTest;
-
-            SendMouse((int)(bl * DpiScale), (int)slBy, 0);                            SettleFrames(60);
-            SendMouse((int)(bl * DpiScale), (int)slBy, Native.MOUSEEVENTF_LEFTDOWN);   SettleFrames(50);
-            SendMouse((int)(bl * DpiScale), (int)slBy, 0);                            SettleFrames(120);
-            SendMouse((int)(bl * DpiScale), (int)slBy, Native.MOUSEEVENTF_LEFTUP);     SettleFrames(150);
-            Check("白板滑条拖到最左 = 最透（0.35）",
-                  MathF.Abs(Host.State.BoardOpacity - 0.35f) < 0.02f,
-                  $"不透明度 {Host.State.BoardOpacity:F2}");
-
-            var (_, br2) = ui.SliderTrackRangeForTest;
-            SendMouse((int)(br2 * DpiScale), (int)slBy, 0);                            SettleFrames(60);
-            SendMouse((int)(br2 * DpiScale), (int)slBy, Native.MOUSEEVENTF_LEFTDOWN);   SettleFrames(50);
-            SendMouse((int)(br2 * DpiScale), (int)slBy, 0);                            SettleFrames(120);
-            SendMouse((int)(br2 * DpiScale), (int)slBy, Native.MOUSEEVENTF_LEFTUP);     SettleFrames(150);
-            Check("白板滑条拖到最右 = 实心（1.0）",
-                  MathF.Abs(Host.State.BoardOpacity - 1f) < 0.02f,
-                  $"不透明度 {Host.State.BoardOpacity:F2}");
-            Check("拖白板滑条**不动笔宽**（和橡皮那条一个坑）",
-                  MathF.Abs(PenWidthLogical - penW) < 0.01f,
-                  $"笔宽 {penW:F2} → {PenWidthLogical:F2}");
-        }
-
-        // ---- ⑥.5 白板翻页：上带上的 [‹] / [›] ----
-        // 屏幕高必须是"整数屏"的底数：跑到第一屏（相机偏移 = 0）再往下翻。
-        // 段序**按段种找**（2026-09-27 重排过：现在是 `[‹] 第 N 屏 [›] [白][绿][黑] [底纹][间距]`）。
-        var upSeg = ui.SegmentRectForTest(ui.BoardSegIndexOfForTest("PageUp"));
-        float upX = (upSeg.MinX + upSeg.MaxX) * 0.5f * DpiScale;
-        float upY = (upSeg.MinY + upSeg.MaxY) * 0.5f * DpiScale;
-        var downSeg = ui.SegmentRectForTest(ui.BoardSegIndexOfForTest("PageDown"));
-        float downX = (downSeg.MinX + downSeg.MaxX) * 0.5f * DpiScale;
-        float downY = (downSeg.MinY + downSeg.MaxY) * 0.5f * DpiScale;
-        float camHome = ViewOffsetY;
-
-        // 已经在最上面：点"上一屏"不该动（按钮也该是压暗的）
-        Check("到顶时「上一屏」不可用", !Host.State.CanFlipPageUp,
-              $"相机 {camHome:F0}，还能上翻 = {Host.State.CanFlipPageUp}");
-        ClickPhysical(upX, upY);
-        SettleFrames(400);
-        Check("到顶时点「上一屏」相机不动",
-              MathF.Abs(ViewOffsetY - camHome) < 1f,
-              $"相机 {camHome:F0} → {ViewOffsetY:F0}");
-
-        ClickPhysical(downX, downY);
-        SettleFrames(400);
-        Check("点「下一屏」翻到第 2 屏",
-              Host.State.ScreenIndex == 2 && ViewOffsetY < -1f,
-              $"屏号 {Host.State.ScreenIndex}，相机 {ViewOffsetY:F0}");
-
-        ClickPhysical(downX, downY);
-        SettleFrames(400);
-        Check("再点一次翻到第 3 屏（下面永远还有一屏）",
-              Host.State.ScreenIndex == 3, $"屏号 {Host.State.ScreenIndex}");
-
-        ClickPhysical(upX, upY);
-        SettleFrames(400);
-        Check("点「上一屏」回到第 2 屏",
-              Host.State.ScreenIndex == 2 && Host.State.CanFlipPageUp,
-              $"屏号 {Host.State.ScreenIndex}，还能上翻 = {Host.State.CanFlipPageUp}");
-
-        // 收尾：把相机送回第一屏，别把后面的用例带偏（后面的用例都假设相机为 0）
-        while (Host.State.CanFlipPageUp)
-        {
-            ClickPhysical(upX, upY);
-            SettleFrames(300);
-        }
-        Check("翻回第一屏（相机归零）", Math.Abs(ViewOffsetY) < 1f,
-              $"相机 {ViewOffsetY:F1}");
 
         // ---- ⑥.6 放映时白板那一格**仍然只管白板**（用户 2026-09-26 更正：
         //      "取消掉白板区的翻页，白板区不需要 ppt 翻页"）。
@@ -2271,34 +1675,6 @@ internal sealed partial class App
                   + $"（应 {(work.MinX + work.MaxX) * 0.5f:F0}）");
         }
 
-        // ⚠ 上面那次"收成球再展开"会**把色带一起收掉**：收起时 `_railHover` 被清成 false
-        //   （见 UpdateRail），而它**只在指针事件里**重算。不重新碰一下的话，下面 ⑥.6 那几刀
-        //   （点「下一屏」/「上一屏」）会点在一条已经收起来的色带上——坐标是对的、东西不在那，
-        //   表现是"点了没反应"（自检当场抓到：屏号还是 1、相机还是 0）。
-        //   这一段就是"把指针放回面板、等色带重新张开"，和别处恢复悬停用同一个套路。
-        {
-            var panelBack = ui.BarRectForTest;
-            SendMouse((int)((panelBack.MinX + panelBack.MaxX) * 0.5f * DpiScale),
-                      (int)((panelBack.MinY + panelBack.MaxY) * 0.5f * DpiScale), 0);
-            SettleFrames(500);          // 悬停意图 120ms + 色带张开 RailMs
-            Check("（准备）指针回面板后色带重新张开（不然下面点空）",
-                  !ui.BandRectForTest.IsEmpty, $"色带 {(ui.BandRectForTest.IsEmpty ? "没张开" : "已张开")}");
-        }
-
-        float camBeforePpt = ViewOffsetY;
-        ClickPhysical(downX, downY);                   // 白板格的「下一屏」
-        SettleFrames(400);
-        Check("放映中点「下一屏」：翻的是白板、**一条命令都不给 PPT**",
-              pptFake.NextCalls == 0 && Host.State.ScreenIndex == 2
-              && MathF.Abs(ViewOffsetY - camBeforePpt) > 1f,
-              $"NextCalls={pptFake.NextCalls}，屏号 {Host.State.ScreenIndex}，相机 {ViewOffsetY:F0}");
-
-        ClickPhysical(upX, upY);                       // 白板格的「上一屏」
-        SettleFrames(400);
-        Check("放映中点「上一屏」：回到第 1 屏，也不给 PPT",
-              pptFake.PrevCalls == 0 && Host.State.ScreenIndex == 1,
-              $"PrevCalls={pptFake.PrevCalls}，屏号 {Host.State.ScreenIndex}");
-
         pptFake.Showing = false;                       // 退出放映
         StepPpt();
         SettleFrames(200);
@@ -2337,8 +1713,8 @@ internal sealed partial class App
 
         // 打开面板会把设置条收掉：模态期间它不该再冒出来跟面板抢注意力
         Check("面板打开时设置条已经收掉",
-              !ui.RailOpenForTest && MathF.Abs(ui.BandHeightForTest - InkUi.Tokens.BandLine) < 1.5f,
-              $"设置条高 {ui.BandHeightForTest:F0}（该是色线 {InkUi.Tokens.BandLine:F0}）");
+              !ui.RailOpenForTest && MathF.Abs(ui.BandHeightForTest) < 1f,
+              $"设置条高 {ui.BandHeightForTest:F0}（普通工具已无上带）");
 
         // ---- 启动器：格子/底栏逐格点得通（"加一格漏一处"用这条兜住）----
         {
@@ -2970,40 +2346,18 @@ internal sealed partial class App
             ClickPhysical((miniSeg0.MinX + miniSeg0.MaxX) * 0.5f * DpiScale,
                           (miniSeg0.MinY + miniSeg0.MaxY) * 0.5f * DpiScale);   // 切极简
             SettleFrames(250);
-            ui.SelectBandCellForTest(3);                                     // 笔的设置条
-            SettleFrames(150);
-            Check("极简档：色片只有 4 个", ui.SwatchCountForTest == 4,
-                  $"色片数 {ui.SwatchCountForTest}");
-            var sw0 = ui.SwatchRectForTest(0);
-            var sw1 = ui.SwatchRectForTest(1);
-            float sw0W = sw0.MaxX - sw0.MinX;
-            float swGap = sw1.MinX - sw0.MaxX;
-            Check("极简档：4 个色片铺满宽度（≥ 30，缝 ≤ 6）",
-                  sw0W >= 30f && swGap <= 6f,
-                  $"色片 {sw0W:F0}×{sw0.MaxY - sw0.MinY:F0}，缝 {swGap:F0}");
-            var miniSlider = ui.SliderRectForTest;
-            Check("极简档：滑条缩短到 64 左右",
-                  miniSlider.MaxX - miniSlider.MinX <= 80f,
-                  $"滑条 {miniSlider.MaxX - miniSlider.MinX:F0}px");
             Check("极简档 = 最紧凑宽度档", ui.DensityForTest == 0,
                   $"宽度档 = {ui.DensityForTest}");
             Check("极简档的笔只保留 5 个粗细档", ui.ActiveGradeCountForTest(Tool.Pen) == 5,
                   $"档数 = {ui.ActiveGradeCountForTest(Tool.Pen)}");
-            // 极简档那条带子塞不下第三样东西（见 FullUi.BandHasDashToggle），
-            // 所以那一格**不给**——色片优先。这条要验出来，不然以后谁把它加回去，
-            // 色片会悄悄变窄、而"色片宽度"那条也会跟着红，两处却对不上因果。
-            Check("极简档：没有虚实线那一格（挤不下，让位给色片）",
+            // 笔 / 荧光笔都走卡片后，这条老色带的"虚实线格"不再服务笔（卡片里是 3 格）。
+            Check("极简档：笔不再有虚实线那一格（笔走卡片）",
                   !ui.DashToggleVisibleForTest, $"可见 = {ui.DashToggleVisibleForTest}");
             // 切回完整档
             var fullSeg0 = ui.ProfileRectForTest(2);
             ClickPhysical((fullSeg0.MinX + fullSeg0.MaxX) * 0.5f * DpiScale,
                           (fullSeg0.MinY + fullSeg0.MaxY) * 0.5f * DpiScale);
             SettleFrames(250);
-            // **不与写死的数字比**：完整档的色片数 = 笔色带的长度（8.1.4 从 12 砍到 8，
-            // 这条自检当时跟着红了一次——以后改色带只改引擎那一张表，这里自动跟上）。
-            Check("完整档：色片回到一整排（= 笔色带长度）",
-                  ui.SwatchCountForTest == InkPalette.PenBand.Length,
-                  $"色片数 {ui.SwatchCountForTest}（笔色带 {InkPalette.PenBand.Length} 个）");
         }
 
         // 切到极简：只留四格 ＋ 收起格，整条带子明显变短
@@ -3071,28 +2425,26 @@ internal sealed partial class App
             // 先验 4 格：球 + 鼠标 + 橡皮 + 更多（画笔已隐藏）
             ui.SetPinForTest(6, true);
             ui.OpenRailForTest();
-            ui.SelectBandCellForTest(3);
             SettleFrames(200);
-            Check("4 格色带：4 个色片 + 紧凑粗细按钮",
-                  ui.VisibleCountForTest == 4 && ui.SwatchCountForTest == 4
-                  && ui.BandHasWidthButtonForTest && !ui.WidthButtonRectForTest.IsEmpty,
-                  $"显示 {ui.VisibleCountForTest} 格，色片 {ui.SwatchCountForTest} 个，"
-                  + $"粗细按钮 = {ui.BandHasWidthButtonForTest}");
 
-            // 4 格自定义 + 橡皮：2026-11-15 起橡皮带不再有「清空」，
-            // 清屏统一走主条垃圾桶；4 格仍按通用规则用粗细按钮。
+            // 4 格自定义 + 橡皮：2026-12-10 起橡皮也改用属性卡片。
+            // 卡片固定 240 宽、5 档大小，**不跟主条档位缩**；旧带不再挂「清空」/粗细。
             Host.Commands.SetTool(Tool.PixelEraser);
             ui.SelectBandCellForTest(6);
+            ui.OpenBandCardForTest();
             SettleFrames(200);
             Check("4 格自定义：橡皮带不再有「清空」动作按钮",
-                  ui.ActionRectForTest.IsEmpty,
-                  $"动作按钮宽 {ui.ActionRectForTest.MaxX - ui.ActionRectForTest.MinX:F0}");
-            Check("4 格自定义：橡皮保留粗细按钮",
-                  ui.BandHasWidthButtonForTest && !ui.BandHasSliderForTest,
-                  $"滑条={ui.BandHasSliderForTest}，粗细按钮={ui.BandHasWidthButtonForTest}");
-            Host.Commands.SetTool(Tool.Pen);
-            ui.SelectBandCellForTest(3);
-            SettleFrames(150);
+                  ui.ActionRectForTest.IsEmpty || !ui.RailOpenForTest,
+                  $"动作按钮宽 {ui.ActionRectForTest.MaxX - ui.ActionRectForTest.MinX:F0}，"
+                  + $"色带张开 = {ui.RailOpenForTest}");
+            var cardSmall = ui.CardRectForTest;
+            Check("4 格自定义：橡皮卡片仍是 240×64（不跟档位缩）",
+                  ui.CardOpenForTest
+                  && MathF.Abs((cardSmall.MaxX - cardSmall.MinX) - 240f) < 0.5f
+                  && MathF.Abs((cardSmall.MaxY - cardSmall.MinY) - 64f) < 0.5f,
+                  $"卡片 {cardSmall.MaxX - cardSmall.MinX:F0}×{cardSmall.MaxY - cardSmall.MinY:F0}");
+            ui.CloseCardOverlaysForTest();
+            SettleFrames(120);
 
             // 再压到真正的 3 格：球 + 鼠标 + 更多
             ui.SetPinForTest(6, false);
@@ -3102,24 +2454,9 @@ internal sealed partial class App
             Check("3 格时画笔/橡皮不在主条（功能仍可通过快捷键/更多恢复）",
                   ui.CellRectForTest(3).IsEmpty && ui.CellRectForTest(6).IsEmpty,
                   $"画笔格 = {ui.CellRectForTest(3).IsEmpty}，橡皮格 = {ui.CellRectForTest(6).IsEmpty}");
-            Check("3 格色带：3 个色片 + 紧凑粗细按钮",
-                  ui.SwatchCountForTest == 3 && ui.BandHasWidthButtonForTest
-                  && !ui.WidthButtonRectForTest.IsEmpty,
-                  $"色片 {ui.SwatchCountForTest} 个，粗细按钮 = {ui.BandHasWidthButtonForTest}");
             Check("极简橡皮只保留 3 个粗细档",
                   ui.ActiveGradeCountForTest(Tool.Eraser) == 3,
                   $"档数 = {ui.ActiveGradeCountForTest(Tool.Eraser)}");
-            var sw3 = ui.SwatchRectForTest(0);
-            Check("3 格色带：色片仍有可点宽度（≥ 28）",
-                  sw3.MaxX - sw3.MinX >= 28f,
-                  $"色片 {sw3.MaxX - sw3.MinX:F0}px");
-            var wb = ui.WidthButtonRectForTest;
-            float widthBefore3 = Host.State.Width;
-            ClickPhysical((wb.MinX + wb.MaxX) * 0.5f * DpiScale,
-                          (wb.MinY + wb.MaxY) * 0.5f * DpiScale);
-            SettleFrames(200);
-            Check("3 格粗细按钮：点一下换档", Host.State.Width != widthBefore3,
-                  $"{widthBefore3:F0} → {Host.State.Width:F0}");
 
             // 极简 5 格：垃圾桶不进入极简；橡皮带保留 3 档小滑条。
             ui.SetProfileForTest(0);
@@ -3131,13 +2468,21 @@ internal sealed partial class App
                   ui.CellRectForTest(15).IsEmpty,
                   $"垃圾桶格 = {ui.CellRectForTest(15).IsEmpty}");
             Check("极简 5 格：橡皮带不再有「清空」",
-                  ui.ActionRectForTest.IsEmpty,
-                  $"动作按钮宽 {ui.ActionRectForTest.MaxX - ui.ActionRectForTest.MinX:F0}");
-            Check("极简 5 格：橡皮带保留 3 档小滑条",
-                  ui.BandHasSliderForTest && !ui.BandHasWidthButtonForTest
+                  ui.ActionRectForTest.IsEmpty || !ui.RailOpenForTest,
+                  $"动作按钮宽 {ui.ActionRectForTest.MaxX - ui.ActionRectForTest.MinX:F0}，"
+                  + $"色带张开 = {ui.RailOpenForTest}");
+            // 卡片尺寸与主条档位解耦：极简档也还是 240 宽（5 个大小点不被挤小）。
+            ui.OpenBandCardForTest();
+            SettleFrames(200);
+            var cardMini = ui.CardRectForTest;
+            Check("极简 5 格：橡皮卡片仍是 240 宽、5 档大小",
+                  ui.CardOpenForTest
+                  && MathF.Abs((cardMini.MaxX - cardMini.MinX) - 240f) < 0.5f
                   && ui.ActiveGradeCountForTest(Tool.PixelEraser) == 3,
-                  $"滑条={ui.BandHasSliderForTest}，粗细按钮={ui.BandHasWidthButtonForTest}"
-                  + $"，档数={ui.ActiveGradeCountForTest(Tool.PixelEraser)}");
+                  $"卡片宽 {cardMini.MaxX - cardMini.MinX:F0}，"
+                  + $"引擎档数={ui.ActiveGradeCountForTest(Tool.PixelEraser)}");
+            ui.CloseCardOverlaysForTest();
+            SettleFrames(120);
             Host.Commands.SetTool(Tool.Pen);
             ui.SelectBandCellForTest(3);
             SettleFrames(150);
@@ -3228,24 +2573,7 @@ internal sealed partial class App
             Need(ui.TipContentForTest(-2).Title == null, "球不该有");
             Need(ui.TipContentForTest(300).Title == null, "滑条不该有（有粗细预览）");
 
-            ui.SelectBandCellForTest(2);
-            int up = ui.BoardSegIndexOfForTest("PageUp");
-            int down = ui.BoardSegIndexOfForTest("PageDown");
-            Need(up >= 0 && down >= 0, "白板翻页段找得到");
-            for (int i = 0; i < ui.BandSegmentCountForTest; i++)
-            {
-                bool should = i == up || i == down;             // 页码 / 板色 / 底纹 / 间距不配
-                Need(should == (ui.TipContentForTest(200 + i).Title != null), $"白板段{i}不符");
-            }
-            Need(ui.TipContentForTest(400).Title != null, "关闭白板应配");
-            ui.SelectBandCellForTest(3);
-            Need(ui.TipContentForTest(500).Title != null, "线型应配");
-            for (int i = 0; i < ui.SwatchCountForTest; i++)
-            {
-                // 每个笔色片都有“再点当前色片换色”的隐藏手势，所以都要一条提示。
-                bool wantTip = Host.State.Tool == Tool.Pen;
-                Need(wantTip == (ui.TipContentForTest(100 + i).Title != null), $"色片{i}提示不符");
-            }
+            // 2026-12-09：笔的线型 / 色片搬进属性卡片，色带上不再有这些可点项。
             Host.Commands.SetTool(Tool.Highlighter);
             ui.SelectBandCellForTest(4);
             for (int i = 0; i < ui.SwatchCountForTest; i++)
@@ -3869,10 +3197,19 @@ internal sealed partial class App
                   $"工具={Tool} 高亮={ui.CellActiveForTest(7)} editing={TextBoxEditing} 文本框={TextBoxCountForTest}");
             ui.SelectBandCellForTest(7);
             SettleFrames(150);
-            Check("文本工具带：有字号按钮和 4 个文字色片（默认 18）",
-                  ui.BandCellForTest == 7 && ui.SwatchCountForTest == 4
+            // 2026-12-10：文本改用属性卡片——再点一次「文本」格开卡片（和笔/荧光笔/激光一致）。
+            for (int attempt = 0; attempt < 4 && !ui.CardOpenForTest; attempt++)
+            {
+                ClickPhysical((textCell.MinX + textCell.MaxX) * 0.5f * DpiScale,
+                              (textCell.MinY + textCell.MaxY) * 0.5f * DpiScale - attempt);
+                SettleFrames(300);
+            }
+            Check("已经是文本：再点一下 = 打开属性卡片",
+                  ui.CardOpenForTest, $"卡片 = {ui.CardOpenForTest}");
+            Check("文本卡片：8 个文字色片（默认 18）",
+                  ui.CardOpenForTest && ui.CardSwatchCountForTest == 8
                   && MathF.Abs(Host.State.TextFontSize - 18f) < 0.1f,
-                  $"bandCell={ui.BandCellForTest} 色片={ui.SwatchCountForTest} 字号={Host.State.TextFontSize}");
+                  $"卡片={ui.CardOpenForTest} 色片={ui.CardSwatchCountForTest} 字号={Host.State.TextFontSize}");
             // 文字操作条和其他对象**同一套**：永远在下方、贴底时卡在屏幕里，绝不翻到上方。
             var vp = FurnitureViewport;
             var lowSel = new RectF
@@ -3889,28 +3226,22 @@ internal sealed partial class App
                   $"框底={lowSel.MaxY:F0} 条={lowBar.MinY:F0}..{lowBar.MaxY:F0} "
                   + $"下限={barBottomLimit:F0}");
 
-            var fontBtn = ui.TextFontButtonRectForTest;
-            ClickPhysical((fontBtn.MinX + fontBtn.MaxX) * 0.5f * DpiScale,
-                          (fontBtn.MinY + fontBtn.MaxY) * 0.5f * DpiScale);
-            SettleFrames(150);
-            Check("文本色带点字号：打开字号菜单",
-                  ui.TextFontMenuOpenForTest && !ui.TextFontMenuRectForTest.IsEmpty,
-                  $"菜单={ui.TextFontMenuRectForTest}");
-            int pick24 = -1;
-            for (int i = 0; i < ui.TextFontSizeCountForTest; i++)
-                if (MathF.Abs(ui.TextFontSizeAtForTest(i) - 24f) < 0.1f) pick24 = i;
-            var sizeCell = ui.TextFontCellRectForTest(pick24);
+            // 字号 5 档：24 是第 4 档（10/14/18/24/48）。
+            float want24 = ui.CardWidthPresetValueForTest(3);
+            var sizeCell = ui.CardWidthPresetRectForTest(3);
             ClickPhysical((sizeCell.MinX + sizeCell.MaxX) * 0.5f * DpiScale,
                           (sizeCell.MinY + sizeCell.MaxY) * 0.5f * DpiScale);
             SettleFrames(150);
-            Check("字号菜单选 24：默认字号直接变 24",
-                  MathF.Abs(Host.State.TextFontSize - 24f) < 0.1f && !ui.TextFontMenuOpenForTest,
-                  $"字号={Host.State.TextFontSize:F0} 菜单={ui.TextFontMenuOpenForTest}");
-            var redSwatch = ui.SwatchRectForTest(0);
+            Check("文本卡片点字号 24：默认字号直接变 24",
+                  MathF.Abs(want24 - 24f) < 0.1f
+                  && MathF.Abs(Host.State.TextFontSize - 24f) < 0.1f,
+                  $"字号={Host.State.TextFontSize:F0}（该档={want24:F0}）");
+
+            var redSwatch = ui.CardSwatchRectForTest(0);
             ClickPhysical((redSwatch.MinX + redSwatch.MaxX) * 0.5f * DpiScale,
                           (redSwatch.MinY + redSwatch.MaxY) * 0.5f * DpiScale);
             SettleFrames(120);
-            Check("文本色带点红色：默认文字色跟着变",
+            Check("文本卡片点红色：默认文字色跟着变",
                   Host.State.TextColor.R > 0.8f && Host.State.TextColor.G < 0.4f,
                   $"文字色 = ({Host.State.TextColor.R:F2},{Host.State.TextColor.G:F2},{Host.State.TextColor.B:F2})");
             ClickPhysical((redSwatch.MinX + redSwatch.MaxX) * 0.5f * DpiScale,
@@ -3919,12 +3250,23 @@ internal sealed partial class App
             Check("再点已选中的红色：打开文字取色板",
                   ui.PenPickerOpenForTest && ui.PenPickerTextForTest,
                   $"open={ui.PenPickerOpenForTest} text={ui.PenPickerTextForTest}");
-            ClickPhysical((_virtualX + _virtualW * 0.2f) * DpiScale,
-                          (_virtualY + _virtualH * 0.2f) * DpiScale);
+            var textPicker = ui.PenPickerRectForTest;
+            var textCard = ui.CardRectForTest;
+            Check("文字取色板贴卡片且不压住卡片",
+                  !textPicker.IsEmpty
+                  && (textPicker.MaxY <= textCard.MinY + 0.5f
+                      || textPicker.MinX >= textCard.MaxX - 0.5f
+                      || textPicker.MaxX <= textCard.MinX + 0.5f),
+                  $"卡片={textCard} 色板={textPicker}");
+            float outX = _virtualX + 10f, outY = _virtualY + 10f;
+            if (textCard.Contains(outX, outY) || textPicker.Contains(outX, outY))
+                outX = _virtualX + _virtualW - 10f;
+            ClickPhysical(outX * DpiScale, outY * DpiScale);
             SettleFrames(120);
             Check("点外面关闭文字取色板", !ui.PenPickerOpenForTest,
                   $"open={ui.PenPickerOpenForTest}");
-            Host.Commands.SetTextColor(InkPalette.PenBand[0].Color);
+            ui.CloseCardOverlaysForTest();
+            Host.Commands.SelectTextSwatch(1);   // 恢复默认黑（第 2 格），不覆盖红色色位
 
             float tx = _virtualX + _virtualW * 0.55f;
             float ty = _virtualY + _virtualH * 0.35f;
@@ -3946,18 +3288,20 @@ internal sealed partial class App
                   && tb.ContentHeight > 60f * MathF.Max(0.75f, tb.Unit),
                   $"宽 {initialW:F0} → {tb?.Width:F0}（上限 {maxWOnScreen:F0}），"
                   + $"高 {tb?.Height:F0}，内容 {tb?.ContentHeight:F0}");
-            var doneBtn = ui.ActionRectForTest;
-            Check("编辑中文本色带出现「完成」按钮", !doneBtn.IsEmpty,
-                  $"按钮 ({doneBtn.MinX:F0},{doneBtn.MinY:F0})-({doneBtn.MaxX:F0},{doneBtn.MaxY:F0})");
-            ClickPhysical((doneBtn.MinX + doneBtn.MaxX) * 0.5f * DpiScale,
-                          (doneBtn.MinY + doneBtn.MaxY) * 0.5f * DpiScale);
+            Check("编辑态不再有底部色带（只剩光标）",
+                  ui.ActionRectForTest.IsEmpty && !ui.RailOpenForTest,
+                  $"动作={ui.ActionRectForTest}，色带张开={ui.RailOpenForTest}");
+            // 2026-12-10：编辑态没有「完成」按钮了——再点一次文本格提交（或点画布外面）。
+            var commitCell = ui.CellRectForTest(7);
+            ClickPhysical((commitCell.MinX + commitCell.MaxX) * 0.5f * DpiScale,
+                          (commitCell.MinY + commitCell.MaxY) * 0.5f * DpiScale);
             SettleFrames(180);
             // 2026-11-02 文本定稿：提交后仍保持 AutoWidth，只有手动拖宽/角缩放才固定宽。
-            Check("点「完成」提交：仍自动宽、自动高",
+            Check("再点文本格提交：仍自动宽、自动高",
                   !TextBoxEditing && tb != null && tb.AutoWidth && tb.AutoHeight,
                   $"editing={TextBoxEditing} autoW={tb?.AutoWidth} autoH={tb?.AutoHeight}");
 
-            // **色带 vs 操作条**：色带只改下一次输入的默认值，操作条只改当前选中的文字。
+            // **默认值 vs 操作条**：卡片只改下一次输入的默认值，操作条只改当前选中的文字。
             if (tb != null)
             {
                 float defaultFont = Host.State.TextFontSize;

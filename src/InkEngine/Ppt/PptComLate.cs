@@ -39,6 +39,7 @@ internal static unsafe class ComLate
     private static extern int VariantClear(IntPtr pvarg);
 
     private const uint COINIT_MULTITHREADED = 0;
+    private const uint COINIT_APARTMENTTHREADED = 2;
     [ThreadStatic] private static bool _comReady;
 
     /// <summary>`--pptdebug`：把 IDispatch 调用的 HRESULT 打出来。</summary>
@@ -60,6 +61,19 @@ internal static unsafe class ComLate
         if (_comReady) return;
         int hr = CoInitializeEx(IntPtr.Zero, COINIT_MULTITHREADED);
         if (hr == 0 /*S_OK*/ || hr == 1 /*S_FALSE*/ || hr == unchecked((int)0x80010106) /*RPC_E_CHANGED_MODE*/)
+            _comReady = true;
+    }
+
+    /// <summary>
+    /// PPT 轮询线程用 STA：WPS 12 的 `ActiveWindow.ViewType` / `SlideShowWindows`
+    /// 在 IDispatch + MTA 下会读空，STA 下正常（2026-12-11 实测）。
+    /// 线程没有消息泵，但这里只有出站调用，够用。
+    /// </summary>
+    public static void EnsureComSta()
+    {
+        if (_comReady) return;
+        int hr = CoInitializeEx(IntPtr.Zero, COINIT_APARTMENTTHREADED);
+        if (hr == 0 || hr == 1 || hr == unchecked((int)0x80010106))
             _comReady = true;
     }
 
@@ -222,6 +236,20 @@ internal static unsafe class ComLate
         if (obj == IntPtr.Zero || GetId(obj, name, out int id) != 0) return IntPtr.Zero;
         if (Invoke(obj, id, DISPATCH_PROPERTYGET, IntPtr.Zero, 0, out var v) != 0) return IntPtr.Zero;
         if (v.vt == VT_DISPATCH || v.vt == VT_UNKNOWN) return v.ptr;   // 所有权转移，不清 Variant
+        Clear(ref v);
+        return IntPtr.Zero;
+    }
+
+    /// <summary>调带 1 个 int 参数、**返回对象**的方法（WPS 的 `SlideShowWindows.Item(1)`）。
+    /// 返回的引用归调用者，须 Release。</summary>
+    public static IntPtr GetObject1Int(IntPtr obj, string name, int arg)
+    {
+        if (obj == IntPtr.Zero || GetId(obj, name, out int id) != 0) return IntPtr.Zero;
+        Variant a = default; a.vt = VT_I4; a.lVal = arg;
+        int hr = Invoke(obj, id, DISPATCH_METHOD, (IntPtr)(&a), 1, out var v);
+        D($"GetObject1Int(\"{name}\", {arg}) hr=0x{hr:X8} vt={v.vt}");
+        if (hr != 0) { Clear(ref v); return IntPtr.Zero; }
+        if (v.vt == VT_DISPATCH || v.vt == VT_UNKNOWN) return v.ptr;
         Clear(ref v);
         return IntPtr.Zero;
     }

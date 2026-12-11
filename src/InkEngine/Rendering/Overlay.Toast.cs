@@ -244,8 +244,12 @@ internal sealed partial class OverlayWindow
         var strokes = app.Laser.Strokes;
         if (strokes.Count == 0) return;
 
-        var edge = new Color4(0.85f, 0.01f, 0.08f, 1f);    // 红边：饱和红
-        var core = new Color4(1f, 1f, 1f, 1f);             // 白芯：纯白
+        // 激光自己的颜色（2026-12-11）；白芯在浅色激光上会看不见，深色激光才用白芯。
+        var edge = app.LaserColor;
+        float edgeLum = 0.299f * edge.R + 0.587f * edge.G + 0.114f * edge.B;
+        var core = edgeLum > 0.82f
+            ? new Color4(0.12f, 0.12f, 0.14f, 1f)         // 浅色激光 → 深芯
+            : new Color4(1f, 1f, 1f, 1f);                 // 深色激光 → 白芯
 
         foreach (var s in strokes)
         {

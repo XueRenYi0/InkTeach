@@ -749,7 +749,7 @@ internal sealed partial class OverlayWindow
             if (st != null)
             {
                 float sw = MeasureTextWidth(st, fmt);
-                // 开关处于"开"时用强调色（白板菜单的 0 是"播放本屏"，没有开关，不上色）。
+                // 开关处于"开"时用强调色（白板菜单的第 1 项是"播放本屏"，没有开关，不上色）。
                 // 文档菜单多一个「深色护眼」开关（第 2 项）。
                 bool docMode = !app.BoardOn && !app.PptMode && app.DocView.IsOpen;
                 bool on = docMode
@@ -761,6 +761,9 @@ internal sealed partial class OverlayWindow
                               _scratch);
             }
         }
+
+        if (app.BoardOn && app.PptMenuOpen && app.PptBoardBgOpen)
+            DrawBoardBgFlyout(app);
     }
 
     /// <summary>

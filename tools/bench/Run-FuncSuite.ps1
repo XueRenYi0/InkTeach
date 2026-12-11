@@ -126,6 +126,8 @@ foreach ($c in $cases) {
     # 子进程重定向文件是 UTF-8（App 的 Console 输出统一 UTF-8）；按 UTF-8 读，
     # 否则中文关键词（通过/失败）会乱码，导致整条用例被误判成 DATA。
     $text = (Get-Content $out -Raw -Encoding UTF8 -ErrorAction SilentlyContinue) + "`n" + (Get-Content $err -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+    # Get-Content 在个别路径会返回 string[]，先压成一段字符串，后面 `-split` 才不会变成"数组里套数组"。
+    $text = $text -join "`n"
 
     # 判定规则：光看"失败"两个字会误判（自检里本来就写着"0 项失败"），
     # 所以必须看**数字**和独立的标记。

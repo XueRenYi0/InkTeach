@@ -199,8 +199,9 @@ internal sealed partial class OverlayWindow
             Handle(tl); Handle(t); Handle(tr); Handle(r);
             Handle(br); Handle(b); Handle(bl); Handle(l);
 
-            app.CaptureButtons(out var cancelBtn, out var boardBtn, out var okBtn);
+            app.CaptureButtons(out var cancelBtn, out var saveBtn, out var boardBtn, out var okBtn);
             PillButton(cancelBtn, "✕ 取消", primary: false);
+            PillButton(saveBtn, "保存…", primary: false);
             PillButton(boardBtn, "贴到白板", primary: false);
             PillButton(okBtn, "✓ 完成", primary: true);
         }
