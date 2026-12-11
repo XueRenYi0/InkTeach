@@ -61,6 +61,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
     ap.add_argument("--speed", type=float, required=True, help="画线速度 px/s")
+    ap.add_argument("--refresh", type=float, default=60.0,
+                    help="被测屏幕刷新率（60/120/144/240）；用于把 ms 换成'落后几帧'")
     ap.add_argument("--start", type=float, default=0.8)
     ap.add_argument("--end", type=float, default=1.6)
     ap.add_argument("--y0", type=int, default=600)
@@ -99,16 +101,22 @@ def main():
     samples.sort()
     n = len(samples)
     p90 = samples[min(n - 1, int(round(0.9 * (n - 1))))]
+    frame_ms = 1000.0 / args.refresh if args.refresh > 0 else 0.0
+    med = statistics.median(samples)
     out = {
         "video": os.path.abspath(args.video),
+        "screen_refresh_hz": args.refresh,
         "fps": fps,
         "speed_px_s": args.speed,
         "samples": n,
-        "median_ms": round(statistics.median(samples), 2),
+        "median_ms": round(med, 2),
         "mean_ms": round(statistics.mean(samples), 2),
         "p90_ms": round(p90, 2),
         "min_ms": round(samples[0], 2),
         "max_ms": round(samples[-1], 2),
+        # 60Hz 屏幕一帧 16.7ms：低于 1 帧的差异在录屏里是量化噪声，不能当精确 ms。
+        "refresh_ms": round(frame_ms, 2),
+        "median_frames_behind": round(med / frame_ms, 2) if frame_ms > 0 else None,
     }
     print(json.dumps(out, ensure_ascii=False, indent=2))
     if marked is not None:

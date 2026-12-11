@@ -33,10 +33,21 @@ ffmpeg -y -i reports/_video/clip.mp4 -vf "fps=10,scale=480:-1,tile=4x3" -frames:
 
 ```powershell
 python tools/video/measure_ink_lag.py reports/_video/lag-140hz.mp4 --speed 986 --start 0.8 --end 1.6
+# 60Hz 屏幕：按帧报告（1 帧 = 16.7ms）
+python tools/video/measure_ink_lag.py reports/_video/lag-140hz.mp4 --speed 986 --refresh 60
 ```
 
 原理：恒定速度画水平线，稳态下同一帧里「笔尖光标尖 x」与「墨迹头 x」有固定差；
 `延迟 ≈ 差(px) / 速度(px/s)`。脚本用红色墨迹 + 笔尖图标的深色描边定位两者。
+
+**60Hz 用户怎么用**：
+
+- 60Hz 屏幕一帧 **16.7ms**：录制/分析只能分辨「落后 1 帧 / 2 帧」，
+  分辨不出 4ms 还是 10ms（它们可能落在同一刷新帧里）。
+- 所以对 60Hz 教室机器，**别用录屏证明毫秒数**；用 `--refresh 60` 看
+  `median_frames_behind`。目标不是“4ms”，而是**稳定在 1 帧内、没有掉帧/多缓冲**。
+- 精确毫秒仍看 `--penlive` / Present 时标；60Hz 端到端还要再加
+  0–16.7ms 的刷新等待和面板响应。
 
 **重要限制**（2026-12-12 实测）：
 
