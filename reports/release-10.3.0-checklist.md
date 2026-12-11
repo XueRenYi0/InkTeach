@@ -42,14 +42,14 @@ zip SHA-256：`7bd5a7661cec5a5e4f368e468ce34691caeab8f7e97daf9cf5890fb160335cd6`
 
 | 门禁 | 结果 | 数据 |
 | --- | --- | --- |
-| 性能 `perf-gate.ps1` | **PASS** | 记录均值 0.76ms，基线 0.70ms，1.09×（门槛 1.5×）；总帧 1.03ms |
-| 上屏延迟 `--photongate` | **PASS** | 14.76ms / 1.77 个刷新周期（门槛 3 个） |
+| 性能 `perf-gate.ps1` | **PASS** | 记录均值 0.95ms，基线 0.70ms，1.36×（门槛 1.5×）；总帧 1.26ms（带真实 pdfium） |
+| 上屏延迟 `--photongate` | **PASS** | 15.01ms / 1.80 个刷新周期（门槛 3 个） |
 | 书写延迟 `--penlive`（真人真笔） | **PASS** | 最终包：**PT_PEN**，811 样本，合计中位 **4.29ms**，P99 **8.66ms**，1/811 >16.7ms；相对首轮 4.26ms = 1.01×。见 `reports/latency-gate/penlive-2026-12-11.md`。 |
 | 书写延迟 `latency-gate.ps1`（合成） | 本机 0 样本 | 合成鼠标注入被前台/焦点状态占住；0 样本 = 无效。真笔 `--penlive` 已作为本机权威端到端口径。 |
 
 性能 / 上屏门禁在 `dist/InkTeach-gate-win-x64/`（`-IncludeSelfTests`，同样源码）上跑：
 正式包按 ADR-006 剔除 SelfTests / DevTools，不能直接跑这两个自检入口，但产品渲染代码一致。
-完整数据：`reports/perf/perf-10.3.0-2026-12-10.md`。
+完整数据：`reports/perf/perf-10.3.0-2026-12-11.md`。
 
 ### 书写延迟门禁：真笔已 PASS
 
