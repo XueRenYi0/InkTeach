@@ -24,7 +24,7 @@ zip SHA-256：`7bd5a7661cec5a5e4f368e468ce34691caeab8f7e97daf9cf5890fb160335cd6`
 
 | 项 | 结果 |
 | --- | --- |
-| 全量功能套件 `tools/run-selftest.ps1` | **34 通过 / 0 失败 / 12 跳过**（2026-12-11 11:24，卡片重构后） |
+| 全量功能套件 `tools/run-selftest.ps1` | **34 通过 / 0 失败 / 12 跳过**（2026-12-11 23:14；`doctest`/`ppttest`/`patterntest` 首轮因解析脚本 bug 记 DATA，修复脚本后单跑 3/3 PASS） |
 | `--cardtest` | **59 / 0**（含激光独立色板 / 取色板） |
 | `--ppttest` | **159 PASS**（含 4 档白板底纹 / 白板背景浮层脏区） |
 | `--capturetest` | **40 / 0**（全屏截图 / 保存写盘 / 贴白板 / 四按钮顺序） |
