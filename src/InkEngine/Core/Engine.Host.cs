@@ -325,6 +325,23 @@ public partial class InkEngine
             }
         }
 
+        // 压感曲线参数（2026-12-12）：用户偏好里存的是"和默认不一样"的那几项。
+        // 命令行 `--pressrange` 存在时**不听偏好**（和 `--nopressure` 同一条实验纪律）。
+        if (!args.Contains("--pressrange"))
+        {
+            if (float.TryParse(GetUiPref("pressureMin"), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out float pminPref))
+                PressureWidth.Min = Math.Clamp(pminPref, 0.05f, 1.0f);
+            if (float.TryParse(GetUiPref("pressureMax"), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out float pmaxPref))
+                PressureWidth.Max = Math.Clamp(pmaxPref, 1.0f, 3.0f);
+            if (float.TryParse(GetUiPref("pressureGamma"), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out float pgPref))
+                PressureWidth.Gamma = Math.Clamp(pgPref, 0.2f, 3.0f);
+            if (PressureWidth.Max < PressureWidth.Min + 0.05f)
+                PressureWidth.Max = PressureWidth.Min + 0.05f;
+        }
+
         // ---- 用户开关：压感粗细（2026-10-01，「更多 → 设置 → 书写」）----------
         //
         // 默认**开**；偏好只写"关过"的那一份（`ui.pressure = "0"`）。
@@ -759,6 +776,8 @@ public partial class InkEngine
         string eraserPref = GetUiPref("eraserKind");
         if (eraserPref == "whole") _eraserKind = Tool.Eraser;
         else if (eraserPref == "pixel") _eraserKind = Tool.PixelEraser;
+        // 面积擦保护图形（2026-12-12，默认开）：只写"关过"的那一份。
+        ProtectEraserShapes = GetUiPref("eraserProtectShapes") != "0";
         // 上次用的线型（实线 / 虚线 / 点线）
         if (int.TryParse(GetUiPref("lineDash"), out int dash) && dash >= 0 && dash <= 2)
             LineDash = (StrokeDash)dash;
@@ -2553,6 +2572,8 @@ public partial class InkEngine
                 }
                 if (ColorPickActive) { CancelColorPick(); return IntPtr.Zero; }
                 if (CaptureActive) { CancelCapture(); return IntPtr.Zero; }
+                // 折线画到一半：右键 = 结束成开放折线（和 Enter 同一条口径）。
+                if (PolylineActive) { PolylineFinish(); return IntPtr.Zero; }
                 break;
 
             case Native.WM_HOTKEY:

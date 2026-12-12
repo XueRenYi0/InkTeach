@@ -1232,6 +1232,7 @@ public sealed partial class FullUi
     private static bool IsToggleRow(Row kind)
         => kind is Row.DarkTheme or Row.AutoHide or Row.RailPin or Row.DwellShape
            or Row.Pressure or Row.Taper or Row.Predict or Row.Privacy or Row.RestoreInk or Row.PptAutoSave
+           or Row.EraserProtectShapes
            or Row.AutoStart or Row.ClearOnArrow or Row.PageEdge;
 
     private bool IsToggleRow(int i) => IsToggleRow(Rows[i].Kind);
@@ -1412,6 +1413,8 @@ public sealed partial class FullUi
         Row.AutoStart => "settings.general.autoStart",
         Row.DwellShape => "settings.writing.dwellShape",
         Row.Pressure => "settings.writing.pressure",
+        Row.PressureCurve => "settings.writing.pressureCurve",
+        Row.EraserProtectShapes => "settings.writing.eraserProtectShapes",
         Row.Taper => "settings.writing.taper",
         Row.Predict => "settings.writing.predict",
         Row.TouchMode => "settings.writing.touchMode",
@@ -1428,7 +1431,7 @@ public sealed partial class FullUi
     private static UiActionKind RowActionKind(Row kind) => kind switch
     {
         Row.UiSize or Row.WindowOpacity or Row.BarOnlyPpt or Row.HistoryDays or Row.Language => UiActionKind.Choice,
-        Row.AiApi => UiActionKind.Navigate,
+        Row.AiApi or Row.PressureCurve => UiActionKind.Navigate,
         _ when IsToggleRow(kind) => UiActionKind.Toggle,
         _ => UiActionKind.Command,
     };
@@ -1457,6 +1460,16 @@ public sealed partial class FullUi
             case Row.Pressure:
                 _host.Commands.SetPressure(!_host.State.PressureOn);
                 SavePrefs();
+                break;
+
+            // 压感曲线子页（2026-12-12）：轻写/重写倍率 + Gamma + 实时预览。
+            case Row.PressureCurve:
+                SetMorePage(MorePage.Pressure, push: true);
+                break;
+
+            // 面积擦保护图形（2026-12-12，默认开）：引擎存偏好，界面只翻转开关。
+            case Row.EraserProtectShapes:
+                _host.Commands.SetEraserProtectShapes(!_host.State.EraserProtectShapes);
                 break;
 
             // 笔锋（2026-11-18）：同一条规矩——引擎是权威，界面翻转后落盘。
@@ -1671,7 +1684,8 @@ public sealed partial class FullUi
     private static readonly Row[] SettingsGeneralRows =
         { Row.DarkTheme, Row.AutoHide, Row.RailPin, Row.UiSize, Row.WindowOpacity, Row.PageEdge, Row.BarOnlyPpt, Row.Language, Row.AutoStart };
     private static readonly Row[] SettingsWritingRows =
-        { Row.DwellShape, Row.Pressure, Row.Taper, Row.Predict, Row.TouchMode, Row.ClearOnArrow };
+        { Row.DwellShape, Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
+          Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow };
     private static readonly Row[] SettingsInkRows =
         { Row.RestoreInk, Row.PptAutoSave, Row.HistoryDays };
     private static readonly Row[] SettingsAiRows = { Row.AiApi };
@@ -1704,7 +1718,7 @@ public sealed partial class FullUi
     private bool _langMenuDragged;
 
     /// <summary>面板两页：启动器（主页）/ 设置子页。**没有页签**——底栏与返回箭头导航。</summary>
-    private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6 }
+    private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6, Pressure = 7 }
 
     // 尺度（逻辑像素）。tile 76、底栏同款；面板宽 = min(640, 55% 工作宽)。
     // 规矩见《规范-功能卡.md》§二/§3.4。
@@ -1815,6 +1829,7 @@ public sealed partial class FullUi
             MorePage.Log => MoreLogH(),
             MorePage.Recent => MoreRecentPageH(),
             MorePage.Plugins => 420f,
+            MorePage.Pressure => MorePressureH(),
             _ => MoreHelpH(),
         };
     }
@@ -1844,6 +1859,7 @@ public sealed partial class FullUi
         MorePage.Api => "more.api",
         MorePage.Recent => "more.recent",
         MorePage.Plugins => "more.plugins",
+        MorePage.Pressure => "more.pressure",
         _ => "more.home",
     };
 
@@ -1884,6 +1900,7 @@ public sealed partial class FullUi
         "more.help" => MorePage.Help,
         "more.log" => MorePage.Log,
         "more.api" => MorePage.Api,
+        "more.pressure" => MorePage.Pressure,
         "more.recent" => MorePage.Recent,
         "more.plugins" => MorePage.Plugins,
         _ => MorePage.Home,

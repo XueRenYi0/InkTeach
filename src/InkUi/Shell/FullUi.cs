@@ -433,7 +433,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
-    private enum Row { DarkTheme, AutoHide, RailPin, UiSize, Language, DwellShape, Pressure, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, AiApi, WindowOpacity, PageEdge, BarOnlyPpt }
+    private enum Row { DarkTheme, AutoHide, RailPin, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, AiApi, WindowOpacity, PageEdge, BarOnlyPpt }
 
     /// <summary>
     /// 行表：**绘制 / 命中 / 执行 / 自检都读这一份**（本仓"同一份名单写两处必漏一处"的老毛病）。
@@ -478,12 +478,18 @@ public sealed partial class FullUi : IOverlayUi
         // 压感粗细（2026-10-01，批次 0.2）：默认开；关掉 = 整块板等宽，
         // 手写板的流畅 / 预测不受影响（渲染期开关，文档里的压力数据不动）。
         (Row.Pressure, "压感粗细", false, false, "关掉后所有笔迹等宽（手写板照样流畅）"),
+        // 压感曲线（2026-12-12）：轻写/重写倍率 + Gamma + 实时预览，点开子页调。
+        (Row.PressureCurve, "压感曲线…", false, false,
+         "调轻写 / 重写的粗细倍率和曲线；调整后整块板的压感笔迹一起变"),
         // 笔锋（2026-11-18）：默认开；只改**显示**（快写收笔变尖），文档里的墨迹数据不动。
         (Row.Taper, "笔锋", false, false, "快写收笔变尖、慢写等宽（只改显示，不改墨迹数据）"),
         // 墨迹预测（2026-10-09 回归；**2026-10-16 用户定：默认关**——"以后的软件默认不开预测"；
         // 唯一算法 = 线性预测（Chromium 同族），只剩这一个开关）。
         // 链路：行表 → ActivateRow → IsOn → SavePrefs（"开过"才写 "1"）。
         (Row.Predict, "墨迹预测", false, false, "开了让墨尾更跟手一点；默认关，想跟手就在这里打开"),
+        // 面积擦保护图形（2026-12-12 用户群反馈）：默认开；图形请用整笔橡皮，Alt 可临时擦。
+        (Row.EraserProtectShapes, "面积擦保护图形", false, false,
+         "面积擦只擦笔迹；图形请用整笔橡皮。按住 Alt 可临时擦图形"),
         // 「箭头清屏」（2026-11-12 用户定）：只在**桌面批注**生效——
         // 白板能翻屏、PPT/PDF 一页一存，都不需要；默认关。
         (Row.ClearOnArrow, "箭头清屏", false, false,
@@ -1045,7 +1051,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>
     /// 上带这一刻的高度。2026-12-10 起普通工具不再有“收起的 10px 色线”：
-    /// 工具条本身就是干净的 48px 药丸，当前色改成**底边 2px 细线**（画在条内，不占布局）。
+    /// 工具条本身就是干净的 56px 药丸，当前色改成**底边 2px 细线**（画在条内，不占布局）。
     /// 只有图形那一格（10）仍用旧展开带，按滑出的进度长到 34。
     /// </summary>
     private float BandHeightFull() => _bandCell == ShapeCell

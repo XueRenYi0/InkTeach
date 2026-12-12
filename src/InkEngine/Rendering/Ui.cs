@@ -588,6 +588,12 @@ public interface IEngineCommands
     /// <summary>下一次进截图直接套满整个虚拟桌面（只生效一次）。</summary>
     void SetCaptureFullScreen(bool full);
 
+    /// <summary>面积擦是否保护参数化图形（默认开；关掉恢复"熔成笔迹再切"）。</summary>
+    void SetEraserProtectShapes(bool on);
+
+    /// <summary>压感曲线的三个参数（轻写倍率 / 重写倍率 / Gamma）。</summary>
+    void SetPressureCurve(float min, float max, float gamma);
+
     /// <summary>
     /// **进入截图取景**（8.3.1，照微信的节奏）：整屏立刻灰下来（遮罩 + 冻结帧当底）、
     /// 系统十字全程跟着、顶部一行提示 + 右上角「✕ 取消」。
@@ -983,6 +989,10 @@ public static class InkPalette
         Tool.Sector => "sector",
         Tool.Star => "star",
         Tool.Parallelogram => "parallelogram",
+        Tool.RegularPentagon => "pentagon",
+        Tool.RegularHexagon => "hexagon",
+        Tool.RegularOctagon => "octagon",
+        Tool.Polyline => "polyline",
         Tool.Coordinate => "axes",
         Tool.SpaceCoordinate => "spaceaxes",
         Tool.NumberLine => "numberline",
@@ -1318,6 +1328,52 @@ public static class ShapeSpec
     /// `Stroke.SolidEllipseRatio` 只是转发给它（老代码仍然读得到那个名字）。
     /// </summary>
     public const float SolidEllipseRatio = 1f / 2.646f;
+
+    // ---- 正多边形（2026-12-12）--------------------------------------------
+
+    /// <summary>是不是"正 n 边形"那一族（五 / 六 / 八）。</summary>
+    internal static bool IsRegularPolygon(StrokeKind kind)
+        => kind is StrokeKind.RegularPentagon or StrokeKind.RegularHexagon or StrokeKind.RegularOctagon;
+
+    /// <summary>正多边形边数（5 / 6 / 8；不是这一族返回 0）。**几何、图标、自检都读这一份**。</summary>
+    internal static int RegularPolygonSides(StrokeKind kind) => kind switch
+    {
+        StrokeKind.RegularPentagon => 5,
+        StrokeKind.RegularHexagon => 6,
+        StrokeKind.RegularOctagon => 8,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// 正多边形的**默认朝向**（第一个顶点的角度，度）：
+    ///   · 五 / 六边形 = −90°（尖顶朝上，底边水平）；
+    ///   · 八边形 = −67.5°（**平顶平底**，STOP 标志那种，最好认）。
+    /// 画的时候拖只定半径、不改朝向；选中后拖顶点手柄才旋转。
+    /// </summary>
+    internal static float RegularPolygonStartDegrees(StrokeKind kind)
+        => kind == StrokeKind.RegularOctagon ? -67.5f : -90f;
+
+    /// <summary>
+    /// 正多边形的 n 个顶点（局部坐标）：中心 + 第一个顶点 → n 个均分点。
+    /// 画布、轮廓折线、紧框、熔墨**共用这一份**，免得各算一份把朝向算歪。
+    /// </summary>
+    internal static void RegularPolygonVertices(System.Numerics.Vector2 center,
+                                                System.Numerics.Vector2 rim,
+                                                int sides,
+                                                System.Span<System.Numerics.Vector2> dst)
+    {
+        if (sides < 3 || dst.Length < sides) return;
+        float r = System.Numerics.Vector2.Distance(center, rim);
+        float a0 = System.MathF.Atan2(rim.Y - center.Y, rim.X - center.X);
+        float step = System.MathF.Tau / sides;
+        for (int k = 0; k < sides; k++)
+        {
+            float a = a0 + k * step;
+            dst[k] = new System.Numerics.Vector2(
+                center.X + System.MathF.Cos(a) * r,
+                center.Y + System.MathF.Sin(a) * r);
+        }
+    }
 }
 
 /// <summary>
@@ -1584,6 +1640,12 @@ public readonly struct UiState
 
     /// <summary>「设置 → 书写 → 收笔笔锋」开着吗（默认开）。</summary>
     public bool TaperOn { get; init; }
+    /// <summary>面积擦保护图形（默认开）：界面显示「设置 → 书写」那一行的开关。</summary>
+    public bool EraserProtectShapes { get; init; }
+    /// <summary>压感曲线的当前参数（界面显示 / 子页滑条）。</summary>
+    public float PressureMin { get; init; }
+    public float PressureMax { get; init; }
+    public float PressureGamma { get; init; }
 
     /// <summary>「精细笔迹」（原始输入补点）总开关的状态（默认开）。</summary>
     public bool FineStrokeOn { get; init; }

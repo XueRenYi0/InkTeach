@@ -263,6 +263,26 @@ public enum Tool
     /// 只画正半轴；x 向右、z 向上、y 沿立体图的斜二测方向，不带网格和字母。
     /// </summary>
     SpaceCoordinate = 36,
+
+    /// <summary>
+    /// **正五边形**（2026-12-12）：按下 = 中心，拖出去 = 外接圆半径；
+    /// 默认尖顶朝上。选中后一个顶点手柄可以改半径 / 朝向（始终保持正形）。
+    /// 和 <see cref="Tool.Circle"/> 同一套"中心 + 半径"存法。
+    /// </summary>
+    RegularPentagon = 37,
+
+    /// <summary>**正六边形**（2026-12-12）：同正五边形，默认尖顶朝上（苯环画法）。</summary>
+    RegularHexagon = 38,
+
+    /// <summary>**正八边形**（2026-12-12）：同正五边形，默认**平顶平底**（STOP 标志那种）。</summary>
+    RegularOctagon = 39,
+
+    /// <summary>
+    /// **折线 / 多边形**（2026-12-12）：点击落点、点间自动连线。
+    /// 双击 / Enter / 右键结束 = 开放折线；最后一下点回起点附近 = 闭合多边形。
+    /// 画出来的对象是"精确折线笔迹"（`ExactPolyline`），不新增 StrokeKind。
+    /// </summary>
+    Polyline = 40,
 }
 
 /// <summary>An axis-aligned rectangle in virtual-desktop pixels.</summary>
@@ -702,6 +722,20 @@ internal enum StrokeKind
     /// 值只能追加在末尾。
     /// </summary>
     Figure = 33,
+
+    /// <summary>
+    /// **正五边形**（2026-12-12）：`Points` = **中心 ＋ 第一个顶点**（和圆同构）。
+    /// 半径 = 两点距离；朝向 = 第一个顶点的角度。边数由 Kind 固定（5）。
+    /// 存两个点而不是 n 个顶点：拖顶点手柄时只需要改第二个点，
+    /// 正形由"中心 + 半径 + n 均分"这一份算式保证。
+    /// </summary>
+    RegularPentagon = 34,
+
+    /// <summary>**正六边形**（2026-12-12）：同 <see cref="RegularPentagon"/>，边数 6。</summary>
+    RegularHexagon = 35,
+
+    /// <summary>**正八边形**（2026-12-12）：同 <see cref="RegularPentagon"/>，边数 8。</summary>
+    RegularOctagon = 36,
 }
 
 /// <summary>

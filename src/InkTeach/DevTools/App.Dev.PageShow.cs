@@ -705,7 +705,7 @@ internal sealed partial class App
     /// 走的是产品路径，不是摆拍：选「时间」→ 点收起 → `TimerReloadPrefsForTest` 模拟重启
     /// （窗口关着，只剩 timerKind/timerMinimized/timerCardOpen 三条偏好）→ `StartDocViewForTest`
     /// → `StartDocView` 里的 `MaybeAutoShowTimerOnDocEntry` 把挂钟挂回来。
-    /// 图里同时能看到翻页条 / 缩放条，验收"206×48 不挡底条"。
+    /// 图里同时能看到翻页条 / 缩放条，验收"219×56 不挡底条"。
     /// </summary>
     private void PdfClockShowcase(string path)
     {

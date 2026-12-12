@@ -463,7 +463,8 @@ public partial class InkEngine
         {
             UpdateDynamicEraser(c.X, c.Y);       // 动态橡皮：开关关掉时它自己把系数归 1
             _lastEraseX = c.X; _lastEraseY = c.Y;
-            Doc.EraseRectAt(c.X, c.Y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx);
+            Doc.EraseRectAt(c.X, c.Y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx,
+                            allowShapes: !ProtectEraserShapes);
         }
         else
         {

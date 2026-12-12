@@ -65,6 +65,12 @@ internal static class IconAtlas
         if (name == "oval") { DrawOval(ctx, x, y, size, brush); return; }
         if (name == "trapezoid") { DrawTrapezoidIcon(ctx, x, y, size, brush); return; }
         if (name == "sector") { DrawSectorIcon(ctx, x, y, size, brush); return; }
+        // 正五 / 六 / 八边形（2026-12-12）：上游图标库只有六边形，而且朝向和我们
+        // 画出来的不一样；三张自绘同一套（24 网格、1.5 线宽、圆头）才像一族。
+        if (name == "pentagon") { DrawRegularPolygonIcon(ctx, x, y, size, brush, 5, -90f); return; }
+        if (name == "hexagon") { DrawRegularPolygonIcon(ctx, x, y, size, brush, 6, -90f); return; }
+        if (name == "octagon") { DrawRegularPolygonIcon(ctx, x, y, size, brush, 8, -67.5f); return; }
+        if (name == "polyline") { DrawPolylineIcon(ctx, x, y, size, brush); return; }
         if (name == "axes") { DrawAxes(ctx, x, y, size, brush); return; }
         if (name == "spaceaxes") { DrawSpaceAxes(ctx, x, y, size, brush); return; }
         // "坐标系 + 网格"那一档（2026-09-24）：同一张图多一层细格线。
@@ -399,6 +405,49 @@ internal static class IconAtlas
             ctx.DrawLine(prev, q, brush, 1.5f, _round);
             prev = q;
         }
+    }
+
+    /// <summary>
+    /// 正多边形图标（2026-12-12）：24 网格、中心 (12,12)、外接圆半径 9.4、1.5 线宽。
+    /// 朝向由 <paramref name="startDeg"/> 定：五 / 六边形 −90°（尖顶），八边形 −67.5°（平顶）。
+    /// **和画布上同一套朝向**（见 ShapeSpec.RegularPolygonStartDegrees）——
+    /// 图标比画出来的少一个尖角，老师会以为点错了。
+    /// </summary>
+    private static void DrawRegularPolygonIcon(ID2D1DeviceContext ctx, float x, float y,
+                                               float size, ID2D1Brush brush, int sides, float startDeg)
+    {
+        float s = size / 24f;
+        const float cx = 12f, cy = 12f, r = 9.4f;
+        float a0 = startDeg * MathF.PI / 180f;
+        var prev = new Vector2(x + (cx + MathF.Cos(a0) * r) * s,
+                               y + (cy + MathF.Sin(a0) * r) * s);
+        for (int i = 1; i <= sides; i++)
+        {
+            float a = a0 + i * MathF.Tau / sides;
+            var q = new Vector2(x + (cx + MathF.Cos(a) * r) * s,
+                                y + (cy + MathF.Sin(a) * r) * s);
+            ctx.DrawLine(prev, q, brush, 1.5f, _round);
+            prev = q;
+        }
+    }
+
+    /// <summary>
+    /// 折线图标（2026-12-12）：三个顶点 + 两段连线 + 顶点小圆点。
+    /// 圆点必须画——它才是"逐点点击"和普通折线图形（三角形/五角星）的区别。
+    /// </summary>
+    private static void DrawPolylineIcon(ID2D1DeviceContext ctx, float x, float y,
+                                         float size, ID2D1Brush brush)
+    {
+        float s = size / 24f;
+        var p0 = new Vector2(x + 4f * s, y + 19f * s);
+        var p1 = new Vector2(x + 10f * s, y + 7f * s);
+        var p2 = new Vector2(x + 20f * s, y + 15f * s);
+        ctx.DrawLine(p0, p1, brush, 1.5f, _round);
+        ctx.DrawLine(p1, p2, brush, 1.5f, _round);
+        float dot = 1.9f * s;
+        ctx.FillEllipse(new Ellipse(p0, dot, dot), brush);
+        ctx.FillEllipse(new Ellipse(p1, dot, dot), brush);
+        ctx.FillEllipse(new Ellipse(p2, dot, dot), brush);
     }
 
     private static void DrawAxes(ID2D1DeviceContext ctx, float x, float y,

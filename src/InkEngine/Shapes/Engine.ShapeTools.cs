@@ -50,7 +50,8 @@ public partial class InkEngine
              or Tool.Prism or Tool.Pyramid or Tool.Frustum
              or Tool.ConeFrustum or Tool.Sphere
              or Tool.Star or Tool.Trapezoid or Tool.Sector
-             or Tool.SpaceCoordinate;
+             or Tool.SpaceCoordinate
+             or Tool.RegularPentagon or Tool.RegularHexagon or Tool.RegularOctagon;
 
     /// <summary>
     /// **一笔**做什么：把"这一笔拖到的位置"写进半成品的几何。
@@ -349,6 +350,9 @@ public partial class InkEngine
         Tool.Trapezoid => StrokeKind.Trapezoid,
         Tool.Sector => StrokeKind.Sector,
         Tool.SpaceCoordinate => StrokeKind.SpaceCoordinate,
+        Tool.RegularPentagon => StrokeKind.RegularPentagon,
+        Tool.RegularHexagon => StrokeKind.RegularHexagon,
+        Tool.RegularOctagon => StrokeKind.RegularOctagon,
         _ => StrokeKind.Arrow,
     };
 
@@ -762,6 +766,13 @@ public partial class InkEngine
         {
             s.SetSectorFromCenter(_shapeBoxOrigin.X, _shapeBoxOrigin.Y, x, y, 90f);
             _shapeAnchor = new Vector2(x, y);
+            return;
+        }
+        if (ShapeSpec.IsRegularPolygon(s.Kind))
+        {
+            // 中心 + 外接圆半径；拖只定半径，默认朝向（五/六尖顶、八平顶）不动。
+            s.SetRegularPolygonFromCenter(_shapeBoxOrigin.X, _shapeBoxOrigin.Y, x, y);
+            _shapeAnchor = new Vector2(s.Points[^1].X, s.Points[^1].Y);
             return;
         }
 
@@ -1773,6 +1784,209 @@ public partial class InkEngine
         // 光标的形状必须在"悬停"（还没落笔）时就对，所以不能等 OnPointerDown 里那个局部变量。
         LastPointerInverted = inverted;
         return true;
+    }
+
+    // =====================================================================
+    //  折线 / 多边形（2026-12-12）
+    //
+    //  和图形工具（一按一拖）不是一条路：这里每次**点击**落一个点、点间自动连线。
+    //  结束方式：
+    //    · 双击 / Enter / 右键 → 开放折线；
+    //    · 最后一下点回起点附近（8 逻辑像素）→ 闭合多边形；
+    //    · Esc → 整条取消；Backspace → 撤掉上一个点。
+    //
+    //  画出来的对象是**精确折线笔迹**（Freehand + ExactPolyline=true）：
+    //  渲染、存档、选中、缩放、导出、擦除、撤销全部复用现成的笔迹链路，
+    //  不新增 StrokeKind、不升存档版本。
+    //  =====================================================================
+
+    /// <summary>双击判定窗口（毫秒）。和截图那边同量级：太短点不出来、太长会误并。</summary>
+    private const double PolylineDoubleClickMs = 350;
+
+    /// <summary>落点/闭合的吸附半径（逻辑像素）。和点选容差同一档。</summary>
+    private const float PolylineSnapLogical = 8f;
+
+    private Stroke _polylineDraft;
+    private Vector2 _polylineCursor;
+    private Vector2 _polylinePressPoint;
+    private Vector2 _polylineLastClickPoint;
+    private double _polylineLastClickMs = double.NegativeInfinity;
+    private bool _polylinePressMoved;
+
+    /// <summary>正在逐点画折线（草稿还没进文档）。</summary>
+    internal bool PolylineActive => _polylineDraft != null;
+
+    /// <summary>草稿（只给预览和自检读；还没进文档、也不在撤销栈里）。</summary>
+    internal Stroke PolylineDraft => _polylineDraft;
+
+    /// <summary>当前指针（画布坐标）：预览末端那一段用。</summary>
+    internal Vector2 PolylineCursor => _polylineCursor;
+
+    /// <summary>折线激活时这一块要重画（已落点 ∪ 指针 ∪ 半笔宽）。</summary>
+    internal RectF PolylineDraftBounds()
+    {
+        if (_polylineDraft == null) return RectF.Empty;
+        var b = RectF.Empty;
+        foreach (var p in _polylineDraft.Points) b.Add(p.X, p.Y);
+        b.Add(_polylineCursor.X, _polylineCursor.Y);
+        if (b.IsEmpty) return b;
+        return b.Inflate(MathF.Max(6f, _polylineDraft.Width) * 0.5f + 6f);
+    }
+
+    /// <summary>折线工具按下：只记起点，**等抬起再判"点击还是拖动"**。</summary>
+    internal void PolylinePointerDown(float x, float y)
+    {
+        _polylinePressPoint = new Vector2(x, y);
+        _polylinePressMoved = false;
+        _polylineCursor = _polylinePressPoint;
+        _dirty = true;
+    }
+
+    /// <summary>移动：更新预览末端；拖动超过点选容差就不再算"点击"。</summary>
+    internal void PolylinePointerMove(float x, float y)
+    {
+        _polylineCursor = new Vector2(x, y);
+        if (Vector2.Distance(_polylineCursor, _polylinePressPoint) > ClickToleranceLogical * DpiScale)
+            _polylinePressMoved = true;
+        if (PolylineActive) _dirty = true;
+    }
+
+    /// <summary>抬起：点击才落点。拖动（超过容差）只当预览，不落点。</summary>
+    internal void PolylinePointerUp(float x, float y)
+    {
+        if (_polylinePressMoved)
+        {
+            _polylinePressMoved = false;
+            return;
+        }
+
+        var p = new Vector2(x, y);
+        if (_polylineDraft == null)
+        {
+            BeginPolylineDraft(p);
+            return;
+        }
+
+        // 点回起点附近 = 闭合多边形（至少三个点；两个点闭合没有意义）。
+        var first = new Vector2(_polylineDraft.Points[0].X, _polylineDraft.Points[0].Y);
+        float snap = PolylineSnapLogical * DpiScale;
+        if (_polylineDraft.Points.Count >= 3 && Vector2.Distance(p, first) <= snap)
+        {
+            CommitPolyline(closed: true);
+            return;
+        }
+
+        // 双击 = 结束开放折线（第二次点击不重复建点）。
+        bool doubleClick = _polylineDraft.Points.Count >= 2
+            && NowMs - _polylineLastClickMs <= PolylineDoubleClickMs
+            && Vector2.Distance(p, _polylineLastClickPoint) <= snap;
+        if (doubleClick)
+        {
+            CommitPolyline(closed: false);
+            return;
+        }
+
+        AddPolylinePoint(p);
+    }
+
+    /// <summary>Enter / 右键 / 工具切换：结束成开放折线。</summary>
+    internal void PolylineFinish() => CommitPolyline(closed: false);
+
+    /// <summary>Backspace：撤掉上一个点；撤到只剩一个点就整条取消。</summary>
+    internal void PolylineBackspace()
+    {
+        if (_polylineDraft == null) return;
+        int keep = _polylineDraft.Points.Count - 1;
+        if (keep < 1)
+        {
+            CancelPolyline();
+            return;
+        }
+        var pts = new System.Collections.Generic.List<Vector2>(keep);
+        for (int i = 0; i < keep; i++)
+            pts.Add(new Vector2(_polylineDraft.Points[i].X, _polylineDraft.Points[i].Y));
+        _polylineDraft.SetPoints(pts);
+        _polylineCursor = pts[^1];
+        _polylineLastClickPoint = pts[^1];
+        _polylineLastClickMs = NowMs;
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>Esc：整条取消，一个点都不落。</summary>
+    internal void CancelPolyline()
+    {
+        if (_polylineDraft == null) return;
+        _polylineDraft = null;
+        _polylinePressMoved = false;
+        _polylineLastClickMs = double.NegativeInfinity;
+        SetInkStatus("已取消折线");
+        _dirty = true;
+        NotifyUiStateChanged();
+        ApplyCursor();
+    }
+
+    private void BeginPolylineDraft(Vector2 p)
+    {
+        _polylineDraft = new Stroke
+        {
+            Tool = Tool.Pen,
+            Kind = StrokeKind.Freehand,
+            Color = CurrentColor,
+            Width = PenWidthLogical * DpiScale,
+            Dash = StrokeDash.Solid,
+            RawWhileLive = false,
+            ExactPolyline = true,
+        };
+        _polylineDraft.AddPoint(p.X, p.Y, 1f, NowMs);
+        _polylineCursor = p;
+        _polylineLastClickPoint = p;
+        _polylineLastClickMs = NowMs;
+        SetInkStatus("折线：点击下一个点；双击/Enter 结束，点回起点闭合");
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    private void AddPolylinePoint(Vector2 p)
+    {
+        _polylineDraft.AddPoint(p.X, p.Y, 1f, NowMs);
+        _polylineCursor = p;
+        _polylineLastClickPoint = p;
+        _polylineLastClickMs = NowMs;
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    private void CommitPolyline(bool closed)
+    {
+        var s = _polylineDraft;
+        _polylineDraft = null;
+        _polylinePressMoved = false;
+        _polylineLastClickMs = double.NegativeInfinity;
+
+        if (s == null || s.Points.Count < 2)
+        {
+            _dirty = true;
+            return;
+        }
+
+        if (closed)
+            s.AddPoint(s.Points[0].X, s.Points[0].Y, 1f, NowMs);   // 首尾相接
+        s.RawWhileLive = false;
+        Doc.AddStroke(s);
+        SetInkStatus(closed ? "闭合多边形已完成" : "折线已完成");
+        _dirty = true;
+        NotifyUiStateChanged();
+
+        // 面板"单次"：画完一个回到原来的工具（和图形卡同一个口径）。
+        if (_shapeOneShot)
+        {
+            _shapeOneShot = false;
+            var back = _shapeOneShotReturn;
+            if (back == Tool.Polyline || back == Tool.Capture || back == Tool.Laser) back = Tool.Pen;
+            SwitchTool(back);
+        }
+        ApplyCursor();
     }
 
 }

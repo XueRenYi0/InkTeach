@@ -755,10 +755,10 @@ internal sealed partial class App
             Check("页码格是黄金矩形",
                   Math.Abs(PptBar.PageCellW / PptBar.BarH - 1.618f) < 0.02f,
                   $"页码格 {PptBar.PageCellW:F0} ÷ 高 {PptBar.BarH} = {PptBar.PageCellW / PptBar.BarH:F3}（黄金比 1.618）");
-            Check("条宽 = ◀ + 页码格 + ▶ + 分隔带 + ☰（≈206）",
+            Check("条宽 = ◀ + 页码格 + ▶ + 分隔带 + ☰（≈219）",
                   Math.Abs(PptBar.BarW - (PptBar.ArrowW * 2f + PptBar.PageCellW
                                           + PptBar.MenuGapW + PptBar.MenuBtnW)) < 0.01f
-                  && PptBar.BarW > 206f - 8f && PptBar.BarW < 214f,
+                  && PptBar.BarW > 219f - 8f && PptBar.BarW < 219f + 8f,
                   $"BarW={PptBar.BarW:F0}");
             Check("菜单宽固定 180、**不跟条同宽**",
                   Math.Abs(PptBar.MenuW - 180f) < 0.01f && PptBar.BarW > PptBar.MenuW + 20f,

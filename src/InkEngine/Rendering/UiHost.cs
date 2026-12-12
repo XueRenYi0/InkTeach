@@ -251,6 +251,9 @@ internal sealed class UiHost : IUiHost, IEngineCommands
 
     public void SetCaptureHideInk(bool hideInk) => _engine.SetCaptureHideInkFromUi(hideInk);
     public void SetCaptureFullScreen(bool full) => _engine.SetCaptureFullScreenFromUi(full);
+    public void SetEraserProtectShapes(bool on) => _engine.SetProtectEraserShapesFromUi(on);
+    public void SetPressureCurve(float min, float max, float gamma)
+        => _engine.SetPressureCurveFromUi(min, max, gamma);
     public void EnterCapture() => _engine.BeginCaptureModeFromUi();
 
     public void SetBoardOpacity(float opacity) => _engine.SetBoardOpacityFromUi(opacity);

@@ -1,4 +1,4 @@
-// [职责] 截屏属性卡片：无标题栏，两行「截图 / 隐窗截图」「全屏 / 隐窗全屏」。
+// [职责] 截屏属性卡片：无标题栏，一行「截图 / 隐窗截图 / 全屏截图」。
 // [测试] --cardtest / --panelshow --capturecard
 
 using System;
@@ -13,12 +13,11 @@ public sealed partial class FullUi
 {
     private const float CaptureSegGap = 6f;
     private const float CaptureCellH = 36f;
-    private const float CaptureRowGap = 6f;
 
-    private RectF CardCaptureRowRect(int row)
+    private RectF CardCaptureRowRect()
     {
         var c = CardRect();
-        float y = CardContentTop + row * (Tokens.CardRowH + CaptureRowGap);
+        float y = CardContentTop;
         return new RectF
         {
             MinX = c.MinX + Tokens.CardPadX, MinY = y,
@@ -27,16 +26,15 @@ public sealed partial class FullUi
     }
 
     /// <summary>
-    /// 四段 2×2 等分：`[截图] [隐窗截图]`
-    ///                   `[全屏] [隐窗全屏]`。
+    /// 三段一行等分：`[截图] [隐窗截图] [全屏截图]`。
+    /// 全屏截图 = 一键整屏（含墨迹、不含界面），点完直接另存为。
     /// </summary>
     private RectF CardCaptureSegRect(int i)
     {
-        int row = i / 2, col = i % 2;
-        var r = CardCaptureRowRect(row);
+        var r = CardCaptureRowRect();
         float cy = (r.MinY + r.MaxY) * 0.5f;
-        float w = (r.MaxX - r.MinX - CaptureSegGap) * 0.5f;
-        float x = r.MinX + col * (w + CaptureSegGap);
+        float w = (r.MaxX - r.MinX - CaptureSegGap * 2f) / 3f;
+        float x = r.MinX + i * (w + CaptureSegGap);
         return new RectF
         {
             MinX = x, MinY = cy - CaptureCellH * 0.5f,
@@ -46,12 +44,11 @@ public sealed partial class FullUi
 
     private void DrawCaptureRow(ID2D1DeviceContext ctx, in UiState st, in Color4 ink)
     {
-        string[] labels = { "截图", "隐窗截图", "全屏", "隐窗全屏" };
-        for (int i = 0; i < 4; i++)
+        string[] labels = { "截图", "隐窗截图", "全屏截图" };
+        for (int i = 0; i < 3; i++)
         {
             var r = CardCaptureSegRect(i);
-            bool active = st.CaptureFullScreen == (i >= 2)
-                       && st.CaptureHideInk == ((i & 1) == 1);
+            bool active = st.CaptureFullScreen == (i == 2) && st.CaptureHideInk == (i == 1);
             bool hover = CardHovered(CardZoneCaptureSegBase + i);
             var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f);
             if (active) ctx.FillRoundedRectangle(rr, Brush(ctx, Tokens.Accent));

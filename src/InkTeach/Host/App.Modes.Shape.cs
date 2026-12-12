@@ -197,7 +197,7 @@ internal sealed partial class App
             SelTest();
             return null;
         }),
-        new("--shapeaudittest", "图形面板 41 张卡逐张仿真（种类 / 档位 / 紧框 / 手柄 / 小样）", args =>
+        new("--shapeaudittest", "图形面板 45 张卡逐张仿真（种类 / 档位 / 紧框 / 手柄 / 小样）", args =>
         {
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;
@@ -210,6 +210,14 @@ internal sealed partial class App
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;
             ShapeMeltTest();
+            return null;
+        }),
+        new("--polylinetest", "折线 / 多边形状态机（点击落点 / 双击 / 闭合 / 退点 / 取消 / 换工具提交）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            ExitCode = PolylineSelfTest();
+            _quit = true;
             return null;
         }),
         new("--shapetest", "", args =>

@@ -126,6 +126,20 @@ internal sealed partial class App
             CurveShowcase(args.Length > 1 ? args[1] : "reports/四种曲线.bmp");
             return null;
         }),
+        new("--newshapeshow", "[路径]  出图：正五/六/八边形 + 开放折线 + 闭合多边形", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            NewShapesShowcase(args.Length > 1 ? args[1] : "reports/正多边形与折线.png");
+            return null;
+        }),
+        new("--polylineshow", "[路径]  出图：折线草稿预览（顶点 / 末端虚线 / 闭合提示）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PolylineDraftShowcase(args.Length > 1 ? args[1] : "reports/折线预览.png");
+            return null;
+        }),
         new("--fontlistshow", "", args =>
         {
             _autoExitAt = double.MaxValue;
@@ -426,6 +440,33 @@ internal sealed partial class App
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;
             ToolIconShow(args.Length > 1 ? args[1] : "reports/tool-icons.bmp");
+            return null;
+        }),
+        new("--uigeom", "打印工具条/卡片几何（逻辑 + 物理像素，录屏自动化用）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            SetUiFactory(() => new InkUi.FullUi());
+            SettleFrames(300);
+            if (CurrentUi is not InkUi.FullUi ui)
+            {
+                Console.WriteLine("FAIL：UI 不是 FullUi");
+                ExitCode = 1;
+                _quit = true;
+                return ExitCode;
+            }
+            float k = UiUnit;
+            var bar = ui.BarRectForTest;
+            Console.WriteLine($"UiUnit={k:0.###} screen={_virtualW}x{_virtualH}");
+            Console.WriteLine($"Bar logical={bar.MinX:F0},{bar.MinY:F0}..{bar.MaxX:F0},{bar.MaxY:F0} "
+                              + $"physical={bar.MinX * k:F0},{bar.MinY * k:F0}..{bar.MaxX * k:F0},{bar.MaxY * k:F0}");
+            for (int i = 0; i < 16; i++)
+            {
+                var r = ui.CellRectForTest(i);
+                Console.WriteLine($"Cell {i,2} logical={r.MinX:F0},{r.MinY:F0}..{r.MaxX:F0},{r.MaxY:F0} "
+                                  + $"centerPhysical={(r.MinX + r.MaxX) * 0.5f * k:F0},{(r.MinY + r.MaxY) * 0.5f * k:F0}");
+            }
+            _quit = true;
             return null;
         }),
         new("--uitest", "界面输入通路自检（合成点击，看谁收到）", args =>

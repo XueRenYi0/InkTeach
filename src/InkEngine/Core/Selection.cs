@@ -602,6 +602,15 @@ internal static class SelectionHandles
                 dst[0] = ShapeHandle.Rim;
                 return 1;
 
+            case StrokeKind.RegularPentagon:
+            case StrokeKind.RegularHexagon:
+            case StrokeKind.RegularOctagon:
+                // 正多边形：**一个顶点手柄**（第一个顶点）——拖它改半径 / 朝向，
+                // 中心钉住、n 个顶点按正形均分（和圆"只留圆周点"同一个口径）。
+                if (dst.Length < 1) return 0;
+                dst[0] = ShapeHandle.Rim;
+                return 1;
+
             case StrokeKind.Ellipse:
                 // **两个**（用户 2026-09-20 精简：原来是五个）：
                 //   AxisRight = **右端点**，只改 a（原来左右两个都管 a，留一个）

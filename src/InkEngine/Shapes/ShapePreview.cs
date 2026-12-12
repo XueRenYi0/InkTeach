@@ -1,3 +1,4 @@
+using System.Numerics;
 using Vortice.Mathematics;
 
 namespace InkEngine;
@@ -19,8 +20,9 @@ internal static class ShapePreview
     {
         var s = new Stroke
         {
-            Tool = p.Tool,
-            Kind = InkEngine.KindOfShapeTool(p.Tool),
+            // 折线不是"图形种类"：它画出来是精确折线笔迹（Freehand + ExactPolyline）。
+            Tool = p.Tool == Tool.Polyline ? Tool.Pen : p.Tool,
+            Kind = p.Tool == Tool.Polyline ? StrokeKind.Freehand : InkEngine.KindOfShapeTool(p.Tool),
             Color = new Color4(0f, 0f, 0f, 1f),
             Width = 2.4f,
             Dash = p.Tool == Tool.Line ? (StrokeDash)p.Variant : StrokeDash.Solid,
@@ -31,8 +33,9 @@ internal static class ShapePreview
                 ? p.Variant : Stroke.DefaultPrismSides,
             FocusTriangle = p.Tool != Tool.ConicEllipse || p.Variant == 0,
             ShowAsymptotes = p.Tool == Tool.Hyperbola && p.Variant == 0,
+            ExactPolyline = p.Tool == Tool.Polyline,
         };
-        s.PreviewSmooth = true;
+        s.PreviewSmooth = p.Tool != Tool.Polyline;
         s.PreviewFocusDots = p.Tool == Tool.ConicEllipse;
 
         const float pad = 12f;
@@ -79,6 +82,19 @@ internal static class ShapePreview
             case Tool.Sector:
                 s.AddPoint(mid, mid, 1f, 0);
                 s.SetSectorFromCenter(mid, mid, hi, mid, 90f);
+                break;
+            case Tool.RegularPentagon:
+            case Tool.RegularHexagon:
+            case Tool.RegularOctagon:
+                s.AddPoint(mid, mid, 1f, 0);
+                s.SetRegularPolygonFromCenter(mid, mid, hi, mid);
+                break;
+            case Tool.Polyline:
+                s.SetPoints(new[]
+                {
+                    new Vector2(lo, hi), new Vector2(34f, 36f),
+                    new Vector2(58f, 70f), new Vector2(hi, 30f),
+                });
                 break;
             case Tool.Coordinate:
                 s.AddPoint(mid, mid, 1f, 0);

@@ -346,6 +346,34 @@ internal static class SettingsAudit
             ui.OpenSettingsPageForTest();
         }
 
+        // 8.5 压感曲线子页：滑条命中 / 拖动 / 出图。
+        {
+            ui.OpenPressurePageForTest();
+            Check("压感曲线页打开", ui.MorePageIdForTest == "more.pressure",
+                  $"page={ui.MorePageIdForTest}");
+            var slider = ui.PressureSliderRectForTest(1);          // 重写粗细
+            int ph = ui.PressureHitForTest((slider.MinX + slider.MaxX) * 0.5f,
+                                           (slider.MinY + slider.MaxY) * 0.5f);
+            Check("压感曲线滑条可命中", ph == 361, $"hit={ph}");
+            ui.PressureDownForTest(361, slider.MaxX, slider.MinY + 8f);
+            ui.PressureUpForTest();
+            Check("重写滑条拖到最右 = 3.00",
+                  MathF.Abs(ui.PressureValueForTest(1) - 3.00f) < 0.05f,
+                  $"重写倍率={ui.PressureValueForTest(1):F2}");
+            Check("压感曲线页离屏绘制", RenderSettingsPng(ui, "settings-pressure.png"),
+                  "reports/settings-pressure.png");
+            ui.BackMorePageForTest();
+            ui.OpenSettingsPageForTest();
+        }
+
+        // 8.6 书写列：新增的「压感曲线…」「面积擦保护图形」都在这一列，出图核对。
+        {
+            ui.SettingsSetCategoryForTest(2);
+            Check("书写列离屏绘制", RenderSettingsPng(ui, "settings-writing.png"),
+                  "reports/settings-writing.png");
+            ui.SettingsSetCategoryForTest(0);
+        }
+
         // 9) 日志页：绘制已搬到 LogPage，PageHost 渲染通路必须仍然出图。
         {
             ui.OpenLogPageForTest();
@@ -467,8 +495,15 @@ internal static class SettingsAudit
 
         public IEngineCommands Commands { get; } = DispatchProxy.Create<IEngineCommands, NoopCommands>();
         // UiState 是 struct，字段缺省是 0：界面上"整体透明度"那一行会显示成 0%，
-        // 给一个和引擎一致的默认档（1 = 不透明）。
-        public UiState State { get; } = new() { WindowOpacity = 1f };
+        // 给一个和引擎一致的默认档（1 = 不透明）；AI 分类要可见，否则隐藏行和备份行
+        // 在连续布局里会重叠（自检会把它当成"行命中串位"）。
+        public UiState State { get; } = new()
+        {
+            WindowOpacity = 1f, AiPluginInstalled = true,
+            PressureOn = true, TaperOn = true, DwellShapeOn = true,
+            EraserProtectShapes = true,
+            PressureMin = 0.22f, PressureMax = 2.00f, PressureGamma = 1.00f,
+        };
         public RectF Screen => _screen;
         public RectF WorkArea => _screen;
         public float DpiScale => 1f;

@@ -235,6 +235,10 @@ public partial class InkEngine
         DwellShapeOn = DwellShapeEnabled,
         PressureOn = PressureWidth.Enabled,      // 界面拿它显示「设置 → 书写 → 压感粗细」那个开关
         TaperOn = StrokeTaper.Enabled,           // 界面拿它显示「设置 → 书写 → 收笔笔锋」那个开关
+        EraserProtectShapes = ProtectEraserShapes,
+        PressureMin = PressureWidth.Min,
+        PressureMax = PressureWidth.Max,
+        PressureGamma = PressureWidth.Gamma,
         FineStrokeOn = RawInputCapture,          // 「设置 → 书写 → 精细笔迹」（原始输入补点）总开关
         PredictTailOn = PredictTailEnabled,      // 「设置 → 书写 → 墨迹预测」（自绘预测尾）总开关（默认关，2026-10-16 起）
         WetMode = WetMode,                       // 「设置 → 墨迹 → 湿墨档位」（0..3；界面显示当前档）

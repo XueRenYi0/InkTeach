@@ -614,6 +614,62 @@ internal static class Native
     /// <summary>关掉笔筒按钮那一圈反馈。</summary>
     public const int TABLET_DISABLE_PENBARRELFEEDBACK = 0x0010;
 
+    // ---- 系统触摸反馈圈（2026-12-12）---------------------------------------
+    //
+    // 手指在触摸屏上按下/停顿/点击时，Windows 会在触点画一个**半透明圆圈**
+    //（触摸触点可视化）。它和我们的落点反馈是两套东西：项目只关了**笔**的
+    // press-and-hold / 笔反馈（TABLET_DISABLE_*），**没关触摸的这层**。
+    // 用户 2026-12-12 报"单指写字偶尔出一个半透明圈"就是它。
+    //
+    // `SetWindowFeedbackSetting` 是**按窗口**关的（Win8+），不改系统全局设置；
+    // 对每个我们自己的窗口调用一次即可。笔的反馈仍由 Tpcshrd 那条管。
+    public const uint FEEDBACK_TOUCH_CONTACTVISUALIZATION = 1;
+    public const uint FEEDBACK_TOUCH_TAP = 7;
+    public const uint FEEDBACK_TOUCH_DOUBLETAP = 8;
+    public const uint FEEDBACK_TOUCH_PRESSANDHOLD = 9;
+    public const uint FEEDBACK_TOUCH_RIGHTTAP = 10;
+    public const uint FEEDBACK_GESTURE_PRESSANDTAP = 11;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowFeedbackSetting(IntPtr hwnd, uint feedback,
+                                                        uint flags, uint size, ref int configuration);
+
+    private static bool _touchFeedbackLogged;
+
+    /// <summary>
+    /// 关掉这个窗口自己的**触摸反馈圈 / 点击波纹**（不影响触摸输入，也不改系统设置）。
+    /// 失败（Win7 没有这个 API）就静默退回：触摸只是多一个系统圈，功能不受影响。
+    /// </summary>
+    internal static void DisableTouchFeedback(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int off = 0;
+        bool ok = false;
+        try
+        {
+            // 触点可视化（半透明圆）＋ 触摸的点击/双击/长按/右键波纹。
+            ok |= SetWindowFeedbackSetting(hwnd, FEEDBACK_TOUCH_CONTACTVISUALIZATION, 0, 4, ref off);
+            ok |= SetWindowFeedbackSetting(hwnd, FEEDBACK_TOUCH_TAP, 0, 4, ref off);
+            ok |= SetWindowFeedbackSetting(hwnd, FEEDBACK_TOUCH_DOUBLETAP, 0, 4, ref off);
+            ok |= SetWindowFeedbackSetting(hwnd, FEEDBACK_TOUCH_PRESSANDHOLD, 0, 4, ref off);
+            ok |= SetWindowFeedbackSetting(hwnd, FEEDBACK_TOUCH_RIGHTTAP, 0, 4, ref off);
+            ok |= SetWindowFeedbackSetting(hwnd, FEEDBACK_GESTURE_PRESSANDTAP, 0, 4, ref off);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return;     // Win7：没有这个 API
+        }
+        catch { /* 有意忽略：关不掉只是多一个系统圈 */ }
+
+        if (!_touchFeedbackLogged)
+        {
+            _touchFeedbackLogged = true;
+            Console.WriteLine(ok
+                ? "触摸反馈圈：已关闭（SetWindowFeedbackSetting）"
+                : "触摸反馈圈：关闭失败（系统可能仍显示触点圆圈）");
+        }
+    }
+
     // ---- 系统手势：WM_GESTURE / GID_* / GC_* ------------------------------
     //
     // 数值全部照抄 Windows SDK `WinUser.h`（本机核对：10.0.26100.0）：
@@ -715,6 +771,10 @@ internal static class Native
     {
         if (hwnd == IntPtr.Zero) return false;
         bool ok = false;
+
+        // ⓪ 顺带关掉触摸反馈圈：手指按下/停顿时的半透明圆圈是系统的触点可视化，
+        //    不是我们的落点反馈（用户 2026-12-12 报的"单指写字偶尔出一个半透明圈"）。
+        DisableTouchFeedback(hwnd);
 
         // ① 窗口属性：官方 how-to 的写法（"只要能拿到窗口句柄，就能关掉长按"）。
         try

@@ -208,6 +208,7 @@ public partial class InkEngine
         // 框选 / 图形仍然用十字准星："从这儿拖到那儿"的通用语言。
         Tool.Text => CursorKind.IBeam,
         Tool.Marquee or Tool.Line or Tool.Rectangle or Tool.Ellipse or Tool.Arrow
+            or Tool.Polyline
             => CursorKind.Cross,
         // 椭圆（带焦点）：和椭圆一样是"从这儿拖到那儿"的一拖，给十字准星。
         Tool.ConicEllipse => CursorKind.Cross,

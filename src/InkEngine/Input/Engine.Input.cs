@@ -486,7 +486,10 @@ public partial class InkEngine
                 {
                     bool log = EraserTelemetry != null;
                     long t0 = log ? Stopwatch.GetTimestamp() : 0;
-                    int hit = Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx);
+                    int hit = Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx,
+                        PixelEraserCursorHalfHeightPx,
+                        allowShapes: !ProtectEraserShapes
+                                     || (Native.GetAsyncKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0);
                     if (log)
                         EraserTelemetry.Step(hit, Doc.TotalIntervals, Doc.Strokes.Count,
                                              Stopwatch.GetElapsedTime(t0).TotalMilliseconds, x, y, NowMs);
@@ -531,6 +534,14 @@ public partial class InkEngine
             // 画出来的还是一坨自由笔迹"——`--axistest` 第一次跑就把它抓出来了。
             // 合成一份之后，以后再加图形种类不会再漏第二个地方。
             default:
+                if (tool == Tool.Polyline)
+                {
+                    // 折线：按下只记起点，抬起才判"点击 / 拖动"（见 PolylinePointerUp）。
+                    // 和图形工具一样，画新东西前先收起旧的选中框。
+                    if (Doc.Selected.Count > 0) ClearSelectionForNewContext();
+                    PolylinePointerDown(x, y);
+                    break;
+                }
                 if (IsShapeTool(tool))
                 {
                     // **画完自动选中那个框**（见 EndStroke）：按下先问"这一下是不是在动它"。
@@ -1588,6 +1599,12 @@ public partial class InkEngine
             // 判据同样走 <see cref="IsShapeTool"/>，**不在这里逐个列 case**——
             // 和 OnPointerDown 那条是同一个理由（那边漏改过一次，两个地方一起修掉）。
             default:
+                // 折线：点间不落墨，只更新预览末端（落下由抬起决定）。
+                if (tool == Tool.Polyline)
+                {
+                    PolylinePointerMove(x, y);
+                    break;
+                }
                 // 拖**手柄**（改几何）/ 拖整条，排在图形前面：这一类拖动是在**按下那一刻**
                 // 被 OnPointerDown 接下的，而那时的工具可能还是图形工具
                 //（画完自动选中那个框，见 `AutoSelectionPress` 那一段），也可能拖到一半
@@ -1872,6 +1889,19 @@ public partial class InkEngine
         if (id != _activePointer) return;
         Native.ReleaseCapture();
         _drawing = false;
+
+        // 折线：抬起这一刻才落点 / 闭合 / 双击结束（拖动超过容差只算预览）。
+        if (Tool == Tool.Polyline)
+        {
+            float plx = PointerX, ply = PointerY;
+            if (ReadPointer(id, out float prx, out float pry, out _, out _, out _))
+            {
+                plx = prx; ply = pry;
+                ScreenToCanvas(ref plx, ref ply);
+            }
+            PolylinePointerUp(plx, ply);
+        }
+
         EndStroke();
     }
 
@@ -2086,7 +2116,8 @@ public partial class InkEngine
         ResetDynamicEraser();
         PixelEraseDragging = true;
         Doc.BeginEraseRect();
-        Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx);
+        Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx,
+                        allowShapes: !ProtectEraserShapes);
         _dirty = true;
     }
 
@@ -2095,7 +2126,8 @@ public partial class InkEngine
     {
         if (!_palmEraseActive) return;
         UpdateDynamicEraser(x, y);
-        Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx);
+        Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx,
+                        allowShapes: !ProtectEraserShapes);
         PointerX = x; PointerY = y; PointerInside = true;
         _dirty = true;
     }
@@ -2257,6 +2289,8 @@ public partial class InkEngine
         // 落笔那一下还没速度 → 系数 1 → 和悬停时看到的框一样大。
         UpdateDynamicEraser(x, y);
         float hw = PixelEraserCursorHalfWidthPx, hh = PixelEraserCursorHalfHeightPx;
+        bool allowShapes = !ProtectEraserShapes
+                           || (Native.GetAsyncKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0;
         float dist = MathF.Sqrt(dx * dx + dy * dy);
         int steps = Math.Clamp((int)(dist / MathF.Max(1f, MathF.Min(hw, hh))), 1, 64);
 
@@ -2266,7 +2300,7 @@ public partial class InkEngine
             float ex = _lastEraseX + dx * t, ey = _lastEraseY + dy * t;
             bool log = EraserTelemetry != null;
             long t0 = log ? Stopwatch.GetTimestamp() : 0;
-            int hit = Doc.EraseRectAt(ex, ey, hw, hh);
+            int hit = Doc.EraseRectAt(ex, ey, hw, hh, allowShapes);
             if (log)
                 EraserTelemetry.Step(hit, Doc.TotalIntervals, Doc.Strokes.Count,
                                      Stopwatch.GetElapsedTime(t0).TotalMilliseconds, ex, ey, NowMs);

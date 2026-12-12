@@ -34,6 +34,7 @@ public sealed partial class FullUi
         MorePage.Help => new HelpPage(this),
         MorePage.Log => new LogPage(this),
         MorePage.Api => new ApiPage(this),
+        MorePage.Pressure => new PressurePage(this),
         MorePage.Recent => new RecentPage(this),
         MorePage.Plugins => new PluginsPage(this),
         _ => new MoreHomePage(this),
@@ -492,5 +493,236 @@ public sealed partial class FullUi
             }
             return MoreHitInside;
         }
+    }
+
+    // ---- 压感曲线子页（2026-12-12）----------------------------------------
+    //
+    // 入口：设置 → 书写 →「压感曲线…」。三行滑条 + 实时预览 + 三个预设。
+    // 旧笔迹按新曲线一起重画（用户 2026-12-12 确认）；滑条拖动时只更新预览，
+    // **松手才提交给引擎**，避免拖一次把整块板反复作废。
+
+    private const int MoreHitPressureBase = 360;        // 360..362：轻写 / 重写 / 曲线
+    private const int MoreHitPressurePresetBase = 363;  // 363..365：标准 / 轻写 / 重写
+
+    private float _pressureMin = 0.22f, _pressureMax = 2.00f, _pressureGamma = 1.00f;
+    private int _pressureDrag = -1;
+
+    private float MorePressureH() => 404f;
+    private float PressureTop() => MoreHeaderRect().MaxY + 18f;
+
+    private RectF PressurePreviewRect()
+    {
+        float top = PressureTop();
+        return new RectF
+        {
+            MinX = MoreLeftX(), MinY = top,
+            MaxX = MoreLeftX() + MoreContentW(), MaxY = top + 88f,
+        };
+    }
+
+    private RectF PressureSliderRow(int i)
+    {
+        float y = PressurePreviewRect().MaxY + 22f + i * 46f;
+        return new RectF
+        {
+            MinX = MoreLeftX(), MinY = y,
+            MaxX = MoreLeftX() + MoreContentW(), MaxY = y + 38f,
+        };
+    }
+
+    private RectF PressureLabelRect(int i) => new()
+    {
+        MinX = PressureSliderRow(i).MinX, MinY = PressureSliderRow(i).MinY,
+        MaxX = PressureSliderRow(i).MinX + 92f, MaxY = PressureSliderRow(i).MaxY,
+    };
+
+    private RectF PressureSliderRect(int i) => new()
+    {
+        MinX = PressureSliderRow(i).MinX + 100f, MinY = PressureSliderRow(i).MinY + 8f,
+        MaxX = PressureSliderRow(i).MaxX - 58f, MaxY = PressureSliderRow(i).MaxY - 8f,
+    };
+
+    private RectF PressureValueRect(int i) => new()
+    {
+        MinX = PressureSliderRow(i).MaxX - 52f, MinY = PressureSliderRow(i).MinY,
+        MaxX = PressureSliderRow(i).MaxX, MaxY = PressureSliderRow(i).MaxY,
+    };
+
+    private RectF PressurePresetRect(int i)
+    {
+        float y = PressureSliderRow(2).MaxY + 12f;
+        float w = 88f, gap = 10f;
+        float x = MoreLeftX() + i * (w + gap);
+        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + 34f };
+    }
+
+    private static (float Min, float Max, float Gamma) PressurePreset(int i) => i switch
+    {
+        1 => (0.18f, 1.50f, 0.90f),     // 轻写
+        2 => (0.22f, 1.30f, 0.80f),     // 重写
+        _ => (0.22f, 2.00f, 1.00f),     // 标准
+    };
+
+    private float PressureT(int i)
+    {
+        float v = i == 0 ? _pressureMin : i == 1 ? _pressureMax : _pressureGamma;
+        return i switch
+        {
+            0 => Math.Clamp((v - 0.10f) / 0.90f, 0f, 1f),
+            1 => Math.Clamp((v - 1.00f) / 2.00f, 0f, 1f),
+            _ => Math.Clamp((v - 0.20f) / 2.80f, 0f, 1f),
+        };
+    }
+
+    private void EnterPressurePage()
+    {
+        _pressureMin = Math.Clamp(_host.State.PressureMin, 0.10f, 1.00f);
+        _pressureMax = Math.Clamp(_host.State.PressureMax, 1.00f, 3.00f);
+        _pressureGamma = Math.Clamp(_host.State.PressureGamma, 0.20f, 3.00f);
+        _pressureDrag = -1;
+        Invalidate();
+    }
+
+    private void PressureSetFromX(float x, int i)
+    {
+        var box = PressureSliderRect(i);
+        float left = box.MinX + Tokens.SliderKnob * 0.5f;
+        float right = box.MaxX - Tokens.SliderKnob * 0.5f;
+        float t = Math.Clamp((x - left) / MathF.Max(1f, right - left), 0f, 1f);
+        if (i == 0) _pressureMin = 0.10f + 0.90f * t;
+        else if (i == 1) _pressureMax = 1.00f + 2.00f * t;
+        else _pressureGamma = 0.20f + 2.80f * t;
+        if (_pressureMax < _pressureMin + 0.05f) _pressureMax = _pressureMin + 0.05f;
+        Invalidate();
+    }
+
+    private void PressureApply()
+    {
+        if (_host == null) return;
+        _host.Commands.SetPressureCurve(_pressureMin, _pressureMax, _pressureGamma);
+    }
+
+    private int PressureHitAt(float x, float y)
+    {
+        for (int i = 0; i < 3; i++)
+            if (Widgets.SliderHit(PressureSliderRect(i)).Contains(x, y))
+                return MoreHitPressureBase + i;
+        for (int i = 0; i < 3; i++)
+            if (PressurePresetRect(i).Contains(x, y)) return MoreHitPressurePresetBase + i;
+        return MoreHitInside;
+    }
+
+    private void PressurePointerDown(int hit, float x, float y)
+    {
+        if (hit >= MoreHitPressureBase && hit < MoreHitPressureBase + 3)
+        {
+            _pressureDrag = hit - MoreHitPressureBase;
+            PressureSetFromX(x, _pressureDrag);
+            return;
+        }
+        if (hit >= MoreHitPressurePresetBase && hit < MoreHitPressurePresetBase + 3)
+        {
+            var (pmin, pmax, pg) = PressurePreset(hit - MoreHitPressurePresetBase);
+            _pressureMin = pmin; _pressureMax = pmax; _pressureGamma = pg;
+            PressureApply();
+            Invalidate();
+        }
+    }
+
+    private void PressurePointerMove(float x, float y)
+    {
+        if (_pressureDrag >= 0) PressureSetFromX(x, _pressureDrag);
+    }
+
+    private void PressurePointerUp()
+    {
+        if (_pressureDrag < 0) return;
+        _pressureDrag = -1;
+        PressureApply();
+        Invalidate();
+    }
+
+    private float PressurePreviewFactor(float p)
+    {
+        float t = Math.Clamp(p, 0f, 1f);
+        if (_pressureGamma != 1f) t = MathF.Pow(t, _pressureGamma);
+        return Math.Clamp(_pressureMax * t, _pressureMin, _pressureMax);
+    }
+
+    private void DrawPressurePage(ID2D1DeviceContext ctx)
+    {
+        var ink = InkCol;
+        var muted = MutedCol;
+        var accent = Tokens.Accent;
+
+        // 预览卡：三条示例线（轻 / 中 / 重），宽度就是当前曲线换算出来的。
+        var pv = PressurePreviewRect();
+        var rr = new RoundedRectangle(new Vortice.RawRectF(pv.MinX, pv.MinY, pv.MaxX, pv.MaxY), 10f, 10f);
+        ctx.FillRoundedRectangle(rr, Brush(ctx, _dark ? Tokens.PopoverPanelDark : Tokens.PopoverPanelLight));
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
+
+        float[] ps = { 0.15f, 0.50f, 1.00f };
+        string[] labels = { "轻", "中", "重" };
+        for (int i = 0; i < 3; i++)
+        {
+            float y = pv.MinY + 22f + i * 22f;
+            float w = MathF.Max(1f, 5f * PressurePreviewFactor(ps[i]));
+            _widgets.Text(ctx, labels[i], new RectF
+            {
+                MinX = pv.MinX + 14f, MinY = y - 10f,
+                MaxX = pv.MinX + 36f, MaxY = y + 10f,
+            }, 11.5f, Brush(ctx, muted), center: false);
+            ctx.DrawLine(new Vector2(pv.MinX + 44f, y),
+                         new Vector2(pv.MaxX - 18f, y),
+                         Brush(ctx, ink), w);
+        }
+
+        string[] names = { "轻写粗细", "重写粗细", "曲线" };
+        for (int i = 0; i < 3; i++)
+        {
+            _widgets.Text(ctx, names[i], PressureLabelRect(i), 11.5f, Brush(ctx, ink), center: false);
+            _widgets.Slider(ctx, PressureSliderRect(i), PressureT(i),
+                            Brush(ctx, muted), Brush(ctx, accent), Brush(ctx, ink));
+            string val = i == 0 ? _pressureMin.ToString("F2")
+                       : i == 1 ? _pressureMax.ToString("F2")
+                       : _pressureGamma.ToString("F2");
+            _widgets.Text(ctx, val, PressureValueRect(i), 11.5f, Brush(ctx, ink));
+        }
+
+        string[] presets = { "标准", "轻写", "重写" };
+        for (int i = 0; i < 3; i++)
+        {
+            var r = PressurePresetRect(i);
+            var (pmin, pmax, pg) = PressurePreset(i);
+            bool active = MathF.Abs(_pressureMin - pmin) < 0.005f
+                       && MathF.Abs(_pressureMax - pmax) < 0.005f
+                       && MathF.Abs(_pressureGamma - pg) < 0.005f;
+            var pr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f);
+            if (active) ctx.FillRoundedRectangle(pr, Brush(ctx, accent));
+            ctx.DrawRoundedRectangle(pr, Brush(ctx, active ? accent : BorderCol), 1f);
+            _widgets.Text(ctx, presets[i], r, 11.5f,
+                          Brush(ctx, active ? Tokens.AccentInk : ink));
+        }
+
+        _widgets.Text(ctx, "调整后整块板上的压感笔迹一起变；松手生效",
+            new RectF
+            {
+                MinX = MoreLeftX(), MinY = PressurePresetRect(0).MaxY + 12f,
+                MaxX = MoreLeftX() + MoreContentW(), MaxY = PressurePresetRect(0).MaxY + 34f,
+            }, 10.5f, Brush(ctx, muted), center: false);
+    }
+
+    private sealed class PressurePage : MorePageBase
+    {
+        public PressurePage(FullUi ui)
+            : base(ui, "more.pressure", "压感曲线", new PageSize(0f, ui.MorePressureH()), canBack: true) { }
+
+        public override void OnEnter(PageContext ctx) => Ui.EnterPressurePage();
+        public override void OnLeave(PageLeaveReason reason, PageResult result) => Ui.PressureApply();
+
+        public override void Render(ID2D1DeviceContext ctx, in PageFrame frame)
+            => Ui.DrawPressurePage(ctx);
+
+        protected override int HitCode(float x, float y) => Ui.PressureHitAt(x, y);
     }
 }

@@ -18,11 +18,11 @@ internal static class Tokens
     /// <summary>所有间距都是 4 的倍数（对齐系统控件的节奏）。</summary>
     public const float Grid = 4f;
 
-    /// <summary>展开后按钮带的高。＝ 按钮 40 ＋ 上下各 4（任务栏档实测比例）。</summary>
-    public const float BarHeight = 48f;
+    /// <summary>展开后按钮带的高。＝ 按钮 48 ＋ 上下各 4。</summary>
+    public const float BarHeight = 56f;
 
-    /// <summary>按钮命中区。WinUI 的触控目标是 40，鼠标当然够。</summary>
-    public const float Button = 40f;
+    /// <summary>按钮命中区。48：教室大屏上手指/笔一次点得准，也给图标留出上下呼吸。</summary>
+    public const float Button = 48f;
 
     /// <summary>图标。24 是 Fluent 的原生网格，不用缩放就不显小也不糊。</summary>
     public const float Icon = 24f;
@@ -36,10 +36,10 @@ internal static class Tokens
     /// <summary>条两端的内边距：胶囊首尾要透气。</summary>
     public const float BarPad = 8f;
 
-    /// <summary>收起态那个球。48 是"点得到的最小东西"，触摸屏上也够。</summary>
-    public const float Ball = 48f;
-    public const float BallHover = 52f;
-    public const float BallPress = 46f;
+    /// <summary>收起态那个球。56 = 和主条同高，展开时是"球摊开成一格"。</summary>
+    public const float Ball = 56f;
+    public const float BallHover = 60f;
+    public const float BallPress = 54f;
 
     /// <summary>
     /// 收起态球里那圈笔色：**半径 = 球的半径 × 这个比例**，线宽 2.5。
@@ -94,13 +94,13 @@ internal static class Tokens
     /// 为什么要有它：露出来的原来是**球自己被屏幕切掉的那一小片弧**——一条上宽下窄的
     /// 曲边，看着像残影（用户 2026-09-18 原话："收起的时候我会看见一个残影，似乎是色条"）。
     /// 现在收下去之后不再露球的弧，改成一条**直的药丸把手**（颜色 = 当前笔色，和色线同一条）：
-    /// **长 = 球的直径 48**，厚 = 露头那 8 像素（和展开态露出来的那条一样厚）。
+    /// **长 = 球的直径 56**，厚 = 露头那 8 像素（和展开态露出来的那条一样厚）。
     ///
     /// 试过**半径 24**（用户"看那个好"），**否掉**：仓库自己那条规矩是
-    /// "48 是点得到的最小东西，触摸屏上也够"（见 <see cref="Ball"/>），24 连这条底线都不到，
+    /// "56 是点得到的最小东西，触摸屏上也够"（见 <see cref="Ball"/>），24 连这条底线都不到，
     /// 而隐藏态恰恰是最需要一次点中的时候——教室里没键盘，工具找不到是真问题。
     /// </summary>
-    public const float PeekTab = 48f;
+    public const float PeekTab = 56f;
 
     /// <summary>
     /// **离屏幕底边多近才算"贴底"、才允许贴边隐藏**（逻辑像素）。

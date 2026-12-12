@@ -50,6 +50,10 @@ internal static class ShapeCatalog
         new(Tool.Arrow, "箭头", ShapeGroup.Common, 0),
         new(Tool.Star, "五角星", ShapeGroup.Common, 0),
         new(Tool.Sector, "扇形", ShapeGroup.Common, 0),
+        new(Tool.RegularPentagon, "正五边形", ShapeGroup.Common, 0),
+        new(Tool.RegularHexagon, "正六边形", ShapeGroup.Common, 0),
+        new(Tool.RegularOctagon, "正八边形", ShapeGroup.Common, 0),
+        new(Tool.Polyline, "折线", ShapeGroup.Common, 0),
         new(Tool.Coordinate, "网格坐标系", ShapeGroup.Common, 0),
         new(Tool.Coordinate, "无网格坐标系", ShapeGroup.Common, 1),
 

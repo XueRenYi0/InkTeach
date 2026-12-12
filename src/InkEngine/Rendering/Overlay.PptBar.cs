@@ -119,7 +119,7 @@ internal sealed partial class OverlayWindow
                      left: false, hot: app.PptBarHover == (int)PptBarZone.RightArrow);
 
         // **文档模式**（PDF / 图片）另有一条**独立缩放条**（右下角，见 DrawDocZoomBar）。
-        // 翻页条本身仍是 206 宽、一个像素都不变；缩放条不跟它拴在一起。
+        // 翻页条本身仍是 219 宽、一个像素都不变；缩放条不跟它拴在一起。
         if (app.DocZoomBar) DrawDocZoomBar(app);
 
         // 1px 分隔线：把"翻页组"和"菜单键"分成两块（页码组内部一对箭头 + 页码仍然是一套）。

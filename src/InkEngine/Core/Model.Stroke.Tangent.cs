@@ -367,6 +367,11 @@ internal sealed partial class Stroke
             return ParametricInkBoundsOf(kind, transform, Matrix3x2.Identity,
                                          local[0], local[1], width).Inflate(2f);
 
+        // 正多边形：按 n 个真实顶点算（中心 + 第一个顶点只是定义元素，不是形体本身）。
+        if (local.Count >= 2 && ShapeSpec.IsRegularPolygon(kind))
+            return RegularPolygonInkBoundsOf(kind, transform, Matrix3x2.Identity,
+                                             local[0], local[1], width).Inflate(2f);
+
         // 三角形 / 平行四边形：顶点各自过变换（含平行四边形现推的第四个顶点）。
         if (kind is StrokeKind.Triangle or StrokeKind.Parallelogram && local.Count >= 3)
             return PolygonInkBoundsOf(kind, transform, Matrix3x2.Identity,
@@ -710,6 +715,16 @@ internal sealed partial class Stroke
             return;
         }
 
+        // **正多边形**：只有一个"中心 + 第一个顶点"，两个点的外接是一条细条
+        //（和圆同一个坑）。按 n 个真实顶点算。
+        if (ShapeSpec.IsRegularPolygon(Kind) && Points.Count >= 2)
+        {
+            Span<Vector2> v = stackalloc Vector2[8];
+            int n = RegularPolygonVerticesLocal(v);
+            for (int i = 0; i < n; i++) Bounds.Add(v[i].X, v[i].Y);
+            return;
+        }
+
         // **长方体**同理：它的第三条棱伸到"正面 ∪ 背面"，
         // 而背面左上 / 右下两个角里只有一个是控制点（第三个点存的是背面右下角），
         // 照控制点算出来的框会**少了背面那一角**（命中粗筛在那儿就点不中）。
@@ -829,6 +844,22 @@ internal sealed partial class Stroke
                 float hw0 = Width * 0.5f;
                 var rr = RectF.Empty;
                 foreach (var p in SectorOutlinePoints()) rr.Add(p.X, p.Y);
+                rr.MinX -= hw0; rr.MinY -= hw0; rr.MaxX += hw0; rr.MaxY += hw0;
+                _inkBounds = rr;
+                _maxHalfWidth = hw0;
+                _inkBoundsRevision = Revision;
+                return rr;
+            }
+
+            // **正多边形**：同圆 / 椭圆那条账——两个控制点的外接只是一条细条，
+            // 必须按 n 个真实顶点算（否则选中框、脏区、命中都少一大块）。
+            if (ShapeSpec.IsRegularPolygon(Kind) && Points.Count >= 2)
+            {
+                float hw0 = Width * 0.5f;
+                Span<Vector2> v = stackalloc Vector2[8];
+                int n = RegularPolygonVerticesLocal(v);
+                var rr = RectF.Empty;
+                for (int i = 0; i < n; i++) rr.Add(v[i].X, v[i].Y);
                 rr.MinX -= hw0; rr.MinY -= hw0; rr.MaxX += hw0; rr.MaxY += hw0;
                 _inkBounds = rr;
                 _maxHalfWidth = hw0;
@@ -977,6 +1008,8 @@ internal sealed partial class Stroke
                 or StrokeKind.Prism or StrokeKind.Pyramid or StrokeKind.Frustum
                 or StrokeKind.Star or StrokeKind.Trapezoid or StrokeKind.Sector
                 or StrokeKind.SpaceCoordinate
+                or StrokeKind.RegularPentagon or StrokeKind.RegularHexagon
+                or StrokeKind.RegularOctagon
            || IsCurveKind(kind);
 
     /// <summary>
@@ -1091,6 +1124,9 @@ internal sealed partial class Stroke
             if (IsLineLike) return LineLikeInkBounds(Matrix3x2.Identity);
             if (Kind == StrokeKind.Circle || IsSemiAxisEllipse(Kind))
                 return ParametricInkBounds(ShapeCenterLocal, RimLocalPoint(), Matrix3x2.Identity);
+            if (ShapeSpec.IsRegularPolygon(Kind) && Points.Count >= 2)
+                return RegularPolygonInkBoundsOf(Kind, Transform, Matrix3x2.Identity,
+                                                 ShapeCenterLocal, RimLocalPoint(), Width);
             if (Kind is StrokeKind.Triangle or StrokeKind.Parallelogram && Points.Count >= 3)
                 return PolygonInkBounds(new Vector2(Points[0].X, Points[0].Y),
                                         new Vector2(Points[1].X, Points[1].Y),
@@ -1206,6 +1242,27 @@ internal sealed partial class Stroke
     }
 
     /// <summary>
+    /// 正多边形的**画布空间墨迹框**：n 个真实顶点各自过变换再取外接 ＋ 半笔宽。
+    /// 和三角形 / 平行四边形同一条口径（逐顶点，不是"局部框整体转"）。
+    /// </summary>
+    private static RectF RegularPolygonInkBoundsOf(StrokeKind kind, in Matrix3x2 transform,
+                                                   in Matrix3x2 extra,
+                                                   Vector2 center, Vector2 rim, float width)
+    {
+        int n = ShapeSpec.RegularPolygonSides(kind);
+        Span<Vector2> v = stackalloc Vector2[8];
+        ShapeSpec.RegularPolygonVertices(center, rim, n, v);
+        var m = transform * extra;
+        var r = RectF.Empty;
+        for (int i = 0; i < n; i++)
+        {
+            var q = Vector2.Transform(v[i], m);
+            r.Add(q.X, q.Y);
+        }
+        return r.Inflate(width * 0.5f);
+    }
+
+    /// <summary>
     /// 用**临时控制点**算墨迹紧框——手势期（模型还没动）的选中框与脏区都按它算。
     ///
     /// 存在的理由：<see cref="WorldInkBounds"/> 读的是模型里的点，而拖动预览那几个点
@@ -1219,6 +1276,8 @@ internal sealed partial class Stroke
         if (IsLineLike) return LineLikeInkBounds(local[0], local[^1], extra);
         if (Kind == StrokeKind.Circle || IsSemiAxisEllipse(Kind))
             return ParametricInkBounds(local[0], local[1], extra);
+        if (ShapeSpec.IsRegularPolygon(Kind) && local.Count >= 2)
+            return RegularPolygonInkBoundsOf(Kind, Transform, extra, local[0], local[1], Width);
         // 曲线：除了点表还要知道"朝向"，所以转给专门那个入口（<see cref="CurvePreviewInkBounds"/>），
         // 口径和静止态、脏区那两份**完全同源**。
         if (IsCurveKind(Kind))
@@ -1724,6 +1783,17 @@ internal sealed partial class Stroke
                 break;
             }
 
+            case StrokeKind.RegularPentagon:
+            case StrokeKind.RegularHexagon:
+            case StrokeKind.RegularOctagon:
+            {
+                Span<Vector2> v = stackalloc Vector2[8];
+                int n = RegularPolygonVerticesLocal(v);
+                for (int i = 0; i < n; i++) list.Add(v[i]);
+                if (n > 0) list.Add(v[0]);
+                break;
+            }
+
             case StrokeKind.Trapezoid:
             {
                 if (Points.Count < 4) break;
@@ -2166,6 +2236,9 @@ internal sealed partial class Stroke
             StrokeKind.Triangle => BuildPolygon(factory),
             StrokeKind.Parallelogram => BuildPolygon(factory),
             StrokeKind.Star => BuildStar(factory),
+            StrokeKind.RegularPentagon => BuildRegularPolygon(factory),
+            StrokeKind.RegularHexagon => BuildRegularPolygon(factory),
+            StrokeKind.RegularOctagon => BuildRegularPolygon(factory),
             StrokeKind.Trapezoid => BuildTrapezoid(factory),
             StrokeKind.Sector => BuildSector(factory),
             StrokeKind.Coordinate => BuildAxes(factory),
@@ -2459,6 +2532,22 @@ internal sealed partial class Stroke
         sink.BeginFigure(new Vector2(Points[0].X, Points[0].Y), FigureBegin.Hollow);
         for (int i = 1; i < Points.Count; i++)
             sink.AddLine(new Vector2(Points[i].X, Points[i].Y));
+        sink.EndFigure(FigureEnd.Closed);
+        sink.Close();
+        return geo;
+    }
+
+    /// <summary>正多边形几何：中心 + 第一个顶点 → n 个均分点连成**闭合折线**。</summary>
+    private ID2D1PathGeometry BuildRegularPolygon(ID2D1Factory1 factory)
+    {
+        Span<Vector2> v = stackalloc Vector2[8];
+        int n = RegularPolygonVerticesLocal(v);
+        if (n < 3) return BuildLine(factory);
+        var geo = factory.CreatePathGeometry();
+        using var sink = geo.Open();
+        sink.SetFillMode(FillMode.Winding);
+        sink.BeginFigure(v[0], FigureBegin.Hollow);
+        for (int i = 1; i < n; i++) sink.AddLine(v[i]);
         sink.EndFigure(FigureEnd.Closed);
         sink.Close();
         return geo;

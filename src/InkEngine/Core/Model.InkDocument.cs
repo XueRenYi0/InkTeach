@@ -1276,7 +1276,7 @@ internal sealed class InkDocument
     /// 再走和墨迹一模一样的区间擦除。图像对象**不碰**：那是老师截来的内容，要删它
     /// 应该用框选 + Delete——橡皮擦掉半张截图不是任何人想要的。
     /// </summary>
-    public int EraseRectAt(float cx, float cy, float halfW, float halfH)
+    public int EraseRectAt(float cx, float cy, float halfW, float halfH, bool allowShapes = true)
     {
         bool standalone = _intervalBatch == null;
         var act = _intervalBatch ?? new EraseIntervalsAction();
@@ -1300,6 +1300,9 @@ internal sealed class InkDocument
             // AI 题卡和图像同一条规矩：像素橡皮不啃内容；要删整张用对象橡皮 / 选择框。
             if (s.Kind == StrokeKind.TextBox) continue;
             if (s.Locked) continue;        // 同整笔橡皮：锁定的不擦（见 Stroke.Locked）
+            // 面积擦**默认保护参数化图形**（2026-12-12 用户群反馈：数学大题要保留完整三角形）。
+            // 图形请用整笔橡皮整条删；按住 Alt / 设置里放开才允许熔成笔迹再切。
+            if (!allowShapes && Stroke.IsShapeKind(s.Kind)) continue;
             if (!s.PaddedBounds.Intersects(rect)) continue;
             if (s.Kind == StrokeKind.Glyph) continue;   // Glyph 用整笔橡皮做布尔减，像素橡皮不啃
             if (s.Kind != StrokeKind.Freehand && !ShapeTouchesRect(s, rect)) continue;

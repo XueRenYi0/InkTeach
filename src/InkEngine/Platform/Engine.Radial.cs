@@ -523,6 +523,14 @@ public partial class InkEngine
                 (mods & KeyChord.ModShift) != 0,
                 (mods & KeyChord.ModAlt) != 0,
                 isRepeat)) return true;
+        // 折线画到一半：Esc = 取消，Enter = 结束开放折线，Backspace = 撤上一个点。
+        // 排在界面之后（设置页先接自己的键），排在快捷键之前（画到一半时这些键归折线）。
+        if (!isRepeat && PolylineActive)
+        {
+            if (vk == 0x1B /*VK_ESCAPE*/) { CancelPolyline(); return true; }
+            if (vk == 0x0D || vk == 0x0A) { PolylineFinish(); return true; }
+            if (vk == 0x08 /*VK_BACK*/) { PolylineBackspace(); return true; }
+        }
         // 文档模式专用：`H` = 手掌开关；按住 `空格` = 临时手掌（2026-11-16）。
         // 放在界面层之后（设置页先接自己的 Space）、键位表之前（这两个键不在键位表里）。
         if (DocPanKeyDown((uint)vk, mods, isRepeat)) return true;

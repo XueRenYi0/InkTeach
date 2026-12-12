@@ -341,7 +341,7 @@ internal sealed partial class App
     /// <summary>G1：两条的尺寸 / 默认位置 / 热区 / 互不重叠 / 拖动落盘。</summary>
     private void ZoomTestBarZones(Action<string, bool, string> check)
     {
-        Console.WriteLine("  -- G 文档两条：翻页条 206 / 缩放条 ≈150 / 浮层 / 横向拖页 / Ctrl+滚轮 --");
+        Console.WriteLine("  -- G 文档两条：翻页条 219 / 缩放条 ≈150 / 浮层 / 横向拖页 / Ctrl+滚轮 --");
 
         // 干净起点：100%、无菜单、无手掌、无穿透
         SetDocZoomFromUi(1f);
@@ -354,18 +354,18 @@ internal sealed partial class App
         SettleFrames(120);
 
         // ------------------------------------------------------------------
-        Console.WriteLine("  -- G1 两条：翻页条 206 ＋ 右下缩放条 ≈150，各自热区、互不重叠 --");
+        Console.WriteLine("  -- G1 两条：翻页条 219 ＋ 右下缩放条 ≈150，各自热区、互不重叠 --");
         // ------------------------------------------------------------------
         var bar = PptBarRect();
         var zb = DocZoomBarRect();
-        check("条宽常量：翻页条 = 206（三种模式一致）、缩放条 ≈150",
-              MathF.Abs(PptBar.BarW - 206f) < 0.6f
+        check("条宽常量：翻页条 = 219（三种模式一致）、缩放条 ≈150",
+              MathF.Abs(PptBar.BarW - 218.6f) < 0.6f
               && MathF.Abs(PptBar.ZoomBarW - 152f) < 0.6f
               && MathF.Abs(PptBar.ZoomBarW - (PptBar.ZoomBtnW * 2f + PptBar.ZoomPctW)) < 0.01f,
               $"BarW={PptBar.BarW:F0}，ZoomBarW={PptBar.ZoomBarW:F0}");
         check("文档模式：DocZoomBar = true，两条都看得见", DocZoomBar && PageBarVisible,
               $"DocZoomBar={DocZoomBar} 可见={PageBarVisible}");
-        check("实测宽：翻页条 206、缩放条 152（都按 DPI 缩放）",
+        check("实测宽：翻页条 219、缩放条 152（都按 DPI 缩放）",
               MathF.Abs((bar.MaxX - bar.MinX) - PptBar.BarW * DpiScale) < 1f
               && MathF.Abs((zb.MaxX - zb.MinX) - PptBar.ZoomBarW * DpiScale) < 1f,
               $"{bar.MaxX - bar.MinX:F1}px / {zb.MaxX - zb.MinX:F1}px");

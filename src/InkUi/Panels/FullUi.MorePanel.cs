@@ -405,7 +405,7 @@ public sealed partial class FullUi
     /// <summary>
     /// 贴边隐藏露头色带的**实际矩形**（局部坐标）。
     ///
-    /// 抽出来是因为 `--hidetest` 要断言"展开态整条宽、收起态 48px"，
+    /// 抽出来是因为 `--hidetest` 要断言"展开态整条宽、收起态 56px"，
     /// 不能再复制一份几何——复制一份就迟早和画的那份对不上。
     /// </summary>
     private RectF PeekTabBox()
@@ -425,7 +425,7 @@ public sealed partial class FullUi
         bool horiz = (sliver.MaxX - sliver.MinX) >= (sliver.MaxY - sliver.MinY);
         float cx = (sliver.MinX + sliver.MaxX) * 0.5f;
         float cy = (sliver.MinY + sliver.MaxY) * 0.5f;
-        // 收起态（球）= 48px 短把手；展开态（主条）= **整条宽度**，
+        // 收起态（球）= 56px 短把手；展开态（主条）= **整条宽度**，
         // 和旧 10px 色带一样“露出来的就是当前色、宽度不缩” （用户 2026-12-10）。
         bool fullWidth = _expand.Value >= 0.5f;
         float along = horiz ? sliver.MaxX - sliver.MinX : sliver.MaxY - sliver.MinY;
@@ -791,6 +791,8 @@ public sealed partial class FullUi
         Row.Pressure => _host == null || _host.State.PressureOn,
         // 笔锋：状态在**引擎**（渲染期开关），界面只是显示它
         Row.Taper => _host == null || _host.State.TaperOn,
+        // 面积擦保护图形：默认开，状态在引擎。
+        Row.EraserProtectShapes => _host == null || _host.State.EraserProtectShapes,
         // 墨迹预测：同样在引擎（默认关，2026-10-16 起），界面只是显示它
         Row.Predict => _host == null || _host.State.PredictTailOn,
         // 设备与性能统计：引擎是权威（首次弹窗同意/设置页切换）。
@@ -1736,6 +1738,26 @@ public sealed partial class FullUi
         ResetSettingsFocus();
         Invalidate();
     }
+
+    /// <summary>自检：直接打开「压感曲线」子页。</summary>
+    internal void OpenPressurePageForTest()
+    {
+        _moreOpen = true;
+        EnsurePageHost();
+        SetMorePage(MorePage.Home, push: false);
+        SetMorePage(MorePage.Settings, push: false);
+        SetMorePage(MorePage.Pressure, push: true);
+        _more.Jump(1f);
+        _moreH.Jump(MoreTargetH());
+        Invalidate();
+    }
+
+    internal RectF PressureSliderRectForTest(int i) => PressureSliderRect(i);
+    internal int PressureHitForTest(float x, float y) => PressureHitAt(x, y);
+    internal void PressureDownForTest(int hit, float x, float y) => PressurePointerDown(hit, x, y);
+    internal void PressureUpForTest() => PressurePointerUp();
+    internal float PressureValueForTest(int i)
+        => i == 0 ? _pressureMin : i == 1 ? _pressureMax : _pressureGamma;
 
     // ---- 设置页连续滚动的自检钩子（2026-11-07）----------------------------
 

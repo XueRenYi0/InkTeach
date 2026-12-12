@@ -47,6 +47,10 @@ public static class ToolNames
         Tool.Star => "五角星",
         Tool.Trapezoid => "梯形",
         Tool.Sector => "扇形",
+        Tool.RegularPentagon => "正五边形",
+        Tool.RegularHexagon => "正六边形",
+        Tool.RegularOctagon => "正八边形",
+        Tool.Polyline => "折线",
         Tool.Text => "文本",
         _ => "?",
     });

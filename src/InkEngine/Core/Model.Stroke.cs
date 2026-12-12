@@ -853,6 +853,39 @@ internal sealed partial class Stroke
         SetPoints(pts);
     }
 
+    /// <summary>
+    /// **正多边形：中心 + 外接圆半径**（2026-12-12）。`Points` 只存两个：
+    /// 中心 ＋ 第一个顶点（和圆同构）；边数由 <see cref="Kind"/> 定。
+    ///
+    /// 拖只定半径，**不改朝向**：五 / 六边形保持尖顶朝上、八边形保持平顶平底
+    /// （和五角星的画法同一个口径；选中后拖顶点手柄才旋转）。
+    /// </summary>
+    public void SetRegularPolygonFromCenter(float cx, float cy, float x, float y)
+    {
+        int n = ShapeSpec.RegularPolygonSides(Kind);
+        if (n < 3) return;
+        float r = MathF.Max(2f, Vector2.Distance(new Vector2(cx, cy), new Vector2(x, y)));
+        float a0 = ShapeSpec.RegularPolygonStartDegrees(Kind) * MathF.PI / 180f;
+        while (Points.Count < 2) AddPoint(cx, cy, 1f, 0);
+        SetPoint(0, new Vector2(cx, cy));
+        SetPoint(1, new Vector2(cx + MathF.Cos(a0) * r, cy + MathF.Sin(a0) * r));
+    }
+
+    /// <summary>
+    /// 正多边形的 n 个顶点（局部坐标）。返回实际写入的个数；不是这一族或点不够时返回 0。
+    /// **所有"按顶点算"的地方都走它**（几何、轮廓、紧框、手柄、熔墨）——
+    /// 各写一份的话，改一个朝向常量就会有一处对不上。
+    /// </summary>
+    public int RegularPolygonVerticesLocal(Span<Vector2> dst)
+    {
+        if (!ShapeSpec.IsRegularPolygon(Kind) || Points.Count < 2) return 0;
+        int n = ShapeSpec.RegularPolygonSides(Kind);
+        ShapeSpec.RegularPolygonVertices(
+            new Vector2(Points[0].X, Points[0].Y),
+            new Vector2(Points[1].X, Points[1].Y), n, dst);
+        return n;
+    }
+
     /// <summary>梯形：从外框生成默认等腰梯形（上底 = 下底的一半、居中）。</summary>
     public void SetTrapezoidBox(float x0, float y0, float x1, float y1)
     {
