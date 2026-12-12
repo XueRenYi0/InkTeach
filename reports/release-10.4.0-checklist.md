@@ -2,7 +2,13 @@
 
 版本：`10.4.0`（`src/InkTeach/InkTeach.csproj`）  
 日期：2026-12-12  
-发布：GitHub `XueRenYi0/InkTeach` + GitCode，tag `v10.4.0`
+发布：GitHub `XueRenYi0/InkTeach` + GitCode，tag `v10.4.0`  
+状态：**已发布（2026-12-12）**
+
+- GitHub：https://github.com/XueRenYi0/InkTeach/releases/tag/v10.4.0
+- GitCode：https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/tag/v10.4.0
+- 核对：GitHub Release 13 个附件齐全；`update.json` 的 sha256 与 zip 一致；
+  官网 `release.json` / 首页 / sitemap 已更新到 10.4.0；GitCode 附件下载 200。
 
 ## 1. 产物
 
