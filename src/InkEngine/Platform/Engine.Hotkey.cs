@@ -275,6 +275,8 @@ public partial class InkEngine
     private void SwitchTool(Tool t)
     {
         if (BarSuppressedNow) return;
+        // 折线画到一半就换工具：先把它收成开放折线（已经落下的点不能丢）。
+        if (PolylineActive && t != Tool.Polyline) PolylineFinish();
         if (DocCam.Active && DocCam.HandMode)
             DocCam.SetHandMode(this, false, notify: false);
         // 聚焦里"拖动平移"是临时态：点任何工具格 = 要写字/要工具，先把平移关掉
@@ -343,7 +345,7 @@ public partial class InkEngine
         // 一次性图形：任何主动换工具都取消它；面板选卡会在 SetShapePresetFromUi 里重新置上。
         _shapeOneShot = false;
         _shapeFromPanel = false;
-        if (!IsShapeTool(t)) _lastNonShapeTool = t;
+        if (!IsShapeTool(t) && t != Tool.Polyline) _lastNonShapeTool = t;
         // **记住"橡皮用的是哪一种形态"**（整笔擦 / 面积擦）：按 Ctrl+E 回来时切回它，
         // 并且下次启动也还在（见 ToolKeyPress 与 Run 里的读取）。
         if (t == Tool.Eraser || t == Tool.PixelEraser)

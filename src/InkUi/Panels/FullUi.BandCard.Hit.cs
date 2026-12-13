@@ -31,7 +31,7 @@ public sealed partial class FullUi
         }
         if (CardCell == 9)
         {
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 3; i++)
                 if (CardCaptureSegRect(i).Contains(x, y)) return CardZoneCaptureSegBase + i;
             if (CardTitleRect().Contains(x, y)) return CardZoneTitle;
             return -1;

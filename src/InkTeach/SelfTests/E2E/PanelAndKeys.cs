@@ -981,7 +981,7 @@ internal sealed partial class App
                   !CaptureActive, $"取景 = {CaptureActive}");
 
             // 2026-12-10：截屏改用属性卡片（无标题栏）——再点一下截屏格开卡片。
-            // 卡片里只有 **[截图][隐窗截图]**；粘贴不放进截屏卡（2026-12-10 用户定）。
+            // 卡片里是 **[截图][隐窗截图][全屏截图]**；粘贴不放进截屏卡（2026-12-10 用户定）。
             for (int attempt = 0; attempt < 4 && !ui.CardOpenForTest; attempt++)
             {
                 ClickPhysical((cap.MinX + cap.MaxX) * 0.5f * DpiScale,

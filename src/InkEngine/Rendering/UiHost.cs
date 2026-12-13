@@ -257,6 +257,9 @@ internal sealed class UiHost : IUiHost, IEngineCommands
 
     public void SetCaptureHideInk(bool hideInk) => _engine.SetCaptureHideInkFromUi(hideInk);
     public void SetCaptureFullScreen(bool full) => _engine.SetCaptureFullScreenFromUi(full);
+    public void SetEraserProtectShapes(bool on) => _engine.SetProtectEraserShapesFromUi(on);
+    public void SetPressureCurve(float min, float max, float gamma)
+        => _engine.SetPressureCurveFromUi(min, max, gamma);
     public void EnterCapture() => _engine.BeginCaptureModeFromUi();
 
     public void SetBoardOpacity(float opacity) => _engine.SetBoardOpacityFromUi(opacity);
@@ -265,10 +268,10 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void SetPageEdge(bool on) => _engine.PageEdgeOn = on;
     public void SetBarIdleMode(BarIdleMode mode) => _engine.SetBarIdleModeFromUi(mode);
 
-    /// <summary>结束放映（放映专用格 / 主条上那颗显示器叉）：和翻页条菜单同一条命令。</summary>
+    /// <summary>结束放映（主条外面的独立尾按钮 / 翻页条菜单）：同一条命令。</summary>
     public void EndPptShow() => _engine.PptExitFromUi();
 
-    /// <summary>聚焦放大：开 / 关（放映专用格）。</summary>
+    /// <summary>聚焦放大：开 / 关（PPT 翻页条上的放大镜格）。</summary>
     public void ToggleFocus() => _engine.ToggleFocus();
 
     /// <summary>聚焦里的箭头格：开 / 关拖动平移。</summary>

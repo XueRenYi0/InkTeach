@@ -115,11 +115,11 @@ internal sealed partial class App
               $"continuous={ShapeRepeatContinuous} oneShot={ShapeOneShotForTest}");
 
         // 2a. 39 张档位卡 + 分类；图形卡 72×82，固定 5 行高
-        Check("档位展开后共 41 张卡",
-              ShapeCatalog.All.Length == 41 && ShapeCatalog.CountFor("all") == 41,
+        Check("档位展开后共 45 张卡",
+              ShapeCatalog.All.Length == 45 && ShapeCatalog.CountFor("all") == 45,
               $"all={ShapeCatalog.CountFor("all")}");
-        Check("分类数量：全部41 / 常用14 / 曲线10 / 立体17",
-              ShapeCatalog.CountFor("common") == 14 && ShapeCatalog.CountFor("curve") == 10
+        Check("分类数量：全部45 / 常用18 / 曲线10 / 立体17",
+              ShapeCatalog.CountFor("common") == 18 && ShapeCatalog.CountFor("curve") == 10
               && ShapeCatalog.CountFor("solid") == 17,
               $"常用={ShapeCatalog.CountFor("common")} 曲线={ShapeCatalog.CountFor("curve")} 立体={ShapeCatalog.CountFor("solid")}");
 
@@ -179,8 +179,8 @@ internal sealed partial class App
         }
 
         ClickShapeTab("common");
-        Check("点「常用」→ 14 张、面板不变高",
-              ShapeCategoryId == "common" && ShapeCardsNow().Length == 14
+        Check("点「常用」→ 18 张、面板不变高",
+              ShapeCategoryId == "common" && ShapeCardsNow().Length == 18
               && MathF.Abs((LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY) - shapesPageH) < 1f,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length} h={(LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY):F0}");
         ClickShapeTab("curve");
@@ -190,8 +190,8 @@ internal sealed partial class App
         Check("点「立体」→ 17 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 17,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("all");
-        Check("点「全部」→ 41 张、仍是 5 行高",
-              ShapeCategoryId == "all" && ShapeCardsNow().Length == 41
+        Check("点「全部」→ 45 张、仍是 5 行高",
+              ShapeCategoryId == "all" && ShapeCardsNow().Length == 45
               && LibraryPanelInfoNow().Rows == 5,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length} rows={LibraryPanelInfoNow().Rows}");
 
@@ -468,11 +468,11 @@ internal sealed partial class App
               !m.Pin.IsEmpty && !m.Repeat.IsEmpty && !m.RepeatSingle.IsEmpty
               && !m.RepeatContinuous.IsEmpty,
               $"pin={m.Pin.MinX:F0}..{m.Pin.MaxX:F0} repeat={m.Repeat.MinX:F0}..{m.Repeat.MaxX:F0}");
-        Check("档位展开后共 41 张卡",
-              ShapeCatalog.All.Length == 41 && ShapeCatalog.CountFor("all") == 41,
+        Check("档位展开后共 45 张卡",
+              ShapeCatalog.All.Length == 45 && ShapeCatalog.CountFor("all") == 45,
               $"all={ShapeCatalog.CountFor("all")}");
-        Check("分类数量：常用14 / 曲线10 / 立体17",
-              ShapeCatalog.CountFor("common") == 14 && ShapeCatalog.CountFor("curve") == 10
+        Check("分类数量：常用18 / 曲线10 / 立体17",
+              ShapeCatalog.CountFor("common") == 18 && ShapeCatalog.CountFor("curve") == 10
               && ShapeCatalog.CountFor("solid") == 17,
               $"常用={ShapeCatalog.CountFor("common")} 曲线={ShapeCatalog.CountFor("curve")} 立体={ShapeCatalog.CountFor("solid")}");
         Check("图形页默认「全部」、9 列 × 5 行、卡片 72×82",
@@ -523,8 +523,8 @@ internal sealed partial class App
         }
 
         ClickShapeTab("common");
-        Check("点「常用」→ 14 张、面板不变高",
-              ShapeCategoryId == "common" && ShapeCardsNow().Length == 14
+        Check("点「常用」→ 18 张、面板不变高",
+              ShapeCategoryId == "common" && ShapeCardsNow().Length == 18
               && MathF.Abs((LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY) - shapesPageH) < 1f,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("curve");

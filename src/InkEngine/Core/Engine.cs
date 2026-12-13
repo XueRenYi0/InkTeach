@@ -561,6 +561,55 @@ public partial class InkEngine
     internal float PixelEraserWidthLogical = 93f;
     /// <summary>像素橡皮的高宽比；默认金比例（主界面的"竖长块"手感）。手掌擦临时改成 1（圆形）。</summary>
     internal float PixelEraserAspect = GoldenRatio;
+    /// <summary>
+    /// 面积擦**保护参数化图形**（2026-12-12 用户群反馈）：默认开。
+    /// 开 = 面积擦只擦自由笔迹，图形请用整笔橡皮；按住 Alt 可临时擦图形。
+    /// 关 = 恢复旧行为（碰到图形先熔成笔迹再切）。
+    /// </summary>
+    internal bool ProtectEraserShapes = true;
+
+    internal void SetProtectEraserShapesFromUi(bool on)
+    {
+        if (ProtectEraserShapes == on) return;
+        ProtectEraserShapes = on;
+        // 默认开：只写"关过"的那一份（和压感/笔锋同一条规矩）。
+        SetUiPref("eraserProtectShapes", on ? null : "0");
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>
+    /// 压感曲线参数（2026-12-12）：轻写倍率 / 重写倍率 / Gamma。
+    /// 改完**整块板的压感笔迹一起变**（存档保留原始压力，渲染时按当前曲线算）；
+    /// 所以要作废每条笔迹的缓存（紧框/几何）并整层重画。
+    /// </summary>
+    internal void SetPressureCurveFromUi(float min, float max, float gamma)
+    {
+        min = Math.Clamp(min, 0.05f, 1.0f);
+        max = Math.Clamp(max, 1.0f, 3.0f);
+        gamma = Math.Clamp(gamma, 0.2f, 3.0f);
+        if (max < min + 0.05f) max = min + 0.05f;
+        if (MathF.Abs(PressureWidth.Min - min) < 0.0005f
+            && MathF.Abs(PressureWidth.Max - max) < 0.0005f
+            && MathF.Abs(PressureWidth.Gamma - gamma) < 0.0005f) return;
+
+        PressureWidth.Min = min;
+        PressureWidth.Max = max;
+        PressureWidth.Gamma = gamma;
+        // 默认值不写项：以后默认改了，老配置不会把新默认顶掉。
+        SetUiPref("pressureMin", MathF.Abs(min - 0.22f) < 0.0005f
+            ? null : min.ToString("F2", CultureInfo.InvariantCulture));
+        SetUiPref("pressureMax", MathF.Abs(max - 2.0f) < 0.0005f
+            ? null : max.ToString("F2", CultureInfo.InvariantCulture));
+        SetUiPref("pressureGamma", MathF.Abs(gamma - 1.0f) < 0.0005f
+            ? null : gamma.ToString("F2", CultureInfo.InvariantCulture));
+
+        foreach (var s in Doc.Strokes) s.InvalidateMetrics();
+        Doc.InvalidateAll();
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
     /// <summary>像素橡皮六档（2026-10-09 晚用户定：固定档位、滑动吸附；
     /// 2026-11-03 前面加了一档 14 用来切细线）。默认 93（下标 3）。</summary>
     internal static readonly float[] PixelEraserWidthPresets = { 14f, 46f, 70f, 93f, 122f, 150f };

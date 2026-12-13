@@ -288,6 +288,7 @@ internal sealed partial class OverlayWindow
             DrawLibraryPanel(app);
             // 画线中的 α 读数画在浮动层最上面（它贴着正在拖的那一端，压住什么都不碍事）。
             DrawShapeInclination(app);
+            DrawPolylineDraft(app);
             DrawLaser(app);
             DrawRadialPalette(app);   // 呼出盘压着墨和激光；落点反馈（下面那一句）在它上面
             DrawTouchEraseFeedback(app);   // 多指擦会话的落点（单指橡皮走 DrawToolCursor 那条）
@@ -518,6 +519,13 @@ internal sealed partial class OverlayWindow
                 if (!tb.IsEmpty)
                     r.Add(CanvasRectToWindow(tb.Inflate(MathF.Max(2f, app.PredictTailWidth))));
             }
+        }
+
+        // 折线草稿：已落点 ∪ 指针（末段预览跟着指针走，每一帧都要擦旧画新）。
+        if (app.PolylineActive)
+        {
+            var pb = app.PolylineDraftBounds();
+            if (!pb.IsEmpty) r.Add(CanvasRectToWindow(pb));
         }
 
         // 呼出盘（Ctrl+Q）：固定画在盘心，但轨迹线跟着指针、内容随扇区变——
@@ -1941,6 +1949,75 @@ internal sealed partial class OverlayWindow
         string text = SelectionHandles.ShapeSnapLabel(app.StepSnap);
         if (string.IsNullOrEmpty(text)) return RectF.Empty;
         return InclinationReadoutRect(app.StepSnapAnchor, app.DpiScale, text);
+    }
+
+    /// <summary>预览用的 ghost（每帧改点，不建新对象——和 DrawVertexPreview 同一个套路）。</summary>
+    private Stroke _polylineGhost;
+
+    /// <summary>画折线草稿：已落段按正常笔迹画，末端到指针一段单独画，顶点画小圆点。</summary>
+    private void DrawPolylineDraft(InkEngine app)
+    {
+        var s = app.PolylineDraft;
+        if (s == null || s.Points.Count == 0) return;
+
+        float dpi = app.DpiScale;
+        var pts = s.Points;
+        var cursor = app.PolylineCursor;
+
+        // 已落下的那几段：复用笔迹描边（宽度/颜色/圆头都一致）。
+        _polylineGhost ??= new Stroke();
+        var g = _polylineGhost;
+        g.Tool = Tool.Pen;
+        g.Kind = StrokeKind.Freehand;
+        g.Color = s.Color;
+        g.Width = s.Width;
+        g.Dash = StrokeDash.Solid;
+        g.ExactPolyline = true;
+        g.RawWhileLive = false;
+        var list = new Vector2[pts.Count];
+        for (int i = 0; i < pts.Count; i++) list[i] = new Vector2(pts[i].X, pts[i].Y);
+        g.SetPoints(list);
+        DrawStroke(g);
+
+        var last = list[^1];
+        _scratch.Color = new Color4(s.Color.R, s.Color.G, s.Color.B, 0.55f);
+
+        // 末端那一截：从最后一个落点到指针（短段拼虚线，不另建 Stroke）。
+        if (Vector2.Distance(last, cursor) > 1f)
+        {
+            float w = MathF.Max(2f, s.Width);
+            float dash = MathF.Max(5f * dpi, w * 1.6f);
+            float gap = MathF.Max(4f * dpi, w * 1.1f);
+            var dir = Vector2.Normalize(cursor - last);
+            float total = Vector2.Distance(last, cursor);
+            for (float at = 0f; at < total; at += dash + gap)
+            {
+                float end = MathF.Min(total, at + dash);
+                _ctx.DrawLine(last + dir * at, last + dir * end, _scratch, w);
+            }
+        }
+
+        // 已落点小圆点：白底 + 彩色描边，不然 5px 宽的笔迹会把小实心点吃掉
+        //（2026-12-12 出图核对时发现）。
+        float dot = MathF.Max(4.5f * dpi, s.Width * 0.6f);
+        for (int i = 0; i < list.Length; i++)
+        {
+            _scratch.Color = new Color4(1f, 1f, 1f, 1f);
+            _ctx.FillEllipse(new Ellipse(list[i], dot, dot), _scratch);
+            _scratch.Color = s.Color;
+            _ctx.DrawEllipse(new Ellipse(list[i], dot, dot), _scratch, 2f * dpi);
+        }
+
+        // 起点闭合提示：点数 ≥3 且指针靠近起点时，画一圈强调色。
+        if (list.Length >= 3)
+        {
+            float snap = 8f * dpi;
+            if (Vector2.Distance(cursor, list[0]) <= snap)
+            {
+                _scratch.Color = app.FloatingTheme.ActiveBg;
+                _ctx.DrawEllipse(new Ellipse(list[0], snap, snap), _scratch, 2f * dpi);
+            }
+        }
     }
 
 }

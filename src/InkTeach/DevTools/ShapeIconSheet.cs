@@ -50,6 +50,9 @@ internal sealed class ShapeIconSheet : IOverlayUi
         ("frustum3", "棱台 3"), ("frustum4", "棱台 4"), ("frustum5", "棱台 5"), ("frustum6", "棱台 6"),
         // 撤了面板入口、但画法还在（旧板书里的那些要照旧显示）
         ("cuboid", "长方体（撤了入口）"), ("tetrahedron", "四面体（撤了入口）"),
+        // 2026-12-12：正五 / 六 / 八边形 + 折线
+        ("pentagon", "正五边形"), ("hexagon", "正六边形"), ("octagon", "正八边形"),
+        ("polyline", "折线 / 多边形"),
     };
 
     private const int Cols = 3;

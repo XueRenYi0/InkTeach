@@ -1,5 +1,8 @@
 using System.Buffers;
 using System.Diagnostics;
+// [职责] 图形离屏出图：四种曲线、立体、正多边形、折线预览。
+// [测试] --curveshow / --newshapeshow / --polylineshow
+
 using System.Numerics;
 using System.Runtime;
 using System.Runtime.InteropServices;
@@ -238,6 +241,126 @@ internal sealed partial class App
         Console.WriteLine();
         _quit = true;
     }
+    /// <summary>
+    /// 出图：正五 / 六 / 八边形 + 开放折线 + 闭合多边形（2026-12-12）。
+    /// 用的是**产品同一个 Stroke**，不是手绘示意图——看的就是画布上真实长什么样。
+    /// </summary>
+    private void NewShapesShowcase(string path)
+    {
+        Console.WriteLine($"=== 出图：{path} ===");
+        BoardOn = true;
+        Doc.Clear();
+        Doc.ClearHistory();
+        Tool = Tool.Marquee;
+
+        var ink = new Color4(0.11f, 0.12f, 0.15f, 1f);
+        float dpi = DpiScale;
+        Stroke last = null;
+
+        void Regular(Tool tool, float cx, float cy, float r)
+        {
+            var s = new Stroke
+            {
+                Tool = tool, Kind = KindOfShapeTool(tool), Color = ink, Width = 5f * dpi,
+            };
+            s.AddPoint(cx, cy, 1f, 0);
+            s.SetRegularPolygonFromCenter(cx, cy, cx + r, cy);
+            Doc.AddStroke(s);
+            if (tool == Tool.RegularHexagon) last = s;
+        }
+
+        float y = _virtualY + 260f;
+        Regular(Tool.RegularPentagon, _virtualX + 380f, y, 150f);
+        Regular(Tool.RegularHexagon, _virtualX + 820f, y, 150f);
+        Regular(Tool.RegularOctagon, _virtualX + 1260f, y, 150f);
+
+        // 开放折线（红）：逐点点击会画成这个
+        var open = new Stroke
+        {
+            Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+            Color = new Color4(0.88f, 0.18f, 0.18f, 1f), Width = 5f * dpi,
+            ExactPolyline = true,
+        };
+        open.SetPoints(new[]
+        {
+            new Vector2(_virtualX + 260f, _virtualY + 720f),
+            new Vector2(_virtualX + 470f, _virtualY + 540f),
+            new Vector2(_virtualX + 680f, _virtualY + 760f),
+            new Vector2(_virtualX + 900f, _virtualY + 520f),
+        });
+        Doc.AddStroke(open);
+
+        // 闭合多边形（蓝）：最后一下点回起点
+        var closed = new Stroke
+        {
+            Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+            Color = new Color4(0.13f, 0.45f, 0.90f, 1f), Width = 5f * dpi,
+            ExactPolyline = true,
+        };
+        closed.SetPoints(new[]
+        {
+            new Vector2(_virtualX + 1220f, _virtualY + 720f),
+            new Vector2(_virtualX + 1480f, _virtualY + 600f),
+            new Vector2(_virtualX + 1560f, _virtualY + 800f),
+            new Vector2(_virtualX + 1340f, _virtualY + 880f),
+            new Vector2(_virtualX + 1220f, _virtualY + 720f),
+        });
+        Doc.AddStroke(closed);
+
+        // 选中正六边形：把"一个顶点手柄 + 旋转柄 + 选中操作条"一起拍进图里。
+        if (last != null) Doc.SelectOnly(new[] { last });
+
+        Doc.InvalidateAll();
+        SettleFrames(800);
+        bool ok = ScreenProbe.SaveBmp(path, (int)_virtualX, (int)_virtualY,
+                                      (int)_virtualW, (int)_virtualH);
+        Console.WriteLine(ok
+            ? $"  已保存 {path}（正五 / 正六 / 正八 + 开放折线 + 闭合多边形）"
+            : "  保存失败");
+        _quit = true;
+    }
+
+    /// <summary>
+    /// 出图：折线**画到一半**的预览（已落点小圆点 + 末端虚线 + 起点闭合高亮）。
+    /// 这是"逐点点击"和普通笔迹唯一的可见差别，必须亲眼确认。
+    /// </summary>
+    private void PolylineDraftShowcase(string path)
+    {
+        Console.WriteLine($"=== 出图：{path} ===");
+        BoardOn = true;
+        Doc.Clear();
+        Doc.ClearHistory();
+        Tool = Tool.Polyline;
+        ViewOffsetY = 0f;
+        foreach (var w in _windows) { w.ViewOffsetX = 0f; w.ViewOffsetY = 0f; }
+
+        float x0 = _virtualX + 260f, y0 = _virtualY + 560f;
+        PolylinePointerDown(x0, y0); PolylinePointerUp(x0, y0);
+        PolylinePointerDown(x0 + 330f, y0 - 260f); PolylinePointerUp(x0 + 330f, y0 - 260f);
+        PolylinePointerDown(x0 + 680f, y0 + 120f); PolylinePointerUp(x0 + 680f, y0 + 120f);
+        PolylinePointerMove(x0 + 160f, y0 + 40f);   // 指针在远端：末端虚线
+
+        Doc.InvalidateAll();
+        SettleFrames(800);
+        bool ok = ScreenProbe.SaveBmp(path, (int)_virtualX, (int)_virtualY,
+                                      (int)_virtualW, (int)_virtualH);
+        Console.WriteLine(ok ? $"  已保存 {path}（折线草稿：顶点 / 末端虚线）"
+                             : "  保存失败");
+
+        // 第二张：指针回到起点附近 —— 起点那一圈闭合提示。
+        PolylinePointerMove(x0 + 6f, y0 + 5f);
+        Doc.InvalidateAll();
+        SettleFrames(350);
+        string closePath = path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+            ? path[..^4] + "-close.png" : path + "-close.png";
+        bool ok2 = ScreenProbe.SaveBmp(closePath, (int)_virtualX, (int)_virtualY,
+                                       (int)_virtualW, (int)_virtualH);
+        Console.WriteLine(ok2 ? $"  已保存 {closePath}（起点闭合提示）"
+                              : "  保存失败");
+        CancelPolyline();
+        _quit = true;
+    }
+
     private void PrismShowcase(string path)
     {
         BoardOn = true;                       // 白底：虚线压在桌面上看不清

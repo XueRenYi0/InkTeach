@@ -80,7 +80,7 @@ public sealed partial class FullUi
     private const int CardZoneEraserSegBase = 460; // 460 .. 461（像素 / 整笔）
     private const int CardZoneSelectModeBase = 470; // 470 .. 471（矩形 / 套索）
     private const int CardZoneSelectActionBase = 480; // 480 .. 482（全选 / 复制 / 粘贴）
-    private const int CardZoneCaptureSegBase = 490; // 490 .. 493（截图 / 隐窗截图 / 全屏 / 隐窗全屏）
+    private const int CardZoneCaptureSegBase = 490; // 490 .. 492（截图 / 隐窗截图 / 全屏截图）
 
     // ---- 尺寸 ---------------------------------------------------------------
 
@@ -95,8 +95,8 @@ public sealed partial class FullUi
     {
         // 橡皮：无标题栏，只有一行
         6 => Tokens.CardPadY * 2f + Tokens.CardRowH,
-        // 截屏：无标题栏，两行（截图/隐窗截图 + 全屏/隐窗全屏）
-        9 => Tokens.CardPadY * 2f + Tokens.CardRowH * 2f + CaptureRowGap,
+        // 截屏：无标题栏，一行（截图 / 隐窗截图 / 全屏截图）
+        9 => Tokens.CardPadY * 2f + Tokens.CardRowH,
         // 选择：无标题栏，模式一行 + 动作一行（中间 4 的缝）
         8 => Tokens.CardPadY * 2f + Tokens.CardRowH * 2f + 4f,
         // 激光：8 色两行 + 一行粗细，没有第三行
@@ -151,7 +151,7 @@ public sealed partial class FullUi
             {
                 x = (bar.MinX + bar.MaxX) * 0.5f - w * 0.5f;
             }
-            // 贴**主条外沿**：普通工具没有上带，卡片落在 48px 药丸上方（留 8px 缝）。
+            // 贴**主条外沿**：普通工具没有上带，卡片落在 56px 药丸上方（留 8px 缝）。
             var band = BandRect();
             y = BandAbove() ? band.MinY - Tokens.CardGap - h
                             : band.MaxY + Tokens.CardGap;
@@ -431,12 +431,13 @@ public sealed partial class FullUi
             else _host.Commands.Paste();
             Invalidate();
         }
-        else if (hit >= CardZoneCaptureSegBase && hit < CardZoneCaptureSegBase + 4)
+        else if (hit >= CardZoneCaptureSegBase && hit < CardZoneCaptureSegBase + 3)
         {
             int idx = hit - CardZoneCaptureSegBase;
             CloseCardState(CardState(CardCell));
-            _host.Commands.SetCaptureHideInk((idx & 1) == 1);
-            _host.Commands.SetCaptureFullScreen(idx >= 2);
+            // 第二段 = 隐窗截图；第三段 = 全屏截图（**连墨迹一起**，不含界面）。
+            _host.Commands.SetCaptureHideInk(idx == 1);
+            _host.Commands.SetCaptureFullScreen(idx == 2);
             _host.Commands.EnterCapture();
         }
         else if (hit >= CardZoneDashBase && hit < CardZoneDashBase + 3)

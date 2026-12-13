@@ -755,10 +755,10 @@ internal sealed partial class App
             Check("页码格是黄金矩形",
                   Math.Abs(PptBar.PageCellW / PptBar.BarH - 1.618f) < 0.02f,
                   $"页码格 {PptBar.PageCellW:F0} ÷ 高 {PptBar.BarH} = {PptBar.PageCellW / PptBar.BarH:F3}（黄金比 1.618）");
-            Check("条宽 = ◀ + 页码格 + ▶ + 分隔带 + ☰（≈206）",
+            Check("条宽 = ◀ + 页码格 + ▶ + 分隔带 + ☰（≈219）",
                   Math.Abs(PptBar.BarW - (PptBar.ArrowW * 2f + PptBar.PageCellW
                                           + PptBar.MenuGapW + PptBar.MenuBtnW)) < 0.01f
-                  && PptBar.BarW > 206f - 8f && PptBar.BarW < 214f,
+                  && PptBar.BarW > 219f - 8f && PptBar.BarW < 219f + 8f,
                   $"BarW={PptBar.BarW:F0}");
             Check("菜单宽固定 180、**不跟条同宽**",
                   Math.Abs(PptBar.MenuW - 180f) < 0.01f && PptBar.BarW > PptBar.MenuW + 20f,
@@ -1265,6 +1265,37 @@ internal sealed partial class App
             Check("退出放映（不在白板）：自动回到鼠标穿透", PassThrough, $"穿透={PassThrough}");
             SetPassThroughFromUi(false);
             Step();
+        }
+
+        // ---- ⑦.1 主条外面的「结束放映」独立尾按钮（2026-12-13）----
+        //   它不进主条 CellOrder / 钉住 / 密度：放映时在主条右侧多一颗独立圆角按钮，
+        //   点它和翻页条菜单里的「结束放映」同一条命令。
+        {
+            fake.Connected = true; fake.Showing = true; fake.Slide = 1; fake.SlideId = 256;
+            Step();
+            SettleFrames(250);
+            var uiTail = CurrentUi as InkUi.FullUi;
+            var tail = uiTail?.TailRectForTest ?? default;
+            var barNow = PptBarRect();
+            Check("放映中：主条外面有独立「结束放映」尾按钮",
+                  uiTail?.TailShownForTest == true && !tail.IsEmpty
+                  && tail.MinX >= barNow.MaxX && tail.MaxY <= barNow.MaxY + 1f,
+                  $"显示={uiTail?.TailShownForTest} 矩形={(tail.IsEmpty ? "空" : $"{tail.MinX:F0}..{tail.MaxX:F0}")} 条右={barNow.MaxX:F0}");
+
+            if (uiTail != null && !tail.IsEmpty)
+            {
+                int exitTail = fake.ExitCalls;
+                float tx = (tail.MinX + tail.MaxX) * 0.5f;
+                float ty = (tail.MinY + tail.MaxY) * 0.5f;
+                uiTail.PointerDown(new UiPointerEvent(tx, ty, 0.5f, false, false, false, 77));
+                uiTail.PointerUp(new UiPointerEvent(tx, ty, 0.5f, false, false, false, 77));
+                Step();
+                Check("点尾按钮：结束放映（和菜单同一条命令）",
+                      fake.ExitCalls == exitTail + 1 && !PptMode,
+                      $"ExitCalls={fake.ExitCalls}，放映={PptMode}");
+                SetPassThroughFromUi(false);
+                Step();
+            }
         }
 
         // ---- 兜底：读不到 SlideID 时用负页码当键（参考 Ultra 的 GetStrokeCacheKey）----

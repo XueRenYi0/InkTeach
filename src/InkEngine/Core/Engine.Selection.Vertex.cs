@@ -567,6 +567,20 @@ public partial class InkEngine
                 break;
             }
 
+            case StrokeKind.RegularPentagon when _vertexHandle == ShapeHandle.Rim:
+            case StrokeKind.RegularHexagon when _vertexHandle == ShapeHandle.Rim:
+            case StrokeKind.RegularOctagon when _vertexHandle == ShapeHandle.Rim:
+            {
+                // 正多边形的第一个顶点：**只改半径 + 朝向，中心钉住**。
+                // 其余顶点不存，由"中心 + 半径 + n 均分"现算——所以怎么拖都还是正形。
+                var dir = local - c;
+                float r = dir.Length();
+                if (r < minAxis)
+                    local = c + (r > 1e-3f ? dir / r : new Vector2(1f, 0f)) * minAxis;
+                pts[1] = local;
+                break;
+            }
+
             case StrokeKind.Circle when _vertexHandle == ShapeHandle.Anchor:
             {
                 // 圆心：**整条平移**（半径逐位不变）。
@@ -871,6 +885,18 @@ public partial class InkEngine
             case StrokeKind.Circle:
             {
                 float r = Vector2.Distance(c, e);
+                _vertexReadout = VertexReadoutKind.Radius;
+                _vertexReadoutValue = r;
+                _vertexReadoutSecondary = r * 2f;
+                break;
+            }
+
+            case StrokeKind.RegularPentagon:
+            case StrokeKind.RegularHexagon:
+            case StrokeKind.RegularOctagon:
+            {
+                // 拖顶点手柄：报外接圆半径 / 直径（和圆同一套读数）。
+                float r = Vector2.Distance(pts[0], pts[1]);
                 _vertexReadout = VertexReadoutKind.Radius;
                 _vertexReadoutValue = r;
                 _vertexReadoutSecondary = r * 2f;

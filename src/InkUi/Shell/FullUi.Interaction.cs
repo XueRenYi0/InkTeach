@@ -651,6 +651,7 @@ public sealed partial class FullUi
             MorePage.Api => "AI 服务",
             MorePage.Recent => "最近文档",
             MorePage.Plugins => "插件与组件",
+            MorePage.Pressure => "压感曲线",
             _ => "使用说明",
         };
         bool showBack = _morePage != MorePage.Home;
@@ -1001,6 +1002,7 @@ public sealed partial class FullUi
             Row.Language => Loc.DisplayName(PendingLangPref),
             Row.TouchMode => _host.State.TouchGesturesOn ? "手势" : "单指",
             Row.AiApi => "管理…",
+            Row.PressureCurve => "调节…",
             _ => null,
         };
         // 语言这一行做成“下拉框”的样子：值右边带 ▾，和常见设置页一致。
@@ -1494,6 +1496,11 @@ public sealed partial class FullUi
                 Invalidate();
                 return true;
             }
+            if (_morePage == MorePage.Pressure)
+            {
+                PressurePointerDown(hit, p.X, p.Y);
+                return true;
+            }
             if (_morePage == MorePage.Api)
             {
                 ApiPointerDown(hit, p.X, p.Y);
@@ -1796,6 +1803,11 @@ public sealed partial class FullUi
                 }
             }
             if (SettingsTouchMove(e, p)) return true;
+            if (_morePage == MorePage.Pressure)
+            {
+                PressurePointerMove(p.X, p.Y);
+                return true;
+            }
             if (_morePage == MorePage.Api)
             {
                 ApiPointerMove(p.X, p.Y);
@@ -2080,6 +2092,11 @@ public sealed partial class FullUi
                 if (wasDrag) MoveChipTo(cell, drop);
                 else if (PinControlsShown && FullUi.CanUnpin(cell)) TogglePin(cell);
                 Invalidate();
+                return true;
+            }
+            if (_morePage == MorePage.Pressure)
+            {
+                PressurePointerUp();
                 return true;
             }
             if (_morePage == MorePage.Api) { _morePress = -1; return true; }

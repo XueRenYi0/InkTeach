@@ -47,7 +47,7 @@ internal enum PptBarZone
 ///   · **高 = 主界面那条的高**（`InkUi.Tokens.BarHeight`）。引擎看不见界面工程的令牌
 ///     （分层纪律：依赖只能从上往下），所以这个数只能写两遍——靠 `--ppttest` 里
 ///     "两个数相等"那条断言兜住，不然改一个忘另一个；
-///   · **页码格是黄金矩形**（`BarH × 1.618` = 78）——它是视觉主体，两端箭头是配角；
+///   · **页码格是黄金矩形**（`BarH × 1.618` = 90.6）——它是视觉主体，两端箭头是配角；
 ///   · 热区高度 ≥48（教室里是手指/笔，不是鼠标）。
 ///
 /// 这个类**只有几何**：位置怎么算、点到了哪一块、面板摆在哪。
@@ -57,17 +57,17 @@ internal enum PptBarZone
 internal static class PptBar
 {
     // ---- 尺度（逻辑像素）----
-    public const float BarH = 48f;
+    public const float BarH = 56f;
     public const float ArrowW = 40f;
-    public const float PageCellW = BarH * 1.618f;            // ≈ 78（黄金矩形）
+    public const float PageCellW = BarH * 1.618f;            // ≈ 90.6（黄金矩形）
     public const float MenuBtnW = 40f;                       // 最右 ☰ 的点击格
     /// <summary>PPT 专用放大镜格（只在 PPT 放映时出现，放在 ☰ 左边）。</summary>
     public const float FocusBtnW = 40f;
     /// <summary>页码组与右侧按钮之间的分隔带：**1px 竖线画在正中间**，两边各留 3.5 的呼吸。
     /// 这一带不算热区（见 <see cref="ZoneAt"/>）——点在线上不动作，也不会漏成画布笔画。</summary>
     public const float MenuGapW = 8f;
-    /// <summary>普通条宽：`[◀] [页码] [▶] │ [☰]` = 206（PDF / 白板 / 无聚焦按钮时）。</summary>
-    public const float BarW = ArrowW * 2f + PageCellW + MenuGapW + MenuBtnW;   // ≈ 206
+    /// <summary>普通条宽：`[◀] [页码] [▶] │ [☰]` = 219（PDF / 白板 / 无聚焦按钮时）。</summary>
+    public const float BarW = ArrowW * 2f + PageCellW + MenuGapW + MenuBtnW;   // ≈ 219
     /// <summary>PPT 放映时多一格放大镜：`[◀] [页码] [▶] │ [🔍] [☰]`。</summary>
     public static float BarWFor(bool focus)
         => BarW + (focus ? FocusBtnW : 0f);

@@ -2189,8 +2189,8 @@ internal sealed partial class App
               rb != null && rb.Kind == StrokeKind.SpaceCoordinate && rb.Points.Count == 4,
               rb == null ? "没有对象" : $"{rb.Kind}，{rb.Points.Count} 个点");
 
-        Check("立体组开头：空间坐标系是第 1 张，立体 17 / 全部 39",
-              ShapeCatalog.All.Length == 41 && ShapeCatalog.CountFor("solid") == 17
+        Check("立体组开头：空间坐标系是第 1 张，立体 17 / 全部 45",
+              ShapeCatalog.All.Length == 45 && ShapeCatalog.CountFor("solid") == 17
               && ShapeCatalog.ForCategory("solid")[0].Tool == Tool.SpaceCoordinate,
               $"all={ShapeCatalog.All.Length} solid={ShapeCatalog.CountFor("solid")}"
               + $" first={ShapeCatalog.ForCategory("solid")[0].Tool}");

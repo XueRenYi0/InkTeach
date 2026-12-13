@@ -341,7 +341,7 @@ public sealed partial class FullUi
         return (pass, fail);
     }
 
-    /// <summary>截屏卡片：无标题栏，「截图/隐窗截图 + 全屏/隐窗全屏」两行，没有粘贴和图钉。</summary>
+    /// <summary>截屏卡片：无标题栏，一行「截图 / 隐窗截图 / 全屏截图」，没有粘贴和图钉。</summary>
     private (int Pass, int Fail) CardCaptureSelfTest()
     {
         int pass = 0, fail = 0;
@@ -358,8 +358,8 @@ public sealed partial class FullUi
         SetExpandForTest(1f);
 
         var r = CardRect();
-        Check("截屏卡片：无标题栏，两行 4 段，高 118",
-              CardSwatchCount == 0 && MathF.Abs((r.MaxY - r.MinY) - 118f) < 0.5f,
+        Check("截屏卡片：无标题栏，一行 3 段，高 64",
+              CardSwatchCount == 0 && MathF.Abs((r.MaxY - r.MinY) - 64f) < 0.5f,
               $"色片 {CardSwatchCount}，高 {r.MaxY - r.MinY:F0}");
         Check("截屏卡片不提供图钉", !CardHasPin);
         Check("截屏卡片无标题栏", !CardHasTitle);
@@ -367,12 +367,15 @@ public sealed partial class FullUi
         var seg0 = CardCaptureSegRectForTest(0);
         var seg1 = CardCaptureSegRectForTest(1);
         var seg2 = CardCaptureSegRectForTest(2);
-        var seg3 = CardCaptureSegRectForTest(3);
-        Check("命中「截图 / 隐窗 / 全屏 / 隐窗全屏」四格",
+        Check("命中「截图 / 隐窗截图 / 全屏截图」三格",
               CardHit((seg0.MinX + seg0.MaxX) * 0.5f, (seg0.MinY + seg0.MaxY) * 0.5f) == CardZoneCaptureSegBase
               && CardHit((seg1.MinX + seg1.MaxX) * 0.5f, (seg1.MinY + seg1.MaxY) * 0.5f) == CardZoneCaptureSegBase + 1
-              && CardHit((seg2.MinX + seg2.MaxX) * 0.5f, (seg2.MinY + seg2.MaxY) * 0.5f) == CardZoneCaptureSegBase + 2
-              && CardHit((seg3.MinX + seg3.MaxX) * 0.5f, (seg3.MinY + seg3.MaxY) * 0.5f) == CardZoneCaptureSegBase + 3);
+              && CardHit((seg2.MinX + seg2.MaxX) * 0.5f, (seg2.MinY + seg2.MaxY) * 0.5f) == CardZoneCaptureSegBase + 2);
+        Check("三段等宽、同一行",
+              MathF.Abs((seg0.MaxX - seg0.MinX) - (seg2.MaxX - seg2.MinX)) < 0.5f
+              && MathF.Abs(seg0.MinY - seg2.MinY) < 0.5f
+              && seg1.MinX > seg0.MaxX - 1f && seg2.MinX > seg1.MaxX - 1f,
+              $"段宽 {seg0.MaxX - seg0.MinX:F0}");
 
         CloseBandCard();
         _host.Commands.SetTool(Tool.Pen);
@@ -531,7 +534,7 @@ public sealed partial class FullUi
     /// `--hidetest`：只验“贴边隐藏露出来的那一条”的几何与显示条件，不依赖合成鼠标。
     ///
     /// 正常态必须只有 C 方案的底边细线，不能有顶部色带；贴底且 peek≈0 时才允许
-    /// 画露头色带。展开态宽度 = 主条整条宽，球收起态 = 原来的 48px 把手。
+    /// 画露头色带。展开态宽度 = 主条整条宽，球收起态 = 56px 把手。
     /// </summary>
     internal int HideSelfTest()
     {
@@ -582,7 +585,7 @@ public sealed partial class FullUi
         Check("恢复：工具条完整可见", restored.MaxY - restored.MinY > 40f,
               $"占用高 {restored.MaxY - restored.MinY:F1}");
 
-        // ---- 球收起态：仍是 48px 把手，宽度不变 ----
+        // ---- 球收起态：仍是 56px 把手，宽度不变 ----
         SetHideEnabledForTest(true);
         SetAnchorForTest(new Vector2(left, _screen.MaxY - Tokens.Ball));
         SetExpandForTest(0f);
@@ -591,7 +594,7 @@ public sealed partial class FullUi
         var ballPeek = QueryBounds();
         var ballBox = PeekTabBoxForTest;
         Check("球收起：露头色带出现", PeekTabShownForTest);
-        Check("球收起：把手宽度仍是 48px",
+        Check("球收起：把手宽度 = 球直径 56px",
               MathF.Abs((ballBox.MaxX - ballBox.MinX) - Tokens.PeekTab) < 1.5f,
               $"色带 {ballBox.MaxX - ballBox.MinX:F1}，期望 {Tokens.PeekTab:F0}");
         Check("球收起：把手厚度 = 露头厚度",
