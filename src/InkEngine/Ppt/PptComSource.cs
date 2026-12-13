@@ -212,14 +212,14 @@ internal sealed class PptComSource : IPptSource
                     TrySwitchToShowing();
                     return new PptSnapshot
                     {
-                        Connected = true, ShowStateKnown = true, Key = key, Total = total,
+                        Connected = true, ShowStateKnown = true, Key = key, FullName = _metaFull, Total = total,
                     };
                 }
                 if (aslide > 0) _lastShowingSlide = aslide;
                 return new PptSnapshot
                 {
                     Connected = true, Showing = true, ShowStateKnown = true,
-                    Slide = aslide, Total = total, SlideId = asid, Key = key,
+                    Slide = aslide, Total = total, SlideId = asid, Key = key, FullName = _metaFull,
                 };
             }
             finally { ComLate.Release(av); }
@@ -229,7 +229,7 @@ internal sealed class PptComSource : IPptSource
             TrySwitchToShowing();       // 别家还在放映就切过去
             return new PptSnapshot
             {
-                Connected = true, ShowStateKnown = true, Key = key, Total = total,
+                Connected = true, ShowStateKnown = true, Key = key, FullName = _metaFull, Total = total,
             };
         }
 
@@ -249,13 +249,13 @@ internal sealed class PptComSource : IPptSource
             D($"读不到放映窗，但屏幕上有放映窗（pid={showPid}）→ 按放映处理（第 {slide}/{total} 页）");
             return new PptSnapshot
             {
-                Connected = true, Showing = true, Slide = slide, Total = total, Key = key,
+                Connected = true, Showing = true, Slide = slide, Total = total, Key = key, FullName = _metaFull,
             };
         }
 
         // 这家没在放映：每秒看一眼别家是不是正在放（不能被编辑态的 WPS 挡住 PowerPoint）。
         TrySwitchToShowing();
-        return new PptSnapshot { Connected = true, Key = key, Total = total };
+        return new PptSnapshot { Connected = true, Key = key, FullName = _metaFull, Total = total };
     }
 
     /// <summary>从放映窗口对象读页号，供第 ① / ③ 条共用。</summary>
@@ -273,7 +273,7 @@ internal sealed class PptComSource : IPptSource
         return new PptSnapshot
         {
             Connected = true, Showing = true, ShowStateKnown = true,
-            Slide = slide, Total = total, SlideId = slideId, Key = key,
+            Slide = slide, Total = total, SlideId = slideId, Key = key, FullName = _metaFull,
         };
     }
 

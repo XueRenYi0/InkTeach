@@ -67,6 +67,12 @@ $hl = @()
 if ($Highlights) {
     if (-not (Test-Path $Highlights)) { throw "找不到 highlights 文件：$Highlights" }
     $hl = @(Get-Content $Highlights -Raw -Encoding UTF8 | ConvertFrom-Json)
+    # Windows PowerShell 5.1 的 ConvertFrom-Json 对“JSON 顶层是数组”可能返回
+    # 单个 object[] 包装（序列化后变成 { value: [...], Count: n }）。这里拆回真数组，
+    # 否则网页拿到的 highlights 是嵌套对象、渲染不出来。
+    if ($hl.Count -eq 1 -and $hl[0] -is [array]) {
+        $hl = @($hl[0])
+    }
 }
 
 $json = [ordered]@{

@@ -888,6 +888,14 @@ public partial class InkEngine
         }
         else if (DocView.IsOpen)
         {
+            // 文档开着不等于“人就在文档页槽”（PPT 刚退场等历史错位时可能在 0）。
+            // 清空是破坏性操作：页槽不对就拒绝，绝不拿当前页凑合。
+            if (!IsOnDocumentPage)
+            {
+                SetInkStatus("当前不在文档页，未清空");
+                Console.WriteLine("[清空] 跳过：当前页不是文档页槽");
+                return;
+            }
             var vp = ViewportCanvas;
             int idx = DocView.CurrentIndex(vp.MinY, vp.MaxY);
             if (idx < 0) idx = DocView.FirstAtOrAfter(vp.MinY);

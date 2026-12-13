@@ -377,6 +377,11 @@ internal sealed partial class Stroke
             return PolygonInkBoundsOf(kind, transform, Matrix3x2.Identity,
                                       local[0], local[1], local[2], width).Inflate(2f);
 
+        // 扇形：三个控制点只是圆心和两条半径，圆弧本身要另外采进来——
+        // 只按点算的话 180° 以上的扇形会少掉鼓出去的那一大块（见 SectorBoxOf）。
+        if (kind == StrokeKind.Sector && local.Count >= 3)
+            return TransformRect(SectorBoxOf(local), transform).Inflate(width * 0.5f + 2f);
+
         // 空间坐标系：四个点 ＋ 箭头翅膀（翅膀会伸出点框）。
         if (kind == StrokeKind.SpaceCoordinate && local.Count >= 4)
         {
@@ -1178,6 +1183,40 @@ internal sealed partial class Stroke
         => ParametricInkBoundsOf(Kind, Transform, extra, centerLocal, rimLocal, Width);
 
     /// <summary>
+    /// 扇形（圆心 + 起始半径端点 + 圆弧端点）的**局部包围盒**：把圆弧采样点也算进去。
+    ///
+    /// 为什么不能只取三个控制点的外接：扇形的形体是"圆心 → 圆弧 → 圆心"，
+    /// 180° 以上时圆弧会鼓到控制点连线的外面（270° 的扇形，控制点只在右下，
+    /// 左边和上边全在弧上）。只取三个点会让拖动预览 / 脏区少掉一大块——
+    /// 用户 2026-12-13 报的"扇形拖动旋转有残影"就是这一条。
+    /// </summary>
+    private static RectF SectorBoxOf(IReadOnlyList<Vector2> local)
+    {
+        var c = local[0];
+        var rim = local[1];
+        var end = local[2];
+        float r = Vector2.Distance(c, rim);
+        float a0 = MathF.Atan2(rim.Y - c.Y, rim.X - c.X);
+        float a1 = MathF.Atan2(end.Y - c.Y, end.X - c.X);
+        float sweep = (a1 - a0) * 180f / MathF.PI;
+        while (sweep < 0f) sweep += 360f;
+        while (sweep >= 360f) sweep -= 360f;
+        sweep = Math.Clamp(sweep, 0f, 359f);
+        bool full = sweep >= 358.5f;
+
+        var b = RectF.Empty;
+        b.Add(c.X, c.Y);
+        int n = Math.Clamp((int)MathF.Ceiling(MathF.Max(r, 1f) * MathF.Tau / 8f), 32, 160);
+        for (int i = 0; i <= n; i++)
+        {
+            float u = full ? i / (float)n : sweep / 360f * i / n;
+            float a = a0 + u * MathF.Tau;
+            b.Add(c.X + MathF.Cos(a) * r, c.Y + MathF.Sin(a) * r);
+        }
+        return b;
+    }
+
+    /// <summary>
     /// 上面那条式子的**静态核心**（不读实例字段：种类 / 变换 / 笔宽都由调用方给）。
     ///
     /// 抽出来的理由：改几何的动作要在**动手之前**算"改完占哪块"（见
@@ -1284,6 +1323,9 @@ internal sealed partial class Stroke
             return CurvePreviewInkBounds(local, extra);
         if (Kind is StrokeKind.Triangle or StrokeKind.Parallelogram && local.Count >= 3)
             return PolygonInkBounds(local[0], local[1], local[2], extra);
+        // 扇形：和静态那份同一个口径，圆弧也要算进来（见 SectorBoxOf）。
+        if (Kind == StrokeKind.Sector && local.Count >= 3)
+            return TransformRect(SectorBoxOf(local), Transform * extra).Inflate(Width * 0.5f);
         // 坐标系 / 数轴 / 空间坐标系：和静止态同一条式子（定义点的外接 + 半笔宽），口径不能差一分。
         if (Kind is StrokeKind.Coordinate or StrokeKind.NumberLine && local.Count >= 2)
         {

@@ -38,6 +38,25 @@ public partial class InkEngine
     private double _nextDocAutoSaveAtMs;
     private long _docSavedVersion = -1;
 
+    /// <summary>当前这份文档在 `InkDocument` 里的页槽键（没有文档时返回 0，调用方需先判空）。</summary>
+    private int CurrentDocSlot => DocStoreKey.Length > 0 ? DocStore.SlotOf(DocStoreKey) : 0;
+
+    /// <summary>人现在是否就在“这份 PDF / 图片文档”的页槽上。</summary>
+    private bool IsOnDocumentPage
+        => DocView.IsOpen && DocStoreKey.Length > 0 && Doc.PageKey == CurrentDocSlot;
+
+    /// <summary>
+    /// 离开文档页槽前先保存这次会话自己的内容。
+    ///
+    /// 用在所有会 `Doc.SwitchPage()` 离开文档的生产入口（开白板 / 进 PPT / 开展台 /
+    /// 打开另一份板书）。判据是“当前页就是这份文档的槽”，不是 `DocView.IsOpen`：
+    /// 白板/PPT 盖在上面时文档仍开着，但当前页并不归它，不能存。
+    /// </summary>
+    internal void SaveDocIfOnOwnPage()
+    {
+        if (IsOnDocumentPage && Doc.Version != _docSavedVersion) SaveDocInk();
+    }
+
     // ======================================================================
     //  底部页码条（"像打开 PPT 一样"——2026-10-07 用户定，见 计划-文档模式-状态模型.md）
     // ======================================================================
@@ -185,10 +204,19 @@ public partial class InkEngine
         }
     }
 
-    /// <summary>读回这份文档的批注（自动保存关着就不读，同 PPT 的语义）。读坏了当没有。</summary>
+    /// <summary>
+    /// 读回这份文档的批注（自动保存关着就不读盘，但**目标槽一定先清空**）。
+    ///
+    /// 为什么“没文件”也要清槽：同一个哈希槽可能在本次运行里被别的路径先塞过内容
+    /// （历史版本 PPT 整份保存就干过），不清就会把上一份笔记当成这一份的空白继承下来。
+    /// 读坏也走“当作没有”，绝不合并。
+    /// </summary>
     private void LoadDocInk(string storeKey)
     {
         if (storeKey.Length == 0) return;
+        int slot = Doc.PageKey;
+        Doc.LoadPageContent(slot, new List<Stroke>(), 0);   // 先清；自带清撤销栈
+
         if (!PptAutoSaveOn)
         {
             Console.WriteLine("[文档] 自动保存关着：这次不读盘上的批注（盘上原样留着）");
@@ -197,14 +225,24 @@ public partial class InkEngine
         try
         {
             var blob = DocStore.Load(storeKey);
-            if (blob == null) return;
-            var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
-            Doc.LoadPageContent(Doc.PageKey, strokes, maxId);
-            Console.WriteLine($"[文档] 读回批注 {strokes.Count} 个对象");
+            if (blob != null)
+            {
+                var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
+                Doc.LoadPageContent(slot, strokes, maxId);
+                Console.WriteLine($"[文档] 读回批注 {strokes.Count} 个对象");
+                return;
+            }
+
+            // 盘上还没有侧车时，再试 PDF 内嵌的“可回编笔记包”（导出批注 PDF 的 B 层）。
+            // 侧车优先：老师在本机继续编辑过之后，侧车才是最新的。
+            if (TryLoadPdfNotesFromAttachment(slot, out _)) return;
+
+            // 两边都没有 = 这份 PDF 还没有批注；槽已经在上面清过了。
         }
         catch (Exception ex)
         {
             Console.WriteLine("[文档] 读批注失败（当作没有）：" + ex.Message);
+            Doc.LoadPageContent(slot, new List<Stroke>(), 0);
         }
     }
 
@@ -220,7 +258,10 @@ public partial class InkEngine
         if (!force && !PptAutoSaveOn) return;
         try
         {
-            var strokes = Doc.Strokes;
+            // **按这份文档自己的页槽取内容**，不能取 `Doc.Strokes`（那是当前显示页）。
+            // 白板盖在 PDF 上 / PPT 放映中时，当前页并不归这份文档；用它保存就是把
+            // 白板或幻灯片写进 PDF。`StrokesOf` 没有该槽时按“空文档”处理。
+            var strokes = Doc.StrokesOf(CurrentDocSlot) ?? new List<Stroke>();
             if (strokes.Count > 0) DocStore.Save(DocStoreKey, InkSerializer.SaveStrokes(strokes));
             else DocStore.Delete(DocStoreKey);
             _docSavedVersion = Doc.Version;
@@ -228,10 +269,17 @@ public partial class InkEngine
         catch (Exception ex) { Console.WriteLine("[文档] 批注写盘失败：" + ex.Message); }
     }
 
-    /// <summary>节流自动保存（主循环每拍调）：文档开着 + 自动保存开 + 真的变了 + 到间隔。</summary>
+    /// <summary>
+    /// 节流自动保存（主循环每拍调）：文档开着 + 自动保存开 + **人就在这份文档的页槽上**
+    /// + 真的变了 + 到间隔。
+    ///
+    /// 最后那条“页槽”判断是硬约束：全局 `Doc.Version` 会被白板/PPT/展台的内容变化推高，
+    /// 只靠它判断“文档变没变”会把别的纸的改动当成文档改动。
+    /// </summary>
     internal void StepDocAutoSave()
     {
         if (DocStoreKey.Length == 0 || !PptAutoSaveOn) return;
+        if (!IsOnDocumentPage) return;
         if (NowMs < _nextDocAutoSaveAtMs) return;
         _nextDocAutoSaveAtMs = NowMs + _autoSaveEveryMs;
         if (Doc.Version == _docSavedVersion) return;
@@ -241,9 +289,17 @@ public partial class InkEngine
     /// <summary>「清空文档墨迹」（菜单第 4 项）：清当前槽 + **连盘一起删**（同 PPT 的理由）。</summary>
     internal void ClearDocMarks()
     {
+        // 只清“这份文档”的槽。白板/PPT 盖着时调用方应先走它们自己的分支；
+        // 这里再兜一道，避免状态错位时把当前白板/PPT 页当成文档清掉。
+        if (!IsOnDocumentPage)
+        {
+            Console.WriteLine("[文档] 清空跳过：当前页不是文档页槽");
+            SetInkStatus("当前不在文档页，未清空");
+            return;
+        }
         int n = Doc.Strokes.Count;
         Doc.Clear();
-        if (DocStoreKey.Length > 0) DocStore.Delete(DocStoreKey);
+        DocStore.Delete(DocStoreKey);
         _docSavedVersion = Doc.Version;
         SetInkStatus($"已清空文档墨迹（{n} 个对象）");
         Console.WriteLine($"[文档] 清空文档墨迹：{n} 个对象（连盘）");
@@ -558,13 +614,18 @@ public partial class InkEngine
         }
         if (specs.Count == 0 || ok == 0) return "这些图片都读不了（格式不支持或文件损坏）";
 
+        // **换文档 = 先结束上一份会话**：保存它的批注、释放页位图/PDF，再铺新页。
+        // 不先关的话，上一份的 `DocStoreKey` 会被这里直接覆盖，槽位留在内存里，
+        // 后面 PPT 整份保存 / 自动保存都可能把它带到别处。
+        if (DocView.IsOpen || _pdfDoc != null) CloseDocument(enterPassThrough: false);
+
         DisposeDocPatch();        // 补丁线程先停：它正拿着上一份 PdfiumDoc 渲
         _pdfDoc?.Dispose();       // 换文档：上一份 PDF 放掉（图片文档不用它）
         _pdfDoc = null;
         DiagLog.PdfNote = $"image/{layoutW}px/cache1";
 
         string title = files.Count == 1 ? System.IO.Path.GetFileName(files[0]) : $"{ok} 张图片";
-        StartDocView(specs, title, DocStore.KeyOf(files));
+        StartDocView(specs, title, DocStore.KeyOf(files), opened);
         RecordRecentDoc(opened);           // 最近文档：一组图片算一份（读不了的别记）
         if (bad > 0) Console.WriteLine($"    [文档] 有 {bad} 个文件读不了，已跳过");
         return null;
@@ -631,10 +692,13 @@ public partial class InkEngine
             return "读取 PDF 页面尺寸失败：" + ex.Message;
         }
 
-        _pdfDoc?.Dispose();            // 旧文档这时才放：它上面已经没有 worker 了
+        // 新 PDF 已经读成功，现在才结束旧文档：保存旧批注 → 释放旧页位图/PDF →
+        // 切回桌面，然后 `StartDocView` 再进新文档页槽。失败路径完全不动旧文档。
+        if (DocView.IsOpen || _pdfDoc != null) CloseDocument(enterPassThrough: false);
+        _pdfDoc?.Dispose();            // 旧文档这时才放：它上面已经没有 worker 了（CloseDocument 正常已置空）
         _pdfDoc = doc;
 
-        StartDocView(specs, System.IO.Path.GetFileName(path), DocStore.KeyOf(new[] { path }));
+        StartDocView(specs, System.IO.Path.GetFileName(path), DocStore.KeyOf(new[] { path }), new[] { path });
         RecordRecentDoc(new[] { path });   // 最近文档：PDF 一份
         return null;
     }
@@ -647,7 +711,8 @@ public partial class InkEngine
     /// 而"关掉再打开、切走再回来"都要能对上（自动保存/读回的前提）。
     /// 相机：进空间时恢复"上次在这份文档里滚到哪"（没有就停在页顶 = y 0）。
     /// </summary>
-    private void StartDocView(List<DocPages.Spec> specs, string title, string storeKey)
+    private void StartDocView(List<DocPages.Spec> specs, string title, string storeKey,
+                             IReadOnlyList<string> sourcePaths = null)
     {
         // 新文档 = 100%：缩放是**这一份文档的临时视图状态**，不跨文档继承
         // （上一份放到 200%，打开下一份还是 200% 会让人以为"文件变大了"）。
@@ -673,6 +738,12 @@ public partial class InkEngine
         EnterDocPageSpace(storeKey);
         LoadDocZoomBarPos();              // 缩放条位置：这份/上次的文档模式记下的位置
 
+        // **同路径换文件**：路径键相同但源文件身份变了 → 旧笔记已归档，不读。
+        // 必须在 LoadDocInk / LoadDocResumePrompt 之前；旧阅读位置也不属于新文件。
+        bool identityChanged = sourcePaths != null && sourcePaths.Count > 0
+                            && DocStore.Prepare(storeKey, sourcePaths);
+        if (identityChanged) DocResumeStore.Delete(storeKey);
+
         float gap = 24f * DpiScale;                       // 页缝 = 24 逻辑像素（和白板页界线同语言）
         DocView.Open(specs, title, PrimaryScreenCenterX(), 0f, gap);
         DocView.SetViewScale(1f);
@@ -689,8 +760,10 @@ public partial class InkEngine
         // 每次打开文档都判断一次——不是只有第一次（用户 2026-11-16 定）。
         MaybeAutoShowTimerOnDocEntry();
         _docSavedVersion = Doc.Version;
-        SetInkStatus($"文档：{title}（{DocView.Count} 页）");
-        Console.WriteLine($"[文档] 已打开 {title}：{DocView.Count} 页（页图惰性生成）");
+        SetInkStatus($"文档：{title}（{DocView.Count} 页）"
+                   + (identityChanged ? "；同名文件已更换，旧笔记未加载" : ""));
+        Console.WriteLine($"[文档] 已打开 {title}：{DocView.Count} 页（页图惰性生成）"
+                        + (identityChanged ? "（源文件已更换，旧笔记归档未加载）" : ""));
     }
 
     /// <summary>
@@ -747,7 +820,12 @@ public partial class InkEngine
     /// 关掉文档：**先存批注**（自动保存开着才写）→ 释放页位图 / 解码缓存 / PDF 文档
     /// （"用完释放"，10-03 文档 7.4）→ 切回桌面页空间（相机回到老师原来的位置）。
     /// </summary>
-    internal void CloseDocument()
+    /// <param name="enterPassThrough">
+    /// 用户主动关文档时 = true（沿用 2026-11-23 的“关文档回鼠标穿透”）。
+    /// **换文档时传 false**：旧文档关掉、新文档马上铺上来，中间不能把讲台丢进穿透态
+    /// （否则页位图整层放掉，看起来像“打开没反应”）。
+    /// </param>
+    internal void CloseDocument(bool enterPassThrough = true)
     {
         if (!DocView.IsOpen && _pdfDoc == null) return;
         var swClose = Stopwatch.StartNew();
@@ -805,8 +883,12 @@ public partial class InkEngine
 
         // 关文档时课堂窗（计时 / 点名）还开着 → 补回普通穿透路径（2026-11-16）；关文档即回桌面穿透
         // （2026-11-23）——不留"白板关、穿透也关"那块点不到下层的透明全屏窗。顺序要在下面那句之前：
-        if ((_timerCardOpen || _rollCardOpen) && !PassThrough) ClassroomWantPassThrough(true);
-        if (!PassThrough) SetPassThrough(true);
+        // 换文档（enterPassThrough=false）时不做：新文档会马上铺上来，不能中间穿一下。
+        if (enterPassThrough)
+        {
+            if ((_timerCardOpen || _rollCardOpen) && !PassThrough) ClassroomWantPassThrough(true);
+            if (!PassThrough) SetPassThrough(true);
+        }
 
         // **纸随文档一起收**：文档的"纸"是按 DocView.IsOpen 现判的，关文档自然就收了。
         // 白板是**另一张纸**：文档的开关不动它——打开时替你把它收过一次（好让你看见文档），

@@ -94,6 +94,8 @@ internal static class UnitTestRunner
             UnitTestsCore.LibraryPlacement_DoesNotClipTop_WhenBarOnTopOrSideOrTallContent),
         (nameof(UnitTestsCore.AtomicWrite_ReplacesCleanly_AndRecoversFromTransientLock),
             UnitTestsCore.AtomicWrite_ReplacesCleanly_AndRecoversFromTransientLock),
+        (nameof(UnitTestsCore.Sector_Bounds_IncludeArcBulge),
+            UnitTestsCore.Sector_Bounds_IncludeArcBulge),
         (nameof(UnitTestsCamera.Camera_Helpers_RoundTrip_At_Scale1),
             UnitTestsCamera.Camera_Helpers_RoundTrip_At_Scale1),
         (nameof(UnitTestsCamera.Camera_Helpers_ScaleFormula_IsSymmetric),

@@ -559,6 +559,9 @@ public partial class InkEngine
             CaptureBoardFreeze();           // 先记下 PDF/图片停在哪一页（切槽前！）
             int from = Doc.PageKey;
             if (from != InkDocument.BoardPageKey) _boardReturnKey = from;
+            // 离开文档页槽前先把这份文档存了：白板盖着 PDF 时 `DocStoreKey` 仍然
+            // 指着 PDF，不能等自动保存（它只在“人就在文档页”时工作）。
+            SaveDocIfOnOwnPage();
             if (Doc.SwitchPage(InkDocument.BoardPageKey))
             {
                 // 相机"每页一个数"（同 Ppt.GotoPage）：切回来还停在原来看的位置。

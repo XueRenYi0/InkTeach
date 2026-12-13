@@ -749,13 +749,14 @@ internal sealed partial class App
                 float dmx = (dmc.MinX + dmc.MaxX) * 0.5f;
                 float dmy = (dbar.MinY + dbar.MaxY) * 0.5f;
                 PptBarPointerDown(dmx, dmy);
-                Check("文档菜单：五项、「深色护眼」在第二项、「关闭文档」已改名「退出文档」",
-                      PptMenuOpen && PptMenuItemCount == 5
+                Check("文档菜单：PDF 六项、「深色护眼」第二、导出在清空前、末项退出",
+                      PptMenuOpen && PptMenuItemCount == 6
                       && PptMenuItemText(0) == "自动保存墨迹" && PptMenuItemText(1) == "深色护眼"
                       && PptMenuItemText(2) == "回放这一屏墨迹"
-                      && PptMenuItemText(3) == "清除全部墨迹" && PptMenuItemText(4) == "退出文档",
+                      && PptMenuItemText(3) == "导出批注 PDF"
+                      && PptMenuItemText(4) == "清除全部墨迹" && PptMenuItemText(5) == "退出文档",
                       $"{PptMenuItemText(0)} / {PptMenuItemText(1)} / {PptMenuItemText(2)} / "
-                      + $"{PptMenuItemText(3)} / {PptMenuItemText(4)}");
+                      + $"{PptMenuItemText(3)} / {PptMenuItemText(4)} / {PptMenuItemText(5)}");
                 PptBarPointerDown(dmx, dmy);
                 Check("文档菜单：再点 ☰ 收起", !PptMenuOpen, $"菜单={PptMenuOpen}");
             }

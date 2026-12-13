@@ -63,6 +63,87 @@ internal static class PptStore
     private static string FileOf(string key, int pageKey)
         => Path.Combine(DirOf(key), pageKey.ToString("D8", CultureInfo.InvariantCulture) + ".inkb");
 
+    private static string IdentityFileOf(string key) => Path.Combine(DirOf(key), "identity.txt");
+
+    /// <summary>
+    /// 进入演示文稿前核对“同路径换文件”。返回 true = 旧稿页已归档，这次从空白开始。
+    ///
+    /// 这里**故意只比创建时间**、不比文件内容：PowerPoint/WPS 正常保存会重写字节，
+    /// 内容哈希会让老师每保存一次就丢一次笔记；而复制/下载一份同名新课会生成新的创建时间。
+    /// 旧版本目录没有 identity.txt 时，用“源文件创建时间晚于页文件最后写入”做保守迁移。
+    /// </summary>
+    public static bool Prepare(string key, string sourcePath)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrWhiteSpace(sourcePath)) return false;
+        try
+        {
+            if (!File.Exists(sourcePath)) return false;
+            string current = NoteSourceIdentity.Of(new[] { sourcePath });
+            if (current.Length == 0) return false;
+
+            string dir = DirOf(key);
+            string idPath = IdentityFileOf(key);
+            bool changed = false;
+            if (File.Exists(idPath))
+            {
+                changed = !string.Equals(File.ReadAllText(idPath), current, StringComparison.Ordinal);
+            }
+            else if (Directory.Exists(dir))
+            {
+                var pages = Directory.GetFiles(dir, "*.inkb");
+                if (pages.Length > 0)
+                {
+                    DateTime newest = DateTime.MinValue;
+                    foreach (var f in pages)
+                    {
+                        var t = File.GetLastWriteTimeUtc(f);
+                        if (t > newest) newest = t;
+                    }
+                    changed = NoteSourceIdentity.AnySourceCreatedAfter(new[] { sourcePath }, newest);
+                }
+            }
+
+            if (changed)
+            {
+                ArchivePages(key);
+                Console.WriteLine("[PPT] 检测到同路径演示文稿已更换：旧稿批注已归档，不自动加载");
+            }
+
+            if (changed || !File.Exists(idPath))
+            {
+                Directory.CreateDirectory(dir);
+                BackgroundSaver.WriteTextAtomic(idPath, current);
+            }
+            return changed;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[PPT] 源文件身份核对失败（继续放映）：" + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>把旧稿的页文件 + Position 移到 stale-时间戳 子目录；根目录不再被 ListPageKeys 看见。</summary>
+    private static void ArchivePages(string key)
+    {
+        string dir = DirOf(key);
+        if (!Directory.Exists(dir)) return;
+        var files = Directory.GetFiles(dir, "*.inkb");
+        string pos = Path.Combine(dir, "Position");
+        if (files.Length == 0 && !File.Exists(pos)) return;
+
+        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        string stale = Path.Combine(dir, "stale-" + stamp);
+        Directory.CreateDirectory(stale);
+        foreach (var f in files)
+        {
+            try { File.Move(f, Path.Combine(stale, Path.GetFileName(f))); }
+            catch (Exception ex) { Console.WriteLine("[PPT] 归档旧稿页失败：" + ex.Message); }
+        }
+        try { if (File.Exists(pos)) File.Move(pos, Path.Combine(stale, "Position")); }
+        catch (Exception ex) { Console.WriteLine("[PPT] 归档旧稿位置失败：" + ex.Message); }
+    }
+
     /// <summary>这一页在盘上到底有没有文件（空页翻页据此**一次磁盘 IO 都不做**，2026-11-23）。</summary>
     public static bool HasPageFile(string key, int pageKey)
     {
@@ -703,24 +784,26 @@ public partial class InkEngine
     /// </summary>
     private static int PageKeyOf(in PptSnapshot s) => s.SlideId > 0 ? s.SlideId : -Math.Max(1, s.Slide);
 
-    /// <summary>这一页是不是 PPT 页槽：正数 = SlideID，-1..-9999 = 读不到 SlideID 时的兜底
-    /// （键空间见 <see cref="InkDocument.BoardPageKey"/> 的注释；桌面页 / 白板槽 / 展台槽 /
-    /// 文档页槽都不在其中）。</summary>
-    private static bool IsPptPageKey(int key) => key > 0 || (key <= -1 && key >= -9999);
-
     /// <summary>
     /// 放映中换了一份演示文稿：旧 Key 落盘 → 清旧 PPT 页槽 → 新 Key 读回 → 切当前页。
-    /// 桌面页（0）和白板槽不动；PDF 文档开着时不清（文档页也走 Doc 的页槽）。
+    ///
+    /// **PDF 开着也必须先存旧稿、清旧 PPT 页槽**：`SaveAllPptPages` 和
+    /// `ClearPptPageSlots` 都已经按 <see cref="InkDocument.IsPptPageKey"/> 过滤，
+    /// 不会碰文档页槽。以前这里有个 `!DocView.IsOpen` 条件，恰好把
+    /// “PDF + PPT 同时用”这个最常见场景放过去了，上一篇的笔记就留在
+    /// 同 SlideID 的页槽里被下一篇继承。
     /// </summary>
     private void SwitchPptDocument(in PptSnapshot s)
     {
         ExitFocus("换演示文稿");
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
-        if (!DocView.IsOpen) SaveAllPptPages();
+        SaveAllPptPages();              // 只写旧稿自己的 PPT 页；PDF/白板/展台不归它
         _pptKey = s.Key ?? "";
         PptSlide = s.Slide;
         PptTotal = s.Total;
+        bool identityChanged = PptStore.Prepare(_pptKey, s.FullName);
         LoadPptPages();                 // 内部先清旧页槽，再读新 Key 的页
+        if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
         if (BoardOn) _boardReturnKey = PageKeyOf(s);
         else GotoPage(PageKeyOf(s));
         NotifyUiStateChanged();
@@ -735,10 +818,10 @@ public partial class InkEngine
     private void ClearPptPageSlots()
     {
         // 当前就停在某个 PPT 页上：选区里挂着的是这些页里的对象，页要整页换掉，先收选区。
-        if (IsPptPageKey(Doc.PageKey)) ClearSelectionForNewContext();
+        if (InkDocument.IsPptPageKey(Doc.PageKey)) ClearSelectionForNewContext();
         foreach (int key in Doc.PageKeys())
         {
-            if (!IsPptPageKey(key)) continue;
+            if (!InkDocument.IsPptPageKey(key)) continue;
             Doc.LoadPageContent(key, new List<Stroke>(), 0);
         }
         Doc.InvalidateAll();
@@ -840,7 +923,9 @@ public partial class InkEngine
         // 开关：每次进放映读一次（默认开）——"关"时下面的读盘 / 写盘全跳过。
         PptAutoSaveOn = GetUiPref(PptAutoSavePref) != "0";
         PptClearConfirm = false;
+        bool identityChanged = PptStore.Prepare(_pptKey, s.FullName);
         LoadPptPages();
+        if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
         // 位置：进放映时读一次（老师上次拖到哪儿，这次还在那儿——用户 2026-09-26 要的）。
         LoadPptBarPos();
         // 引导：**每次进放映都提示一遍**（约 1.5 秒）——用户 2026-09-27 定、
@@ -862,7 +947,13 @@ public partial class InkEngine
         Console.WriteLine($"[PPT] 进入放映：{_pptKey}，第 {s.Slide}/{s.Total} 页");
     }
 
-    /// <summary>退放映：逐页写盘（含 Position）→ 切回桌面页（批注原样回来）。</summary>
+    /// <summary>
+    /// 退放映：逐页写盘（含 Position）→ 切回**进入放映前所在的那张纸**。
+    ///
+    /// “那张纸”不永远是桌面页：PDF 开着进放映时，必须回文档页槽。
+    /// 固定 `GotoPage(0)` 会让 `DocStoreKey` 还指着 PDF、当前页却是 0，
+    /// 之后任何文档保存 / 清空都会把桌面内容写进 PDF。
+    /// </summary>
     private void ExitPptMode()
     {
         PptMode = false;
@@ -887,25 +978,31 @@ public partial class InkEngine
         SaveAllPptPages();
         PptSlide = 0;
         PptTotal = 0;
+
+        // “进入放映前的那张纸”：PDF 还开着就回它的页槽；否则才回桌面。
+        int backKey = DocView.IsOpen && DocStoreKey.Length > 0
+                    ? DocStore.SlotOf(DocStoreKey)
+                    : 0;
         if (BoardOn)
         {
-            // 白板不跟着 PPT 退场；只把“关白板后回到哪里”改成桌面。
-            _boardReturnKey = 0;
+            // 白板不跟着 PPT 退场；只把“关白板后回到哪里”改回它该回的纸。
+            _boardReturnKey = backKey;
             _dirty = true;
         }
         else
         {
-            GotoPage(0);
-            // **退出放映、回到桌面就交还鼠标**（2026-11-23）：放映期间我们盖在 WPS 上，
-            // 收场后如果还留着"白板关、穿透关"的全屏透明窗，下层程序谁也点不到。
-            // 白板开着时不进穿透——留白板就是老师要继续在板上写（下面的 NotifyUiStateChanged
-            // 顺手刷新顶部 / 悬浮条上的穿透按钮状态）。
-            if (!PassThrough) SetPassThrough(true);
+            GotoPage(backKey);
+            // **回到桌面才交还鼠标**（2026-11-23）：放映期间我们盖在 WPS 上，
+            // 收场后如果还留着"穿透关"的全屏透明窗，下层程序谁也点不到。
+            // 回到 PDF 时不要顺手进穿透——文档模式本身要能点能写。
+            if (backKey == 0 && !PassThrough) SetPassThrough(true);
         }
         NotifyUiStateChanged();
         Console.WriteLine(BoardOn
-            ? "[PPT] 退出放映；白板保持不动，关白板后回桌面"
-            : "[PPT] 退出放映，已回到桌面批注");
+            ? $"[PPT] 退出放映；白板保持不动，关白板后回 {(backKey == 0 ? "桌面" : "文档")}"
+            : backKey != 0
+                ? "[PPT] 退出放映，已回到原文档"
+                : "[PPT] 退出放映，已回到桌面批注");
     }
 
     /// <summary>
@@ -924,6 +1021,7 @@ public partial class InkEngine
         // 回放是"当前这一页的只读重演"，页一换它就失去意义（用户 2026-10-01 拍板）。
         ExitReplayForEdit("翻页");
         int from = Doc.PageKey;
+        if (key != from) SaveDocIfOnOwnPage();   // 离开 PDF 页槽前先保存这份文档
         if (!Doc.SwitchPage(key)) return false;
         if (BoardOn) BoardOn = false;   // 切去非白板页：白板自动让位（白板槽内容原样留着）
 
@@ -942,8 +1040,10 @@ public partial class InkEngine
     private void LoadPptPages()
     {
         if (_pptKey.Length == 0) return;
-        // 换文档 / 重新进放映：先清旧 PPT 页槽，避免两篇的 SlideId 撞车时把上一篇的笔记读进来。
-        if (!DocView.IsOpen) ClearPptPageSlots();
+        // 每次进稿 / 换稿都要把**上一份演示文稿的 PPT 页槽**清干净：
+        // 不能再跟 `DocView.IsOpen` 挂钩——PDF 开着时正好是这个条件让旧稿残留。
+        // 只清 `IsPptPageKey`，文档页 / 白板 / 展台原样不动。
+        ClearPptPageSlots();
         if (!PptAutoSaveOn)
         {
             Console.WriteLine("[PPT] 自动保存关着：这次不读盘上的墨迹（盘上原样留着）");
@@ -954,6 +1054,9 @@ public partial class InkEngine
         {
             foreach (int key in PptStore.ListPageKeys(_pptKey))
             {
+                // 旧版本曾把文档槽 / 白板槽写进演示文稿目录；读回时也拒绝，
+                // 避免“历史上已经污染的文件”继续扩散。
+                if (!InkDocument.IsPptPageKey(key)) continue;
                 var blob = PptStore.LoadPage(_pptKey, key);
                 if (blob == null) continue;
                 var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
@@ -975,7 +1078,10 @@ public partial class InkEngine
 
     private void SavePageToDisk(int key, bool deferred = false)
     {
-        if (key == 0 || _pptKey.Length == 0) return;
+        // **只允许 PPT 页槽**：0 / 白板 / 展台 / PDF 文档页都不归演示文稿管。
+        // 尤其是 `MaybeAutoSave` 的 PPT 分支在“白板盖在 PPT 上”时当前页是
+        // BoardPageKey——少了这一句就会把白板笔迹写成 PPT 页文件。
+        if (!InkDocument.IsPptPageKey(key) || _pptKey.Length == 0) return;
         if (!PptAutoSaveOn) return;              // 关着就一个字都不写（"不碰盘"的语义在这里兑现）
         var strokes = Doc.StrokesOf(key);
         if (strokes == null) return;
@@ -1009,8 +1115,9 @@ public partial class InkEngine
         int saved = 0;
         foreach (int key in Doc.PageKeys())
         {
-            if (key == 0) continue;                          // 桌面页不归 PPT 管
-            if (key == InkDocument.BoardPageKey) continue;   // 白板槽也不归（2026-10-16 独立槽）
+            // 只写这份演示文稿的页槽。旧写法只跳过 0 / 白板，结果会把
+            // PDF 文档槽、展台槽，以及上一份演示文稿残留的页一起写进当前 key。
+            if (!InkDocument.IsPptPageKey(key)) continue;
             SavePageToDisk(key);
             saved++;
         }
@@ -1267,6 +1374,14 @@ public partial class InkEngine
     private static readonly string[] DocMenuItems =
         { "自动保存墨迹", "深色护眼", "回放这一屏墨迹", "清除全部墨迹", "退出文档" };
 
+    /// <summary>
+    /// 文档菜单的 **PDF 版**：只在当前确实是 PDF 文档时出现第 4 项「导出批注 PDF」。
+    /// 图片文档不显示（没有原 PDF 矢量页可保留，也不属于“PDF 那一组”）。
+    /// 索引：0 自动保存 / 1 深色护眼 / 2 回放 / 3 导出 / 4 清除 / 5 退出。
+    /// </summary>
+    private static readonly string[] DocMenuItemsPdf =
+        { "自动保存墨迹", "深色护眼", "回放这一屏墨迹", "导出批注 PDF", "清除全部墨迹", "退出文档" };
+
     // =================================================================================
     //  文档缩放档位浮层（2026-11-16）：点百分比格弹出来
     //
@@ -1333,7 +1448,21 @@ public partial class InkEngine
 
     /// <summary>这一模式下的菜单名单（绘制、命中、执行都从这里取）。</summary>
     private string[] MenuItemsNow
-        => BoardOn ? BoardMenuItems : (!PptMode && DocView.IsOpen) ? DocMenuItems : PptMenuItems;
+    {
+        get
+        {
+            if (BoardOn) return BoardMenuItems;
+            if (!PptMode && DocView.IsOpen) return PdfExportReady ? DocMenuItemsPdf : DocMenuItems;
+            return PptMenuItems;
+        }
+    }
+
+    /// <summary>文档菜单里有没有「导出批注 PDF」这一项（决定清除/退出的下标）。</summary>
+    private bool DocMenuHasPdfExport
+        => !BoardOn && !PptMode && DocView.IsOpen && PdfExportReady;
+
+    private int DocMenuClearIndex => DocMenuHasPdfExport ? 4 : 3;
+    private int DocMenuExitIndex => DocMenuHasPdfExport ? 5 : 4;
 
     /// <summary>菜单项之间画分隔线的位置（在第 i 项**之前**画）。
     /// 白板五项：`[背景] | [播放/清空] | [历史] | [退出]` → 1、3、4；
@@ -1343,13 +1472,14 @@ public partial class InkEngine
     {
         if (BoardOn) return i is 1 or 3 or 4;   // [背景] | [播放/清空] | [历史] | [退出]
         bool doc = !BoardOn && !PptMode && DocView.IsOpen;
-        return doc ? i is 3 or 4 : i is 2 or 3;
+        if (doc) return DocMenuHasPdfExport ? i is 2 or 4 or 5 : i is 3 or 4;
+        return i is 2 or 3;
     }
 
     /// <summary>"清除全部墨迹"是第几项（文档多一项「深色护眼」，所以是 3；白板是 1、PPT 是 2）。
     /// 写成属性而不是散在几处 `i == 3`，改名单时只改这里。</summary>
     internal int PptMenuDangerIndex
-        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? 3 : 2);
+        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? DocMenuClearIndex : 2);
 
     /// <summary>这一项是危险动作吗（"清除全部墨迹"）——绘制据此上强调色（等确认时也用它）。</summary>
     internal bool PptMenuItemDanger(int i) => i == PptMenuDangerIndex;
@@ -1373,6 +1503,7 @@ public partial class InkEngine
                 0 => PptAutoSaveOn ? "开" : "关",
                 1 => DocDarkEye ? "开" : "关",
                 2 => $"{Doc.Strokes.Count} 笔",
+                3 when DocMenuHasPdfExport => $"{DocView.Count} 页",
                 _ => null,
             };
         return i == 0 ? (PptAutoSaveOn ? "开" : "关")
@@ -1398,7 +1529,11 @@ public partial class InkEngine
     internal bool PptMenuItemEnabled(int i)
     {
         if (BoardOn) return i != 1 || BoardScreenStrokeCount() > 0;
-        if (!PptMode && DocView.IsOpen) return i != 2 || Doc.Strokes.Count > 0;
+        if (!PptMode && DocView.IsOpen)
+        {
+            if (i == 3 && DocMenuHasPdfExport) return !_pdfExporting && DocView.Count > 0;
+            return i != 2 || Doc.Strokes.Count > 0;
+        }
         return i != 1 || Doc.Strokes.Count > 0;
     }
 
@@ -2420,38 +2555,53 @@ public partial class InkEngine
     /// </summary>
     private void RunDocBarMenuItem(int index)
     {
-        switch (index)
+        if (index == 0)
         {
-            case 0:
-                TogglePptAutoSave();
-                return;                              // 菜单留着，让老师看见"开 → 关"
-            case 1:
-                ToggleDocDarkEye();
-                return;                              // 同上：菜单留着，让老师看见"关 → 开"
-            case 2:
-                PptMenuOpen = false;
-                PptClearConfirm = false;
+            TogglePptAutoSave();
+            return;                                  // 菜单留着，让老师看见"开 → 关"
+        }
+        if (index == 1)
+        {
+            ToggleDocDarkEye();
+            return;                                  // 同上：菜单留着，让老师看见"关 → 开"
+        }
+        if (index == 2)
+        {
+            PptMenuOpen = false;
+            PptClearConfirm = false;
+            _dirty = true;
+            StartReplay();                           // 与中央面板「墨迹回放」同一个入口
+            return;
+        }
+        if (index == 3 && DocMenuHasPdfExport)
+        {
+            PptMenuOpen = false;
+            PptClearConfirm = false;
+            _dirty = true;
+            ExportPdfFromUi();
+            return;
+        }
+        if (index == DocMenuClearIndex)
+        {
+            if (!PptClearConfirm)
+            {
+                PptClearConfirm = true;
+                _pptClearConfirmAt = NowMs;
                 _dirty = true;
-                StartReplay();                       // 与中央面板「墨迹回放」同一个入口
-                return;
-            case 3:
-                if (!PptClearConfirm)
-                {
-                    PptClearConfirm = true;
-                    _pptClearConfirmAt = NowMs;
-                    _dirty = true;
-                    Console.WriteLine("[文档] 再点一次「再点确认」才真的清空");
-                    return;                          // 菜单留着
-                }
-                PptClearConfirm = false;
-                ClearDocMarks();
-                PptMenuOpen = false;
-                _dirty = true;
-                return;
-            case 4:
-                PptMenuOpen = false;
-                CloseDocumentFromUi();
-                return;
+                Console.WriteLine("[文档] 再点一次「再点确认」才真的清空");
+                return;                              // 菜单留着
+            }
+            PptClearConfirm = false;
+            ClearDocMarks();
+            PptMenuOpen = false;
+            _dirty = true;
+            return;
+        }
+        if (index == DocMenuExitIndex)
+        {
+            PptMenuOpen = false;
+            CloseDocumentFromUi();
+            return;
         }
     }
 

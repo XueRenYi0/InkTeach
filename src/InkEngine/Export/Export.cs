@@ -908,6 +908,33 @@ internal static class ExportFileDialog
 
     private static string InkFilter => Loc.Tr("InkTeach 板书 (*.inkb)") + "\0*.inkb\0\0";
     private static string ZipFilter => Loc.Tr("日志压缩包 (*.zip)") + "\0*.zip\0\0";
+    private static string PdfFilter => Loc.Tr("PDF 文档（保留矢量页面 + 批注）") + "\0*.pdf\0\0";
+
+    /// <summary>「导出批注 PDF」：弹另存为（.pdf）。返回 null = 取消。</summary>
+    public static string AskForPdfSave(IntPtr owner, string suggestedName, string initialDir)
+    {
+        StartDialogWatcher();
+        InstallDialogPositionHook();
+        var ofn = new OpenFileName
+        {
+            lStructSize = SizeOfOpenFileName,
+            hwndOwner = owner,
+            lpstrFilter = PdfFilter,
+            nFilterIndex = 1,
+            lpstrFile = suggestedName + new string('\0', Math.Max(0, 512 - suggestedName.Length)),
+            nMaxFile = 512,
+            lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
+            lpstrTitle = Loc.Tr("导出批注 PDF"),
+            lpstrDefExt = "pdf",
+            Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
+        };
+        bool ok;
+        try { ok = GetSaveFileNameW(ofn); }
+        finally { RemoveDialogPositionHook(); }
+        if (!ok) return null;
+        var path = (ofn.lpstrFile ?? "").Trim().TrimEnd('\0');
+        return string.IsNullOrEmpty(path) ? null : path;
+    }
     private const int OFN_FILEMUSTEXIST = 0x00001000;
 
     /// <summary>"导出日志"：弹另存为（zip）。返回 null = 取消。</summary>

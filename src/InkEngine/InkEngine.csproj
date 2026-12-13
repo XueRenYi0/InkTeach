@@ -33,6 +33,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- PDF 导出：**必须精确钉 6.2.4（MIT）**。6.5.0 起改为 AGPL/商业许可且运行时要校验 license；
+         浮动版本会在某次还原后突然变成 AGPL 并抛 PdfSharpLicenseException。 -->
+    <PackageReference Include="PDFsharp" Version="[6.2.4]" />
+    <!-- PDFsharp 6.2.4 的传递依赖 8.0.1 有已知漏洞公告；显式抬到 10.0.0（API 兼容，仅签名用）。 -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageReference Include="System.Drawing.Common" Version="8.0.10" />
     <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />

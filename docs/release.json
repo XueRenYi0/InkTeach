@@ -1,27 +1,38 @@
 {
-    "version":  "10.4.1",
-    "date":  "2026-12-13",
+    "version":  "10.5.0",
+    "date":  "2026-12-14",
     "setup":  {
                   "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe",
-                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.4.1/InkTeach-Setup.exe",
-                  "mb":  6.6
+                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.5.0/InkTeach-Setup.exe",
+                  "mb":  6.9
               },
     "zip":  {
                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-win-x64.zip",
-                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.4.1/InkTeach-win-x64.zip",
-                "mb":  6.4
+                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.5.0/InkTeach-win-x64.zip",
+                "mb":  6.8
             },
     "fullSetup":  {
                       "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Full-Setup.exe",
-                      "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.4.1/InkTeach-Full-Setup.exe",
-                      "mb":  13.6
+                      "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.5.0/InkTeach-Full-Setup.exe",
+                      "mb":  14
                   },
     "fullZip":  {
                     "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-full-win-x64.zip",
-                    "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.4.1/InkTeach-full-win-x64.zip",
-                    "mb":  16.4
+                    "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.5.0/InkTeach-full-win-x64.zip",
+                    "mb":  16.8
                 },
     "highlights":  [
-
+                       {
+                           "title":  "带批注导出 PDF（单文件）",
+                           "body":  "文档模式 ☰ → 导出批注 PDF：全部/当前/自定义页码，默认 200 DPI、可选 300 DPI；原 PDF 文字公式保持矢量，自由笔迹也写成矢量路径。"
+                       },
+                       {
+                           "title":  "导出的 PDF 还能回编",
+                           "body":  "同一个 PDF 内嵌 InkTeach 笔记数据；回到 InkTeach 打开，旧墨迹仍可选中、擦除、移动。第三方另存弄丢内嵌数据时自动退化为只看版，不崩不串页。"
+                       },
+                       {
+                           "title":  "插件形态不变",
+                           "body":  "PDF 导出代码随主程序 10.5.0 更新；pdfium 插件仍只负责下载 DLL，不需要单独更新。"
+                       }
                    ]
 }

@@ -310,6 +310,10 @@ public partial class InkEngine
         // 这里补上"放映中途"那一段（老师在一页上写很久、还没翻页就崩了，内容不至于丢）。
         if (PptMode)
         {
+            // 白板盖在 PPT 上时当前页是白板槽：不归这份演示文稿管。
+            // 不能靠 SavePageToDisk 兜底后再把版本号记成“已保存”，否则回到
+            // PPT 页后的非周期保存点会被误跳过。
+            if (!InkDocument.IsPptPageKey(Doc.PageKey)) return;
             if (Doc.Version == _autoSavedVersion) return;
             SaveCurrentPptPage(deferred: true);
             _autoSavedVersion = Doc.Version;

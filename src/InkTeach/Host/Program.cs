@@ -119,6 +119,14 @@ internal static class ScreenProbe
     public static int CountRed(int x, int y, int w, int h) => Capture(x, y, w, h, IsRed);
     public static int CountCursor(int x, int y, int w, int h) => Capture(x, y, w, h, IsCursor);
 
+    /// <summary>
+    /// **浅蓝偏色像素数**：选中框现在是 0.5px 的近白色（#D5E1F0），
+    /// 抗锯齿会把精确色匹配抹掉；只要求"蓝比红/绿多一点点"就够判"框上屏了"。
+    /// 白底 / 深底都成立（0.5px 线的合成色仍保留 B &gt; R、B &gt; G 的偏色）。
+    /// </summary>
+    public static int CountBlueTint(int x, int y, int w, int h, int dr = 8, int dg = 4)
+        => Capture(x, y, w, h, (b, g, r) => b - r >= dr && b - g >= dg);
+
     /// <summary>深色像素数（找"深色胶囊"那种东西：截图时的尺寸读数）。</summary>
     public static int CountDark(int x, int y, int w, int h) => Capture(x, y, w, h, IsDark);
     private static bool IsDark(byte b, byte g, byte r) => r < 90 && g < 90 && b < 90;

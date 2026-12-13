@@ -199,15 +199,11 @@ New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 #                              OutputType=WinExe：后者是 MSBuild 的全局属性，会一起传给
 #                              InkEngine / InkUi（库，没有 Main）→ 整个构建报 CS5001。
 #    DebugType=None            不带 .pdb（少几个文件、也不暴露内部符号）
-$pubArgs = @(
-    "publish", $proj,
-    "-c", "Release",
-    "-r", "win-x64",
-    "--self-contained", "true",
-    "-p:PublishAsWinExe=true",
-    "-p:DebugType=None",
-    "-p:IncludeSelfTests=$(if ($IncludeSelfTests) { 'true' } else { 'false' })",
-    "-p:BundlePdfium=$(if ($isFull) {
+# 全量版把 pdfium 放进 plugins\pdfium（应用优先从插件目录加载）；
+# **不再同时在 exe 同目录放一份**——两份 7.5MB 的 pdfium.dll 会被结构断言判重复，
+# 也让全量包白白大 7MB。Slim 仍可用 -BundlePdfium 单独请求“exe 同目录”模式。
+$bundlePdfiumForPublish = $false
+if ($isFull) {
     $pluginDist = Join-Path $root "dist\plugins"
     $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -226,7 +222,19 @@ $pubArgs = @(
         Expand-Archive -Path $pair.Zip.FullName -DestinationPath $targetDir -Force
         Write-Host ("  全量版预置插件 plugins\{0}\ ← {1}（{2:N2} MB zip）" -f $pair.Id, $pair.Zip.Name, ($pair.Zip.Length / 1MB)) -ForegroundColor Green
     }
-} elseif ($BundlePdfium) { 'true' } else { 'false' })",
+} elseif ($BundlePdfium) {
+    $bundlePdfiumForPublish = $true
+}
+
+$pubArgs = @(
+    "publish", $proj,
+    "-c", "Release",
+    "-r", "win-x64",
+    "--self-contained", "true",
+    "-p:PublishAsWinExe=true",
+    "-p:DebugType=None",
+    "-p:IncludeSelfTests=$(if ($IncludeSelfTests) { 'true' } else { 'false' })",
+    "-p:BundlePdfium=$($bundlePdfiumForPublish.ToString().ToLower())",
     "-o", $outDir,
     "--nologo", "-v", "q"
 )

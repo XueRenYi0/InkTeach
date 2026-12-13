@@ -61,6 +61,16 @@ internal sealed class InkDocument
     /// <summary>内嵌视频展台专用批注页槽：与白板 / PPT / 桌面批注互不干扰。</summary>
     public const int DocCamPageKey = -100001;
 
+    /// <summary>
+    /// 这一页是不是 **PPT 页槽**：正数 = SlideID；-1..-9999 = 读不到 SlideID 时的
+    /// 负页码兜底（键空间见 <see cref="BoardPageKey"/> 的注释）。
+    ///
+    /// 所有“整份演示文稿”级别的读写 / 清空都必须先过这一条——
+    /// 不能把 PDF 文档槽（`int.MinValue + 哈希`）、白板槽（-100000）、
+    /// 展台槽（-100001）当成 PPT 页写进演示文稿目录。
+    /// </summary>
+    internal static bool IsPptPageKey(int key) => key > 0 || (key <= -1 && key >= -9999);
+
     /// <summary>当前页的键：0 = 桌面批注页；&gt; 0 = PPT 那一页的 SlideID；
     /// -100000 = 白板槽（见 <see cref="BoardPageKey"/>）。</summary>
     public int PageKey => _pageKey;
@@ -1009,7 +1019,12 @@ internal sealed class InkDocument
     }
 
     /// <summary>
-    /// 「清除全部墨迹」（PPT）：清掉**除 0 号页（桌面/板书）以外**的所有页。
+    /// 「清除全部墨迹」（PPT）：**只清这份演示文稿的 PPT 页槽**。
+    ///
+    /// 口径必须按键空间过滤（<see cref="IsPptPageKey"/>）：0 号桌面页、白板槽、
+    /// 展台槽、PDF 文档槽都不属于演示文稿。以前只跳过 0，结果在 PDF 开着时点
+    /// PPT 的「清除全部墨迹」会顺手清掉 PDF（随后自动保存还会把空内容写回盘）。
+    ///
     /// **一步撤销**能整份回来（见 <see cref="ClearSlidesAction"/>，2026-10-14 用户定）。
     /// 返回（清掉的页数、清掉的对象数）；(0, 0) = 本来就没有。
     /// </summary>
@@ -1019,7 +1034,7 @@ internal sealed class InkDocument
         int strokes = 0;
         foreach (int key in PageKeys())
         {
-            if (key == 0) continue;
+            if (!IsPptPageKey(key)) continue;
             var list = StrokesOf(key);
             if (list == null || list.Count == 0) continue;
             act.Removed[key] = new List<Stroke>(list);

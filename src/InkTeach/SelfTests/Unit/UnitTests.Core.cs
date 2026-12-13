@@ -1,3 +1,6 @@
+// [职责] L1 纯逻辑单元测试：序列化 / 编辑动作 / 几何包围盒 / 原子写盘。
+// [测试] --unittest
+using System.Numerics;
 using InkEngine;
 using Vortice.Mathematics;
 
@@ -568,5 +571,40 @@ internal static class UnitTestsCore
             try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
             catch { /* 有意忽略：清理临时测试目录失败不影响断言结果（ADR-005 D5） */ }
         }
+    }
+
+    // ---- 扇形包围盒：圆弧必须算进来（2026-12-13）----
+
+    /// <summary>
+    /// 用户报"画扇形拖动旋转时出残影"。根因候选：扇形的三个控制点只是圆心 + 两条半径，
+    /// 180° 以上的圆弧会鼓到控制点外接的外面；`PaddedBoundsOf`（松手提交）和
+    /// `PreviewInkBounds`（拖动预览 / 选中框 / 脏区）若只按点算，就会漏掉鼓出去的那一大块，
+    /// 屏幕上留下一圈旧弧。
+    /// </summary>
+    [UnitTest]
+    internal static void Sector_Bounds_IncludeArcBulge()
+    {
+        var s = new Stroke { Tool = Tool.Sector, Kind = StrokeKind.Sector, Width = 8f };
+        s.SetSectorFromCenter(0f, 0f, 100f, 0f, 270f);
+        var local = new Vector2[s.Points.Count];
+        for (int i = 0; i < local.Length; i++)
+            local[i] = new Vector2(s.Points[i].X, s.Points[i].Y);
+
+        // 270°：真实形体覆盖 x[-100,100] / y[-100,100]；三个控制点只有 x[0,100] / y[-100,0]。
+        var padded = Stroke.PaddedBoundsOf(local, Matrix3x2.Identity, 8f, StrokeKind.Sector);
+        Check.True(padded.MinX < -90f, $"PaddedBounds 漏了圆弧左侧：MinX={padded.MinX:F1}");
+        Check.True(padded.MaxY > 90f, $"PaddedBounds 漏了圆弧下侧：MaxY={padded.MaxY:F1}");
+        Check.True(padded.MaxX > 95f, $"PaddedBounds 右侧也不对：MaxX={padded.MaxX:F1}");
+
+        var preview = s.PreviewInkBounds(local, Matrix3x2.Identity);
+        Check.True(preview.MinX < -90f && preview.MaxY > 90f,
+                   $"PreviewInkBounds 漏了圆弧：{preview.MinX:F1}..{preview.MaxX:F1} × {preview.MinY:F1}..{preview.MaxY:F1}");
+
+        // 拖动预览的框和静止态的框必须同一口径，否则松手会跳一下。
+        var world = s.WorldInkBounds;
+        Check.Near(world.MinX, preview.MinX, 1f, file: "扇形包围盒-MinX");
+        Check.Near(world.MaxX, preview.MaxX, 1f, file: "扇形包围盒-MaxX");
+        Check.Near(world.MinY, preview.MinY, 1f, file: "扇形包围盒-MinY");
+        Check.Near(world.MaxY, preview.MaxY, 1f, file: "扇形包围盒-MaxY");
     }
 }

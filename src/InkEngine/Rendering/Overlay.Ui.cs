@@ -243,6 +243,75 @@ internal sealed partial class OverlayWindow
     }
 
     /// <summary>
+    /// PDF 导出：把一页的**非矢量对象**（图片/文本/AI 图卡/虚线等）在画布坐标
+    /// <paramref name="bounds"/> 那一块里离屏画成透明 BGRA。页面本身由 PDFsharp
+    /// 克隆原矢量页，自由笔迹由 `PdfExport` 直接画矢量路径；这里只兜底剩下那些
+    /// “重画一遍必然走样”的对象，所以按 200/300 DPI 出图。
+    /// </summary>
+    public byte[] RenderCanvasInkToBgra(InkEngine app, in RectF bounds,
+                                        IReadOnlyList<Stroke> strokes, float scale,
+                                        out int w, out int h)
+    {
+        w = h = 0;
+        if (_ctx == null || app == null || strokes == null) return null;
+        float bw = bounds.MaxX - bounds.MinX, bh = bounds.MaxY - bounds.MinY;
+        if (bounds.IsEmpty || bw <= 0f || bh <= 0f) return null;
+        if (!(scale > 0f)) scale = 1f;
+
+        w = (int)MathF.Ceiling(bw * scale);
+        h = (int)MathF.Ceiling(bh * scale);
+        if (w <= 0 || h <= 0 || w > 12000 || h > 12000) return null;
+
+        _app = app;
+        var pf = new Vortice.DCommon.PixelFormat(Vortice.DXGI.Format.B8G8R8A8_UNorm,
+                                                 Vortice.DCommon.AlphaMode.Premultiplied);
+        ID2D1Bitmap1 target = null, cpu = null;
+        try
+        {
+            target = _ctx.CreateBitmap(new SizeI(w, h), IntPtr.Zero, 0,
+                new BitmapProperties1(pf, 96f, 96f, BitmapOptions.Target | BitmapOptions.CannotDraw));
+            cpu = _ctx.CreateBitmap(new SizeI(w, h), IntPtr.Zero, 0,
+                new BitmapProperties1(pf, 96f, 96f, BitmapOptions.CpuRead | BitmapOptions.CannotDraw));
+
+            _ctx.Target = target;
+            _ctx.BeginDraw();
+            _ctx.Clear(new Color4(0f, 0f, 0f, 0f));
+            _ctx.SetDpi(96f, 96f);
+            _ctx.Transform = Matrix3x2.CreateScale(scale)
+                           * Matrix3x2.CreateTranslation(-bounds.MinX * scale, -bounds.MinY * scale);
+
+            foreach (var s in strokes)
+            {
+                if (s == null || app.IsContentDetached(s)) continue;
+                DrawStroke(s);
+            }
+
+            _ctx.Transform = Matrix3x2.Identity;
+            var hr = _ctx.EndDraw();
+            _ctx.Target = null;
+            if (hr.Failure) { LastError = "PDF 墨迹层绘制失败: " + hr.Description; return null; }
+
+            cpu.CopyFromBitmap(new System.Drawing.Point(0, 0), target);
+            var m = cpu.Map(MapOptions.Read);
+            var buf = new byte[(long)w * h * 4];
+            for (int y = 0; y < h; y++)
+                Marshal.Copy(IntPtr.Add(m.Bits, (int)(y * m.Pitch)), buf, y * w * 4, w * 4);
+            cpu.Unmap();
+            return buf;
+        }
+        catch (Exception ex)
+        {
+            LastError = "PDF 墨迹层绘制失败: " + ex.Message;
+            return null;
+        }
+        finally
+        {
+            target?.Dispose();
+            cpu?.Dispose();
+        }
+    }
+
+    /// <summary>
     /// 把**界面**离屏画进一张位图并读回 BGRA（开发期出图用）。
     ///
     /// 为什么单开这条路：平时的出图是"截屏"，那要求屏幕亮着、会话没锁，

@@ -30,6 +30,35 @@ internal sealed partial class App
             DocumentTest();
             return null;
         }),
+        new("--notetest", "笔记隔离自检（PDF/白板/PPT 互不串槽；盘上对象计数）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            NoteIsolationTest();
+            return null;
+        }),
+        new("--pdftest", "PDF 批注导出自检（矢量页 + 墨迹层 + 内嵌可回编笔记 + 页范围）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PdfExportTest();
+            return null;
+        }),
+        new("--pdfvisual", "[输出目录] [源PDF]  PDF 导出出图（默认 reports/pdfvisual；给源 PDF 时用真实文件）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PdfExportVisual(args.Length > 1 ? args[1] : "reports/pdfvisual",
+                            args.Length > 2 ? args[2] : null);
+            return null;
+        }),
+        new("--pdfperf", "<源PDF>   PDF 全量导出测速（200 DPI，真实文件）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PdfExportPerf(args.Length > 1 ? args[1] : null);
+            return null;
+        }),
         new("--zoomtest", "文档缩放自检（50~300%：中心不动、页矩形不变、底图恒 1×＋高清补丁、页+墨一起缩、回到 100%）", args =>
         {
             _autoExitAt = double.MaxValue;

@@ -57,6 +57,79 @@ internal static class DocStore
 
     private static string FileOf(string key) => Path.Combine(Root, key, "0.inkb");
 
+    /// <summary>绑定文件：记录“这份笔记属于哪一份源文件”。</summary>
+    private static string IdentityFileOf(string key) => Path.Combine(Root, key, "identity.txt");
+
+    /// <summary>
+    /// 打开前核对源文件身份。返回 true = 检测到**同路径换了一份文件**，
+    /// 旧笔记已归档到 `stale-*`，本次应当从空白开始。
+    ///
+    /// 兼容旧版本：没有 identity.txt 时，用“源文件创建时间是否晚于笔记文件最后写入”
+    /// 做一次保守判断；正常同一份文件（先有文件、后有笔记）一定不会被误判。
+    /// </summary>
+    public static bool Prepare(string key, IReadOnlyList<string> sourcePaths)
+    {
+        if (string.IsNullOrEmpty(key) || sourcePaths == null || sourcePaths.Count == 0) return false;
+
+        string current = NoteSourceIdentity.Of(sourcePaths);
+        if (current.Length == 0) return false;
+
+        string identityPath = IdentityFileOf(key);
+        bool changed = false;
+        try
+        {
+            if (File.Exists(identityPath))
+            {
+                string bound = File.ReadAllText(identityPath);
+                changed = !string.Equals(bound, current, StringComparison.Ordinal);
+            }
+            else if (File.Exists(FileOf(key)))
+            {
+                // 老缓存没有绑定：源文件创建时间晚于笔记最后写入 = 很像“后换进来的另一份”。
+                changed = NoteSourceIdentity.AnySourceCreatedAfter(
+                    sourcePaths, File.GetLastWriteTimeUtc(FileOf(key)));
+            }
+
+            if (changed)
+            {
+                ArchiveNotes(key);
+                Console.WriteLine($"[文档] 检测到同路径文件已更换（{NoteSourceIdentity.Describe(sourcePaths)}）："
+                                + "旧笔记已归档，不自动加载");
+            }
+
+            // 首次打开 / 换过文件才写；同一份文件反复打开不产生无意义的 IO。
+            if (changed || !File.Exists(identityPath))
+            {
+                Directory.CreateDirectory(Path.Combine(Root, key));
+                BackgroundSaver.WriteTextAtomic(identityPath, current);
+            }
+        }
+        catch (Exception ex)
+        {
+            // 读不到 / 写不了身份不能阻止老师打开文档；只是失去这一道保险。
+            Console.WriteLine("[文档] 源文件身份核对失败（继续打开）：" + ex.Message);
+        }
+        return changed;
+    }
+
+    /// <summary>把当前 0.inkb（以及写到一半的旧文件）移到同目录的 stale-时间戳 子目录。</summary>
+    private static void ArchiveNotes(string key)
+    {
+        string dir = Path.Combine(Root, key);
+        if (!Directory.Exists(dir)) return;
+        var files = Directory.GetFiles(dir, "*.inkb");
+        if (files.Length == 0) return;
+
+        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        string stale = Path.Combine(dir, "stale-" + stamp);
+        Directory.CreateDirectory(stale);
+        foreach (var f in files)
+        {
+            try { File.Move(f, Path.Combine(stale, Path.GetFileName(f))); }
+            catch (Exception ex) { Console.WriteLine("[文档] 归档旧笔记失败：" + ex.Message); }
+        }
+    }
+
     /// <summary>写。先写 .tmp 再换名——写一半断电不能留下一个坏文件。</summary>
     public static void Save(string key, byte[] blob)
     {

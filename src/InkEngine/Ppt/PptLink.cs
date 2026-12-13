@@ -49,11 +49,14 @@ internal readonly struct PptSnapshot
     public int SlideId { get; init; }
     /// <summary>演示文稿的稳定标识（名字 + 完整路径的哈希），用来当存盘的目录名。</summary>
     public string Key { get; init; }
+    /// <summary>演示文稿的完整路径；`PptStore.Prepare` 用“同路径换文件”检测。空 = 读不到。</summary>
+    public string FullName { get; init; }
 
     /// <summary>两个快照在"对我们的状态机有意义"的维度上相等吗。</summary>
     public bool SameAs(in PptSnapshot o) =>
         Connected == o.Connected && Showing == o.Showing && ShowStateKnown == o.ShowStateKnown &&
-        Slide == o.Slide && Total == o.Total && SlideId == o.SlideId && Key == o.Key;
+        Slide == o.Slide && Total == o.Total && SlideId == o.SlideId && Key == o.Key &&
+        FullName == o.FullName;
 }
 
 /// <summary>
@@ -182,6 +185,7 @@ internal sealed class PptFakeSource : IPptSource
     public int Total = 3;
     public int SlideId = 256;
     public string Key = "假演示文稿";
+    public string FullName = "";
 
     /// <summary>自检用：翻页/跳页命令真的被调到了几次（证明按钮那条路通了）。</summary>
     public int NextCalls, PrevCalls, ExitCalls, GotoCalls;
@@ -191,7 +195,7 @@ internal sealed class PptFakeSource : IPptSource
     public PptSnapshot Poll() => new()
     {
         Connected = Connected, Showing = Showing, Slide = Slide, Total = Total,
-        SlideId = SlideId, Key = Key,
+        SlideId = SlideId, Key = Key, FullName = FullName,
     };
 
     public void Next() { NextCalls++; if (Slide < Total) { Slide++; SlideId += 1; } }

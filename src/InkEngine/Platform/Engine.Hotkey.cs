@@ -615,8 +615,13 @@ public partial class InkEngine
         if (BoardFingerprint(Doc.StrokesOf(InkDocument.BoardPageKey)) != _autoSavedBoardFp)
             AutoSaveNow();
 
+        // **文档 / 放映还开着就直接退软件**：按各自会话补一次，不能只存白板。
+        // 两条都按自己的页槽取内容（PDF 不会拿当前白板/PPT 页去写）。
+        SaveDocInk();
+        if (PptMode) SaveAllPptPages();
+
         // 文档还开着就退出：阅读位置也补一次（下一会话才能问"上次看到第几页"）。
-        if (DocView.IsOpen) SaveDocResumeOnClose();
+        SaveDocResumeOnClose();
 
         // 在途的周期写盘（板书历史 / 自动存档 / PPT 批注）先全部等落完——**顺序不能反**：
         // 反了的话，"后到的旧内容"会把下面这份退出快照盖掉。

@@ -1132,7 +1132,28 @@ internal sealed partial class App
             var rxCell = PptBar.ArrowCell(bar, left: false, DpiScale);
             float rx = (rxCell.MinX + rxCell.MaxX) * 0.5f;
             float ry = (bar.MinY + bar.MaxY) * 0.5f;
+
+            // 2026-12-13：**PPT 穿透保留墨迹**（桌面/白板仍全让开）。
+            // 写一条洋红探针：穿透前后都必须在屏幕上（其它 UI 不会用这个颜色）。
+            var passInk = new Stroke
+            {
+                Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+                Color = new Color4(1f, 0f, 1f, 1f), Width = 12f * DpiScale,
+            };
+            passInk.AddPoint(700f, 700f, 1f, 0);
+            passInk.AddPoint(860f, 760f, 1f, 8);
+            Doc.AddStroke(passInk);
+            SettleFrames(200);
+            int PassInkPixels() => ScreenProbe.CountMagenta(
+                (int)_virtualX, (int)_virtualY, (int)_virtualW, (int)_virtualH);
+            int passInkBefore = PassInkPixels();
+
             SetPassThroughFromUi(true);
+            SettleFrames(250);
+            int passInkAfter = PassInkPixels();
+            Check("PPT 穿透：墨迹仍然显示（只把鼠标还给 PPT）",
+                  passInkBefore > 50 && passInkAfter >= (int)(passInkBefore * 0.85f),
+                  $"穿透前 {passInkBefore} → 穿透中 {passInkAfter} 像素");
             Check("穿透开着：条那一块仍算「我们的地盘」（NCHITTEST 不会让出去）",
                   PptBarContains(rx, ry), $"条内点 ({rx:F0},{ry:F0})");
             int nx = fake.NextCalls;
@@ -1173,6 +1194,8 @@ internal sealed partial class App
             Step();
             Check("关掉穿透：接输入小窗立刻收掉（不留看不见的挡板）",
                   !PptInputWindowShown, $"铺上={PptInputWindowShown}");
+            Doc.RemoveStroke(passInk);
+            SettleFrames(120);
 
             // 穿透那两条点了一下 ▶（顺手把开着的菜单收起了），这里重新开起来给 ③④ 用
             {

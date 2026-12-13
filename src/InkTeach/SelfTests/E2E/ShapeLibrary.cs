@@ -1316,14 +1316,15 @@ internal sealed partial class App
         Check("A2：刚画完那个框是**收起来**的形态（一颗圆钮，不是一整条）",
               AutoSelCollapsed && BarDrawnCollapsed, $"AutoSelCollapsed={AutoSelCollapsed}");
 
-        // 框＋手柄真的画到屏幕上了：数选中框上边那条线（强调色）的像素。
+        // 框＋手柄真的画到屏幕上了：数选中框上边那条线（F 档浅色）的偏蓝像素。
         // 只判模型的话，"选中了、但框没上屏"这种毛病（脏区没盖住）看不出来。
+        // 2026-12-13：框本体是 0.5px #D5E1F0，精确色匹配会被抗锯齿抹掉，改用"浅蓝偏色"判据。
         var r1Box = r1.WorldInkBounds;
         {
             float probeX = (r1Box.MinX + r1Box.MaxX) * 0.5f - 30f;
             float probeY = r1Box.MinY - 10f;
-            int boxPix = ScreenProbe.CountNear((int)probeX, (int)probeY, 60, 26, 0, 120, 212, 60);
-            Check("A2：选中框真的上了屏（框上边那一段的强调色像素）", boxPix > 150,
+            int boxPix = ScreenProbe.CountBlueTint((int)probeX, (int)probeY, 60, 26);
+            Check("A2：选中框真的上了屏（框上边那一段的浅色像素）", boxPix > 8,
                   $"框上边取一块 {boxPix} 像素");
         }
 
@@ -3827,10 +3828,11 @@ internal sealed partial class App
             int FrameTopPixels()
             {
                 var bx = LiveSelectionFrame.CanvasAabb;
-                return ScreenProbe.CountNear(
-                    (int)bx.MinX, (int)(bx.MinY - 3f * DpiScale),
-                    Math.Max(8, (int)((bx.MaxX - bx.MinX) * 0.6f)), Math.Max(4, (int)(8f * DpiScale)),
-                    0, 120, 212, 60);
+                // 只量**左 35%** 的框上边：中间那段有旋转柄连线和度数胶囊，
+                // 量到中间就无法区分"框没画"和"胶囊/连线在"。
+                return ScreenProbe.CountBlueTint(
+                    (int)bx.MinX, (int)(bx.MinY - 2f * DpiScale),
+                    Math.Max(8, (int)((bx.MaxX - bx.MinX) * 0.35f)), Math.Max(4, (int)(6f * DpiScale)));
             }
             int framePixStatic = FrameTopPixels();
 
@@ -3839,11 +3841,11 @@ internal sealed partial class App
             UpdateSelectionGestureForTest(rp.X, rp.Y);
             SettleFrames(80);
             int framePixRotating = FrameTopPixels();
-            // 判据：静止时那一段**必须有**框的强调色（太少说明窗口没压住边、这条就白验了）；
-            //       旋转中必须**一个都没有**。
+            // 判据：静止时那一段**必须有**框的浅蓝偏色；旋转中必须**一个都没有**。
+            // 2026-12-13：0.5px 近白色用"偏蓝"判据；量的窗口避开了中间连线/胶囊。
             Check("旋转中**不画**选中框（ClassIn 的手感：转的时候没有矩形框）",
-                  framePixStatic > 100 && framePixRotating == 0,
-                  $"框上边那一段：静止 {framePixStatic} 像素 → 旋转中 {framePixRotating} 像素（期望 0）");
+                  framePixStatic > 5 && framePixRotating == 0,
+                  $"框上边左段：静止 {framePixStatic} 像素 → 旋转中 {framePixRotating} 像素（期望 0）");
             Check("整体旋转不吸：转的时候顶点一个都不动、也没有形状吸附",
                   tookRot && SelRotating && ShapeSnapKind == ShapeSnapKind.None
                   && movePts0 == $"{moveTri.Points[0].X},{moveTri.Points[0].Y}"
@@ -4139,6 +4141,52 @@ internal sealed partial class App
                        ShapeHandle.AxisRight, new Vector2(1f, 0f), 240f, 120f, 520f, 140f);
             ResizeCase("椭圆·拖上端点（管 b）", StrokeKind.Ellipse, lx + 900f, ly - 300f,
                        ShapeHandle.AxisTop, new Vector2(0f, -1f), 120f, 240f, 360f, 70f);
+
+            // 扇形拖圆周点（半径 240 → 520）：270° 的弧会鼓出三个控制点的外接，
+            // 只按点算包围盒的话，拖动中/松手后都会在弧的那一侧留下旧弧（用户 2026-12-13 报的残影）。
+            {
+                Doc.Clear();
+                Doc.ClearHistory();
+                Tool = Tool.Marquee;
+                float cx = lx + 900f, cy = ly - 300f, sr0 = 240f, sr1 = 520f;
+                var sec = new Stroke
+                {
+                    Tool = Tool.Sector, Kind = StrokeKind.Sector,
+                    Color = new Color4(1f, 0f, 1f, 1f), Width = 8f * DpiScale,
+                };
+                sec.SetSectorFromCenter(cx, cy, cx + sr0, cy, 270f);
+                Doc.AddStroke(sec);
+                Doc.SelectOnly(new[] { sec });
+                SettleFrames(300);
+
+                var rimSec = SelectionHandles.ShapeHandleCanvasPosition(sec, ShapeHandle.Rim);
+                bool tookSec = SelectionGestureForTest(rimSec.X, rimSec.Y);
+                UpdateSelectionGestureForTest(cx + sr1, cy);   // 一帧跳到位
+                SettleFrames(120);
+                int oldArc = Ink(cx - sr0, cy);                 // 旧弧左侧：拖动中必须已擦掉
+                int newArcL = Ink(cx - sr1, cy);                // 新弧左侧
+                int newArcT = Ink(cx, cy - sr1);                // 新弧上侧（270° 的最后一小段）
+                Check("扇形·拖圆周点：拖动中旧弧外侧不留残影",
+                      tookSec && VertexDragging && oldArc < NoInk,
+                      $"旧弧左侧 ({cx - sr0:F0},{cy:F0}) 还剩 {oldArc} 像素（期望 <{NoInk}）");
+                Check("扇形·拖圆周点：拖动中新弧左侧/上侧都有墨",
+                      newArcL > HasInk && newArcT > HasInk,
+                      $"新弧 {newArcL} / {newArcT} 像素（期望都 >{HasInk}）");
+
+                EndSelectionGestureForTest();
+                SettleFrames(250);
+                Doc.Selected.Clear();
+                SettleFrames(250);
+                int secCommit = WholeInk(sec);
+                Doc.InvalidateAll();
+                SettleFrames(300);
+                int secFull = WholeInk(sec);
+                Check("扇形·拖圆周点：松手后整块墨量 = 整层重画（脏区算窄了会缺弧）",
+                      secCommit >= (int)(secFull * 0.97f),
+                      $"松手 {secCommit} vs 整层重画 {secFull} 像素");
+                Doc.Undo();
+                SettleFrames(150);
+            }
 
             // ---- 顺手检查：三角形 / 平行四边形拖顶点、矩形拖角，有没有同类问题 ----
             //

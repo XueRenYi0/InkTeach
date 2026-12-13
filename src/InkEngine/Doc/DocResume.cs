@@ -101,7 +101,9 @@ public partial class InkEngine
     /// <summary>有任何会改变阅读位置的动作就调它：立刻写一次，之后 1 秒内合并。</summary>
     private void NoteDocResumeChange()
     {
-        if (DocStoreKey.Length == 0 || !DocView.IsOpen) return;
+        // 阅读位置也属于文档会话：人不在文档页槽（白板 / PPT / 展台盖着）时
+        // 算出来的 viewport 不是 PDF 的位置，不能写进 DocResumeStore。
+        if (!IsOnDocumentPage) return;
         _docResumeDirty = true;
         if (NowMs >= _docResumeNextSaveAtMs) SaveDocResumeNow();
     }
@@ -109,7 +111,7 @@ public partial class InkEngine
     /// <summary>立刻写一次当前位置（关文档 / 退出 / 节流到点）。</summary>
     internal void SaveDocResumeNow()
     {
-        if (DocStoreKey.Length == 0 || !DocView.IsOpen) { _docResumeDirty = false; return; }
+        if (!IsOnDocumentPage) { _docResumeDirty = false; return; }
         var pos = CaptureDocResume();
         if (pos == null) return;
         DocResumeStore.Save(DocStoreKey, pos);
@@ -124,7 +126,7 @@ public partial class InkEngine
     /// </summary>
     internal void SaveDocResumeOnClose()
     {
-        if (DocStoreKey.Length == 0 || !DocView.IsOpen) return;
+        if (!IsOnDocumentPage) return;
         if (DocResumeVisible && _docResume != null)
         {
             _docResume.SavedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();

@@ -241,6 +241,44 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
+## PDFsharp（导出批注 PDF，**NuGet 6.2.4 精确钉版本**）
+
+- **文件**：`src/InkEngine/Export/PdfExport.cs`、`PdfNotePackage.cs`、`PdfExportRangeDialog.cs`
+- **来源**：https://github.com/empira/PDFsharp （NuGet `PDFsharp` **6.2.4**）
+- **内容**：打开/克隆原 PDF 矢量页、在页上追加矢量路径与透明图片、内嵌附件、保存单 PDF
+- **许可证**：**MIT License**，Copyright (c) 2026 empira Software GmbH
+- **⚠ 版本钉死的原因**：PDFsharp **6.5.0 起改为 AGPL / 商业双许可**，且运行时要校验
+  license（未加载会抛 `PdfSharpLicenseException`）。本项目用 `[6.2.4]` 精确版本，
+  禁止改成浮版本或 6.5+；6.2.4 是 MIT，与本项目 GPL-3.0 兼容。
+- **传递依赖**：`Microsoft.Extensions.Logging.Abstractions`（MIT）、
+  `System.Security.Cryptography.Pkcs`（MIT；本项目显式抬到 10.0.16 修已知漏洞公告）
+
+```
+MIT License
+
+Copyright (c) 2026 empira Software GmbH
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
 ## 本项目自身的许可证
 
 **GPL-3.0**（见仓库根目录的 `LICENSE`）。作者选它，是打算用

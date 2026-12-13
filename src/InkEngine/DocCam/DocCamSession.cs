@@ -444,6 +444,9 @@ internal sealed class DocCamSession : IDisposable
         _returnPageKey = engine.Doc.PageKey;
         engine.SetBoardFromUi(false);
         engine.SetPassThroughFromUi(false, toPen: false);
+        // 展台是另一页槽：PDF 开着时先把文档会话存好再切走，
+        // 否则展台页上的内容变化会让文档自动保存误判“文档变了”。
+        engine.SaveDocIfOnOwnPage();
         if (engine.Doc.PageKey != InkDocument.DocCamPageKey)
             engine.Doc.SwitchPage(InkDocument.DocCamPageKey);
 

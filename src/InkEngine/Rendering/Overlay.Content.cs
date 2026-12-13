@@ -457,10 +457,11 @@ internal sealed partial class OverlayWindow
         // 两边都会被画到，不会出现"贴边被削掉一半"的缺口。
         //
         // **穿透 = 全让开（2026-10-17 用户定）：连墨迹也不画**——屏幕只剩下层程序
-        // 和我们的面板，不再"各槽的墨一起浮着、分不清在哪一层"。退出穿透原样回来；
-        // 翻转那一帧的"整层作废"走 SyncDocPages 的 `hidden`（它本来就含 PassThrough）。
+        // 和我们的面板，不再"各槽的墨一起浮着、分不清在哪一层"。
+        // **例外：PPT 放映**（2026-12-13 用户定）——穿透只是把鼠标临时还给 PPT，
+        // 批注是老师的参照，必须留着；桌面批注 / 白板 / 文档仍然全让开。
         int drawn = 0;
-        if (!app.PassThrough)
+        if (!app.PassThrough || app.PptMode)
         {
             doc.QueryGrid(canvas, _strokeScratch);
 

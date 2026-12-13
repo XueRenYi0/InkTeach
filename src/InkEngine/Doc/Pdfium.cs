@@ -103,6 +103,22 @@ internal static class Pdfium
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     private static extern uint FPDF_GetLastError();
 
+    // ---- 内嵌附件（B 方案：可回编笔记数据；fpdf_attachment.h）------------------------
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int FPDFDoc_GetAttachmentCount(IntPtr document);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr FPDFDoc_GetAttachment(IntPtr document, int index);
+
+    /// <summary>返回文件名的**字节数**（UTF-16LE）；buffer 够长才写入。</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint FPDFAttachment_GetName(IntPtr attachment, byte[] buffer, uint buflen);
+
+    /// <summary>返回 true 时 outLen 才是有效长度；buffer 够长才写入文件内容。</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern bool FPDFAttachment_GetFile(IntPtr attachment, byte[] buffer,
+                                                      uint buflen, out uint outLen);
+
     // ---- 加载与就绪 ------------------------------------------------------------------
     /// <summary>
     /// 全局锁：PDFium 不是线程安全的，**所有**碰文档句柄的调用都要在它里面。
@@ -335,6 +351,43 @@ internal static class Pdfium
         }
     }
 
+    /// <summary>
+    /// 读一个内嵌附件（B 方案回编数据）。名字按 UTF-16 比较、忽略大小写。
+    /// 返回 false = 没有这个附件 / 读不出来（调用方按“普通 PDF”处理，不报错）。
+    /// </summary>
+    internal static bool ReadAttachment(PdfiumDoc owner, string name, out byte[] data)
+    {
+        data = null;
+        if (owner == null || string.IsNullOrEmpty(name)) return false;
+        lock (Gate)
+        {
+            IntPtr doc = owner.Handle;
+            if (doc == IntPtr.Zero) return false;
+
+            int count = FPDFDoc_GetAttachmentCount(doc);
+            for (int i = 0; i < count; i++)
+            {
+                IntPtr att = FPDFDoc_GetAttachment(doc, i);
+                if (att == IntPtr.Zero) continue;
+
+                uint nameBytes = FPDFAttachment_GetName(att, null, 0);
+                if (nameBytes < 2 || nameBytes > 4096) continue;
+                var nameBuf = new byte[nameBytes];
+                if (FPDFAttachment_GetName(att, nameBuf, nameBytes) < 2) continue;
+                string actual = Encoding.Unicode.GetString(nameBuf).TrimEnd('\0');
+                if (!string.Equals(actual, name, StringComparison.OrdinalIgnoreCase)) continue;
+
+                if (!FPDFAttachment_GetFile(att, null, 0, out uint len) || len == 0 || len > int.MaxValue)
+                    continue;
+                var buf = new byte[len];
+                if (!FPDFAttachment_GetFile(att, buf, len, out uint got) || got != len) continue;
+                data = buf;
+                return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>关文档（和渲染同一把锁；句柄为空不调原生）。</summary>
     internal static void CloseDoc(IntPtr doc)
     {
@@ -477,6 +530,10 @@ internal sealed class PdfiumDoc : IDisposable
 
     public byte[] RenderPage(int index, int outW, int outH)
         => Pdfium.Render(this, index, outW, outH);
+
+    /// <summary>读内嵌附件（B 方案：导出 PDF 里的 InkTeach 笔记包）。没有就返回 false。</summary>
+    public bool TryReadAttachment(string name, out byte[] data)
+        => Pdfium.ReadAttachment(this, name, out data);
 
     /// <summary>
     /// 渲第 <paramref name="index"/> 页的一块区域（设备像素；见 <see cref="Pdfium.RenderRegion"/>）。

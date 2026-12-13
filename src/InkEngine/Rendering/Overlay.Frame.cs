@@ -1476,6 +1476,9 @@ internal sealed partial class OverlayWindow
 
         float dpi = app.FurnitureDpi;      // 手柄 / 描边 / 旋转柄 / 读数：屏幕恒定
         var accent = new Color4(0f, 0.47f, 0.83f, 1f);      // #0078D4
+        // 选中框本体：**细、淡、微微可见**（用户 2026-12-13 选定 F 档：
+        // #D5E1F0 + 0.5px）。手柄 / 旋转柄仍用原强调色，连接线跟着一起淡。
+        var frameAccent = new Color4(0.835f, 0.882f, 0.941f, 1f);   // #D5E1F0
 
         // 单选一个"有定义元素的图形"（直线 / 箭头 / 圆 / 椭圆）时，手柄按定义元素给
         // （见下面第 3、4 步）：两个或五个，而不是通用 8 个。
@@ -1536,10 +1539,13 @@ internal sealed partial class OverlayWindow
             }
             else
             {
-                _scratch.Color = accent;
-                DrawQuad(c0, c1, c2, c3, 2.5f * dpi);
+                _scratch.Color = frameAccent;
+                DrawQuad(c0, c1, c2, c3, 0.5f * dpi);
             }
         }
+
+        // 下面的旋转柄 / 手柄 / 读数都用原强调色：只有那个大矩形框变淡。
+        _scratch.Color = accent;
 
         // 3) 旋转手柄（在图形的上方外侧，先画连线再画圆）
         //    拖动中收起来，但**旋转中要留**（此刻它就是"正在抓的那个东西"）。
@@ -1566,7 +1572,10 @@ internal sealed partial class OverlayWindow
                 var topCenter = nh > 0
                     ? RotationGripAnchor(shapeStroke)
                     : SelectionHandles.CanvasPosition(SelHandle.Top, frame, dpi);
-                _ctx.DrawLine(topCenter, rot, _scratch, 1.4f * dpi);
+                // 连接线跟着选中框一起变淡（用户 2026-12-13 选定 F 档，同色同粗）。
+                _scratch.Color = frameAccent;
+                _ctx.DrawLine(topCenter, rot, _scratch, 0.5f * dpi);
+                _scratch.Color = accent;
                 _ctx.FillEllipse(new Ellipse(rot, rotR, rotR), white);
                 _ctx.DrawEllipse(new Ellipse(rot, rotR, rotR), _scratch, 1.6f * dpi);
                 // 圆里放**官方图标**，不是手画一段弧。

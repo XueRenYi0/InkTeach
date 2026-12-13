@@ -482,6 +482,7 @@ public partial class InkEngine
         if (PassThrough) SetPassThrough(false, restoreBoard: false);
         int from = Doc.PageKey;
         _boardReturnKey = from == InkDocument.BoardPageKey ? _boardReturnKey : from;
+        SaveDocIfOnOwnPage();          // 打开 .inkb 也是离开当前文档页槽
         Doc.SwitchPage(InkDocument.BoardPageKey);
         BoardOn = true;
         Doc.Selected.Clear();
