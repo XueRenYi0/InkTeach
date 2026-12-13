@@ -531,6 +531,8 @@ public partial class InkEngine
     /// </summary>
     internal void SetBoardFromUi(bool on)
     {
+        // 聚焦放大是"临时看这一页"的状态：开/关白板都先退出（白板是另一张纸）。
+        ExitFocus("白板");
         // 已经是目标状态就没有事做（"开且人就在白板槽" / "关且人不在白板槽"）。
         if (on == BoardOn
             && (on ? Doc.PageKey == InkDocument.BoardPageKey

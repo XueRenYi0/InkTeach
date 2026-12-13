@@ -40,6 +40,10 @@ internal static class Native
     public const uint PFM_LINESPACING = 0x00000100;
     public const int WM_SETCURSOR = 0x0020;
     public const int WM_MOUSEACTIVATE = 0x0021;
+    /// <summary>指针（笔 / 手指）**激活窗口**时问的这一条。返回 <see cref="PA_NOACTIVATE"/>
+    /// 才能像 <see cref="MA_NOACTIVATE"/> 一样"点我不抢焦点"——触摸/笔这条链路
+    /// **不走** WM_MOUSEACTIVATE，所以只答那条是不够的。</summary>
+    public const int WM_POINTERACTIVATE = 0x024B;
     public const int WM_DISPLAYCHANGE = 0x007E;
     public const int WM_NCHITTEST = 0x0084;
     public const int WM_TIMER = 0x0113;
@@ -93,6 +97,8 @@ internal static class Native
     public const int HTTRANSPARENT = -1;
     public const int HTCLIENT = 1;
     public const int MA_NOACTIVATE = 3;
+    /// <summary>WM_POINTERACTIVATE 的返回值：这一下不许激活窗口（笔 / 手指也一样）。</summary>
+    public const int PA_NOACTIVATE = 3;
 
     // ---- window styles ---------------------------------------------------
     public const int GWL_EXSTYLE = -20;
@@ -1246,6 +1252,10 @@ internal static class Native
     /// <summary>前台窗口。PPT 联动用它判"哪个放映窗口在前面"（多个 PPT 实例时挑对那个）。</summary>
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
+
+    /// <summary>窗口句柄还有效吗。聚焦放大缓存放映窗时用它判要不要重新找。</summary>
+    [DllImport("user32.dll")]
+    public static extern bool IsWindow(IntPtr hWnd);
 
     /// <summary>
     /// 最简单的消息框。**只在"没有控制台"的场合用**（WinExe 双击启动）：

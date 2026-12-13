@@ -414,14 +414,20 @@ public partial class InkEngine
     {
         if (!_focusBorrowed) return;
         _focusBorrowed = false;
-        if (KeyboardMode) return;               // 键盘模式本来就要求能激活，别把它的样式改回去
         foreach (var w in _windows)
         {
-            long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
-            Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex | Native.WS_EX_NOACTIVATE));
-            // 同 BorrowFocusForDialog：这里也不带 SWP_FRAMECHANGED（闪白来源）。
-            Native.SetWindowPos(w.Hwnd, IntPtr.Zero, 0, 0, 0, 0,
-                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            // **置顶必须无条件装回去**（2026-12-02 用户报"打开 PPT 有时不出现工具栏"）。
+            // 借用时摘掉了 WS_EX_TOPMOST，原先这里在键盘模式下整段 return，置顶就永远
+            // 没了——覆盖层（透明全屏）被放映窗/对话框盖住，工具栏"明明在却看不见"。
+            // 键盘模式只要求窗口能激活，所以只跳过 NOACTIVATE 那一半。
+            if (!KeyboardMode)
+            {
+                long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
+                Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex | Native.WS_EX_NOACTIVATE));
+                // 同 BorrowFocusForDialog：这里也不带 SWP_FRAMECHANGED（闪白来源）。
+                Native.SetWindowPos(w.Hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            }
             // 把"置顶"装回去（覆盖层平时必须浮在所有程序上面）
             Native.SetWindowPos(w.Hwnd, new IntPtr(-1) /*HWND_TOPMOST*/, 0, 0, 0, 0,
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);

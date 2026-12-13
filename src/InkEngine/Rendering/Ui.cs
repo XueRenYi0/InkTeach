@@ -227,6 +227,14 @@ public interface IUiHost
     bool StartupMode => false;
 
     /// <summary>
+/// 聚焦放大开着吗（「聚焦」格点亮 / 提示文案用）。默认 false。
+/// </summary>
+bool FocusActive => false;
+
+    /// <summary>聚焦里的箭头格是不是"拖动平移"（点亮状态用）。默认 false。</summary>
+    bool FocusPan => false;
+
+    /// <summary>
     /// 文字工厂。界面画图标/标签用它创建 <c>IDWriteTextFormat</c>，
     /// 不必自己再建一套 DirectWrite。
     /// </summary>
@@ -630,6 +638,25 @@ public interface IEngineCommands
     /// Off = 保持显示；StowEdge = 退放映/关文档后收球贴边；PptOnlyTray = 仅 PPT/白板/文档显示，桌面零痕迹并常驻托盘。
     /// </summary>
     void SetBarIdleMode(BarIdleMode mode);
+
+    /// <summary>
+    /// **结束放映**（2026-11-26 用户要的那颗"显示器 + 叉"）：放映时主条在「更多」左边
+    /// 多出这一格。和翻页条菜单最后一项**同一条命令**——先落盘当前页墨迹，
+    /// 再让放映程序退出放映；PPT 文件本身不动。
+    /// 不在放映时是空操作（那一格本来也不存在）。
+    /// </summary>
+    void EndPptShow();
+
+    /// <summary>
+    /// **聚焦放大**（2026-11-30）：放映时 PPT 翻页条上的放大镜格（☰ 左边）。
+    /// 开 = 把当前整屏抓成一张图、当"纸"交给画布相机（滚轮 / 双指缩放，笔迹照样写）；
+    /// 关 = 相机还原、冻结图释放。Esc / 翻页 / 退出放映也会自动退出。
+    /// 不在放映时是空操作。
+    /// </summary>
+    void ToggleFocus();
+
+    /// <summary>聚焦里的箭头格：开/关"拖动平移"（不是穿透）。</summary>
+    void ToggleFocusPan();
 
     /// <summary>
     /// 「设置 → 导出日志…」（2026-10-16 用户定）：把运行日志（+环境摘要）打包成 zip，

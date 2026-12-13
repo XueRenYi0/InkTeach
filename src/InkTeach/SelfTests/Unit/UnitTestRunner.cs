@@ -118,6 +118,8 @@ internal static class UnitTestRunner
             UnitTestsPpt.ComLate_TwoArgOrder_IsReversed),
         (nameof(UnitTestsPpt.PptStore_HasPageFile_TracksDisk),
             UnitTestsPpt.PptStore_HasPageFile_TracksDisk),
+        (nameof(UnitTestsPpt.PptFocus_ClampAxis_CentersSmallImage_ClampsZoomedImage),
+            UnitTestsPpt.PptFocus_ClampAxis_CentersSmallImage_ClampsZoomedImage),
         (nameof(UnitTestsAlgo.IdleMemoryTrimmer_StateTransitions),
             UnitTestsAlgo.IdleMemoryTrimmer_StateTransitions),
         (nameof(UnitTestsAlgo.TileSyncBudget_PrioritizesFocus_And_ProgressesAtLeastOne),

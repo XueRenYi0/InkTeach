@@ -1,4 +1,4 @@
-{
+﻿{
   "strings": {
     "1A · 生成后用「选择」工具点卡片管理": "1A · après génération, utilisez Sélection pour gérer la carte",
     "1A 暂未接入语音 · 可直接输入或点预设": "La voix n'est pas disponible dans 1A · saisissez ou choisissez un préréglage",
@@ -44,6 +44,14 @@
     "获取模型": "Récupérer les modèles",
     "将上传：最近 2 份运行日志（≤4MB）、环境摘要、这段描述。 首次上传会先征求同意。": "Sera envoyé : les 2 derniers journaux d'exécution (≤4 Mo), le résumé de l'environnement et cette description. Le premier envoi demande votre consentement.",
     "结束本次放映": "Terminer ce diaporama",
+    "聚焦放大": "Zoom de focus",
+    "冻结当前画面放大批注：滚轮 / 双指缩放，Esc 退出": "Fige l'écran et zoome pour annoter : molette / zoom à deux doigts, Échap pour quitter",
+    "结束放映": "Terminer le diaporama",
+    "先落盘当前页墨迹，再退出放映；PPT 本身不动": "Enregistre l'encre de cette diapositive puis quitte le diaporama ; le fichier PPT n'est pas modifié",
+    "再点一次退出聚焦（Esc 也行）": "Touchez à nouveau pour quitter le zoom de focus (Échap fonctionne aussi)",
+    "拖动平移": "Faire glisser pour déplacer",
+    "再点一次回到画笔书写；聚焦中不进入穿透": "Touchez à nouveau pour revenir au stylet ; le clic traversant reste désactivé pendant le zoom de focus",
+    "点一下：按住画布拖动放大画面；聚焦中不进入穿透": "Cliquez, puis faites glisser la zone pour déplacer l'image agrandie ; le clic traversant reste désactivé pendant le zoom de focus",
     "截图": "Capture",
     "矩形 / 套索在上带里选；双击 = 全选": "Rectangle / lasso dans la barre supérieure ; double-clic = tout sélectionner",
     "课堂工具、墨迹、设置都在这儿": "Les outils de classe, l'encre et les réglages sont ici",
@@ -75,6 +83,11 @@
     "橡皮": "Gomme",
     "颜色与粗细": "Couleur et largeur",
     "已钉在工具条上（点一下取消）": "Épinglé à la barre d'outils (cliquer pour détacher)",
+    "点一下钉到工具条上；按住拖动可调整顺序": "Cliquer pour épingler à la barre d'outils; faites glisser pour réordonner",
+    "重置顺序": "Réinitialiser l'ordre",
+    "已钉在工具条上（点一下取消）；按住拖动可调整顺序": "Épinglé à la barre d'outils (cliquer pour détacher); faites glisser pour réordonner",
+    "仅 PPT 放映时显示（点一下取消）；按住拖动可调整顺序": "Affiché uniquement pendant le diaporama (cliquer pour désactiver); faites glisser pour réordonner",
+    "点一下启用（仅 PPT 放映时显示）；按住拖动可调整顺序": "Cliquez pour activer (affiché uniquement pendant le diaporama); faites glisser pour réordonner",
     "已经是笔 → 再按换颜色": "Déjà le stylo → appuyer à nouveau pour changer de couleur",
     "已识别为文本 · 双击编辑 · 可撤销": "Reconnu comme texte · double-clic pour modifier · annulable",
     "遇到问题？加 QQ 群 1121678580": "Besoin d'aide ? Rejoindre le groupe QQ 1121678580",
@@ -272,3 +285,4 @@
     "参数：{0}": "Paramètres : {0}"
   }
 }
+

@@ -1489,4 +1489,55 @@ internal sealed partial class OverlayWindow
         _libraryRectPrev = RectF.Empty;
     }
 
+
+    /// <summary>
+    /// 聚焦放大的"冻结整屏图"：按它的画布矩形、1× 原样画进内容层（笔迹之下）。
+    /// 相机缩放/平移由外层的 `CompositeTiles` 统一处理——图和笔迹永远同源。
+    /// （放在这个文件是因为 `Overlay.Content.cs` 已经贴着 800 行上限。）
+    /// </summary>
+    private void DrawFocusImage(InkEngine app)
+    {
+        var img = app.FocusImageData;
+        var r = app.FocusImageCanvasRect;
+        if (img == null || r.IsEmpty) return;
+        var bmp = img.GetBitmap(_ctx);
+        if (bmp == null) return;
+        _ctx.DrawBitmap(bmp, new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY),
+                        1f, Vortice.Direct2D1.InterpolationMode.Linear, null, null);
+        // ⚠ 不能 DropCpuBytes：换倍率时这块要重烘，CPU 像素得留到退出聚焦。
+    }
+
+    /// <summary>
+    /// PPT 翻页条上的聚焦放大镜：圆环 + 手柄 + 镜片里的加号（比例照 UI 的 Focus 图标）。
+    /// （和 `DrawFocusImage` 都归"聚焦"这一块；放这里是为了让 `Overlay.PptBar.cs`
+    ///   留在 800 行上限以内。）
+    /// </summary>
+    private void DrawPptFocusButton(InkEngine app, in RectF box, bool hot, bool active)
+    {
+        float dpi = app.UiUnit;
+        var theme = app.FloatingTheme;
+        if (active || hot)
+        {
+            float inset = 4f * dpi;
+            var bg = new Vortice.RawRectF(box.MinX + inset, box.MinY + inset,
+                                          box.MaxX - inset, box.MaxY - inset);
+            float br = MathF.Min(bg.Right - bg.Left, bg.Bottom - bg.Top) * 0.3f;
+            _scratch.Color = active ? theme.ActiveBg : theme.Hover;
+            _ctx.FillRoundedRectangle(new RoundedRectangle(bg, br, br), _scratch);
+        }
+
+        _scratch.Color = active ? theme.ActiveText : hot ? theme.Text : theme.TextMuted;
+        float cx = (box.MinX + box.MaxX) * 0.5f, cy = (box.MinY + box.MaxY) * 0.5f;
+        float k = 22f * dpi / 24f;                 // 图标 22 逻辑像素，坐标按 24 网格缩放
+        float x0 = cx - 12f * k, y0 = cy - 12f * k;
+        float lw = 1.6f * dpi;
+        var c = new Vector2(x0 + 10.2f * k, y0 + 10.2f * k);
+        _ctx.DrawEllipse(new Ellipse(c, 6.4f * k, 6.4f * k), _scratch, lw);
+        _ctx.DrawLine(new Vector2(x0 + 15.1f * k, y0 + 15.1f * k),
+                      new Vector2(x0 + 20.4f * k, y0 + 20.4f * k), _scratch, 1.8f * dpi);
+        _ctx.DrawLine(new Vector2(x0 + 7.6f * k, y0 + 10.2f * k),
+                      new Vector2(x0 + 12.8f * k, y0 + 10.2f * k), _scratch, 1.5f * dpi);
+        _ctx.DrawLine(new Vector2(x0 + 10.2f * k, y0 + 7.6f * k),
+                      new Vector2(x0 + 10.2f * k, y0 + 12.8f * k), _scratch, 1.5f * dpi);
+    }
 }

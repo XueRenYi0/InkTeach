@@ -442,6 +442,10 @@ internal sealed partial class OverlayWindow
         // 所以它跟着分块缓存走——滚动、写字都不重画它。
         DrawDocPages(app, canvas);
 
+        // 聚焦放大：冻结的整屏图也当"纸"（同样在笔迹下面、跟着分块缓存走）。
+        // 相机缩放/平移由 CompositeTiles 统一带上，所以图和笔迹一起缩放。
+        if (app.FocusActive) DrawFocusImage(app);
+
         // 半透明盖文档：**板色（带透明度）盖在页图上**——"透过上面那张纸看到下面那张"。
         if (boardOverDocTranslucent)
         {

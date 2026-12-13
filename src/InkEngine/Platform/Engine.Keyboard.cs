@@ -552,13 +552,25 @@ public partial class InkEngine
         _dirty = true;
     }
 
+    /// <summary>
+    /// <see cref="HandleWheel"/> 的第一道分流：视频展台 / 聚焦放大开着时，滚轮归它们。
+    /// 返回 true = 已消费，<see cref="HandleWheel"/> 直接返回；聚焦里指针压在界面上时不抢
+    /// （见 <c>FocusWheelFromUi</c>）。
+    /// </summary>
+    private bool WheelClaimedByMode(int delta)
+    {
+        if (DocCam.Active && DocCam.OnWheel(this, delta)) return true;
+        if (!FocusActive) return false;
+        Native.GetCursorPos(out var cursor);
+        return FocusWheelFromUi(delta, cursor.X, cursor.Y);
+    }
+
     internal IntPtr HandleWheel(IntPtr wParam)
     {
         StopTouchFling();                      // 滚轮/触控板接管：先刹住双指惯性
         StopDocPanFling();
         int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
-        if (DocCam.Active && DocCam.OnWheel(this, delta))
-            return IntPtr.Zero;
+        if (WheelClaimedByMode(delta)) return IntPtr.Zero;
         Native.GetCursorPos(out var cursor);
         // Ctrl + 滚轮 = **文档缩放**（2026-11-16；参考 Acrobat / Edge 的阅读器）。
         // 围绕**指针**缩放：指针压着的那个画布点不动。只缩文档，白板 / 桌面批注不缩；

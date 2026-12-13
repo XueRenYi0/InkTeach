@@ -102,6 +102,13 @@ public partial class InkEngine
                             : "点 = 页号格子（点哪页跳哪页）；按住拖可挪条", mid);
                 return;
             }
+            if ((PptBarZone)PptBarHover == PptBarZone.Focus)
+            {
+                EngineTooltipHover(17, "聚焦放大", "Esc",
+                    FocusActive ? "退出聚焦（回到实时放映）" : "冻结当前画面放大批注；滚轮 / 双指缩放",
+                    PptBar.FocusCell(bar, DpiScale));
+                return;
+            }
             if ((PptBarZone)PptBarHover == PptBarZone.Menu)
             {
                 EngineTooltipHover(13, "菜单", null,

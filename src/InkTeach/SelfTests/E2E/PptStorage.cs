@@ -763,6 +763,16 @@ internal sealed partial class App
             Check("菜单宽固定 180、**不跟条同宽**",
                   Math.Abs(PptBar.MenuW - 180f) < 0.01f && PptBar.BarW > PptBar.MenuW + 20f,
                   $"MenuW={PptBar.MenuW:F0}，BarW={PptBar.BarW:F0}");
+            // PPT 专用放大镜：BarW 不变（普通条仍 206），聚焦时在 ☰ 左边多一格。
+            {
+                var fb = PptBar.RectAt(0, 0, DpiScale, true);
+                var fc = PptBar.FocusCell(fb, DpiScale);
+                float fx = (fc.MinX + fc.MaxX) * 0.5f;
+                Check("PPT 聚焦：条宽 + 一格放大镜，☰ 左边命中 Focus",
+                      Math.Abs(PptBar.BarWFor(true) - (PptBar.BarW + PptBar.FocusBtnW)) < 0.01f
+                      && PptBar.ZoneAt(fb, fx, (fb.MinY + fb.MaxY) * 0.5f, DpiScale, true) == PptBarZone.Focus,
+                      $"BarW={PptBar.BarWFor(true):F0}，focusX={fx:F0}");
+            }
 
             // 菜单锚法（纯几何，不碰运行状态）：条在左半边 → 左缘对齐；右半边 → 右缘对齐。
             // 只按屏幕中线分（不按"右边放不放得下"），否则条拖到某条线上菜单会突然换边。
@@ -982,11 +992,11 @@ internal sealed partial class App
 
             // 分隔带（页码组与 ☰ 之间的 8 宽）不是热区：**但必须被吃掉**，
             // 漏下去就变成画布上的一笔（拖动也不许从这儿起手）。
-            float divX = PptBar.DividerX(PptBarRect(), DpiScale);
+            float divX = PptBar.DividerX(PptBarRect(), DpiScale, PptFocusBar);
             Check("分隔带：不算热区、但这一下归条（不漏成笔画）",
-                  PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale) == PptBarZone.None
+                  PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale, PptFocusBar) == PptBarZone.None
                   && PptBarPointerDown(divX, midY) && !PptBarDragging,
-                  $"zone={PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale)}，拖动={PptBarDragging}");
+                  $"zone={PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale, PptFocusBar)}，拖动={PptBarDragging}");
 
             // 条内顺序**固定、不镜像**：拖到屏幕右半边，页码组仍在左、☰ 仍最右。
             {
@@ -999,8 +1009,10 @@ internal sealed partial class App
             }
 
             // **按下就移** → 直接拖动（用户 2026-09-26："点中页码那一块直接拖动就能走"）
+            // 抓的是页码格，不是条中心：PPT 聚焦时条右端多一格放大镜，几何中心已经不在页码格。
             bar = PptBarRect();
-            float gx = (bar.MinX + bar.MaxX) * 0.5f, gy = (bar.MinY + bar.MaxY) * 0.5f;
+            var dragCell = PptBar.MidCell(bar, DpiScale);
+            float gx = (dragCell.MinX + dragCell.MaxX) * 0.5f, gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(gx + 240f, gy - 320f);      // 一步就过阈值，**不用等 600ms**
             Check("按下就移（不用长按）：直接进入拖动", PptBarDragging, $"拖动={PptBarDragging}");
@@ -1025,7 +1037,8 @@ internal sealed partial class App
 
             // 拖到屏幕外：必须被夹住（**拖出去找不回来**是这个功能最坏的失败模式）
             bar = PptBarRect();
-            gx = (bar.MinX + bar.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
+            dragCell = PptBar.MidCell(bar, DpiScale);
+            gx = (dragCell.MinX + dragCell.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(_virtualX - 5000f, screenBottom + 5000f);   // 拼命往屏幕外拖（按下就移）
             PptBarPointerUp(_virtualX - 5000f, screenBottom + 5000f);
@@ -1039,7 +1052,8 @@ internal sealed partial class App
             // 现在"拖"和"单击"是同一次按下的两条岔路：移动超阈值 → 变拖动、按下标记清掉，
             // 松手只放条，不会再被当成单击去开菜单。
             bar = PptBarRect();
-            gx = (bar.MinX + bar.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
+            dragCell = PptBar.MidCell(bar, DpiScale);
+            gx = (dragCell.MinX + dragCell.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(gx + 30f, gy - 12f);        // 慢慢拖起来（过阈值）
             SettleFrames(750);                            // 过 600ms：以前这里会弹菜单
@@ -1251,6 +1265,37 @@ internal sealed partial class App
             Check("退出放映（不在白板）：自动回到鼠标穿透", PassThrough, $"穿透={PassThrough}");
             SetPassThroughFromUi(false);
             Step();
+        }
+
+        // ---- ⑦.1 主条外面的「结束放映」独立尾按钮（2026-12-13）----
+        //   它不进主条 CellOrder / 钉住 / 密度：放映时在主条右侧多一颗独立圆角按钮，
+        //   点它和翻页条菜单里的「结束放映」同一条命令。
+        {
+            fake.Connected = true; fake.Showing = true; fake.Slide = 1; fake.SlideId = 256;
+            Step();
+            SettleFrames(250);
+            var uiTail = CurrentUi as InkUi.FullUi;
+            var tail = uiTail?.TailRectForTest ?? default;
+            var barNow = PptBarRect();
+            Check("放映中：主条外面有独立「结束放映」尾按钮",
+                  uiTail?.TailShownForTest == true && !tail.IsEmpty
+                  && tail.MinX >= barNow.MaxX && tail.MaxY <= barNow.MaxY + 1f,
+                  $"显示={uiTail?.TailShownForTest} 矩形={(tail.IsEmpty ? "空" : $"{tail.MinX:F0}..{tail.MaxX:F0}")} 条右={barNow.MaxX:F0}");
+
+            if (uiTail != null && !tail.IsEmpty)
+            {
+                int exitTail = fake.ExitCalls;
+                float tx = (tail.MinX + tail.MaxX) * 0.5f;
+                float ty = (tail.MinY + tail.MaxY) * 0.5f;
+                uiTail.PointerDown(new UiPointerEvent(tx, ty, 0.5f, false, false, false, 77));
+                uiTail.PointerUp(new UiPointerEvent(tx, ty, 0.5f, false, false, false, 77));
+                Step();
+                Check("点尾按钮：结束放映（和菜单同一条命令）",
+                      fake.ExitCalls == exitTail + 1 && !PptMode,
+                      $"ExitCalls={fake.ExitCalls}，放映={PptMode}");
+                SetPassThroughFromUi(false);
+                Step();
+            }
         }
 
         // ---- 兜底：读不到 SlideID 时用负页码当键（参考 Ultra 的 GetStrokeCacheKey）----
@@ -1579,6 +1624,240 @@ internal sealed partial class App
             Check("边缘翻页条：退出放映后不可见", !PageEdgeVisible, $"可见={PageEdgeVisible}");
         }
 
+        // ---- 聚焦放大：开 = 冻结整屏 + 相机 1:1；缩放/平移夹在冻结图里；退出 = 相机还原 ----
+        {
+            fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
+            Step();
+            float scale0 = ViewScaleSafe, offX0 = ViewOffsetX, offY0 = ViewOffsetY;
+            bool pt0 = PassThrough;
+            int next0 = fake.NextCalls;
+
+            ToggleFocus();
+            SettleFrames(80);
+            Check("聚焦：放映里点「聚焦」→ 进入聚焦、拿到冻结整屏图",
+                  FocusActive && FocusImageData != null && !FocusImageCanvasRect.IsEmpty,
+                  $"开={FocusActive} 图={(FocusImageData != null ? "有" : "无")}");
+            Check("聚焦：进入时相机归 1:1、不在穿透",
+                  !PassThrough && MathF.Abs(ViewScaleSafe - 1f) < 0.001f
+                  && MathF.Abs(ViewOffsetX) < 0.5f && MathF.Abs(ViewOffsetY) < 0.5f,
+                  $"穿透={PassThrough} 倍率={ViewScaleSafe:F2} 偏移={ViewOffsetX:F0},{ViewOffsetY:F0}");
+
+            FocusZoomAt(2f, 0f, 0f);
+            Check("聚焦：缩放到 2×", MathF.Abs(ViewScaleSafe - 2f) < 0.001f, $"倍率={ViewScaleSafe:F2}");
+            FocusZoomAt(99f, 0f, 0f);
+            Check("聚焦：上限 4×", MathF.Abs(ViewScaleSafe - FocusZoomMax) < 0.001f, $"倍率={ViewScaleSafe:F2}");
+            FocusZoomAt(2f, 0f, 0f);
+
+            // 夹取：往两个方向猛拖，偏移都不许把冻结图拖出视口（2× 的图比视口大 → 贴边夹住）。
+            // 自检里没有真放映窗，视口 = 整个虚拟桌面（和冻结图同一块矩形）。
+            var img = FocusImageCanvasRect;
+            var vp = VirtualScreen;
+            float z = ViewScaleSafe;
+            FocusPanBy(100000f, 100000f);
+            float hiX = vp.MinX - img.MinX * z, hiY = vp.MinY - img.MinY * z;        // 贴图左/上边
+            FocusPanBy(-100000f, -100000f);
+            float loX = vp.MaxX - img.MaxX * z, loY = vp.MaxY - img.MaxY * z;        // 贴图右/下边
+            Check("聚焦：平移被夹在冻结图里（拖不出图边）",
+                  MathF.Abs(ViewOffsetX - loX) < 0.5f && MathF.Abs(ViewOffsetY - loY) < 0.5f,
+                  $"偏移={ViewOffsetX:F0},{ViewOffsetY:F0} 应 {loX:F0},{loY:F0}");
+            FocusPanBy(100000f, 100000f);
+            Check("聚焦：反方向同样贴边夹住",
+                  MathF.Abs(ViewOffsetX - hiX) < 0.5f && MathF.Abs(ViewOffsetY - hiY) < 0.5f,
+                  $"偏移={ViewOffsetX:F0},{ViewOffsetY:F0} 应 {hiX:F0},{hiY:F0}");
+
+            // 触摸屏：真触摸注入 → 聚焦里双指捏合就放大（判据放宽：距离一变就是捏合）。
+            // 注入不可用/被拒收 = SKIP（无触摸设备的机器、锁屏、安全桌面），不算失败。
+            if (!EnsureTouchInjection(out string skipWhy))
+                Console.WriteLine($"  SKIP: 真实触摸注入不可用（{skipWhy}）——聚焦双指捏合不判失败");
+            else
+            {
+                float z0 = ViewScaleSafe, tx = _virtualW * 0.5f, ty = _virtualH * 0.5f;
+                bool okDown = InjectTouches(0, out int errDown, (tx - 80f, ty), (tx + 80f, ty));
+                SettleFrames(80);
+                int countDown = TouchCountForTest;
+                bool okMove = true; int errMove = 0;
+                for (int i = 1; i <= 6; i++)
+                {
+                    okMove &= InjectTouches(1, out errMove, (tx - 80f - i * 20f, ty), (tx + 80f + i * 20f, ty));
+                    SettleFrames(40);
+                }
+                InjectTouches(2, out _, (tx - 200f, ty), (tx + 200f, ty));
+                SettleFrames(150);
+                if (!okDown || !okMove)
+                    Console.WriteLine($"  SKIP: 触点注入被系统拒收（落 {okDown}/{errDown}，移 {okMove}/{errMove}）——聚焦双指捏合不判失败");
+                else
+                    Check("聚焦：触摸屏双指捏合 → 放大", ViewScaleSafe > z0 + 0.05f,
+                          $"倍率 {z0:F2} → {ViewScaleSafe:F2}（落下后触点数 {countDown}）");
+            }
+
+            // 「拖动平移」开着时捏合（个人版 2026-12-02 用户报：聚焦里开了选择只能拖、捏合不放大）：
+            // 第一根手指落下先起平移，第二根落下后手势层接管、平移作废 → 捏合照常放大；
+            // 抬手后触点表必须清空（不留"幽灵手指"，否则下一次单指会被当成双指手势吃掉）。
+            if (!EnsureTouchInjection(out string skipWhy2))
+                Console.WriteLine($"  SKIP: 真实触摸注入不可用（{skipWhy2}）——平移开关下的捏合不判失败");
+            else
+            {
+                FocusZoomAt(2f, 0f, 0f);
+                ToggleFocusPan();
+                float z1 = ViewScaleSafe, tx2 = _virtualW * 0.5f, ty2 = _virtualH * 0.5f;
+                bool okDown2 = InjectTouches(0, out int errDown2, (tx2 - 80f, ty2), (tx2 + 80f, ty2));
+                SettleFrames(80);
+                int count2 = TouchCountForTest;
+                bool okMove2 = true; int errMove2 = 0;
+                for (int i = 1; i <= 6; i++)
+                {
+                    okMove2 &= InjectTouches(1, out errMove2, (tx2 - 80f - i * 20f, ty2), (tx2 + 80f + i * 20f, ty2));
+                    SettleFrames(40);
+                }
+                InjectTouches(2, out _, (tx2 - 200f, ty2), (tx2 + 200f, ty2));
+                SettleFrames(150);
+                ToggleFocusPan();
+                if (!okDown2 || !okMove2)
+                    Console.WriteLine($"  SKIP: 触点注入被系统拒收（落 {okDown2}/{errDown2}，移 {okMove2}/{errMove2}）——平移开关下的捏合不判失败");
+                else
+                {
+                    Check("聚焦：拖动平移开着时双指捏合照样放大", ViewScaleSafe > z1 + 0.05f,
+                          $"倍率 {z1:F2} → {ViewScaleSafe:F2}（两指落下后触点数 {count2}）");
+                    Check("聚焦：捏合抬手后触点表清空（不留幽灵手指）",
+                          TouchCountForTest == 0 && TouchModeForTest == TouchMode.None,
+                          $"触点 {TouchCountForTest} 模式 {TouchModeForTest}");
+                }
+            }
+
+            // 箭头格 = 拖动平移开关（聚焦里穿透是禁止的，这一格不再当穿透用）。
+            {
+                Tool tool0 = Tool;
+                ToggleFocusPan();
+                Check("聚焦：箭头格 → 拖动平移开，穿透仍然禁止",
+                      FocusPanActive && !PassThrough, $"平移={FocusPanActive} 穿透={PassThrough}");
+                SetPassThroughFromUi(true);
+                Check("聚焦：平移开着也进不了穿透", FocusPanActive && !PassThrough,
+                      $"平移={FocusPanActive} 穿透={PassThrough}");
+                // 点任何工具格 = 要写字/要工具：平移这个临时态自动退出。
+                Tool other = tool0 == Tool.Marquee ? Tool.Pen : Tool.Marquee;
+                SetToolFromUi(other);
+                Check("聚焦：换工具 → 拖动平移自动退出", !FocusPanActive && Tool == other,
+                      $"平移={FocusPanActive} 工具={Tool}");
+                SetToolFromUi(tool0);
+                ToggleFocusPan();
+                Check("聚焦：再点箭头 → 拖动平移开",
+                      FocusPanActive && Tool == tool0, $"平移={FocusPanActive} 工具={Tool}");
+                ToggleFocusPan();
+                Check("聚焦：再点一次箭头 → 拖动平移关", !FocusPanActive, $"平移={FocusPanActive}");
+                ToggleFocusPan();       // 留着开：下面验证退出聚焦时一并清掉
+            }
+
+            // 退出 = 相机/穿透还原、冻结图释放（同一次聚焦里验证：翻页会换页，换页本身会动相机）。
+            ExitFocus("自检");
+            Check("聚焦：退出后相机和穿透还原、冻结图释放",
+                  !FocusActive && !FocusPanActive && FocusImageData == null
+                  && MathF.Abs(ViewScaleSafe - scale0) < 0.001f
+                  && MathF.Abs(ViewOffsetX - offX0) < 0.5f && MathF.Abs(ViewOffsetY - offY0) < 0.5f
+                  && PassThrough == pt0,
+                  $"开={FocusActive} 倍率={ViewScaleSafe:F2}（应 {scale0:F2}） 偏移={ViewOffsetX:F0},{ViewOffsetY:F0}"
+                  + $"（应 {offX0:F0},{offY0:F0}） 穿透={PassThrough}（应 {pt0}）");
+
+            // 翻页 = 自动退出聚焦（冻结的还是上一页）。
+            ToggleFocus();
+            SettleFrames(60);
+            PptNextFromUi();
+            Check("聚焦：翻页时自动退出聚焦",
+                  !FocusActive && FocusImageData == null && fake.NextCalls == next0 + 1,
+                  $"开={FocusActive} NextCalls={fake.NextCalls}（应 {next0 + 1}）");
+
+            // 不在放映时点「聚焦」是空操作（那一格本来也不出现）。
+            fake.Showing = false;
+            Step();
+            ToggleFocus();
+            Check("聚焦：不在放映时是空操作", !FocusActive && !PptMode, $"开={FocusActive} 放映={PptMode}");
+            ToggleFocusPan();
+            Check("聚焦：不在聚焦时箭头格的平移开关是空操作", !FocusPanActive, $"平移={FocusPanActive}");
+        }
+
+        // ---- 放映期间笔 / 手指按下不抢前台 ----
+        // 鼠标那一路早就答了"不激活"（WM_MOUSEACTIVATE）；笔 / 手指走的是 WM_POINTERACTIVATE，
+        // 不答就按默认激活——前台一被我们从 PPT/WPS 手里拿走，翻页动画卡住、翻页笔失灵
+        //（个人维护版 2026-11-26 用户报）。这里直接问窗口过程：放映期答 PA_NOACTIVATE，平时不拦。
+        {
+            IntPtr overlay = _windows.Count > 0 ? _windows[0].Hwnd : IntPtr.Zero;
+            Check("（前提）覆盖层窗口在", overlay != IntPtr.Zero, $"句柄 {overlay}");
+            int Ask() => overlay != IntPtr.Zero
+                ? Native.SendMessage(overlay, (uint)Native.WM_POINTERACTIVATE, IntPtr.Zero, IntPtr.Zero).ToInt32() : -1;
+            fake.Showing = false;
+            Step();
+            Check("不在放映：笔 / 手指按下照常可以激活（不拦）", Ask() != Native.PA_NOACTIVATE, $"答 {Ask()}");
+            fake.Showing = true; fake.Slide = 1; fake.SlideId = 256;
+            Step();
+            Check("放映中：笔 / 手指按下不抢前台（答 PA_NOACTIVATE）", Ask() == Native.PA_NOACTIVATE,
+                  $"答 {Ask()}（应 {Native.PA_NOACTIVATE}）");
+            fake.Showing = false;
+            Step();
+        }
+
+        // ---- WPS 读空期：放映窗还在就绝不收工具栏 ----
+        // 个人维护版 2026-12-08 用户报：托盘打开设置再关掉，工具栏整个消失、只能重启。
+        // WPS 前台被抢后有一段 Showing=false 的读空期；以前 10 秒到点就收场，
+        // 而 WPS 之后不再报 Showing，就再也回不来。
+        {
+            fake.Key = "读空期自检";
+            fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
+            Step();
+            Check("读空期（前提）：在放映里", PptMode, $"PptMode={PptMode}");
+            PptLaunch.ShowWindowForTest = (IntPtr)0x5A5A;       // 假装放映窗还在屏幕上
+            fake.Showing = false;                                 // COM 读空（ShowStateKnown = false）
+            Step();
+            Check("读空期：放映窗还在 → 进自愈宽限，工具栏不收", PptMode, $"PptMode={PptMode}");
+            double now0 = NowMs;
+            NowMs = now0 + 11000; StepPpt();                      // 10 秒宽限到点
+            Check("读空期：宽限到点、放映窗还在 → 照样不收工具栏", PptMode, $"PptMode={PptMode}");
+            NowMs = now0 + 3600000; StepPpt();                    // 过了再久也一样
+            Check("读空期：等多久都不收（只等放映窗消失）", PptMode, $"PptMode={PptMode}");
+            PptLaunch.ShowWindowForTest = IntPtr.Zero;            // 放映窗真的没了
+            NowMs = now0 + 3601000; StepPpt();
+            NowMs = now0;
+            SettleFrames(60);
+            Check("读空期：放映窗消失 → 正常收场", !PptMode && Doc.PageKey == 0,
+                  $"PptMode={PptMode} 页键={Doc.PageKey}");
+            fake.Key = "假演示文稿";
+        }
+
+        // ---- 放映中换了一份演示文稿（COM 的 Key 变了）----
+        // 页槽键只有 SlideId，两篇 PPT 的同一页很容易同键：旧键不清就会把上一篇的笔记读到这一篇里。
+        {
+            fake.Showing = true; fake.Key = "A 篇"; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
+            Step();
+            MakePen(300, 320);
+            Check("换演示文稿（前提）：A 篇第 1 页写了 1 笔",
+                  PptMode && Doc.PageKey == 256 && Doc.Strokes.Count == 1,
+                  $"页键 {Doc.PageKey}，{Doc.Strokes.Count} 条");
+
+            // 放映没停，直接换成 B 篇——第 1 页的 SlideID 和 A 篇撞车。
+            fake.Key = "B 篇";
+            Step();
+            Check("换演示文稿：B 篇第 1 页不带走 A 篇的笔记",
+                  PptMode && Doc.PageKey == 256 && Doc.Strokes.Count == 0,
+                  $"PptMode={PptMode} 页键 {Doc.PageKey}，{Doc.Strokes.Count} 条");
+            var aKeys = PptStore.ListPageKeys("A 篇");
+            Check("换演示文稿：A 篇的笔记已按旧 Key 落盘", aKeys.Contains(256), $"A 篇盘上 {aKeys.Count} 页");
+
+            MakePen(300, 320);
+            MakePen(300, 420);
+            // 切回 A 篇：看到的是 A 篇自己的 1 笔，不是 B 篇的 2 笔。
+            fake.Key = "A 篇";
+            Step();
+            Check("换演示文稿：切回 A 篇 → 读回 A 篇的 1 笔（不混进 B 篇的 2 笔）",
+                  PptMode && Doc.PageKey == 256 && Doc.Strokes.Count == 1,
+                  $"PptMode={PptMode} 页键 {Doc.PageKey}，{Doc.Strokes.Count} 条");
+            var bKeys = PptStore.ListPageKeys("B 篇");
+            Check("换演示文稿：B 篇的笔记记在 B 篇名下", bKeys.Contains(256), $"B 篇盘上 {bKeys.Count} 页");
+
+            fake.Showing = false;
+            Step();
+            Check("换演示文稿：之后照常退出放映", !PptMode && Doc.PageKey == 0,
+                  $"PptMode={PptMode} 页键={Doc.PageKey}");
+            fake.Key = "假演示文稿";
+        }
+
         // ---- 白板背景二级浮层必须进脏区 ----
         // 2026-12-11 用户截图：浮层只上屏了和菜单重叠的一小条，因为 Overlay.Frame 的脏区
         // 漏了 PptBoardBgRect。这里直接钉住"并集包含整个浮层"。
@@ -1599,7 +1878,7 @@ internal sealed partial class App
 
         Console.WriteLine();
         Console.WriteLine(fail == 0
-            ? $"  PASS：PPT 模式正确（隔离 / 页内滚动 / 清除全部墨迹=所有页且可撤销 / 退出写盘 / 再进读回 / 按钮走 PPT）——共 {pass} 项"
+            ? $"  PASS：PPT 模式正确（隔离 / 页内滚动 / 清除全部墨迹=所有页且可撤销 / 退出写盘 / 再进读回 / 按钮走 PPT / 聚焦放大 / 读空期不收工具栏 / 换演示文稿）——共 {pass} 项"
             : $"  FAIL：{fail} 项不对（{pass} 项通过）");
 
         try { Directory.Delete(PptStore.RootOverride, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }

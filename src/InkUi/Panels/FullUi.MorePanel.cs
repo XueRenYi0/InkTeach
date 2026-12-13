@@ -77,7 +77,7 @@ public sealed partial class FullUi
 
         float e = _expand.Value;
         var bar = BarRect();
-        var panel = UnionRect();
+        var panel = PanelRect();
 
         // **整块面板一张卡片**（主条 ＋ 色带共用一个圆角）：圆角随展开从 24 收到 18，
         // 和假面板一样（它写的是 L.Radius = 24 - 6 * e）。
@@ -131,6 +131,9 @@ public sealed partial class FullUi
             if (layered) EndFade(ctx);
             if (clip) ctx.PopAxisAlignedClip();
         }
+
+        // 主条外面的「结束放映」独立尾按钮：只在 PPT 放映、完全展开时出现。
+        if (TailShown) DrawTailEndShow(ctx, st);
 
         // 更新红点：收起态在球上，展开态在「更多」格上。它不占面板内容层
         // （图层只给形变淡入用），所以单独按当前 alpha 画；「更多」面板打开时
@@ -825,6 +828,26 @@ public sealed partial class FullUi
         ctx.FillEllipse(new Ellipse(c, k * 0.5f, k * 0.5f), Brush(ctx, Tokens.AccentInk));
     }
 
+    /// <summary>
+    /// 主条外面的「结束放映」独立圆角按钮（类似 ICC 的 ExitToolItem）：
+    /// 只在 PPT 放映时出现，不进 _order / 钉住 / 密度。
+    /// </summary>
+    private void DrawTailEndShow(ID2D1DeviceContext ctx, in UiState st)
+    {
+        var r = TailRect();
+        if (r.IsEmpty) return;
+        float radius = Tokens.PillRadius(Tokens.BarHeight) - 6f;
+        DrawCard(ctx, r, radius);
+        bool hover = _hover == -4 || _press == -4;
+        if (hover)
+        {
+            var bg = new Vortice.RawRectF(r.MinX + 3f, r.MinY + 4f, r.MaxX - 3f, r.MaxY - 4f);
+            ctx.FillRoundedRectangle(new RoundedRectangle(bg, 8f, 8f), Brush(ctx, HoverCol));
+        }
+        if (!PerfSkipIcons)
+            IconAtlas.DrawCentered(ctx, "endShow", r, Tokens.Icon, Brush(ctx, InkCol));
+    }
+
     /// <summary>画第 pos 个显示出来的格子（pos 是"当前档位里的序号"，i 是完整档下标）。</summary>
     private void DrawCell(ID2D1DeviceContext ctx, int pos, in UiState st)
     {
@@ -985,10 +1008,16 @@ public sealed partial class FullUi
     private bool IsActive(int i, in UiState st)
     {
         // 文档模式里那一格是**手掌**（不是穿透）：亮不亮看文档手掌开没开。
-        if (i == 1) return st.DocCamActive ? st.DocCamHandMode : (st.DocOpen ? st.DocPanMode : st.PassThrough);
+        // 聚焦放大里它是"拖动平移"开关（聚焦中穿透始终禁止）：亮不亮看平移开没开。
+        if (i == 1) return st.DocCamActive ? st.DocCamHandMode
+            : (st.DocOpen ? st.DocPanMode
+               : (_host != null && _host.FocusActive ? _host.FocusPan : st.PassThrough));
         if (i == 2) return st.Board;
         if (i == 11) return st.LibraryOpen && !st.LibraryShapesTab;
-        if (st.DocPanMode || (st.DocCamActive && st.DocCamHandMode)) return false;
+        // 手里是"拖"的三种时候（文档拖页 / 展台拖画面 / 聚焦里拖动平移）：工具格一律不高亮——
+        // 和穿透同一条道理：亮着笔却一笔也画不出来，老师会以为坏了（2026-11-15 / 2026-12-01 用户截图指出）。
+        if (st.DocPanMode || (st.DocCamActive && st.DocCamHandMode)
+            || (_host != null && _host.FocusActive && _host.FocusPan)) return false;
         if (st.PassThrough) return false;
         return i switch
         {
@@ -1185,12 +1214,18 @@ public sealed partial class FullUi
 
     private (string Title, string Key, string Note) TipContent(int id)
     {
+        // 主条外面的「结束放映」独立尾按钮（-4 是内部哨兵，不占 Cell 身份）。
+        if (id == -4)
+            return ("结束放映", "", "先落盘当前页墨迹，再退出放映；PPT 本身不动");
+
         // ---- 「更多」面板（编号 = 1000 + 命中码；2026-10-02 第二批）----------------
         // 面板是触摸主场，所以这些提示**鼠标悬停和手指长按都能出**。
         // 启动器格子和设置行原来那行小灰字已从画面撤掉，这里就是它们的去处。
         if (id >= 1000)
         {
             int hit = id - 1000;
+            if (hit == MoreHitResetOrder)
+                return ("重置顺序", "", "只把图标顺序恢复默认；档位、钉住和其他设置都不动");
             if (hit >= MoreHitTile && hit < MoreHitBottom)
             {
                 var (label, hint, _, _) = HubTileInfo(hit - MoreHitTile);
@@ -1217,8 +1252,16 @@ public sealed partial class FullUi
             }            if (hit >= MoreHitChip && hit < MoreHitChip + Cells.Length)
             {
                 int cell = hit - MoreHitChip;
+                if (!PinControlsShown)
+                {
+                    return (Cells[cell].Tip, "",
+                            ChipVisibleInProfile(cell)
+                                ? "按住拖动可调整顺序；钉住只在「自定义」档可改"
+                                : "这一档不显示此格；可按住拖动调整它在自定义档里的位置");
+                }
                 return (Cells[cell].Tip, "",
-                        _pinned[cell] ? "已钉在工具条上（点一下取消）" : "点一下钉到工具条上");
+                        _pinned[cell] ? "已钉在工具条上（点一下取消）；按住拖动可调整顺序"
+                                      : "点一下钉到工具条上；按住拖动可调整顺序");
             }
             if (hit >= MoreHitProfile && hit < MoreHitProfile + 3)
                 return (ProfileName(hit - MoreHitProfile), "", "切到这一档");
@@ -1235,7 +1278,12 @@ public sealed partial class FullUi
                 // 0 号收起格、球（-2）：自解释，不配（收窄）
                 // 1 号（鼠标 / 手掌）：文档模式里它**不是穿透**，是"拖页"（2026-11-15），
                 // 提示必须跟着换——不然悬停写着"打开后点击落到底下的程序"，点下去却是拖页。
-                1 => _host != null && _host.State.DocCamActive
+                // 聚焦放大里它是"拖动平移"开关（穿透在聚焦里禁止）：提示也跟着换。
+                1 => _host != null && _host.FocusActive
+                    ? ("拖动平移", "",
+                       _host.FocusPan ? "再点一次回到画笔书写；聚焦中不进入穿透"
+                                      : "点一下：按住画布拖动放大画面；聚焦中不进入穿透")
+                    : _host != null && _host.State.DocCamActive
                     ? ("手掌（拖动展台画面）", "滚轮缩放",
                        _host.State.DocCamHandMode
                            ? "按住拖动展台画面（不落墨）；点画笔/橡皮即可继续批注"

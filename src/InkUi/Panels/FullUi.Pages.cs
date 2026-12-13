@@ -1,4 +1,4 @@
-// [职责] 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
+﻿// [职责] 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
 // [测试] --paneltest
 
 using System.Numerics;
@@ -196,6 +196,7 @@ public sealed partial class FullUi
                     MaxY = headY + MoreGroupHeadH,
                 };
                 Ui.DrawMoreGroupHead(ctx, head, SettingsCatNames[c]);
+                if (cat == SettingsCategory.Toolbar) Ui.DrawResetOrderLink(ctx);
 
                 if (cat == SettingsCategory.Toolbar)
                 {
@@ -210,38 +211,54 @@ public sealed partial class FullUi
                         Ui._widgets.Text(ctx, FullUi.ProfileName(i), s, 12.5f,
                                       Ui.Brush(ctx, active ? Tokens.AccentInk : Ui.InkCol));
                     }
-                    if (Ui.ChipsShown)
+                    // 宫格：所有档位都显示。完整/极简只排序（不画钉住），自定义才画钉住/取消钉。
+                    for (int oi = 1; oi < Ui._order.Order.Length; oi++)
                     {
-                        for (int oi = 1; oi < CellOrder.Length; oi++)
-                        {
-                            int cell = CellOrder[oi];
-                            var cr = Ui.MoreChipRect(cell);
-                            bool pinned = Ui._pinned[cell];
-                            bool locked = !FullUi.CanUnpin(cell);
-                            var rr = new RoundedRectangle(new Vortice.RawRectF(cr.MinX, cr.MinY, cr.MaxX, cr.MaxY), 8f, 8f);
-                            if (!locked && Ui._moreHover == MoreHitChip + cell)
-                                ctx.FillRoundedRectangle(rr, Ui.Brush(ctx, Ui.HoverCol));
-                            ctx.DrawRoundedRectangle(rr, Ui.Brush(ctx, pinned ? Tokens.Accent : Ui.BorderCol), 1f);
-                            Ui.DrawCellIcon(ctx, cell, cr, Tokens.Icon,
-                                         new Color4(Ui.InkCol.R, Ui.InkCol.G, Ui.InkCol.B, pinned ? 1f : 0.35f),
-                                         pinned, Ui._host.State);
-                            if (!pinned)
-                                Ui._widgets.Text(ctx, "+", new RectF { MinX = cr.MaxX - 18f, MinY = cr.MinY + 2f, MaxX = cr.MaxX - 3f, MaxY = cr.MinY + 18f },
-                                              12f, Ui.Brush(ctx, Ui.MutedCol));
-                            if (locked) Ui.DrawLockBadge(ctx, cr);
-                        }
+                        int cell = Ui._order.Order[oi];
+                        var cr = Ui.MoreChipRect(cell);
+                        bool orderOnly = !Ui.PinControlsShown;
+                        bool pinned = Ui._pinned[cell];
+                        bool visibleHere = Ui.ChipVisibleInProfile(cell);
+                        bool dim = orderOnly ? !visibleHere : !pinned;
+                        bool locked = !FullUi.CanUnpin(cell);
+                        bool highlight = orderOnly
+                            ? (Ui._profile == FullUi.Profile.Mini && visibleHere)
+                            : pinned;
+                        var rr = new RoundedRectangle(new Vortice.RawRectF(cr.MinX, cr.MinY, cr.MaxX, cr.MaxY), 8f, 8f);
+                        if (Ui.CanDragChip(cell) && Ui._moreHover == MoreHitChip + cell)
+                            ctx.FillRoundedRectangle(rr, Ui.Brush(ctx, Ui.HoverCol));
+                        ctx.DrawRoundedRectangle(rr, Ui.Brush(ctx, highlight ? Tokens.Accent : Ui.BorderCol), 1f);
+                        Ui.DrawCellIcon(ctx, cell, cr, Tokens.Icon,
+                                     new Color4(Ui.InkCol.R, Ui.InkCol.G, Ui.InkCol.B, dim ? 0.28f : 1f),
+                                     highlight, Ui._host.State);
+                        if (!orderOnly && !pinned && FullUi.CanUnpin(cell))
+                            Ui._widgets.Text(ctx, "+", new RectF { MinX = cr.MaxX - 18f, MinY = cr.MinY + 2f, MaxX = cr.MaxX - 3f, MaxY = cr.MinY + 18f },
+                                          12f, Ui.Brush(ctx, Ui.MutedCol));
+                        if (!orderOnly && locked) Ui.DrawLockBadge(ctx, cr);
                     }
-                    else
+                    // 拖动换顺序：目标槽高亮 + 跟着指针的虚影（2026-12-01）
+                    if (Ui._order.Dragging && Ui._order.PressCell > 0)
                     {
-                        Ui._widgets.Text(ctx, "挑工具：切到「自定义」档，这里就能钉 / 取消钉",
-                                      new RectF
-                                      {
-                                          MinX = Ui.SettingsContentLeft(),
-                                          MinY = Ui.MoreProfileRect(0).MaxY + MoreChipTopGap,
-                                          MaxX = Ui.SettingsContentLeft() + Ui.SettingsContentW(),
-                                          MaxY = Ui.MoreProfileRect(0).MaxY + MoreChipTopGap + 32f,
-                                      },
-                                      11.5f, Ui.Brush(ctx, Ui.MutedCol), center: false);
+                        if (Ui._order.Drop >= 1 && Ui._order.Drop < Ui._order.Order.Length)
+                        {
+                            var tr0 = Ui.MoreChipRect(Ui._order.Order[Ui._order.Drop]);
+                            ctx.DrawRoundedRectangle(
+                                new RoundedRectangle(
+                                    new Vortice.RawRectF(tr0.MinX, tr0.MinY, tr0.MaxX, tr0.MaxY),
+                                    8f, 8f),
+                                Ui.Brush(ctx, Tokens.Accent), 2f);
+                        }
+                        float side = MoreChipH;
+                        var pr = new RectF
+                        {
+                            MinX = Ui._order.Pointer.X - side * 0.5f,
+                            MinY = Ui._order.Pointer.Y - side * 0.5f,
+                            MaxX = Ui._order.Pointer.X + side * 0.5f,
+                            MaxY = Ui._order.Pointer.Y + side * 0.5f,
+                        };
+                        Ui.DrawCellIcon(ctx, Ui._order.PressCell, pr, Tokens.Icon,
+                            new Color4(Ui.InkCol.R, Ui.InkCol.G, Ui.InkCol.B, 0.75f),
+                            false, Ui._host.State);
                     }
                 }
                 else
@@ -269,13 +286,15 @@ public sealed partial class FullUi
             // 右侧是一整页连续内容：先限制在视口里，再按滚动后的矩形命中。
             if (!Ui.SettingsViewportRect().Contains(x, y)) return MoreHitInside;
 
+            if (!Ui.OrderIsDefault() && Ui.ResetOrderRect().Contains(x, y)) return MoreHitResetOrder;
+
             for (int i = 0; i < 3; i++)
                 if (Ui.MoreProfileRect(i).Contains(x, y)) return MoreHitProfile + i;
-            if (Ui.ChipsShown)
-                for (int oi = 1; oi < CellOrder.Length; oi++)
+            if (Ui.OrderGridShown)
+                for (int oi = 1; oi < Ui._order.Order.Length; oi++)
                 {
-                    int cell = CellOrder[oi];
-                    if (FullUi.CanUnpin(cell) && Ui.MoreChipRect(cell).Contains(x, y))
+                    int cell = Ui._order.Order[oi];
+                    if (FullUi.CanMoveChip(cell) && Ui.MoreChipRect(cell).Contains(x, y))
                         return MoreHitChip + cell;
                 }
 
@@ -726,3 +745,4 @@ public sealed partial class FullUi
         protected override int HitCode(float x, float y) => Ui.PressureHitAt(x, y);
     }
 }
+

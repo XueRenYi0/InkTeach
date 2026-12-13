@@ -199,9 +199,11 @@ public partial class InkEngine
         // PPT 放映联动：**只在产品模式下真的接**（自检/基准模式不接——那要碰 COM，
         // 判据会变得不确定；而且探针 `--pptprobe` 自己 new 一个源去问，
         // 不走这条路）。没装 Office / 没开 PPT 时它什么都不做。
-        // 开机自启先不接 PPT：等用户真正激活（退出穿透）时再接，
-        // 避免一登录就因为放映中的 PPT 自动展开页条/抢前台。
-        if (!StartupMode && !headlessSettingsAudit) StartPptLink();
+        // **开机自启也接**（2026-11-29 个人版用户报）：以前推迟到"用户第一次退出穿透"再接，
+        // 可开着「非课件时工具栏 → 仅 PPT 显示」时，非放映期的穿透是锁死的（工具条藏着，
+        // 用户关不掉穿透），那一步永远走不到 → 放映进来了也认不出：工具栏不出现，
+        // 只有重启才恢复。Watcher 只是后台轮询 COM，不抢前台；登录时接上最省事。
+        if (!headlessSettingsAudit) StartPptLink();
         StartupTrace.Mark("StartPptLink（PPT COM 扫描）");
 
         // --hud：显式打开调试性能面板（默认关，交互里已没有开它的快捷键）。
@@ -2518,6 +2520,16 @@ public partial class InkEngine
 
             case Native.WM_MOUSEACTIVATE:
                 return new IntPtr(Native.MA_NOACTIVATE);
+
+            // 笔 / 手指的激活**不走上面那条**（个人维护版 2026-11-26 用户报"放映里用一次
+            // 画笔，翻页笔就失效了"）：触摸 / 笔是 WM_POINTER 链路，系统在这里问的是
+            // WM_POINTERACTIVATE，不答它就按默认"激活"。放映期间一旦把前台从 PPT/WPS
+            // 抢过来（`SetKeyboardMode` 那段说过：一丢前台就停掉翻页动画），翻页笔的
+            // PageUp/PageDown（以及 Esc）就落到我们窗口上，表现是"翻页笔没反应"。
+            // 放映期一律不激活（键盘本来就该留给放映程序，工具键走临时全局热键）。
+            case Native.WM_POINTERACTIVATE:
+                if (PptMode) return new IntPtr(Native.PA_NOACTIVATE);
+                break;                  // 非放映：照默认（和以前一样可以激活）
 
             case Native.WM_ERASEBKGND:
                 return new IntPtr(1);

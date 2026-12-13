@@ -1675,6 +1675,49 @@ internal sealed partial class App
                   + $"（应 {(work.MinX + work.MaxX) * 0.5f:F0}）");
         }
 
+        // 聚焦里开「拖动平移」：箭头格亮，工具格一律熄灭（亮着笔却拖出平移，
+        // 老师会以为坏了——2026-12-01 用户截图指出）；关掉平移 = 画笔格亮回来。
+        {
+            Tool tool0 = Tool;
+            Host.Commands.SetTool(Tool.Pen);
+            ToggleFocus();
+            SettleFrames(150);
+            Check("（前提）放映里进入聚焦，画笔格亮着", FocusActive && ui.CellActiveForTest(3),
+                  $"聚焦={FocusActive} 画笔格={ui.CellActiveForTest(3)}");
+            ToggleFocusPan();
+            SettleFrames(80);
+            Check("聚焦里拖动平移：箭头格亮，画笔格熄灭",
+                  ui.CellActiveForTest(1) && FocusActive && !ui.CellActiveForTest(3),
+                  $"箭头 {ui.CellActiveForTest(1)} 聚焦 {FocusActive} 画笔 {ui.CellActiveForTest(3)}");
+            ToggleFocusPan();
+            SettleFrames(80);
+            Check("聚焦里关掉拖动平移：画笔格亮回来",
+                  !ui.CellActiveForTest(1) && ui.CellActiveForTest(3),
+                  $"箭头 {ui.CellActiveForTest(1)} 画笔 {ui.CellActiveForTest(3)}");
+            ExitFocus("自检");
+            Host.Commands.SetTool(tool0);
+            SettleFrames(150);
+        }
+
+        // 聚焦里拿「选择」工具：拖画布 = 平移，但工具条上的格子必须还能点。
+        //（个人版 2026-12-01 实测：平移判定原先排在最前面，把工具条上的点击也当成平移，
+        //  表现是"聚焦模式里选择按钮点不动"。真鼠标点一下画笔格做回归。）
+        {
+            Tool tool0 = Tool;
+            Host.Commands.SetTool(Tool.Marquee);
+            ToggleFocus();
+            SettleFrames(150);
+            var penCellF = ui.CellRectForTest(3);
+            ClickPhysical((penCellF.MinX + penCellF.MaxX) * 0.5f * DpiScale,
+                          (penCellF.MinY + penCellF.MaxY) * 0.5f * DpiScale);
+            Check("聚焦 + 选择工具：工具条上的「画笔」格点得动（没被当成平移吃掉）",
+                  Tool == Tool.Pen && FocusActive && ui.CellActiveForTest(3),
+                  $"工具={Tool} 聚焦={FocusActive} 画笔格={ui.CellActiveForTest(3)}");
+            ExitFocus("自检");
+            Host.Commands.SetTool(tool0);
+            SettleFrames(150);
+        }
+
         pptFake.Showing = false;                       // 退出放映
         StepPpt();
         SettleFrames(200);
@@ -2328,6 +2371,7 @@ internal sealed partial class App
         bool BeforeChip(RectF a, RectF b)
             => a.MinY < b.MinY - 0.5f
             || (MathF.Abs(a.MinY - b.MinY) <= 0.5f && a.MinX < b.MinX);
+        // 宫格 = 普通工具 16 格；「更多」固定在最后，PPT 专用动作不再进主条宫格。
         int[] chipOrder = { 1, 2, 3, 4, 5, 7, 6, 15, 8, 9, 10, 11, 12, 13, 14 };
         bool chipOk = true;
         for (int k = 1; k < chipOrder.Length; k++)

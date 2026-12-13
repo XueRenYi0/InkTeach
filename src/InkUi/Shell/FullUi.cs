@@ -168,6 +168,33 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>自定义档钉了哪些格（下标对齐 Cells；0 号"收起格"永远在，不参与钉）。</summary>
     private readonly bool[] _pinned = CreateAllPinned();
 
+    /// <summary>
+    /// 用户自定义的工具格顺序（2026-12-01 用户："图标排序也能自定义"）。
+    /// **只是位置**：身份仍是 <see cref="Cell"/> 枚举值，所有命中/存档/图标都按身份走。
+    /// 默认 = <see cref="CellOrder"/>；拖动设置页宫格改这一份，落盘键 `cellOrder`。
+    /// 按 ADR-005 的组合对象规矩，顺序 + 拖动状态一起放进这个对象，不摊私有字段。
+    /// </summary>
+    private sealed class ToolbarOrderState
+    {
+        public int[] Order = DefaultCellOrder();
+        public int PressCell = -1;        // 按下的格子（身份下标；-1 = 没按着）
+        public uint PressId;              // 按下的那根指针（触摸屏上第二根手指/手掌不算这次拖动）
+        public Vector2 PressPos;
+        public bool Dragging;
+        public int Drop = -1;             // 拖动中的目标序号（Order 下标），-1 = 不在宫格上
+        public Vector2 Pointer;           // 拖动中的指针（画跟手的虚影用）
+    }
+    private readonly ToolbarOrderState _order = new();
+
+    /// <summary>
+    /// 默认顺序 = <see cref="CellOrder"/> 的一份副本。
+    /// 「更多」固定在最后，不参与拖动；「结束放映」不在主条里，见外部独立尾按钮。
+    /// </summary>
+    private static int[] DefaultCellOrder() => (int[])CellOrder.Clone();
+
+    /// <summary>哪些格可以拖动排序：除了「更多」之外都能拖（球不参与）。</summary>
+    private static bool CanMoveChip(int cell) => cell != (int)Cell.More;
+
     // 自定义硬地板只保留鼠标和「更多」：球永远在，所以最少 3 格。
     // 画笔 / 橡皮 / 白板 / 后撤都开放取消；极简仍是固定 5 格，不受这里影响。
     private static bool CanUnpin(int cell)
@@ -180,8 +207,46 @@ public sealed partial class FullUi : IOverlayUi
         return a;
     }
 
+    /// <summary>设置页宫格：所有档位都显示（完整/极简只排序，自定义排序 + 钉住）。</summary>
+    private bool OrderGridShown => true;
+
+    /// <summary>设置页宫格里是否画钉住/取消钉：只有自定义档。</summary>
+    private bool PinControlsShown => _profile == Profile.Custom;
+
+    /// <summary>这一格在当前档位的主条里真的会出现吗（宫格里用来压暗不可见的格）。</summary>
+    private bool ChipVisibleInProfile(int cell) => _profile switch
+    {
+        Profile.Mini => cell == (int)Cell.Ball || Array.IndexOf(MiniCells, cell) >= 0,
+        Profile.Custom => cell == (int)Cell.Ball || _pinned[cell],
+        _ => true,
+    };
+
+    /// <summary>这一格能不能在设置页里拖动：更多固定最后；极简档只拖它可见的 5 格。</summary>
+    private bool CanDragChip(int cell)
+    {
+        if (!CanMoveChip(cell)) return false;
+        if (_profile == Profile.Mini && Array.IndexOf(MiniCells, cell) < 0) return false;
+        return true;
+    }
+
+    /// <summary>当前顺序是不是默认顺序（设置页「重置顺序」的亮/灰判据）。</summary>
+    private bool OrderIsDefault()
+    {
+        var def = DefaultCellOrder();
+        if (_order.Order.Length != def.Length) return false;
+        for (int i = 0; i < def.Length; i++)
+            if (_order.Order[i] != def[i]) return false;
+        return true;
+    }
+
+    internal bool OrderIsDefaultForTest => OrderIsDefault();
+    internal RectF ResetOrderRectForTest => ResetOrderRect();
+    internal bool TailShownForTest => TailShown;
+    internal RectF TailRectForTest => TailRect();
+
     /// <summary>
-    /// 这一档实际显示的格子（含 0 号收起格），**始终按 <see cref="CellOrder"/> 排列**。
+    /// 这一档实际显示的格子（含 0 号收起格），**按用户自定义顺序 `_order.Order` 排列**
+    /// （默认就是 <see cref="CellOrder"/>；设置页拖动宫格会改它）。
     /// 布局、命中、绘制三处都只认这个列表——不这么统一，切档时总有一处忘了跟着变。
     ///
     /// 身份仍是 <see cref="Cell"/> 的值；顺序只由 CellOrder 决定。以后用户自定义顺序
@@ -190,21 +255,20 @@ public sealed partial class FullUi : IOverlayUi
     private int[] VisibleCells()
     {
         if (IsDocCamMode) return DocCamCells;
-        var list = new List<int> { (int)Cell.Ball };
-        switch (_profile)
+        var list = new List<int>(_order.Order.Length);
+        foreach (int cell in _order.Order)
         {
-            case Profile.Mini:
-                foreach (int cell in CellOrder)
-                    if (Array.IndexOf(MiniCells, cell) >= 0) list.Add(cell);
-                break;
-            case Profile.Custom:
-                foreach (int cell in CellOrder)
-                    if (cell != (int)Cell.Ball && _pinned[cell]) list.Add(cell);
-                break;
-            default:
-                foreach (int cell in CellOrder)
-                    if (cell != (int)Cell.Ball) list.Add(cell);
-                break;
+            if (cell == (int)Cell.Ball) { list.Add(cell); continue; }
+            switch (_profile)
+            {
+                case Profile.Mini:
+                    if (Array.IndexOf(MiniCells, cell) < 0) continue;
+                    break;
+                case Profile.Custom:
+                    if (!_pinned[cell]) continue;
+                    break;
+            }
+            list.Add(cell);
         }
         return list.ToArray();
     }
@@ -242,10 +306,18 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>只数可见格数，不建列表——绘制时每帧会问很多次，别在这里制造垃圾。</summary>
     private int VisibleCount()
     {
-        if (_profile == Profile.Mini) return MiniCells.Length + 1;
-        if (_profile == Profile.Full) return CellOrder.Length;
-        int n = 1;                                  // 0 号收起格永远在
-        for (int i = 1; i < _pinned.Length; i++) if (_pinned[i]) n++;
+        // 和 VisibleCells **完全同源**：顺序表 + 档位 + 钉住，一次数完。
+        int n = 0;
+        foreach (int cell in _order.Order)
+        {
+            if (cell == (int)Cell.Ball) { n++; continue; }
+            if (_profile == Profile.Mini)
+            {
+                if (Array.IndexOf(MiniCells, cell) < 0) continue;
+            }
+            else if (_profile == Profile.Custom && !_pinned[cell]) continue;
+            n++;
+        }
         return n;
     }
 
@@ -772,6 +844,10 @@ public sealed partial class FullUi : IOverlayUi
             }
         }
 
+        // 自定义顺序（2026-12-01）：`cellOrder` 存稳定 key；未知/重复/放映专用格一律忽略，
+        // 缺的格子按默认顺序补到末尾——保证 15 个常驻格一个不少。老配置没有这一项 = 默认顺序。
+        _order.Order = LoadCellOrder(_host.GetPref("cellOrder"));
+
         // 白板底纹是**引擎状态**（画进分块缓存的），界面这边只是它的"存储器"：
         // 启动时把上次的档位推给引擎一次。数值不合法就当默认。
         // ⚠ 间距要**吸附到最近的档位**：档位表 2026-09-27 换过（原 24/40/64 → 现 20/30/40/64/96），
@@ -801,6 +877,37 @@ public sealed partial class FullUi : IOverlayUi
         // 想要极简的老师在「更多 → 档位」切一次（SavePrefs 会写 "profile"），以后永远听他的。
         // （上面读 "profile" 那一段已经把 mini / custom 读回来了；没有这一项就是完整。）
         // 课堂工具（计时/点名的预设与偏好）在引擎侧，界面不再存副本——见 Classroom.cs。
+    }
+
+    /// <summary>
+    /// 读 `cellOrder`：按稳定 key 还原用户自定义顺序；未知 key / 不在常驻表里的格子
+    /// （球、放映专用的聚焦/结束放映）忽略，缺席的按默认顺序补齐。
+    /// **永远返回一份完整的 15 格顺序**，这样老配置、坏配置都不会少图标。
+    /// </summary>
+    private static int[] LoadCellOrder(string pref)
+    {
+        var result = new List<int>(CellOrder.Length);
+        var used = new HashSet<int>();
+        // 0 号收起格（球）永远排第一：主条/宫格的布局都从下标 1 开始数。
+        result.Add((int)Cell.Ball);
+        used.Add((int)Cell.Ball);
+        foreach (var token in (pref ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int cell = Array.IndexOf(CellKeys, token.Trim());
+            if (cell <= 0 || cell >= Cells.Length || used.Contains(cell)) continue;
+            // 「更多」固定在最后：老配置里它在中间也先跳过，末尾统一补。
+            if (cell == (int)Cell.More) continue;
+            result.Add(cell);
+            used.Add(cell);
+        }
+        foreach (int cell in DefaultCellOrder())
+        {
+            if (cell == (int)Cell.More || used.Contains(cell)) continue;
+            result.Add(cell);
+            used.Add(cell);
+        }
+        result.Add((int)Cell.More);
+        return result.ToArray();
     }
 
     private void SavePrefs()
@@ -833,11 +940,27 @@ public sealed partial class FullUi : IOverlayUi
         var off = new List<string>();
         for (int i = 1; i < _pinned.Length; i++) if (!_pinned[i]) off.Add(CellKeys[i]);
         _host.SetPref("unpinned", off.Count == 0 ? null : string.Join(",", off));
+        // 图标顺序：默认顺序不写（和 unpinned 一样只存差异）；改了才按稳定 key 落盘。
+        _host.SetPref("cellOrder", !OrderIsDefault()
+            ? string.Join(",", _order.Order.Select(c => CellKeys[c])) : null);
         // 色带常开：默认关，只写"开了"这一种情况。
         _host.SetPref("railPin", _railPinned ? "1" : null);
         // 主条格表版本：每次加新格都要写，老用户的迁移靠它只跑一次。
         _host.SetPref("cellsVersion", CellsVersion.ToString());
     }
+
+    /// <summary>设置页「重置顺序」：只重置图标顺序，不动档位 / 钉住 / 其他设置。</summary>
+    internal void ResetToolOrder()
+    {
+        _order.Order = DefaultCellOrder();
+        _order.PressCell = -1;
+        _order.PressId = 0;
+        _order.Dragging = false;
+        _order.Drop = -1;
+        SavePrefs();                 // OrderIsDefault() 为真，会清掉 cellOrder
+        Invalidate();
+    }
+
 
     // ---- 布局 ---------------------------------------------------------------
 
@@ -1014,7 +1137,26 @@ public sealed partial class FullUi : IOverlayUi
     private RectF BarRect()
     {
         var a = Anchor();
-        return new RectF { MinX = a.X, MinY = a.Y, MaxX = a.X + Width(), MaxY = a.Y + Tokens.BarHeight };
+        return new RectF { MinX = a.X, MinY = a.Y, MaxX = a.X + MainBarWidthNow(), MaxY = a.Y + Tokens.BarHeight };
+    }
+
+    // ---- 主条外面的「结束放映」独立尾按钮 -------------------------------
+    // 只在 PPT 放映时出现；不参与 _order / 钉住 / 密度，画在卡片外面。
+    private const float TailGap = 10f;
+    private static float TailW => Tokens.BarHeight;
+
+    private bool TailPresent => _host != null && _host.State.PptMode && !IsDocCamMode;
+    private bool TailShown => TailPresent && _expand.Value > 0.95f && _peek.Value > 0.5f;
+
+    private RectF TailRect()
+    {
+        if (!TailShown) return RectF.Empty;
+        var bar = BarRect();
+        return new RectF
+        {
+            MinX = bar.MaxX + TailGap, MinY = bar.MinY,
+            MaxX = bar.MaxX + TailGap + TailW, MaxY = bar.MaxY,
+        };
     }
 
     /// <summary>上带：贴在主条下面 4 像素。高度随展开动画长出来（不做第二套动画）。</summary>
@@ -1115,11 +1257,16 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>整个面板现在有多高（主条 ＋ 上带）。默认位置按它算，所以是往上长。</summary>
     private float TotalHeight() => Tokens.BarHeight + BandBlockNow();
 
-    private float Width()
+    /// <summary>主条本体（不含尾部独立按钮）这一刻的宽。</summary>
+    private float MainBarWidthNow()
     {
         float e = _expand.Value;
         return Tokens.Ball + (ExpandedWidth() - Tokens.Ball) * e;
     }
+
+    /// <summary>主条 + 尾部按钮这一刻的总宽（只给 Anchor/Clamp 用）。</summary>
+    private float Width()
+        => MainBarWidthNow() + (TailShown ? TailGap + TailW : 0f);
 
     /// <summary>
     /// 左上角。没拖过就贴在**下边居中**（离边 12）；拖过就用拖到的位置。

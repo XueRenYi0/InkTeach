@@ -155,11 +155,23 @@ internal sealed partial class App
         }
         SettleFrames(200);
 
+        // `--focus`：进聚焦（放大镜亮起来），出图核对按钮的激活态。
+        if (argv.Contains("--focus")) { ToggleFocus(); SettleFrames(200); }
+
         // 截图范围 = 这一刻要拍的东西（条 ∪ 面板 ∪ 菜单 ∪ 首次引导）
         var box = PptBarRect();
         if (PptPagePanelOpen) { PptPanelRect(out var p); box.Add(p.MinX, p.MinY); box.Add(p.MaxX, p.MaxY); }
         if (PptMenuOpen || PptHintVisible) { PptMenuRect(out var m); box.Add(m.MinX, m.MinY); box.Add(m.MaxX, m.MaxY); }
         if (PptMenuOpen && PptBoardBgOpen) { PptBoardBgRect(out var bg); box.Add(bg.MinX, bg.MinY); box.Add(bg.MaxX, bg.MaxY); }
+
+        // `--offscreen`：不抓桌面，直接离屏画浮动层（含主条外面的「结束放映」尾按钮）。
+        // 用户 2026-12-13：验收优先离屏出图，不要长时间占用屏幕。
+        if (argv.Contains("--offscreen"))
+        {
+            PptOffscreenShot(path, box);
+            _quit = true;
+            return;
+        }
         float pad = argv.Contains("--wide") ? 160f : 24f;   // --wide：出图带上一圈周围，查"条外面有什么"
         int sx = (int)Math.Max(_virtualX, box.MinX - pad);
         int sy = (int)Math.Max(_virtualY, box.MinY - pad);
@@ -168,6 +180,19 @@ internal sealed partial class App
         bool ok = ScreenProbe.SaveBmp(path, sx, sy, sw, sh);
         Console.WriteLine(ok ? $"  已保存 {path}（{sw}×{sh}）" : "  截屏失败");
         _quit = true;
+    }
+
+    /// <summary>`--pptshow --offscreen`：离屏画浮动层（含主条外面的尾按钮），不抓桌面。</summary>
+    private void PptOffscreenShot(string path, RectF box)
+    {
+        if (CurrentUi != null)
+        {
+            var uiBox = CurrentUi.QueryBounds();
+            box.Add(uiBox.MinX, uiBox.MinY);
+            box.Add(uiBox.MaxX, uiBox.MaxY);
+        }
+        bool ok = OffscreenFloatingShot(path, box);
+        Console.WriteLine(ok ? $"  已离屏出图 {path}" : "  离屏出图失败");
     }
 
     /// <summary>

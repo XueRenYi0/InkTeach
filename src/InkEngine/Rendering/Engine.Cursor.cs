@@ -99,6 +99,10 @@ public partial class InkEngine
         // 文档「手掌」（2026-11-15）：文档里手掌开着 = 拖页 → 系统手型（排在界面/穿透之后）。
         if (DocPanMode && DocView.IsOpen) return CursorKind.Hand;
 
+        // 聚焦里箭头格 = 拖动平移（2026-12-01）：和文档手掌同一套语言——给手型，
+        // 不然鼠标顶着笔尖却拖的是画面（用户原话："切换到选择+聚焦时鼠标还是画笔"）。
+        if (FocusActive && FocusPanActive) return CursorKind.Hand;
+
         if (_drawing)
         {
             // 拖拽中不重新做命中测试：指针早就离开手柄了，重测会让光标在半路变回去。

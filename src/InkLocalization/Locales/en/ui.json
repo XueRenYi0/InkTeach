@@ -1,4 +1,4 @@
-{
+﻿{
   "strings": {
     "1A · 生成后用「选择」工具点卡片管理": "1A · after generating, use Select to manage the card",
     "1A 暂未接入语音 · 可直接输入或点预设": "Voice is not available in 1A · type or pick a preset",
@@ -44,6 +44,14 @@
     "获取模型": "Fetch models",
     "将上传：最近 2 份运行日志（≤4MB）、环境摘要、这段描述。 首次上传会先征求同意。": "Will upload: the last 2 run logs (≤4 MB), environment summary, and this description. The first upload asks for consent.",
     "结束本次放映": "End this slideshow",
+    "聚焦放大": "Focus zoom",
+    "冻结当前画面放大批注：滚轮 / 双指缩放，Esc 退出": "Freeze this screen and zoom in to annotate: wheel / two-finger zoom, Esc to exit",
+    "结束放映": "End slideshow",
+    "先落盘当前页墨迹，再退出放映；PPT 本身不动": "Saves this page's ink, then ends the show; the PPT file is untouched",
+    "再点一次退出聚焦（Esc 也行）": "Tap again to exit focus zoom (Esc also works)",
+    "拖动平移": "Drag to pan",
+    "再点一次回到画笔书写；聚焦中不进入穿透": "Tap again to return to the pen; click-through stays off during focus zoom",
+    "点一下：按住画布拖动放大画面；聚焦中不进入穿透": "Click, then drag the canvas to pan the zoomed-in screen; click-through stays off during focus zoom",
     "截图": "Capture",
     "矩形 / 套索在上带里选；双击 = 全选": "Rectangle / lasso in the upper band; double-click = select all",
     "课堂工具、墨迹、设置都在这儿": "Classroom tools, ink, and settings live here",
@@ -75,6 +83,11 @@
     "橡皮": "Eraser",
     "颜色与粗细": "Color and width",
     "已钉在工具条上（点一下取消）": "Pinned to the toolbar (click to unpin)",
+    "点一下钉到工具条上；按住拖动可调整顺序": "Click to pin to the toolbar; drag to reorder",
+    "重置顺序": "Reset order",
+    "已钉在工具条上（点一下取消）；按住拖动可调整顺序": "Pinned to the toolbar (click to unpin); drag to reorder",
+    "仅 PPT 放映时显示（点一下取消）；按住拖动可调整顺序": "Shown only during a slideshow (click to disable); drag to reorder",
+    "点一下启用（仅 PPT 放映时显示）；按住拖动可调整顺序": "Click to enable (shown only during a slideshow); drag to reorder",
     "已经是笔 → 再按换颜色": "Already the pen → press again to change color",
     "已识别为文本 · 双击编辑 · 可撤销": "Recognized as text · double-click to edit · undoable",
     "遇到问题？加 QQ 群 1121678580": "Need help? Join QQ group 1121678580",

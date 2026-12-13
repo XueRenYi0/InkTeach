@@ -125,7 +125,7 @@ internal sealed partial class OverlayWindow
         // 1px 分隔线：把"翻页组"和"菜单键"分成两块（页码组内部一对箭头 + 页码仍然是一套）。
         // 画在 8 宽分隔带的正中间，上下各留 10——不是通栏，看着不割裂。
         {
-            float dx = PptBar.DividerX(bar, dpi);
+            float dx = PptBar.DividerX(bar, dpi, app.PptFocusBar);
             _scratch.Color = new Color4(theme.PanelBorder.R, theme.PanelBorder.G,
                                         theme.PanelBorder.B, 0.7f);
             _ctx.DrawLine(new Vector2(dx, bar.MinY + 10f * dpi),
@@ -144,6 +144,12 @@ internal sealed partial class OverlayWindow
             _scratch.Color = theme.Hover;
             _ctx.FillRoundedRectangle(new RoundedRectangle(cBg, cBr, cBr), _scratch);
         }
+
+        // PPT 聚焦放大镜（☰ 左边；只有 PPT 放映时出现）。
+        if (app.PptFocusBar)
+            DrawPptFocusButton(app, PptBar.FocusCell(bar, dpi),
+                               hot: app.PptBarHover == (int)PptBarZone.Focus,
+                               active: app.FocusActive);
 
         // 菜单键（最右 ☰）：悬停有底，三横线自绘（和箭头一样不借 `IconPaths`，
         // 那张表是生成物、且界面那本引擎看不到）。
@@ -329,12 +335,7 @@ internal sealed partial class OverlayWindow
         }
     }
 
-    /// <summary>
-    /// 菜单键（最右 ☰）：**三横线自绘**。
-    /// 尺寸按"和箭头同一档视觉重量"定：线长 15、线宽 1.6、行距 4.6（总高 ≈ 10.8），
-    /// 比 40 的点击格小一圈，扫一眼是"更多"，不抢页码。悬停时三条线一起变深 ＋ 底色，
-    /// 和箭头 / 页码格同一套反馈。
-    /// </summary>
+    /// <summary>菜单键（最右 ☰）：三横线自绘，悬停有底（和箭头同一套反馈）。</summary>
     private void DrawPptMenuButton(InkEngine app, in RectF box, bool hot)
     {
         float dpi = app.UiUnit;

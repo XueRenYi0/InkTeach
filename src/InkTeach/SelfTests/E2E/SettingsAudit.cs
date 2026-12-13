@@ -1,3 +1,5 @@
+// [职责] 设置页后台自检：分类/行/宫格/重置顺序的几何与命中（不建窗口、不抢前台）。
+// [测试] --settingsaudit
 // 设置页后台自检（2026-11-07）：
 // **不创建任何窗口、不注入鼠标、不抢前台**——只摆几何 + 调命中 + 逐行执行一次。
 // 用户在用电脑时也可以跑；它只往控制台打印。
@@ -263,6 +265,41 @@ internal static class SettingsAudit
             engine.UiPointerUpForTest(cx - 20, cy - 80, true, 21);
             engine.UiPointerUpForTest(cx + 20, cy - 80, true, 22);
             Check("真实 UI 包装：双指 FromTouch 传到底", moved > 1f, $"scroll={moved:F0}");
+        }
+
+        // 7.1b 拖宫格后不能留下"幽灵手指"（2026-12-01 用户报：希沃触屏上拖一次图标，
+        // 整块面板只剩滑动、连 ✕ 都点不掉）。根因是宫格拖动那次抬起走的分支提前
+        // return 了，`SettingsTouchUp` 没跑到，触点账本里多留一根手指；下一次单指
+        // 按下就被当成"第二根"，`SettingsTouchDown` 从此把所有点击当双指手势吃掉。
+        {
+            var ui3 = new FullUi();
+            var host3 = new AuditHost(screen);
+            ui3.AttachHostForTest(host3);
+            ui3.PrepareSettingsAuditForTest(screen);
+            ui3.SetProfileForTest(1);            // 自定义档：宫格才显示/可拖
+            var chip = ui3.ChipRectForTest(3);
+            var chip2 = ui3.ChipRectForTest(5);
+            float hx = (chip.MinX + chip.MaxX) * 0.5f, hy = (chip.MinY + chip.MaxY) * 0.5f;
+            float tx = (chip2.MinX + chip2.MaxX) * 0.5f, ty = (chip2.MinY + chip2.MaxY) * 0.5f;
+            ui3.PointerDown(new UiPointerEvent(hx, hy, 0.5f, false, false, true, 41));
+            ui3.PointerMove(new UiPointerEvent(tx, ty, 0.5f, false, false, true, 41));
+            ui3.PointerUp(new UiPointerEvent(tx, ty, 0.5f, false, false, true, 41));
+            // 重置顺序：只清顺序，不动档位/钉住；改过顺序后按钮才可命中。
+            var reset = ui3.ResetOrderRectForTest;
+            float sx = (reset.MinX + reset.MaxX) * 0.5f, sy = (reset.MinY + reset.MaxY) * 0.5f;
+            int resetHit = ui3.MoreHitAtForTest(sx, sy);
+            ui3.PointerDown(new UiPointerEvent(sx, sy, 0.5f, false, false, false, 43));
+            ui3.PointerUp(new UiPointerEvent(sx, sy, 0.5f, false, false, false, 43));
+            Check("重置顺序：可命中，点完恢复默认（钉住/档位不动）",
+                  resetHit == 350 && ui3.OrderIsDefaultForTest && ui3.ProfileForTest == 1,
+                  $"hit={resetHit} default={ui3.OrderIsDefaultForTest} profile={ui3.ProfileForTest}");
+            // 单指点 ✕：必须真的关掉面板（以前这一下被当"双指手势"吃掉了）
+            var close = ui3.MoreCloseRectForTest;
+            float qx = (close.MinX + close.MaxX) * 0.5f, qy = (close.MinY + close.MaxY) * 0.5f;
+            ui3.PointerDown(new UiPointerEvent(qx, qy, 0.5f, false, false, true, 42));
+            ui3.PointerUp(new UiPointerEvent(qx, qy, 0.5f, false, false, true, 42));
+            Check("拖宫格后单指仍能点关闭（不留幽灵手指）", !ui3.MoreOpenForTest,
+                  $"面板 = {(ui3.MoreOpenForTest ? "仍开着" : "已关闭")}");
         }
 
         // 7.2 帮助页也能双指滚（不是只有设置页）
