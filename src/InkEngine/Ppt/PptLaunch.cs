@@ -198,6 +198,12 @@ internal static class PptLaunch
     internal static bool NoShowWindowForTest;
 
     /// <summary>
+    /// 自检开关：非零 = 不扫描桌面、假装放映窗一直在（句柄是假的，只用来判"在不在"）。
+    /// 测"读数断了但放映窗还在 → 不收工具栏"（`--ppttest`）。只在自检期间置位。
+    /// </summary>
+    internal static IntPtr ShowWindowForTest;
+
+    /// <summary>
     /// 这个放映窗的进程是不是 PowerPoint / WPS。COM 读不到放映状态时，
     /// 用它和"屏幕上确实有放映窗"交叉验证，避免把别的同名窗口当成放映。
     /// </summary>
@@ -219,7 +225,7 @@ internal static class PptLaunch
 
     internal static IntPtr FindShowWindow(out uint pid)
     {
-        if (NoShowWindowForTest) { pid = 0; return IntPtr.Zero; }
+        if (NoShowWindowForTest || ShowWindowForTest != IntPtr.Zero) { pid = 0; return ShowWindowForTest; }
         IntPtr found = IntPtr.Zero;
         uint foundPid = 0;
         Native.EnumWindows((h, _) =>

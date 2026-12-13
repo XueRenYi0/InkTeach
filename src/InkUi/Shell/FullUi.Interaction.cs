@@ -131,7 +131,7 @@ public sealed partial class FullUi
     {
         // 宫格的槽位跟主条显示顺序走（**不是身份序号**）：自定义用户看到的两处
         // 排列必须一致，否则"文本/橡皮"在设置页里会跟主条反过来。
-        int pos = Array.IndexOf(CellOrder, cell);
+        int pos = Array.IndexOf(_order.Order, cell);
         if (pos <= 0) return RectF.Empty;          // 0 号是球，宫格里不出现
         int idx = pos - 1;
         float w = (SettingsContentW() - (MoreChipCols - 1) * MoreChipGap) / MoreChipCols;
@@ -139,6 +139,34 @@ public sealed partial class FullUi
         float y = MoreProfileRect(0).MaxY + MoreChipTopGap + row * (MoreChipH + MoreChipGap);
         float x = SettingsContentLeft() + col * (w + MoreChipGap);
         return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + MoreChipH };
+    }
+
+    /// <summary>
+    /// 宫格拖动：指针压在第几个槽（按**当前顺序**的下标，0 = 球/不参与；-1 = 不在宫格上）。
+    /// </summary>
+    private int ChipSlotAt(float x, float y)
+    {
+        var order = _order.Order;
+        for (int oi = 1; oi < order.Length; oi++)
+            if (MoreChipRect(order[oi]).Contains(x, y)) return oi;
+        return -1;
+    }
+
+    /// <summary>
+    /// 把某一格移到第 <paramref name="dropSlot"/> 槽（拖动松手时调；立即落盘）。
+    /// 只改位置，不动钉住状态；球永远在 0 号，所以 dropSlot 从 1 起。
+    /// </summary>
+    private void MoveChipTo(int cell, int dropSlot)
+    {
+        var order = _order.Order;
+        int from = Array.IndexOf(order, cell);
+        if (from < 1 || dropSlot < 1 || dropSlot >= order.Length || from == dropSlot) return;
+        var list = new List<int>(order);
+        list.RemoveAt(from);
+        list.Insert(dropSlot, cell);
+        _order.Order = list.ToArray();
+        _moreHover = MoreHitNone;
+        SavePrefs();
     }
 
     /// <summary>
@@ -553,6 +581,10 @@ public sealed partial class FullUi
         _moreOpen = false;
         _moreHover = MoreHitNone;
         _morePress = -1;
+        _order.PressCell = -1;
+        _order.PressId = 0;
+        _order.Dragging = false;
+        _order.Drop = -1;
         _settingsScrollDrag = false;
         ResetSettingsTouch();
         ResetSettingsFocus();
@@ -1494,8 +1526,19 @@ public sealed partial class FullUi
             { SetProfile((Profile)(hit - MoreHitProfile)); return true; }
             // 区间必须**按表的长度收口**：宫格 30+1..30+12、行 60+0..60+8、启动器格子 140+0..140+5。
             // 写宽了就会串段——历史上宫格写成 +32 吃过行的 60/61（TogglePin 越界抛异常，自检当场红）。
+            // 宫格：**按下先记候选**（拖动 = 换顺序，不动 = 钉住/取消钉）。
+            // 2026-12-01 用户要"图标排序也能自定义"：按住拖到别的槽松手即可重排。
             if (hit >= MoreHitChip && hit <= MoreHitChip + Cells.Length - 1)
-            { TogglePin(hit - MoreHitChip); return true; }
+            {
+                _order.PressCell = hit - MoreHitChip;
+                _order.PressId = e.PointerId;
+                _order.PressPos = p;
+                _order.Pointer = p;
+                _order.Dragging = false;
+                _order.Drop = -1;
+                Invalidate();
+                return true;
+            }
             // 行/格子按下时**存原始命中码**，抬起时比对同一个码（同一套手感）。
             // 触摸/笔按住不动 = 长按候选（到点出提示、松手不执行）；鼠标照旧。
             bool pressRow = false;
@@ -1713,6 +1756,23 @@ public sealed partial class FullUi
                 HideTip();
                 return true;
             }
+            // 宫格拖动：压住某一格后移动过阈值 = 换顺序（不滚设置页、不喂悬停）。
+            // **只认按下那根指针**：红外触摸屏常把另一根手指/手掌也报进来，别人的移动
+            // 不能把虚影拽走（2026-12-01 希沃触屏报障）。
+            if (_order.PressCell > 0 && e.PointerId == _order.PressId)
+            {
+                if (!_order.Dragging
+                    && Vector2.Distance(p, _order.PressPos) > Tokens.DragThreshold)
+                    _order.Dragging = true;
+                if (_order.Dragging)
+                {
+                    CancelTipHold();
+                    _order.Pointer = p;
+                    int drop = ChipSlotAt(p.X, p.Y);
+                    if (drop != _order.Drop) { _order.Drop = drop; Invalidate(); }
+                    return true;
+                }
+            }
             if (SettingsTouchMove(e, p)) return true;
             if (_morePage == MorePage.Api)
             {
@@ -1856,6 +1916,10 @@ public sealed partial class FullUi
         {
             _moreHover = MoreHitNone;
             _morePress = -1;
+            _order.PressCell = -1;
+            _order.PressId = 0;
+            _order.Dragging = false;
+            _order.Drop = -1;
             _langMenuHover = -1;
             _langMenuPress = -1;
             _langMenuDragged = false;
@@ -1947,6 +2011,21 @@ public sealed partial class FullUi
         // 「更多」面板：按下和抬起落在**同一行**才算一次执行（和抽屉同一套手感）
         if (_moreOpen)
         {
+            // **触摸账本最先行销账**（2026-12-01 用户报：希沃触屏上拖一次图标后整块
+            // 面板"卡死"——只能滑动、连 ✕ 都点不掉）。根因：宫格拖动那次抬起在
+            // `_order.PressCell` 分支里提前 return，`SettingsTouchUp` 没跑到，
+            // `_settingsTouches` 里留下"幽灵手指"；下一根手指按下就被当成"第二根"，
+            // `SettingsTouchDown` 从此把**所有**点击都当双指手势吃掉，只剩滑动。
+            // 所以销账必须放在所有分支之前，双指手势的抬起也不许再执行点击。
+            bool touchGestureUp = SettingsTouchUp(e);
+            if (touchGestureUp)
+            {
+                // 双指是滚页，不是排序：拖动中的宫格无条件作废，不换顺序也不钉住。
+                _order.PressCell = -1;
+                _order.Dragging = false;
+                _order.Drop = -1;
+                return true;
+            }
             if (_langMenuOpen || _langMenuPress >= 0)
             {
                 int langPressed = _langMenuPress;
@@ -1964,7 +2043,22 @@ public sealed partial class FullUi
                 Invalidate();
                 return true;
             }
-            if (SettingsTouchUp(e)) return true;
+            // 宫格：拖过 = 换顺序；没拖 = 钉住/取消钉（老手感不变）。
+            // **只认按下那根指针的抬起**：红外触摸屏会把另一根手指/手掌也报进来，
+            // 别人的抬手不能替这次拖动"松手"（2026-12-01 希沃触屏报障）。
+            if (_order.PressCell > 0 && e.PointerId == _order.PressId)
+            {
+                int cell = _order.PressCell;
+                bool wasDrag = _order.Dragging;
+                int drop = _order.Drop;
+                _order.PressCell = -1;
+                _order.Dragging = false;
+                _order.Drop = -1;
+                if (wasDrag) MoveChipTo(cell, drop);
+                else TogglePin(cell);
+                Invalidate();
+                return true;
+            }
             if (_morePage == MorePage.Api) { _morePress = -1; return true; }
             if (_morePage == MorePage.Plugins && _pageHost?.Current is PluginsPage pluginsUp)
             {
@@ -2162,6 +2256,13 @@ public sealed partial class FullUi
         switch (idx)
         {
             case 1:
+                // 聚焦放大里：这一格改成**拖动平移**开关（穿透在聚焦里是禁止的，
+                // 否则输入全落到 PPT 上，放大画面拖不动——2026-12-01 用户实测）。
+                if (_host.FocusActive)
+                {
+                    cmd.ToggleFocusPan();
+                    break;
+                }
                 // 展台 / 文档手掌是模式切换，卡片全收；穿透只收临时卡，锁定卡隐藏、退出后回来。
                 if (st.DocCamActive || st.DocOpen) CloseAllBandCards();
                 else HideCardsForChrome();
@@ -2294,6 +2395,17 @@ public sealed partial class FullUi
                 // 引擎侧 ClearCurrentPageFromUi 可一步撤销，快捷键沿用 Ctrl+Shift+C。
                 cmd.Clear();
                 _trashFlashUntil = _host.NowMs + 260;
+                break;
+            case 16:
+                // 结束放映（2026-11-26）：和翻页条菜单最后一项**同一条命令**
+                //（引擎先把当前页墨迹落盘，再让放映程序退出放映；PPT 本身不动）。
+                // 这一格只在放映时存在（见 VisibleCells），所以这里不用再判状态。
+                cmd.EndPptShow();
+                break;
+            case 17:
+                // 聚焦放大（2026-11-30）：开 / 关。开 = 冻结当前整屏、滚轮/双指缩放；
+                // 关 = 相机还原。翻页 / Esc / 退出放映也会自动退出。
+                cmd.ToggleFocus();
                 break;
         }
         Invalidate();

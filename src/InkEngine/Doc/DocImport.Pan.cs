@@ -287,17 +287,19 @@ public partial class InkEngine
     /// 界面上没压着全屏层（设置页这类整页界面先接自己的滚动）。
     /// </summary>
     internal bool DocPinchPanEligible =>
-        DocView.IsOpen && !PptMode && !BoardOn && !UiOverlayOpen
-        && Doc.Selected.Count == 0 && !_textBoxEditing;
+        (FocusActive && !UiOverlayOpen && !_textBoxEditing && Doc.Selected.Count == 0)
+        || (DocView.IsOpen && !PptMode && !BoardOn && !UiOverlayOpen
+            && Doc.Selected.Count == 0 && !_textBoxEditing);
 
     /// <summary>
     /// 双指捏合：按两指距离比例缩放，**锚点 = 当前两指中点**（屏幕坐标）。
-    /// 走 <see cref="SetDocZoomCore"/>，所以 50–300% 夹取、补丁重建、页码/百分比通知全都跟着走。
+    /// 聚焦放大走自己的相机（不动文档的页/补丁）；文档仍走 <see cref="SetDocZoomCore"/>。
     /// </summary>
     internal void DocPinchZoomFromTouch(float startZoom, float startDist, float dist, float midX, float midY)
     {
         if (!DocPinchPanEligible) return;
         float ratio = startDist > 1f ? dist / startDist : 1f;
+        if (FocusActive) { FocusZoomAt(startZoom * ratio, midX, midY); return; }
         SetDocZoomCore(startZoom * ratio, DocZoomMin, midX, midY, quiet: true);
     }
 
@@ -306,6 +308,7 @@ public partial class InkEngine
     {
         if (!DocPinchPanEligible) return;
         if (MathF.Abs(dx) < 0.01f && MathF.Abs(dy) < 0.01f) return;
+        if (FocusActive) { FocusPanBy(dx, dy); return; }
         ViewOffsetX = ClampOffsetX(ViewOffsetX + dx);
         ViewOffsetY = ClampOffset(ViewOffsetY + dy);
         _dirty = true;
@@ -341,39 +344,45 @@ public partial class InkEngine
 
         if (!_docTouch.Pinch && !_docTouch.Pan && _g2Axis == 0)
         {
-            // 先看**距离**：变化超过门槛（12% 且至少 10 逻辑像素）→ 认捏合。
-            // 门槛要**连续两拍**都过（两个触点的事件先后到达会把距离骗大一行，下一拍又回去）；
-            // 变化特别大（> 2 倍门槛）则第一拍就锁，快捏合不拖泥带水。
-            //
-            // **中点位移必须明显小于距离变化**才算捏合：双指平移时系统逐指上报，
-            // 一根先动、一根后动会让"距离"暂涨 60px，中点同时也走了 60px；只看距离
-            // 会把平移误锁成捏合（200% 实测相机跳 474px、倍率 2.0→1.6）。
-            float need = MathF.Max(TouchGestures.PinchRatio * _docTouch.PinchDist0,
-                                   TouchGestures.PinchMinLogical * DpiScale);
-            float change = _docTouch.PinchDist0 > 1f ? MathF.Abs(d1 - _docTouch.PinchDist0) : 0f;
-            float midMove = (midScreen - _docTouch.StartMidScreen).Length();
-            bool spanDominates = change > need
-                                 && midMove <= change * 0.35f;
-            _docTouch.PinchHot = spanDominates ? _docTouch.PinchHot + 1 : 0;
-            if (_docTouch.PinchDist0 > 1f
-                && spanDominates
-                && (_docTouch.PinchHot >= 2 || change > need * 2f))
+            // 聚焦放大：触摸屏上判据放宽（距离一变就是捏合、中点一动就是平移），永远不落到翻页；
+            // 见 FocusTouchGesture。返回 2 = 这一拍已经在平移，直接消费。
+            if (FocusActive && FocusTouchGesture(d1, midScreen.X, midScreen.Y) == 2) return true;
+            if (!FocusActive)
             {
-                _docTouch.Pinch = true;                    // 从锁定这一刻起连续缩放（首帧不跳）
-                Console.WriteLine($"触摸：双指捏合 → 文档缩放（{DocZoomPercentText} 起，d={d1:F0}）");
-                _docTouch.PinchDist0 = MathF.Max(1f, d1);
-                _docTouch.PinchZoom0 = ViewScale;
-            }
-            else if (ViewScale > 1.0005f
-                     && midMove >= TouchGestures.DirLockLogical * DpiScale)
-            {
-                // 锁定前的起步位移要补上：方向锁 10 逻辑像素，只按"这一拍增量"走
-                // 会丢掉起步的几十像素，触摸拖页就比鼠标"死"。
-                _docTouch.Pan = true;                      // 放大后两指拖动 = 平移画布（两轴），不翻页
-                DocPanByTouch(midScreen.X - _docTouch.StartMidScreen.X,
-                              midScreen.Y - _docTouch.StartMidScreen.Y);
-                Console.WriteLine("触摸：放大后双指拖动 → 平移画布");
-                return true;
+                // 先看**距离**：变化超过门槛（12% 且至少 10 逻辑像素）→ 认捏合。
+                // 门槛要**连续两拍**都过（两个触点的事件先后到达会把距离骗大一行，下一拍又回去）；
+                // 变化特别大（> 2 倍门槛）则第一拍就锁，快捏合不拖泥带水。
+                //
+                // **中点位移必须明显小于距离变化**才算捏合：双指平移时系统逐指上报，
+                // 一根先动、一根后动会让"距离"暂涨 60px，中点同时也走了 60px；只看距离
+                // 会把平移误锁成捏合（200% 实测相机跳 474px、倍率 2.0→1.6）。
+                float need = MathF.Max(TouchGestures.PinchRatio * _docTouch.PinchDist0,
+                                       TouchGestures.PinchMinLogical * DpiScale);
+                float change = _docTouch.PinchDist0 > 1f ? MathF.Abs(d1 - _docTouch.PinchDist0) : 0f;
+                float midMove = (midScreen - _docTouch.StartMidScreen).Length();
+                bool spanDominates = change > need
+                                     && midMove <= change * 0.35f;
+                _docTouch.PinchHot = spanDominates ? _docTouch.PinchHot + 1 : 0;
+                if (_docTouch.PinchDist0 > 1f
+                    && spanDominates
+                    && (_docTouch.PinchHot >= 2 || change > need * 2f))
+                {
+                    _docTouch.Pinch = true;                    // 从锁定这一刻起连续缩放（首帧不跳）
+                    Console.WriteLine($"触摸：双指捏合 → 文档缩放（{DocZoomPercentText} 起，d={d1:F0}）");
+                    _docTouch.PinchDist0 = MathF.Max(1f, d1);
+                    _docTouch.PinchZoom0 = ViewScale;
+                }
+                else if (ViewScale > 1.0005f
+                         && midMove >= TouchGestures.DirLockLogical * DpiScale)
+                {
+                    // 锁定前的起步位移要补上：方向锁 10 逻辑像素，只按"这一拍增量"走
+                    // 会丢掉起步的几十像素，触摸拖页就比鼠标"死"。
+                    _docTouch.Pan = true;                      // 放大后两指拖动 = 平移画布（两轴），不翻页
+                    DocPanByTouch(midScreen.X - _docTouch.StartMidScreen.X,
+                                  midScreen.Y - _docTouch.StartMidScreen.Y);
+                    Console.WriteLine("触摸：放大后双指拖动 → 平移画布");
+                    return true;
+                }
             }
         }
 
@@ -423,8 +432,9 @@ public partial class InkEngine
     ///  缩的是**文档相机**，和"选中对象缩放"不冲突，用户不必先取消选中。）
     /// </summary>
     internal bool DocGestureZoomEligible =>
-        DocView.IsOpen && !PptMode && !BoardOn && !_textBoxEditing
-        && !UiOverlayOpen && _touchMode == TouchMode.None;
+        (FocusActive && !_textBoxEditing && !UiOverlayOpen && _touchMode == TouchMode.None)
+        || (DocView.IsOpen && !PptMode && !BoardOn && !_textBoxEditing
+            && !UiOverlayOpen && _touchMode == TouchMode.None);
 
     /// <summary>
     /// 处理一条 `WM_GESTURE`。**只吃 GID_ZOOM**（SetGestureConfig 也只放行了这一条）。
@@ -489,6 +499,7 @@ public partial class InkEngine
 
         float zoom = g.Zoom0 * (distancePx / g.Dist0);
         if (float.IsNaN(zoom) || float.IsInfinity(zoom)) return;
+        if (FocusActive) { FocusZoomAt(zoom, screenX, screenY); return; }
         SetDocZoomCore(zoom, DocZoomMin, screenX, screenY, quiet: true);
     }
 

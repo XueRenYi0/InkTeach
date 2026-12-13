@@ -523,6 +523,14 @@ public partial class InkEngine
                 (mods & KeyChord.ModShift) != 0,
                 (mods & KeyChord.ModAlt) != 0,
                 isRepeat)) return true;
+        // 聚焦放大：Esc 退出（界面层开着时先让界面关自己，见上面的 HandleUiKey/HandleEscape）。
+        if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && FocusActive && !UiOverlayOpen)
+        {
+            ExitFocus("Esc");
+            ApplyCursor();
+            _dirty = true;
+            return true;
+        }
         // 文档模式专用：`H` = 手掌开关；按住 `空格` = 临时手掌（2026-11-16）。
         // 放在界面层之后（设置页先接自己的 Space）、键位表之前（这两个键不在键位表里）。
         if (DocPanKeyDown((uint)vk, mods, isRepeat)) return true;
@@ -633,6 +641,12 @@ public partial class InkEngine
             return true;
         }
 
+        // **放映里属于 PPT 的那几颗键，转给放映程序**（2026-11-26 用户定：
+        // "ppt 中有覆盖层时，检测到 esc / pgdown / pgup / 左右键就传给 ppt 层"）。
+        // 老师用笔写一下，覆盖层就成了前台（触摸/笔的激活不走 WM_MOUSEACTIVATE，
+        // 见 Host 的 WM_POINTERACTIVATE 那条），这些键就会落到这里。
+        if (TryForwardPptKey(vk, isRepeat)) return true;
+
         var hit = Keys.For(KeyScope.Annotation).FirstOrDefault(b => b.Chord.Equals(chord));
         if (hit == null) return false;
 
@@ -654,6 +668,63 @@ public partial class InkEngine
         }
         RunAction(hit.Action);
         _dirty = true;
+        return true;
+    }
+
+    /// <summary>
+    /// 放映（且**没开白板**）时，把**属于 PPT 的那几颗键**转给放映程序：
+    /// `Esc` / `PageUp` / `PageDown` / `←→↑↓`。
+    ///
+    /// 为什么要有这一条（2026-11-26 用户原话："ppt 中如果有覆盖层比如画笔，如果检测到
+    /// ppt 特殊键位比如 esc、pgdown、pgup、左右键就传给 ppt 层"）：
+    /// 老师用笔在屏幕上写一下，覆盖层就会成为前台（触摸/笔的激活**不走**
+    /// WM_MOUSEACTIVATE，见 Host 里的 WM_POINTERACTIVATE），这些键于是落进我们的
+    /// WndProc。以前它们在批注内都有绑定（←→ 微调、PageUp/Down 翻屏、Esc 取消选择），
+    /// 结果就是"键盘被我们吃了、放映程序一个字也没收到"——翻页笔按了没反应，
+    /// 回穿透点一下 PPT 才好（那一下是换前台）。
+    ///
+    /// 统一走 COM（<see cref="PptNextFromUi"/> 等，和放映临时全局热键同一条路），
+    /// 不依赖谁在前台，也就不会被 WPS 的窗口层级问题卡住。
+    ///
+    /// 例外（这些时候键的语义还归我们）：
+    ///   · **白板开着**：PageUp/Down、←→ 是"翻板屏"，用户明确要的；
+    ///   · **有选中**：方向键微调、Esc 取消选择（编辑批注的手感优先）；
+    ///   · **界面浮层开着**（更多 / 设置 / 色板…）：Esc 留给他们关自己；
+    ///   · 正在编辑文本框：键盘归输入法。
+    /// </summary>
+    private bool TryForwardPptKey(int vk, bool isRepeat)
+    {
+        // ⚠ **不因为穿透就让路**（2026-12-02 用户报："刚进放映翻页笔翻不动，点一下 PPT
+        // 界面才能翻"）。这条路的入参是"按键**已经落到我们窗口上**"——说明下层程序本来
+        // 就没收到，再丢掉等于谁都没收到。穿透时"键盘归下层"由**不注册**放映全局键
+        // 来实现（见 PptHotkeysWanted 的注释）；窗口还能收到键的时候转给 PPT 才不丢键。
+        // 刚进放映那一刻覆盖层往往还握着前台（尤其「工具栏只在 PPT」被强制穿透时），
+        // 正是这条救回来的。
+        if (!PptMode || BoardOn || _textBoxEditing || UiOverlayOpen) return false;
+        if (Doc.Selected.Count > 0) return false;
+
+        bool paging = vk is 0x21 /*PageUp*/ or 0x22 /*PageDown*/
+                         or 0x25 /*←*/ or 0x27 /*→*/ or 0x26 /*↑*/ or 0x28 /*↓*/;
+        if (!paging && vk != 0x1B /*Esc*/) return false;
+        // 按住不放：只算一下（和临时全局键的 MOD_NOREPEAT 同一个手感，别一路连翻）。
+        if (isRepeat) return true;
+
+        if (vk == 0x1B)
+        {
+            // 放映条自己的浮层（菜单 / 页号墙 / 缩放档）没有键盘入口，Esc 先关它们。
+            if (PptMenuOpen || PptPagePanelOpen || PptZoomMenuOpen)
+            {
+                PptMenuOpen = false;
+                PptPagePanelOpen = false;
+                PptZoomMenuOpen = false;
+                _dirty = true;
+                return true;
+            }
+            PptExitFromUi();
+            return true;
+        }
+        if (vk is 0x22 or 0x27 or 0x28) PptNextFromUi();
+        else PptPrevFromUi();
         return true;
     }
 

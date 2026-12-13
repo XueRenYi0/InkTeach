@@ -57,6 +57,15 @@ public sealed partial class FullUi : IOverlayUi
         Redo = 13,
         More = 14,
         Trash = 15,
+        /// <summary>**放映专用格**（2026-11-26 用户要的）：结束放映。
+        /// 只在 <see cref="FullUi"/> 的 PPT 状态里出现，排在「更多」左边；
+        /// **不进 <see cref="CellOrder"/>**——它不是用户能钉 / 能排的常驻格，
+        /// 由 <see cref="VisibleCells"/> 按状态临时插进去。</summary>
+        EndShow = 16,
+        /// <summary>**放映专用格**（2026-11-30 用户要的）：聚焦放大。
+        /// 点一下把当前整屏冻成一张图，滚轮 / 双指缩放，笔迹照样写；Esc 退出。
+        /// 同样不进 <see cref="CellOrder"/>，由 <see cref="VisibleCells"/> 临时插。</summary>
+        Focus = 17,
     }
 
     // 下标 = Cell 的值（**身份表**，不要为了排序改这里；排序看 CellOrder）。
@@ -78,6 +87,10 @@ public sealed partial class FullUi : IOverlayUi
         ("redo",      "redoFilled",      "重做"),
         ("more",      "moreFilled",      "更多"),
         ("delete",    "delete",          "清空本页（可撤销）"),
+        // 放映专用：显示器中间一个叉（自绘，见 IconAtlas 的 endShow）。
+        ("endShow",   "endShow",         "结束放映"),
+        // 放映专用：放大镜（自绘，见 IconAtlas 的 focus）。
+        ("focus",     "focus",           "聚焦放大"),
     };
 
     /// <summary>
@@ -102,6 +115,8 @@ public sealed partial class FullUi : IOverlayUi
         4, 4,           // Undo, Redo
         5,              // More
         2,              // Trash（身份在末尾，视觉上排在橡皮后）
+        5,              // EndShow（和「更多」同一组：都在最右、都是"系统动作"）
+        5,              // Focus（同上）
     };
 
     /// <summary>
@@ -112,7 +127,7 @@ public sealed partial class FullUi : IOverlayUi
     {
         "ball", "cursor", "board", "pen", "highlighter", "laser", "eraser",
         "text", "select", "capture", "shapes", "star", "undo", "redo", "more",
-        "trash",
+        "trash", "endshow", "focus",
     };
 
     /// <summary>v2 落盘顺序（收藏追加在最右）。老配置的数字只在这个顺序里解释。</summary>
@@ -144,7 +159,7 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>每一格从哪个版本开始存在（和 <see cref="CellKeys"/> 对齐）。</summary>
     private static readonly int[] CellSinceVersion =
     {
-        0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 6,
+        0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 6, 0, 0,
     };
 
     // 极简固定 5 格：球 + 鼠标 + 画笔 + 橡皮 + 更多。
@@ -168,6 +183,46 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>自定义档钉了哪些格（下标对齐 Cells；0 号"收起格"永远在，不参与钉）。</summary>
     private readonly bool[] _pinned = CreateAllPinned();
 
+    /// <summary>
+    /// 用户自定义的工具格顺序（2026-12-01 用户："图标排序也能自定义"）。
+    /// **只是位置**：身份仍是 <see cref="Cell"/> 枚举值，所有命中/存档/图标都按身份走。
+    /// 默认 = <see cref="CellOrder"/>；拖动设置页宫格改这一份，落盘键 `cellOrder`。
+    /// 按 ADR-005 的组合对象规矩，顺序 + 拖动状态一起放进这个对象，不摊私有字段。
+    /// </summary>
+    private sealed class ToolbarOrderState
+    {
+        public int[] Order = DefaultCellOrder();
+        public int PressCell = -1;        // 按下的格子（身份下标；-1 = 没按着）
+        public uint PressId;              // 按下的那根指针（触摸屏上第二根手指/手掌不算这次拖动）
+        public Vector2 PressPos;
+        public bool Dragging;
+        public int Drop = -1;             // 拖动中的目标序号（Order 下标），-1 = 不在宫格上
+        public Vector2 Pointer;           // 拖动中的指针（画跟手的虚影用）
+    }
+    private readonly ToolbarOrderState _order = new();
+
+    /// <summary>
+    /// 默认顺序 = <see cref="CellOrder"/>，再把放映专用的「聚焦 / 结束放映」插在「更多」前面。
+    /// 这两格**平时不显示**（VisibleCells 会滤掉），但设置页宫格里要能看见、能拖、能取消钉住。
+    /// </summary>
+    private static int[] DefaultCellOrder()
+    {
+        var list = new List<int>(CellOrder.Length + 2);
+        foreach (int cell in CellOrder)
+        {
+            if (cell == (int)Cell.More)
+            {
+                list.Add((int)Cell.Focus);
+                list.Add((int)Cell.EndShow);
+            }
+            list.Add(cell);
+        }
+        return list.ToArray();
+    }
+
+    private static bool IsPptOnlyCell(int cell)
+        => cell == (int)Cell.Focus || cell == (int)Cell.EndShow;
+
     // 自定义硬地板只保留鼠标和「更多」：球永远在，所以最少 3 格。
     // 画笔 / 橡皮 / 白板 / 后撤都开放取消；极简仍是固定 5 格，不受这里影响。
     private static bool CanUnpin(int cell)
@@ -181,7 +236,8 @@ public sealed partial class FullUi : IOverlayUi
     }
 
     /// <summary>
-    /// 这一档实际显示的格子（含 0 号收起格），**始终按 <see cref="CellOrder"/> 排列**。
+    /// 这一档实际显示的格子（含 0 号收起格），**按用户自定义顺序 `_order.Order` 排列**
+    /// （默认就是 <see cref="CellOrder"/>；设置页拖动宫格会改它）。
     /// 布局、命中、绘制三处都只认这个列表——不这么统一，切档时总有一处忘了跟着变。
     ///
     /// 身份仍是 <see cref="Cell"/> 的值；顺序只由 CellOrder 决定。以后用户自定义顺序
@@ -190,21 +246,23 @@ public sealed partial class FullUi : IOverlayUi
     private int[] VisibleCells()
     {
         if (IsDocCamMode) return DocCamCells;
-        var list = new List<int> { (int)Cell.Ball };
-        switch (_profile)
+        bool ppt = _host != null && _host.State.PptMode;
+        var list = new List<int>(_order.Order.Length);
+        foreach (int cell in _order.Order)
         {
-            case Profile.Mini:
-                foreach (int cell in CellOrder)
-                    if (Array.IndexOf(MiniCells, cell) >= 0) list.Add(cell);
-                break;
-            case Profile.Custom:
-                foreach (int cell in CellOrder)
-                    if (cell != (int)Cell.Ball && _pinned[cell]) list.Add(cell);
-                break;
-            default:
-                foreach (int cell in CellOrder)
-                    if (cell != (int)Cell.Ball) list.Add(cell);
-                break;
+            if (cell == (int)Cell.Ball) { list.Add(cell); continue; }
+            bool pptOnly = IsPptOnlyCell(cell);
+            if (pptOnly && !ppt) continue;            // 放映专用：不在 PPT 里永远不占位
+            switch (_profile)
+            {
+                case Profile.Mini:
+                    if (Array.IndexOf(MiniCells, cell) < 0 && !(pptOnly && _pinned[cell])) continue;
+                    break;
+                case Profile.Custom:
+                    if (!_pinned[cell]) continue;
+                    break;
+            }
+            list.Add(cell);
         }
         return list.ToArray();
     }
@@ -242,10 +300,22 @@ public sealed partial class FullUi : IOverlayUi
     /// <summary>只数可见格数，不建列表——绘制时每帧会问很多次，别在这里制造垃圾。</summary>
     private int VisibleCount()
     {
-        if (_profile == Profile.Mini) return MiniCells.Length + 1;
-        if (_profile == Profile.Full) return CellOrder.Length;
-        int n = 1;                                  // 0 号收起格永远在
-        for (int i = 1; i < _pinned.Length; i++) if (_pinned[i]) n++;
+        // 和 VisibleCells **完全同源**：顺序表 + 档位 + 钉住 + 放映过滤，一次数完。
+        bool ppt = _host != null && _host.State.PptMode;
+        int n = 0;
+        foreach (int cell in _order.Order)
+        {
+            if (cell == (int)Cell.Ball) { n++; continue; }
+            bool pptOnly = IsPptOnlyCell(cell);
+            // 放映专用格：不在放映里永远不占位；视频展台态整条换成展台格，也不算。
+            if (pptOnly && (!ppt || IsDocCamMode)) continue;
+            if (_profile == Profile.Mini)
+            {
+                if (Array.IndexOf(MiniCells, cell) < 0 && !(pptOnly && _pinned[cell])) continue;
+            }
+            else if (_profile == Profile.Custom && !_pinned[cell]) continue;
+            n++;
+        }
         return n;
     }
 
@@ -766,6 +836,10 @@ public sealed partial class FullUi : IOverlayUi
             }
         }
 
+        // 自定义顺序（2026-12-01）：`cellOrder` 存稳定 key；未知/重复/放映专用格一律忽略，
+        // 缺的格子按默认顺序补到末尾——保证 15 个常驻格一个不少。老配置没有这一项 = 默认顺序。
+        _order.Order = LoadCellOrder(_host.GetPref("cellOrder"));
+
         // 白板底纹是**引擎状态**（画进分块缓存的），界面这边只是它的"存储器"：
         // 启动时把上次的档位推给引擎一次。数值不合法就当默认。
         // ⚠ 间距要**吸附到最近的档位**：档位表 2026-09-27 换过（原 24/40/64 → 现 20/30/40/64/96），
@@ -795,6 +869,37 @@ public sealed partial class FullUi : IOverlayUi
         // 想要极简的老师在「更多 → 档位」切一次（SavePrefs 会写 "profile"），以后永远听他的。
         // （上面读 "profile" 那一段已经把 mini / custom 读回来了；没有这一项就是完整。）
         // 课堂工具（计时/点名的预设与偏好）在引擎侧，界面不再存副本——见 Classroom.cs。
+    }
+
+    /// <summary>
+    /// 读 `cellOrder`：按稳定 key 还原用户自定义顺序；未知 key / 不在常驻表里的格子
+    /// （球、放映专用的聚焦/结束放映）忽略，缺席的按默认顺序补齐。
+    /// **永远返回一份完整的 15 格顺序**，这样老配置、坏配置都不会少图标。
+    /// </summary>
+    private static int[] LoadCellOrder(string pref)
+    {
+        var result = new List<int>(CellOrder.Length);
+        var used = new HashSet<int>();
+        // 0 号收起格（球）永远排第一：主条/宫格的布局都从下标 1 开始数。
+        result.Add((int)Cell.Ball);
+        used.Add((int)Cell.Ball);
+        foreach (var token in (pref ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int cell = Array.IndexOf(CellKeys, token.Trim());
+            if (cell <= 0 || cell >= Cells.Length || used.Contains(cell)) continue;
+            result.Add(cell);
+            used.Add(cell);
+        }
+        // 缺席的按默认顺序补：放映专用两格**补在「更多」前面**，不是甩到最右边。
+        foreach (int cell in DefaultCellOrder())
+        {
+            if (used.Contains(cell)) continue;
+            if (IsPptOnlyCell(cell) && result.Contains((int)Cell.More))
+                result.Insert(result.IndexOf((int)Cell.More), cell);
+            else
+                result.Add(cell);
+        }
+        return result.ToArray();
     }
 
     private void SavePrefs()
@@ -827,6 +932,12 @@ public sealed partial class FullUi : IOverlayUi
         var off = new List<string>();
         for (int i = 1; i < _pinned.Length; i++) if (!_pinned[i]) off.Add(CellKeys[i]);
         _host.SetPref("unpinned", off.Count == 0 ? null : string.Join(",", off));
+        // 图标顺序：默认顺序不写（和 unpinned 一样只存差异）；改了才按稳定 key 落盘。
+        bool orderChanged = false;
+        for (int i = 0; i < CellOrder.Length && i < _order.Order.Length; i++)
+            if (_order.Order[i] != CellOrder[i]) { orderChanged = true; break; }
+        _host.SetPref("cellOrder", orderChanged
+            ? string.Join(",", _order.Order.Select(c => CellKeys[c])) : null);
         // 色带常开：默认关，只写"开了"这一种情况。
         _host.SetPref("railPin", _railPinned ? "1" : null);
         // 主条格表版本：每次加新格都要写，老用户的迁移靠它只跑一次。

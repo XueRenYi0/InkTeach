@@ -21,6 +21,14 @@ public partial class InkEngine
 
     private void HandleHotkey(int id)
     {
+        // 聚焦放大：Esc 只在聚焦期间注册成全局键 → 退出聚焦，而不是把放映结束掉。
+        if (id == FocusHotkeyId)
+        {
+            ExitFocus("Esc");
+            ApplyCursor();
+            _dirty = true;
+            return;
+        }
         // id 是"注册顺序"，动作由键位表决定（见 RegisterHotkeys）。
         var action = ActionForHotkeyId(id);
         if (action == KeyAction.None) return;
@@ -269,6 +277,13 @@ public partial class InkEngine
         if (BarSuppressedNow) return;
         if (DocCam.Active && DocCam.HandMode)
             DocCam.SetHandMode(this, false, notify: false);
+        // 聚焦里"拖动平移"是临时态：点任何工具格 = 要写字/要工具，先把平移关掉
+        //（否则切回画笔后拖动还是在平移，老师会以为笔坏了）。
+        if (FocusPanActive)
+        {
+            FocusPanActive = false;
+            NotifyUiStateChanged();
+        }
         // 用户换工具 = 已经决定自己动手：恢复提示关掉（打开文档顺手切回笔那一次除外）。
         if (DocResumeVisible && t != Tool && !_docResumeJustOpened)
             DismissDocResume("换工具");
@@ -429,6 +444,9 @@ public partial class InkEngine
     {
         // 硬不变量（「仅 PPT 显示」藏条时只能保持穿透，绝不允许无工具栏时在桌面全屏批注）
         if (!on && BarSuppressedNow) return;
+        // 聚焦放大里不许进穿透：那块冻结画面要靠我们收笔/缩放，穿透后输入全落到 PPT 上。
+        // （退出聚焦还原穿透那一下已经先把 FocusActive 置假，不会被这条挡住。）
+        if (on && FocusActive) return;
         // 进穿透 = 离开"文档模式"的交互（2026-11-15）：手掌先收掉，
         // 免得退回来时是"手里是笔、一动却是拖页"的混合态。
         if (on) ExitDocPan("进穿透");
@@ -512,8 +530,9 @@ public partial class InkEngine
             //   "从别的状态切回批注态"的地方都要做这一步。
             //
             // 开机自启的后台待命态之前刻意把 KeyboardMode 关了（不抢登录后的前台）；
-            // 用户第一次用小球/工具/快捷键退出穿透时，在这里把键盘模式补回来，
-            // 并把因为待命而没接的 PPT 联动接上。
+            // 用户第一次用小球/工具/快捷键退出穿透时，在这里把键盘模式补回来。
+            // PPT 联动从启动时就接（不然「仅 PPT 显示」会把穿透锁死、永远等不到这一步），
+            // 这里的 StartPptLink 只是幂等兜底。
             if (StartupMode && !_pptLinkStarted)
             {
                 KeyboardMode = true;

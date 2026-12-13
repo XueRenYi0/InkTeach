@@ -1488,4 +1488,21 @@ internal sealed partial class OverlayWindow
         _libraryRectPrev = RectF.Empty;
     }
 
+
+    /// <summary>
+    /// 聚焦放大的"冻结整屏图"：按它的画布矩形、1× 原样画进内容层（笔迹之下）。
+    /// 相机缩放/平移由外层的 `CompositeTiles` 统一处理——图和笔迹永远同源。
+    /// （放在这个文件是因为 `Overlay.Content.cs` 已经贴着 800 行上限。）
+    /// </summary>
+    private void DrawFocusImage(InkEngine app)
+    {
+        var img = app.FocusImageData;
+        var r = app.FocusImageCanvasRect;
+        if (img == null || r.IsEmpty) return;
+        var bmp = img.GetBitmap(_ctx);
+        if (bmp == null) return;
+        _ctx.DrawBitmap(bmp, new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY),
+                        1f, Vortice.Direct2D1.InterpolationMode.Linear, null, null);
+        // ⚠ 不能 DropCpuBytes：换倍率时这块要重烘，CPU 像素得留到退出聚焦。
+    }
 }

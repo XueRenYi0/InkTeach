@@ -211,9 +211,9 @@ public sealed partial class FullUi
                     }
                     if (Ui.ChipsShown)
                     {
-                        for (int oi = 1; oi < CellOrder.Length; oi++)
+                        for (int oi = 1; oi < Ui._order.Order.Length; oi++)
                         {
-                            int cell = CellOrder[oi];
+                            int cell = Ui._order.Order[oi];
                             var cr = Ui.MoreChipRect(cell);
                             bool pinned = Ui._pinned[cell];
                             bool locked = !FullUi.CanUnpin(cell);
@@ -228,6 +228,30 @@ public sealed partial class FullUi
                                 Ui._widgets.Text(ctx, "+", new RectF { MinX = cr.MaxX - 18f, MinY = cr.MinY + 2f, MaxX = cr.MaxX - 3f, MaxY = cr.MinY + 18f },
                                               12f, Ui.Brush(ctx, Ui.MutedCol));
                             if (locked) Ui.DrawLockBadge(ctx, cr);
+                        }
+                        // 拖动换顺序：目标槽高亮 + 跟着指针的虚影（2026-12-01）
+                        if (Ui._order.Dragging && Ui._order.PressCell > 0)
+                        {
+                            if (Ui._order.Drop >= 1 && Ui._order.Drop < Ui._order.Order.Length)
+                            {
+                                var tr0 = Ui.MoreChipRect(Ui._order.Order[Ui._order.Drop]);
+                                ctx.DrawRoundedRectangle(
+                                    new RoundedRectangle(
+                                        new Vortice.RawRectF(tr0.MinX, tr0.MinY, tr0.MaxX, tr0.MaxY),
+                                        8f, 8f),
+                                    Ui.Brush(ctx, Tokens.Accent), 2f);
+                            }
+                            float side = MoreChipH;
+                            var pr = new RectF
+                            {
+                                MinX = Ui._order.Pointer.X - side * 0.5f,
+                                MinY = Ui._order.Pointer.Y - side * 0.5f,
+                                MaxX = Ui._order.Pointer.X + side * 0.5f,
+                                MaxY = Ui._order.Pointer.Y + side * 0.5f,
+                            };
+                            Ui.DrawCellIcon(ctx, Ui._order.PressCell, pr, Tokens.Icon,
+                                new Color4(Ui.InkCol.R, Ui.InkCol.G, Ui.InkCol.B, 0.75f),
+                                false, Ui._host.State);
                         }
                     }
                     else
@@ -271,9 +295,9 @@ public sealed partial class FullUi
             for (int i = 0; i < 3; i++)
                 if (Ui.MoreProfileRect(i).Contains(x, y)) return MoreHitProfile + i;
             if (Ui.ChipsShown)
-                for (int oi = 1; oi < CellOrder.Length; oi++)
+                for (int oi = 1; oi < Ui._order.Order.Length; oi++)
                 {
-                    int cell = CellOrder[oi];
+                    int cell = Ui._order.Order[oi];
                     if (FullUi.CanUnpin(cell) && Ui.MoreChipRect(cell).Contains(x, y))
                         return MoreHitChip + cell;
                 }

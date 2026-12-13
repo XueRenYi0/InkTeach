@@ -47,6 +47,15 @@ public partial class InkEngine
         float x = sx, y = sy;
         ScreenToCanvas(ref x, ref y);
 
+        // 聚焦放大：空格 + 拖动 = 平移（鼠标）；触摸双指走手势那条；笔照常写字。
+        if (FocusActive && ptype == Native.PT_MOUSE
+            && (Native.GetAsyncKeyState(0x20 /*VK_SPACE*/) & 0x8000) != 0)
+        {
+            BeginFocusPan(sx, sy, id);
+            Native.SetCapture(hWnd);
+            return;
+        }
+
         // 字体下拉：按下先“武装”拖动；抬起时没拖动才算点选。
         if (FontListPointerDown(x, y, id)) { ApplyCursor(); return; }
 
@@ -334,6 +343,40 @@ public partial class InkEngine
         // 界面之外的穿透：交下层窗口，我们不收这一下。
         if (PassThrough) return;
         if (DocPanFlingActive) StopDocPanFling();
+
+        // 聚焦放大：拿「选择」工具时，单指/鼠标拖动 = 平移这块放大画面
+        // （2026-12-01 用户：触摸屏没有空格键，要用选择来拖放大范围）。
+        // ⚠ 必须排在界面 / PPT 条 / 边缘翻页条之后：排前面会把工具条上的点击
+        // 也当成平移，导致「聚焦模式里选择按钮点不动」（用户实测）。
+        if (FocusActive && (FocusPanActive || Tool == Tool.Marquee) && !_textBoxEditing)
+        {
+            // 触摸：**先把触点喂给手势层再做平移**（2026-12-02 用户报：聚焦里开了选择
+            // 只能拖动、捏合不放大）。原先这里直接 return，触点根本没进表，两指永远凑不齐。
+            // 两指/擦/掌心 由手势层直接接管；单指（Write）记在表里，再由下面起平移——
+            // 第二根手指落下时手势层会升级成手势（同时取消这次平移，见 TouchGestures）。
+            if (ptype == Native.PT_TOUCH)
+            {
+                if (_drawing && _activePointerType != Native.PT_TOUCH) return;  // 笔正在写：触摸不搅局
+                // 接触面积用上面（手掌擦那段）已经读好的那份，不再读第二遍。
+                if (TouchDownDispatch(hWnd, id, x, y, touchSize, touchW, touchH,
+                                      screenX, screenY, out bool fsteal))
+                {
+                    if (fsteal)
+                    {
+                        _activePointer = id;
+                        _activePointerType = ptype;
+                        PointerX = x; PointerY = y; PointerInside = true;
+                    }
+                    return;
+                }
+            }
+            BeginFocusPan(sx, sy, id);
+            Native.SetCapture(hWnd);
+            _drawing = false;
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
 
         // 文档「手掌」（2026-11-15：PDF 像放映）：文档模式里手掌开着时，**画布按下 = 拖页**——
         // 不落墨、不选中、不进文本/图形。排在穿透之后（穿透下根本收不到这一下）、
@@ -1292,6 +1335,9 @@ public partial class InkEngine
         ScreenToCanvas(ref x, ref y);   // 相机：屏幕 → 画布，下游全按画布坐标走
         PointerX = x; PointerY = y; PointerInside = true;
 
+        // 聚焦放大：空格拖动的这一串移动只归平移。
+        if (FocusPanMove(sx, sy, id)) return;
+
         // 文档手掌拖动：这一串移动只归平移（不落墨、不转发界面悬停、不喂工具）。
         if (DocPanMoveFromPointer(id, screenX, screenY)) return;
 
@@ -1645,6 +1691,18 @@ public partial class InkEngine
         {
             Native.ReleaseCapture();
             _drawing = false;
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
+
+        // 聚焦放大：空格拖动平移的抬手。
+        if (FocusPanUp(id))
+        {
+            // 触摸平移的触点也要销账：不销的话表里留一根"幽灵手指"，
+            // 下一次单指按下会被当成两指（和设置页那次同一类坑）。
+            if (_touch.Contains(id)) _touch.Up(id);
+            Native.ReleaseCapture();
             _dirty = true;
             ApplyCursor();
             return;

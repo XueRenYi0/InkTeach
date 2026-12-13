@@ -18,7 +18,8 @@
 `InkTeach.exe` 版本：`10.3.0.0`，AOT 单文件，12.34 MB。  
 zip SHA-256：`a019bc1492156c8679522113c14f9244b05d7c93235d656164a638499d96713c`（与 `update.json` 一致）。  
 `dist/InkTeach-gate-win-x64/` 是带自检代码的门禁包，**不要发给用户**。  
-⚠ 当前为最终包；发布由 `tools/release.ps1 -ReuseDist` 完成（源码已提交，清单待 release 脚本提交）。
+✅ 已发布 v10.3.0（2026-12-11）：GitHub / GitCode 两个 Release 均已上传附件；
+tag `v10.3.0` 指向发布提交，`update.json` 的 sha256 与 zip 一致。
 
 ## 2. 功能自检
 
@@ -97,10 +98,8 @@ photon **PASS**、latency 走到 **0 样本**（不再卡死，26 秒内正常�
 
 1. ✅ 真笔延迟已 PASS（最终包 811 样本，中位 4.29ms，P99 8.66ms）；换机器时按上面的命令复跑。
 2. 在真实窗口（PPT 放映 / 记事本）手动复核一次“穿透后点下层窗口”。
-3. 最终包已构建、门禁已人工跑完，用 `-ReuseDist` 直接发：
-   ```powershell
-   tools\release.ps1 -Notes dist\release-notes-10.3.0.md -ReuseDist
-   ```
-   （`-ReuseDist` 会跳过 AOT 重建和自动门禁；自动 `latency-gate` 仍是 0 样本，
-   本次以 `--penlive` 真笔 811 样本 / 4.29ms 为权威口径。）
-4. 发版后核对官网 `release.json` / 下载直链 / GitHub Release 附件。
+3. ✅ 已用 `-ReuseDist` 发布（跳过 AOT 重建和自动门禁；自动 `latency-gate` 仍是 0 样本，
+   本次以 `--penlive` 真笔 811 样本 / 4.29ms 为权威口径）。
+4. ✅ 已核对官网 `release.json` / 下载直链 / GitHub Release 附件：
+   - https://github.com/XueRenYi0/InkTeach/releases/tag/v10.3.0
+   - https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/tag/v10.3.0

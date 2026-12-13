@@ -2283,6 +2283,11 @@ public sealed partial class FullUi
         _settingsTouchVy = 0f;
         _settingsTouchStartMid = _settingsTouchLastMid = SettingsTouchMid();
         _settingsTouchLastMs = _host?.NowMs ?? 0;
+        // 第二根手指加入 = 双指手势（滚页），**不是**拖动排序：把宫格拖动取消掉。
+        // 不取消的话，两指先后抬起时会误触"换顺序 / 钉住"（2026-12-01 希沃触屏报障）。
+        _order.PressCell = -1;
+        _order.Dragging = false;
+        _order.Drop = -1;
         _morePress = -1;
         _moreHover = MoreHitNone;
         Invalidate();

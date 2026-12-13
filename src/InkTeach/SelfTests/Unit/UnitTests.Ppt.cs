@@ -65,4 +65,21 @@ internal static class UnitTestsPpt
             PptStore.DeleteAll(key);
         }
     }
+
+    /// <summary>
+    /// 聚焦放大：图比视口小 → 居中；放大到比视口大 → 两边贴齐夹住（拖不出图外）。
+    /// 公式是 `screen = canvas × scale + offset`，和文档缩放同一套。
+    /// </summary>
+    [UnitTest]
+    internal static void PptFocus_ClampAxis_CentersSmallImage_ClampsZoomedImage()
+    {
+        // 图 1000 宽、视口 1920、1×：居中 offset = 960 − 500 = 460。
+        Check.Near(460f, InkEngine.InkEngine.ClampFocusAxis(0f, 0f, 1000f, 0f, 1920f, 1f));
+        // 2×：图 2000 > 1920 → offset 夹在 [1920−2000, 0] = [−80, 0]。
+        Check.Near(0f, InkEngine.InkEngine.ClampFocusAxis(5000f, 0f, 1000f, 0f, 1920f, 2f));
+        Check.Near(-80f, InkEngine.InkEngine.ClampFocusAxis(-5000f, 0f, 1000f, 0f, 1920f, 2f));
+        Check.Near(-40f, InkEngine.InkEngine.ClampFocusAxis(-40f, 0f, 1000f, 0f, 1920f, 2f));
+        // 图不在原点也要按它自己的边算：imgMin=100、尺寸 1000、2× → 下限 1920−2200=−280。
+        Check.Near(-280f, InkEngine.InkEngine.ClampFocusAxis(-9999f, 100f, 1000f, 0f, 1920f, 2f));
+    }
 }

@@ -115,6 +115,12 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     /// <summary>本次进程由 `--startup` 拉起时，界面首次 Attach 进入后台待命形态。</summary>
     public bool StartupMode => _engine.StartupMode;
 
+    /// <summary>聚焦放大开着吗（「聚焦」格点亮 / 提示文案用）。</summary>
+    public bool FocusActive => _engine.FocusActive;
+
+    /// <summary>聚焦里的箭头格是不是"拖动平移"（点亮状态用）。</summary>
+    public bool FocusPan => _engine.FocusPanActive;
+
     public IDWriteFactory TextFactory => Gfx.WriteFactory;
 
     public ID2D1Factory1 PathFactory => Gfx.D2DFactory;
@@ -258,6 +264,15 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void SetWindowOpacity(float opacity) => _engine.SetWindowOpacityFromUi(opacity);
     public void SetPageEdge(bool on) => _engine.PageEdgeOn = on;
     public void SetBarIdleMode(BarIdleMode mode) => _engine.SetBarIdleModeFromUi(mode);
+
+    /// <summary>结束放映（放映专用格 / 主条上那颗显示器叉）：和翻页条菜单同一条命令。</summary>
+    public void EndPptShow() => _engine.PptExitFromUi();
+
+    /// <summary>聚焦放大：开 / 关（放映专用格）。</summary>
+    public void ToggleFocus() => _engine.ToggleFocus();
+
+    /// <summary>聚焦里的箭头格：开 / 关拖动平移。</summary>
+    public void ToggleFocusPan() => _engine.ToggleFocusPan();
 
     /// <summary>「设置 → 导出日志…」：运行日志打包 zip（2026-10-16）。</summary>
     public void ExportLogs(string note, bool includeOlder)

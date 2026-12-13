@@ -62,6 +62,11 @@ internal static class IconAtlas
         // 文本：卡片轮廓 + 一个 T。Fluent 库里没有"文本框"专名，自绘一张，
         // 和旁边那排 1.5 线宽的图标同一套光学比例。
         if (name == "text" || name == "textFilled") { DrawTextBoxIcon(ctx, x, y, size, brush); return; }
+        // 结束放映（2026-11-26）：显示器中间一个叉。Fluent 没有"关掉放映"这张，
+        // 自绘一张，线宽/圆头和旁边那排 1.5 的图标同一套光学比例。
+        if (name == "endShow") { DrawEndShowIcon(ctx, x, y, size, brush); return; }
+        // 聚焦放大（2026-11-30）：放大镜 + 中心一个加号（"放大来看"）。
+        if (name == "focus") { DrawFocusIcon(ctx, x, y, size, brush); return; }
         if (name == "oval") { DrawOval(ctx, x, y, size, brush); return; }
         if (name == "trapezoid") { DrawTrapezoidIcon(ctx, x, y, size, brush); return; }
         if (name == "sector") { DrawSectorIcon(ctx, x, y, size, brush); return; }
@@ -324,6 +329,57 @@ internal static class IconAtlas
         ctx.DrawLine(new Vector2(6.2f, 7.2f), new Vector2(17.8f, 7.2f), brush, 2.0f, _round);
         ctx.DrawLine(new Vector2(12f, 7.2f), new Vector2(12f, 18.2f), brush, 2.0f, _round);
         ctx.DrawLine(new Vector2(8.8f, 18.2f), new Vector2(15.2f, 18.2f), brush, 1.8f, _round);
+
+        ctx.Transform = saved;
+    }
+
+    /// <summary>
+    /// **结束放映**：显示器（含底座）＋屏幕中间一个叉（2026-11-26 用户的原话：
+    /// "图标就是一个显示屏中间一个叉号"）。
+    ///
+    /// 比例照 Fluent 的 Desktop（外框 20 × 15、圆角 2.5、1.5 线宽）来，
+    /// 叉只占屏幕内圈，不和边框抢——并排放在「更多」旁边时视觉重量一致。
+    /// </summary>
+    private static void DrawEndShowIcon(ID2D1DeviceContext ctx, float x, float y,
+                                        float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+
+        // 屏幕：横向 2..22（墨迹 20 宽），纵向 3..16.6。
+        var screen = new RoundedRectangle(new Vortice.RawRectF(2f, 3f, 22f, 16.6f), 2.5f, 2.5f);
+        ctx.DrawRoundedRectangle(screen, brush, 1.5f);
+        // 底座：一根立柱 ＋ 一条横杠（和 Fluent Desktop 同位置）。
+        ctx.DrawLine(new Vector2(12f, 16.6f), new Vector2(12f, 20.2f), brush, 1.5f, _round);
+        ctx.DrawLine(new Vector2(8.2f, 20.2f), new Vector2(15.8f, 20.2f), brush, 1.5f, _round);
+        // 屏幕中心的叉：内切于屏幕（左右各留 4.2，上下各留 2.6）。
+        ctx.DrawLine(new Vector2(8.6f, 6.9f), new Vector2(15.4f, 12.7f), brush, 1.8f, _round);
+        ctx.DrawLine(new Vector2(15.4f, 6.9f), new Vector2(8.6f, 12.7f), brush, 1.8f, _round);
+
+        ctx.Transform = saved;
+    }
+
+    /// <summary>
+    /// **聚焦放大**：放大镜 + 镜片里一个加号（2026-11-30）。
+    /// 圆环外径 20（和旁边图标同量级）、手柄 45°、线宽 1.6/1.8 与 Fluent regular 对齐。
+    /// </summary>
+    private static void DrawFocusIcon(ID2D1DeviceContext ctx, float x, float y,
+                                      float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+
+        // 镜片：圆心 (10.2,10.2)、半径 6.4（外沿正好落在 3.8..16.6）。
+        ctx.DrawEllipse(new Ellipse(new Vector2(10.2f, 10.2f), 6.4f, 6.4f), brush, 1.6f);
+        // 手柄：从圆环右下沿出去。
+        ctx.DrawLine(new Vector2(15.1f, 15.1f), new Vector2(20.4f, 20.4f), brush, 1.8f, _round);
+        // 加号：镜片中心，横竖各 5.2（比圆环细一档，不抢边框）。
+        ctx.DrawLine(new Vector2(7.6f, 10.2f), new Vector2(12.8f, 10.2f), brush, 1.5f, _round);
+        ctx.DrawLine(new Vector2(10.2f, 7.6f), new Vector2(10.2f, 12.8f), brush, 1.5f, _round);
 
         ctx.Transform = saved;
     }

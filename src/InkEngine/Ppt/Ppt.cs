@@ -209,7 +209,7 @@ public partial class InkEngine
     internal int PptSlide { get; private set; }
     internal int PptTotal { get; private set; }
 
-    /// <summary>产品启动时是否已经接过 COM 源；开机自启会把它推迟到用户激活之后。</summary>
+    /// <summary>产品启动时是否已经接过 COM 源（自检不接；产品启动 / 开机自启都接）。</summary>
     private bool _pptLinkStarted;
 
     /// <summary>自检/探针用：轮询线程真的跑了几次（证明"设了不是忘了"）。</summary>
@@ -245,6 +245,326 @@ public partial class InkEngine
     internal void StopPptWatch() => _pptWatcher?.Stop();
 
     // =================================================================================
+    //  聚焦放大（2026-11-30 用户定：点「聚焦」→ 直接截整个屏幕 → 滚轮 / 双指缩放）
+    //
+    //  为什么不是"让 PPT 自己放大"：PPT 是外部程序，放大只改它自己那一层；我们的笔迹
+    //  按画布坐标存，两层会错开。这里把**整屏抓成一张图**当"纸"放进内容层，相机缩放时
+    //  图和笔迹一起缩放——笔迹本来就存在画布（= 幻灯片）坐标里，退出后天然对齐。
+    // =================================================================================
+
+    /// <summary>聚焦放大开着吗（冻结图 + 相机缩放）。</summary>
+    internal bool FocusActive { get; private set; }
+    /// <summary>
+    /// 聚焦里的箭头格 = **拖动平移**开关（2026-12-01：用户点箭头没反应——聚焦里
+    /// 穿透是被禁止的，于是把这一格改成"拖动画布"）。默认关（笔照常写）。
+    /// </summary>
+    internal bool FocusPanActive { get; private set; }
+    /// <summary>冻结的整屏图（内容层画在笔迹下面；退出时释放）。</summary>
+    private ImageData _focusImage;
+    /// <summary>冻结图的画布矩形（抓屏那一刻的虚拟桌面；相机 1:1 时 = 屏幕坐标）。</summary>
+    private RectF _focusCanvasRect;
+    private float _focusPrevScale, _focusPrevOffX, _focusPrevOffY, _focusPrevDocZoom;
+    private bool _focusPrevPassThrough;
+    /// <summary>鼠标"空格 + 拖动"平移（触摸走 DocImport.Pan 的双指手势）。</summary>
+    private bool _focusPanning;
+    private uint _focusPanId;
+    private float _focusPanX, _focusPanY;
+    /// <summary>进聚焦那一刻的放映窗（`FocusViewportScreen` 读它的矩形当视口；每次进聚焦重新找）。</summary>
+    private IntPtr _focusShowHwnd;
+
+    /// <summary>内容层要画的冻结图（没开聚焦时是 null）。</summary>
+    internal ImageData FocusImageData => _focusImage;
+    internal RectF FocusImageCanvasRect => _focusCanvasRect;
+    /// <summary>聚焦缩放的上下限：屏幕分辨率截图，再放大只会更糊。</summary>
+    internal const float FocusZoomMax = 4f;
+
+    /// <summary>「聚焦」按钮：开 / 关。只在 PPT 放映里可用（白板/文档有自己的缩放）。</summary>
+    internal void ToggleFocus()
+    {
+        if (FocusActive) { ExitFocus("按钮"); return; }
+        if (!PptMode || BoardOn || DocView.IsOpen) return;
+        EnterFocus();
+    }
+
+    /// <summary>聚焦里的箭头格：开/关"拖动平移"（不碰穿透；穿透在聚焦里始终禁止）。</summary>
+    internal void ToggleFocusPan()
+    {
+        if (!FocusActive) return;
+        FocusPanActive = !FocusPanActive;
+        _dirty = true;
+        ApplyCursor();              // 箭头顶着笔尖却拖画面最容易看错：立刻换成手型/笔
+        NotifyUiStateChanged();
+        SetInkStatus(FocusPanActive ? "聚焦：拖动平移（再点箭头回到画笔）" : "聚焦：回到画笔");
+    }
+
+    private void EnterFocus()
+    {
+        if (FocusActive || _drawing || ActiveStroke != null) return;
+        // 截图 / 吸管 / 图库落点这些整屏模态期间不进聚焦（它们的取景/落点还在跑）。
+        if (CaptureActive || ColorPickActive || LibraryPlacementMode) return;
+        if (ReplayActive) return;                  // 回放是"当前这页的只读重演"，别冻在半路
+
+        // 条上的浮层先收（它们跟着条走，聚焦时不该悬在放大画面上）。
+        PptMenuOpen = false;
+        PptPagePanelOpen = false;
+        PptZoomMenuOpen = false;
+        PptBarHover = -1;
+        CancelPptPress();
+        if (UiOverlayOpen) return;
+
+        _focusPrevScale = ViewScale;
+        _focusPrevOffX = ViewOffsetX;
+        _focusPrevOffY = ViewOffsetY;
+        _focusPrevDocZoom = DocZoom;
+        _focusPrevPassThrough = PassThrough;
+        _focusShowHwnd = PptLaunch.FindShowWindow(out _);
+
+        // 抓屏这一刻相机必须是 1:1：图的画布矩形 = 屏幕矩形（否则笔迹和图像对不上）。
+        ViewScale = 1f;
+        ViewOffsetX = 0f;
+        ViewOffsetY = 0f;
+        DocZoom = 1f;
+        _camAnimating = false;
+        if (PassThrough) SetPassThrough(false);   // 聚焦里要能写字：退出穿透（退出聚焦时还原）
+
+        if (!GrabFocusImage())
+        {
+            RestoreFocusCamera();
+            if (_focusPrevPassThrough && PptMode && !PassThrough) SetPassThrough(true);
+            _dirty = true;
+            NotifyUiStateChanged();
+            SetInkStatus("聚焦：抓屏失败，先不放大");
+            Console.WriteLine("[PPT] 聚焦：抓屏失败");
+            return;
+        }
+
+        FocusActive = true;
+        FocusPanActive = false;
+        SyncFocusHotkey(true);        // Esc 只在聚焦期间被我们接管（不然它会直接结束放映）
+        Doc.InvalidateAll();
+        RequestFullFrames();
+        _dirty = true;
+        NotifyUiStateChanged();
+        SetInkStatus("聚焦放大：滚轮 / 双指缩放；空格拖动、「选择」工具拖动或双指拖动平移；Esc 退出");
+        Console.WriteLine("[PPT] 聚焦放大：整屏已冻结（滚轮/双指缩放，Esc 退出）");
+    }
+
+    /// <summary>聚焦期间的临时全局键：**只挂 Esc**（退出聚焦，而不是让 PPT 结束放映）。</summary>
+    private const int FocusHotkeyId = 111;
+
+    private void SyncFocusHotkey(bool on)
+    {
+        if (_windows.Count == 0) return;
+        IntPtr h = _windows[0].Hwnd;
+        if (on)
+        {
+            if (!Native.RegisterHotKey(h, FocusHotkeyId, Native.MOD_NOREPEAT, 0x1B /*Esc*/))
+                Console.WriteLine($"hotkey 聚焦退出键注册失败，错误 {Marshal.GetLastWin32Error()}");
+        }
+        else Native.UnregisterHotKey(h, FocusHotkeyId);
+    }
+
+    /// <summary>抓一张**不含我们覆盖层**的整屏图（藏窗口那条路：连接输入小窗一起藏）。</summary>
+    private bool GrabFocusImage()
+    {
+        var vs = VirtualScreen;
+        int x = (int)MathF.Round(vs.MinX), y = (int)MathF.Round(vs.MinY);
+        int w = (int)MathF.Round(vs.MaxX - vs.MinX), h = (int)MathF.Round(vs.MaxY - vs.MinY);
+        if (w <= 0 || h <= 0) return false;
+
+        // 藏整层再抓：透明帧（CaptureTransparentFrame）**不藏接输入小窗**——那几块是
+        // 1/255 的灰，肉眼看不见，拍进图里却是一层脏。聚焦一次只抓一次，60ms 的闪可以接受。
+        byte[] px;
+        using (ScreenCapture.HiddenOverlay(OverlayHandles()))
+            px = ScreenCapture.Grab(x, y, w, h);
+        // 藏过窗口：后缓冲里是旧画面，得整层作废；前台/键盘也要还回来（同截图那条路）。
+        Doc.InvalidateAll();
+        RegainKeyboardFocus();
+        if (px == null) return false;
+
+        _focusImage = ImageData.Adopt(w, h, px);
+        if (_focusImage == null) return false;
+        _focusCanvasRect = new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+        return true;
+    }
+
+    /// <summary>退出聚焦：相机/穿透还原、图释放、整层重画。翻页 / 退出放映 / Esc 都走它。</summary>
+    internal void ExitFocus(string why)
+    {
+        if (!FocusActive) return;
+        FocusActive = false;
+        FocusPanActive = false;
+        SyncFocusHotkey(false);
+        _focusPanning = false;
+        _focusImage?.Release();
+        _focusImage = null;
+        _focusCanvasRect = RectF.Empty;
+        RestoreFocusCamera();
+        // 进聚焦时退的穿透在这里还回去（只还原它自己，不碰用户偏好）。
+        if (_focusPrevPassThrough && PptMode && !PassThrough) SetPassThrough(true);
+        Doc.InvalidateAll();
+        RequestFullFrames();
+        _dirty = true;
+        ApplyCursor();              // 手型 → 回到当前工具（笔/十字）
+        NotifyUiStateChanged();
+        Console.WriteLine($"[PPT] 退出聚焦（{why}）");
+    }
+
+    private void RestoreFocusCamera()
+    {
+        ViewScale = _focusPrevScale > 0f ? _focusPrevScale : 1f;
+        ViewOffsetX = _focusPrevOffX;
+        ViewOffsetY = _focusPrevOffY;
+        DocZoom = _focusPrevDocZoom;
+        _camAnimating = false;
+    }
+
+    /// <summary>滚轮缩放（没按 Ctrl 也是缩放——聚焦里滚轮只干这一件事）。</summary>
+    internal void FocusZoomByWheel(int wheelDelta, float screenX, float screenY)
+    {
+        if (!FocusActive || wheelDelta == 0) return;
+        float factor = MathF.Pow(1.15f, wheelDelta / 120f);
+        FocusZoomAt(ViewScaleSafe * factor, screenX, screenY);
+    }
+
+    /// <summary>HandleWheel 的聚焦分支：指针压在工具条/面板上时不抢。返回 true = 已消费。</summary>
+    internal bool FocusWheelFromUi(int wheelDelta, float screenX, float screenY)
+    {
+        if (!FocusActive || UiOverlayOpen || _textBoxEditing || wheelDelta == 0) return false;
+        if (UiContains(screenX, screenY)) return false;
+        FocusZoomByWheel(wheelDelta, screenX, screenY);
+        return true;
+    }
+
+    /// <summary>以屏幕点 (screenX,screenY) 为锚缩放（锚点下那个画布点不动）。</summary>
+    internal void FocusZoomAt(float zoom, float screenX, float screenY)
+    {
+        if (!FocusActive) return;
+        if (float.IsNaN(zoom) || float.IsInfinity(zoom)) return;
+        zoom = Math.Clamp(zoom, 1f, FocusZoomMax);
+        if (MathF.Abs(zoom - ViewScaleSafe) < 0.0005f) return;
+
+        float cx = ScreenToCanvasX(screenX);
+        float cy = ScreenToCanvasY(screenY);
+        ViewScale = zoom;
+        ViewOffsetX = screenX - cx * zoom;
+        ViewOffsetY = screenY - cy * zoom;
+        FocusClampOffsets();
+        _dirty = true;
+    }
+
+    /// <summary>双指拖动平移（触摸手势分支调它；增量是屏幕像素）。</summary>
+    internal void FocusPanBy(float dx, float dy)
+    {
+        if (!FocusActive) return;
+        if (MathF.Abs(dx) < 0.01f && MathF.Abs(dy) < 0.01f) return;
+        ViewOffsetX += dx;
+        ViewOffsetY += dy;
+        FocusClampOffsets();
+        _dirty = true;
+    }
+
+    /// <summary>
+    /// 聚焦放大里的双指判据（<c>DocTouchGestureMove</c> 的聚焦分支）：**触摸屏上不走
+    /// "先观察再锁"那一套**（2026-11-30 用户反馈：触摸屏上两指捏合没放大，只有选中对象
+    /// 再捏才有反应）。放宽成：两指**距离一变**就是捏合、中点一动就是平移；永远不落到翻页。
+    /// 返回：0 = 还没定（继续观察）；1 = 已锁捏合；2 = 这一拍已经在平移。
+    /// （放在聚焦这一段，是因为 `Doc/DocImport.Pan.cs` 贴着 800 行上限。）
+    /// </summary>
+    private int FocusTouchGesture(float d1, float midX, float midY)
+    {
+        float change = _docTouch.PinchDist0 > 1f ? MathF.Abs(d1 - _docTouch.PinchDist0) : 0f;
+        float mdx = midX - _docTouch.StartMidScreen.X, mdy = midY - _docTouch.StartMidScreen.Y;
+        float midMove = MathF.Sqrt(mdx * mdx + mdy * mdy);
+        float lockPx = 6f * DpiScale;
+        if (change > lockPx && change >= midMove)
+        {
+            _docTouch.Pinch = true;
+            _docTouch.PinchDist0 = MathF.Max(1f, d1);
+            _docTouch.PinchZoom0 = ViewScale;
+            Console.WriteLine($"触摸：聚焦 → 双指捏合（{d1:F0}px 起）");
+            return 1;
+        }
+        if (midMove > lockPx)
+        {
+            _docTouch.Pan = true;
+            DocPanByTouch(mdx, mdy);
+            return 2;
+        }
+        return 0;
+    }
+
+    internal void BeginFocusPan(float sx, float sy, uint id)
+    {
+        if (!FocusActive) return;
+        _focusPanning = true;
+        _focusPanId = id;
+        _focusPanX = sx;
+        _focusPanY = sy;
+    }
+
+    /// <summary>触摸手势接管（两指捏合 / 平移 / 擦除）：单指平移立刻作废，把移动让给手势层。
+    /// 不做的话 `OnPointerMove` 最前面的 FocusPanMove 会先把这一拍吃掉（2026-12-02 用户报：
+    /// 聚焦里开了选择只能拖、捏合不放大）。</summary>
+    internal void CancelFocusPan() => _focusPanning = false;
+
+    internal bool FocusPanMove(float sx, float sy, uint id)
+    {
+        if (!_focusPanning || id != _focusPanId) return false;
+        if (_touchMode != TouchMode.None) return false;   // 手势已经接管：这一串移动不归平移
+        FocusPanBy(sx - _focusPanX, sy - _focusPanY);
+        _focusPanX = sx;
+        _focusPanY = sy;
+        return true;
+    }
+
+    internal bool FocusPanUp(uint id)
+    {
+        if (!_focusPanning || id != _focusPanId) return false;
+        _focusPanning = false;
+        return true;
+    }
+
+    /// <summary>把相机偏移夹在冻结图里：图比视口小 → 居中；比视口大 → 不许拖出图边。</summary>
+    private void FocusClampOffsets()
+    {
+        var img = _focusCanvasRect;
+        if (img.IsEmpty) { ViewOffsetX = 0f; ViewOffsetY = 0f; return; }
+        var view = FocusViewportScreen();
+        float z = ViewScaleSafe;
+        ViewOffsetX = ClampFocusAxis(ViewOffsetX, img.MinX, img.MaxX - img.MinX,
+                                     view.MinX, view.MaxX, z);
+        ViewOffsetY = ClampFocusAxis(ViewOffsetY, img.MinY, img.MaxY - img.MinY,
+                                     view.MinY, view.MaxY, z);
+    }
+
+    /// <summary>
+    /// 单轴夹取（纯函数，`--unittest` 直接测）：
+    /// `screen = canvas × scale + offset`。图比视口小 → 居中；比视口大 → 两边贴齐夹住。
+    /// </summary>
+    internal static float ClampFocusAxis(float offset, float imgMin, float imgSize,
+                                         float viewMin, float viewMax, float scale)
+    {
+        float viewSize = viewMax - viewMin;
+        if (scale <= 0f || imgSize <= 0f || viewSize <= 0f) return offset;
+        if (imgSize * scale <= viewSize)
+            return (viewMin + viewMax) * 0.5f - (imgMin + imgSize * 0.5f) * scale;
+        float lo = viewMax - (imgMin + imgSize) * scale;    // 右/下边贴齐
+        float hi = viewMin - imgMin * scale;                // 左/上边贴齐
+        return Math.Clamp(offset, lo, hi);
+    }
+
+    /// <summary>聚焦缩放/居中的视口：放映窗那一块屏（读不到就用整个虚拟桌面）。</summary>
+    private RectF FocusViewportScreen()
+    {
+        if (_focusShowHwnd != IntPtr.Zero && Native.IsWindow(_focusShowHwnd)
+            && Native.GetWindowRect(_focusShowHwnd, out var r) && r.Width > 0 && r.Height > 0)
+            return new RectF { MinX = r.Left, MinY = r.Top, MaxX = r.Right, MaxY = r.Bottom };
+        var vs = VirtualScreen;
+        return new RectF { MinX = vs.MinX, MinY = vs.MinY, MaxX = vs.MaxX, MaxY = vs.MaxY };
+    }
+
+    // =================================================================================
     //  PPT 直映（2026-10-09）：「打开文档…」里选了 PPT → 借一次前台 → 让系统里现成的
     //  Office/WPS 直接进放映 → 还回去。放映起来之后由上面那套现成的 Watcher 接管。
     // =================================================================================
@@ -252,7 +572,7 @@ public partial class InkEngine
     /// <summary>
     /// 借前台（和弹对话框同一套手法，见 Engine.BorrowFocusForDialog）→
     /// <see cref="PptLaunch.Run"/> 按默认关联把放映放起来 → 还回去；再开 8 秒
-    /// "上线保障"（放映窗若没盖到最前，借前台提一把，见 <see cref="PptFrontGuardTick"/>）。
+    /// "上线保障"（放映窗若没盖到最前，提到最前，见 <see cref="PptFrontGuardTick"/>）。
     ///
     /// 成功/兜底的话都由状态栏说清（<see cref="PptLaunch.Run"/> 的返回值）；
     /// 返回 null 让 UI 原样收下——**不要再被当成"打开失败"套一层前缀**。
@@ -273,7 +593,8 @@ public partial class InkEngine
     //
     // 为什么需要：系统的"前台规则"只对前台进程启动的窗口放行自动上前；从 COM 叫起的
     // 进程外放映（WPS）不保证吃到这条规则（后台脚本启动实测会被防抢焦拦下，见计划
-    // 文档 §十二）。提法 = 先"借前台"（让我们有资格），再把放映窗设到前台；
+    // 文档 §十二）。提法 = `PptLaunch.TrySetForeground`（自己用 AttachThreadInput 拿资格；
+    // 不借前台——借前台要摘掉覆盖层的置顶再装回去，每提一次闪一下）；
     // 最多提 3 次，提不上就放弃——老师点一下任务栏也能看，别抢交互。
     private double _pptFrontGuardUntilMs;
     private double _pptFrontGuardNextMs;
@@ -282,14 +603,15 @@ public partial class InkEngine
     // "读数断了"的自愈宽限（2026-10-09）：WPS 无窗放映在前台被抢一次后，老连接会
     // 有一段读空期（放映还在放）。一断就收 = 老师看着条突然没了；这里给 10 秒：
     // 期间 PptComSource.TryHealConnection 一直重试，恢复 = 什么都没发生；
-    // 放映窗真没了（按了 Esc）= 0.4 秒内正常收场。
+    // 放映窗真没了（按了 Esc）= 0.4 秒内正常收场；10 秒过了读数还没回来但放映窗
+    // 还在 = 继续等（2026-12-08：到点就收的话工具栏会整个消失、再也回不来）。
     private double _pptExitGraceUntilMs;
     private double _pptExitGraceNextCheckMs;
 
     private void StartPptFrontGuard()
     {
         _pptFrontGuardUntilMs = NowMs + 8000;
-        _pptFrontGuardNextMs = NowMs + 600;
+        _pptFrontGuardNextMs = NowMs;      // 立刻试一次：翻页笔可能下一秒就按（晚 600ms 就够丢一页）
         _pptFrontGuardPulls = 0;
     }
 
@@ -306,17 +628,17 @@ public partial class InkEngine
         uint dummy;
         var fg = Native.GetForegroundWindow();
         if (Native.GetWindowThreadProcessId(fg, out dummy) == showPid) { _pptFrontGuardUntilMs = 0; return; }
-        if (_focusBorrowed) return;                            // 正有位对话框借着前台，别叠
         _pptFrontGuardPulls++;
-        BorrowFocusForDialog();
+        // **不借前台**（2026-12-02 个人版用户报"进放映后界面闪三下"）：借前台会摘掉覆盖层的
+        // WS_EX_TOPMOST，回来时再装回去——每提一次就闪一下。TrySetForeground 自己用
+        // AttachThreadInput，不碰我们的窗口样式，不会闪。
         PptLaunch.TrySetForeground(show);
-        ReturnFocusAfterDialog();
     }
 
     /// <summary>
     /// 自愈宽限的每帧结算（见 `_pptExitGraceUntilMs` 的注释）：
-    /// 读数恢复 → 取消（什么都没发生过）；放映窗没了 → 立即正常收场；
-    /// 窗还在但 10 秒都没自愈回来 → 兜底收场。窗口扫描 400ms 才做一次。
+    /// 读数恢复 → 取消（什么都没发生）；放映窗没了 → 立即正常收场；
+    /// 窗还在 → 一直等，不收工具栏。窗口扫描 400ms 才做一次。
     /// </summary>
     private void PptExitGraceTick()
     {
@@ -341,8 +663,19 @@ public partial class InkEngine
 
         if (NowMs >= _pptExitGraceUntilMs)
         {
+            // **放映窗还在就绝不收**（个人维护版 2026-12-08 用户报：托盘打开设置再关掉，
+            // 工具栏整个消失、只能重启）。WPS 在前台被抢/被打断时会有一段 `Showing=false`
+            // 的读空期；以前 10 秒到点就 ExitPptMode，工具栏跟着藏起来，而 WPS 之后
+            // 又不再报 Showing，就再也回不来了。只有放映窗**真的消失**才收场
+            //（上面 400ms 的窗口扫描会立刻处理）。
+            if (PptLaunch.FindShowWindow(out _) != IntPtr.Zero)
+            {
+                _pptExitGraceUntilMs = NowMs + 5000;   // 继续等，下次再判
+                Console.WriteLine("[PPT] 读数没恢复但放映窗还在：保持工具栏，等窗口消失");
+                return;
+            }
             _pptExitGraceUntilMs = 0;
-            if (PptMode) ExitPptMode();          // 窗还在但一直自愈不回来：兜底收场
+            if (PptMode) ExitPptMode();          // 放映窗真没了
         }
     }
 
@@ -370,6 +703,48 @@ public partial class InkEngine
     /// </summary>
     private static int PageKeyOf(in PptSnapshot s) => s.SlideId > 0 ? s.SlideId : -Math.Max(1, s.Slide);
 
+    /// <summary>这一页是不是 PPT 页槽：正数 = SlideID，-1..-9999 = 读不到 SlideID 时的兜底
+    /// （键空间见 <see cref="InkDocument.BoardPageKey"/> 的注释；桌面页 / 白板槽 / 展台槽 /
+    /// 文档页槽都不在其中）。</summary>
+    private static bool IsPptPageKey(int key) => key > 0 || (key <= -1 && key >= -9999);
+
+    /// <summary>
+    /// 放映中换了一份演示文稿：旧 Key 落盘 → 清旧 PPT 页槽 → 新 Key 读回 → 切当前页。
+    /// 桌面页（0）和白板槽不动；PDF 文档开着时不清（文档页也走 Doc 的页槽）。
+    /// </summary>
+    private void SwitchPptDocument(in PptSnapshot s)
+    {
+        ExitFocus("换演示文稿");
+        if (_textBoxEditing) EndTextBoxEditFromUi(true);
+        if (!DocView.IsOpen) SaveAllPptPages();
+        _pptKey = s.Key ?? "";
+        PptSlide = s.Slide;
+        PptTotal = s.Total;
+        LoadPptPages();                 // 内部先清旧页槽，再读新 Key 的页
+        if (BoardOn) _boardReturnKey = PageKeyOf(s);
+        else GotoPage(PageKeyOf(s));
+        NotifyUiStateChanged();
+        _dirty = true;
+        Console.WriteLine($"[PPT] 换演示文稿：{_pptKey}，第 {s.Slide}/{s.Total} 页");
+    }
+
+    /// <summary>
+    /// 清掉 PPT 页槽（0 号桌面页 / 白板槽 / 展台槽 / 文档页槽都不动）。
+    /// 每个页槽自己的撤销栈随页内容一起清空（官方的撤销栈是按页存的，见 `Doc.SwitchPage`）。
+    /// </summary>
+    private void ClearPptPageSlots()
+    {
+        // 当前就停在某个 PPT 页上：选区里挂着的是这些页里的对象，页要整页换掉，先收选区。
+        if (IsPptPageKey(Doc.PageKey)) ClearSelectionForNewContext();
+        foreach (int key in Doc.PageKeys())
+        {
+            if (!IsPptPageKey(key)) continue;
+            Doc.LoadPageContent(key, new List<Stroke>(), 0);
+        }
+        Doc.InvalidateAll();
+        _dirty = true;
+    }
+
     private void ApplyPptState(in PptSnapshot s)
     {
         if (s.Showing && s.Total > 0)
@@ -377,6 +752,16 @@ public partial class InkEngine
             if (!PptMode)
             {
                 EnterPptMode(s);
+                return;
+            }
+
+            // **换了一份演示文稿**（COM 的 Key 变了）：不能只按 SlideId 当翻页。
+            // 页槽键只有 SlideId，两篇 PPT 的第 1 页很容易同键（WPS 读不到 SlideId
+            // 时更是恒为 -页码）；旧键不清就会把上一篇的笔记读到这一篇里。
+            if (_pptKey.Length > 0 && !string.IsNullOrEmpty(s.Key)
+                && !string.Equals(s.Key, _pptKey, StringComparison.Ordinal))
+            {
+                SwitchPptDocument(s);
                 return;
             }
 
@@ -409,6 +794,8 @@ public partial class InkEngine
             // 翻页：**离开的页先落盘**（参考 ICC "退出时统一存"，这里多一道保险：
             // 一节课中途崩了，前面的页不会丢）。2026-11-23 起改**后台写**：
             // 翻页那一瞬间不能让磁盘/杀软扫描卡住画面（退出放映仍走同步，见 ExitPptMode）。
+            // 聚焦放大里翻页：先退出聚焦（冻结图是上一页，留着只会"翻不动"）。
+            ExitFocus("外部翻页");
             SaveCurrentPptPage(deferred: true);
             PptSlide = s.Slide;
             PptTotal = s.Total;
@@ -479,6 +866,7 @@ public partial class InkEngine
     private void ExitPptMode()
     {
         PptMode = false;
+        ExitFocus("退出放映");
         SyncPptHotkeys();              // 放映临时全局键：注销（平时一个键都不多占）
         // **把键盘/前台要回来**：放映时前台是 WPS，退出后如果不管，我们的窗口还是非前台，
         // 应用内快捷键（Ctrl+P 等）就一直是死的（用户 2026-09-30 实测："退出放映后 Ctrl+P
@@ -527,6 +915,8 @@ public partial class InkEngine
     /// </summary>
     private bool GotoPage(int key)
     {
+        // 聚焦放大里换页：先把相机还回去（否则放大用的 offset 会被存成这一页的滚动位置）。
+        ExitFocus("换页");
         // 文本编辑中换页（遥控器 / 放映翻页 / 页号面板）：先提交文本框，
         // 否则编辑宿主会挂在上一页的框上，下一页继续输入就写错对象。
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
@@ -552,6 +942,8 @@ public partial class InkEngine
     private void LoadPptPages()
     {
         if (_pptKey.Length == 0) return;
+        // 换文档 / 重新进放映：先清旧 PPT 页槽，避免两篇的 SlideId 撞车时把上一篇的笔记读进来。
+        if (!DocView.IsOpen) ClearPptPageSlots();
         if (!PptAutoSaveOn)
         {
             Console.WriteLine("[PPT] 自动保存关着：这次不读盘上的墨迹（盘上原样留着）");
@@ -649,9 +1041,10 @@ public partial class InkEngine
     // （见 PptBar.cs），所以界面不需要这三个入口。曾经给界面的白板格用过一版，
     // 用户 2026-09-26 更正"白板区不需要 ppt 翻页"之后就没有界面消费者了。
 
-    internal void PptNextFromUi() => PostPptCommand(0);
-    internal void PptPrevFromUi() => PostPptCommand(1);
-    internal void PptExitFromUi() => PostPptCommand(2);
+    // 聚焦放大里翻页 = 先退出聚焦（冻结的还是上一页；继续翻会让人以为没翻动）。
+    internal void PptNextFromUi() { ExitFocus("翻页"); PostPptCommand(0); }
+    internal void PptPrevFromUi() { ExitFocus("翻页"); PostPptCommand(1); }
+    internal void PptExitFromUi() { ExitFocus("结束放映"); PostPptCommand(2); }
 
     private void PostPptCommand(byte cmd, int arg = 0)
     {

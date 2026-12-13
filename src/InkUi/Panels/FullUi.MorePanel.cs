@@ -983,10 +983,18 @@ public sealed partial class FullUi
     private bool IsActive(int i, in UiState st)
     {
         // 文档模式里那一格是**手掌**（不是穿透）：亮不亮看文档手掌开没开。
-        if (i == 1) return st.DocCamActive ? st.DocCamHandMode : (st.DocOpen ? st.DocPanMode : st.PassThrough);
+        // 聚焦放大里它是"拖动平移"开关（聚焦中穿透始终禁止）：亮不亮看平移开没开。
+        if (i == 1) return st.DocCamActive ? st.DocCamHandMode
+            : (st.DocOpen ? st.DocPanMode
+               : (_host != null && _host.FocusActive ? _host.FocusPan : st.PassThrough));
         if (i == 2) return st.Board;
         if (i == 11) return st.LibraryOpen && !st.LibraryShapesTab;
-        if (st.DocPanMode || (st.DocCamActive && st.DocCamHandMode)) return false;
+        // 聚焦放大（放映专用格）：亮着 = 这一格是"正在放大"，再点一下退出。
+        if (i == (int)Cell.Focus) return _host != null && _host.FocusActive;
+        // 手里是"拖"的三种时候（文档拖页 / 展台拖画面 / 聚焦里拖动平移）：工具格一律不高亮——
+        // 和穿透同一条道理：亮着笔却一笔也画不出来，老师会以为坏了（2026-11-15 / 2026-12-01 用户截图指出）。
+        if (st.DocPanMode || (st.DocCamActive && st.DocCamHandMode)
+            || (_host != null && _host.FocusActive && _host.FocusPan)) return false;
         if (st.PassThrough) return false;
         return i switch
         {
@@ -1215,8 +1223,13 @@ public sealed partial class FullUi
             }            if (hit >= MoreHitChip && hit < MoreHitChip + Cells.Length)
             {
                 int cell = hit - MoreHitChip;
+                bool pptOnly = cell == (int)Cell.Focus || cell == (int)Cell.EndShow;
                 return (Cells[cell].Tip, "",
-                        _pinned[cell] ? "已钉在工具条上（点一下取消）" : "点一下钉到工具条上");
+                        pptOnly
+                            ? (_pinned[cell] ? "仅 PPT 放映时显示（点一下取消）；按住拖动可调整顺序"
+                                             : "点一下启用（仅 PPT 放映时显示）；按住拖动可调整顺序")
+                            : (_pinned[cell] ? "已钉在工具条上（点一下取消）；按住拖动可调整顺序"
+                                             : "点一下钉到工具条上；按住拖动可调整顺序"));
             }
             if (hit >= MoreHitProfile && hit < MoreHitProfile + 3)
                 return (ProfileName(hit - MoreHitProfile), "", "切到这一档");
@@ -1233,7 +1246,12 @@ public sealed partial class FullUi
                 // 0 号收起格、球（-2）：自解释，不配（收窄）
                 // 1 号（鼠标 / 手掌）：文档模式里它**不是穿透**，是"拖页"（2026-11-15），
                 // 提示必须跟着换——不然悬停写着"打开后点击落到底下的程序"，点下去却是拖页。
-                1 => _host != null && _host.State.DocCamActive
+                // 聚焦放大里它是"拖动平移"开关（穿透在聚焦里禁止）：提示也跟着换。
+                1 => _host != null && _host.FocusActive
+                    ? ("拖动平移", "",
+                       _host.FocusPan ? "再点一次回到画笔书写；聚焦中不进入穿透"
+                                      : "点一下：按住画布拖动放大画面；聚焦中不进入穿透")
+                    : _host != null && _host.State.DocCamActive
                     ? ("手掌（拖动展台画面）", "滚轮缩放",
                        _host.State.DocCamHandMode
                            ? "按住拖动展台画面（不落墨）；点画笔/橡皮即可继续批注"
@@ -1263,6 +1281,10 @@ public sealed partial class FullUi
                 13 => (c.Tip, Key(KeyAction.Redo), ""),
                 14 => (c.Tip, "", UpdateAvailable ? "有新版本，点开去「检查更新」" : "课堂工具、墨迹、设置都在这儿"),
                 15 => (c.Tip, Key(KeyAction.Clear), "只清当前页 / 当前幻灯片 / 当前这一屏；可撤销"),
+                16 => (c.Tip, "", "先落盘当前页墨迹，再退出放映；PPT 本身不动"),
+                17 => (c.Tip, "", _host != null && _host.FocusActive
+                    ? "再点一次退出聚焦（Esc 也行）"
+                    : "冻结当前画面放大批注：滚轮 / 双指缩放，Esc 退出"),
                 _ => default,
             };
         }

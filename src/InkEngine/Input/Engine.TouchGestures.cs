@@ -145,6 +145,7 @@ public partial class InkEngine
                 return true;                       // 吃掉：不抢正在写的那一笔、也不落墨
 
             case TouchVerdict.Erase:
+                CancelFocusPan();                  // 聚焦里的单指平移让位给擦除手势
                 stealPointer = true;
                 // 可能是"两指变换进行中，第三根手指落下来变成擦"：先把变换收账
                 //（一点没动就不进撤销栈），不然 SelDragging 会一直挂着（松手后全变成拖动）。
@@ -177,6 +178,9 @@ public partial class InkEngine
                 return true;
 
             case TouchVerdict.Gesture2:
+                // 聚焦里"单指拖动平移"让位给两指手势：不取消的话 OnPointerMove 最前面的
+                // FocusPanMove 会先把这一拍的移动吃掉，捏合永远收不到（2026-12-02 用户报）。
+                CancelFocusPan();
                 stealPointer = true;
                 // 从"擦"切到手势：先把这一轮擦除收账（不然 BeginEraseRect 一直挂着）。
                 if (_touchMode == TouchMode.Erase) { Doc.EndErase(); EndStrokeMeasure(); PixelEraseDragging = false; }
@@ -191,6 +195,7 @@ public partial class InkEngine
                 return true;
 
             case TouchVerdict.Roam:
+                CancelFocusPan();                  // 同上：漫游接管
                 stealPointer = true;
                 CancelTouchStroke();
                 _touchMode = TouchMode.Roam;
