@@ -73,6 +73,19 @@ if ($Highlights) {
     if ($hl.Count -eq 1 -and $hl[0] -is [array]) {
         $hl = @($hl[0])
     }
+} else {
+    # 不带 -Highlights 时**不要清空**首页卡片：release.ps1 打包前后会各跑一次
+    # sync-site（重点是回填大小），以前这里直接把刚写好的三张卡清成空数组。
+    $old = Join-Path $docs 'release.json'
+    if (Test-Path $old) {
+        try {
+            $prev = Get-Content $old -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($prev.highlights) {
+                $hl = @($prev.highlights)
+                if ($hl.Count -eq 1 -and $hl[0] -is [array]) { $hl = @($hl[0]) }
+            }
+        } catch { /* 旧 JSON 坏了就当没有卡片；不能因此阻断发版 */ }
+    }
 }
 
 $json = [ordered]@{
