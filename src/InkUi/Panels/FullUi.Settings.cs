@@ -1,4 +1,4 @@
-// [职责] 设置页：工具条/通用/书写/墨迹/AI/备份。
+﻿// [职责] 设置页：工具条/通用/书写/墨迹/AI/备份。
 // [测试] --settingsaudit
 
 using System.IO;
@@ -1754,6 +1754,7 @@ public sealed partial class FullUi
     private const int MoreHitLogQr = 306;       // 整屏显示群二维码（2026-11-03）
     private const int MoreHitSettingsNav = 320; // 320+设置页左侧分类
     private const int MoreHitSettingsScroll = 340; // 设置页右侧滚动条（拖动）
+    private const int MoreHitResetOrder = 350;  // 设置 → 工具栏「重置顺序」
     // 语言下拉：500+项下标、520 底部“重启以应用”。段位避开 Api 页的 400..459。
     private const int MoreHitLangItem = 500;
     private const int MoreHitLangApply = 520;
@@ -2050,6 +2051,29 @@ public sealed partial class FullUi
     private float SettingsContentLeft() => MoreLeftX() + SettingsNavW + 16f;
     private float SettingsContentW() => MathF.Max(120f, MoreContentW() - SettingsNavW - 16f);
 
+    /// <summary>「工具栏」组头右侧的「重置顺序」文字按钮（所有档位都显示）。</summary>
+    private RectF ResetOrderRect()
+    {
+        const float w = 88f, h = 20f;
+        float y = SetToolHeadY() + (MoreGroupHeadH - h) * 0.5f;
+        float x = SettingsContentLeft() + SettingsContentW() - w;
+        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
+    private void DrawResetOrderLink(ID2D1DeviceContext ctx)
+    {
+        var r = ResetOrderRect();
+        const string text = "重置顺序";
+        float tw = _widgets.Measure(text, 11.5f);
+        var box = new RectF
+        {
+            MinX = r.MaxX - tw - 2f, MinY = r.MinY,
+            MaxX = r.MaxX - 2f, MaxY = r.MaxY,
+        };
+        _widgets.Text(ctx, text, box, 11.5f,
+            Brush(ctx, OrderIsDefault() ? MutedCol : Tokens.Accent), center: false);
+    }
+
     private bool IsSettingsCategoryVisible(SettingsCategory cat)
         => cat != SettingsCategory.Ai || (_host?.State.AiPluginInstalled == true);
 
@@ -2059,7 +2083,7 @@ public sealed partial class FullUi
         if (!IsSettingsCategoryVisible(cat)) return 0f;
         if (cat == SettingsCategory.Toolbar)
             return MoreGroupHeadH + MoreProfileH + MoreChipTopGap
-                   + (ChipsShown ? MoreChipBlockH : 42f) + MoreGroupGap;
+                   + MoreChipBlockH + MoreGroupGap;
         return MoreGroupHeadH + SettingsRows(cat).Length * MoreRowH + MoreGroupGap;
     }
 
@@ -2396,7 +2420,7 @@ public sealed partial class FullUi
         => MorePad * 2 + MoreHeaderH + 8f + SettingsBodyH;
 
     /// <summary>钉住宫格**只在自定义档**显示（用户 2026-10-02："老是占地方"）。</summary>
-    private bool ChipsShown => _profile == Profile.Custom;
+    
 
     /// <summary>面板矩形：工作区正中、夹进屏幕；高度用 `_moreH` 动画（换页不跳）。</summary>
     private RectF MoreRect()
@@ -2441,3 +2465,4 @@ public sealed partial class FullUi
     };
 
 }
+

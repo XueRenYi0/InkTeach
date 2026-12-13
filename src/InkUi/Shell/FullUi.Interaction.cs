@@ -161,9 +161,12 @@ public sealed partial class FullUi
         var order = _order.Order;
         int from = Array.IndexOf(order, cell);
         if (from < 1 || dropSlot < 1 || dropSlot >= order.Length || from == dropSlot) return;
+        if (cell == (int)Cell.More) return;                 // 「更多」固定最后
         var list = new List<int>(order);
         list.RemoveAt(from);
-        list.Insert(dropSlot, cell);
+        // 拖到「更多」槽 = 插在它前面（更多始终是最后一个）。
+        int insertAt = dropSlot == order.Length - 1 ? list.Count - 1 : dropSlot;
+        list.Insert(insertAt, cell);
         _order.Order = list.ToArray();
         _moreHover = MoreHitNone;
         SavePrefs();
@@ -1200,8 +1203,12 @@ public sealed partial class FullUi
 
     // ---- 贴边隐藏 -----------------------------------------------------------
 
-    /// <summary>整块（主条 ＋ 上带）**未平移**的矩形。</summary>
-    private RectF UnionRect() => PanelRect();
+    /// <summary>整块（主条 ＋ 上带 ＋ 尾部独立按钮）**未平移**的矩形。</summary>
+    private RectF UnionRect()
+    {
+        var panel = PanelRect();
+        return TailShown ? Union(panel, TailRect()) : panel;
+    }
 
     private static RectF Union(in RectF a, in RectF b) => new()
     {
@@ -1511,6 +1518,11 @@ public sealed partial class FullUi
                 DragSettingsScrollbar(p.Y);
                 return true;
             }
+            if (hit == MoreHitResetOrder)
+            {
+                _morePress = hit;
+                return true;
+            }
             if (_morePage == MorePage.Log
                 && hit >= MoreHitLogNote && hit <= MoreHitLogQr)
             {
@@ -1530,7 +1542,10 @@ public sealed partial class FullUi
             // 2026-12-01 用户要"图标排序也能自定义"：按住拖到别的槽松手即可重排。
             if (hit >= MoreHitChip && hit <= MoreHitChip + Cells.Length - 1)
             {
-                _order.PressCell = hit - MoreHitChip;
+                int cell = hit - MoreHitChip;
+                // 「更多」固定最后；极简档里压暗的格不可拖；完整/极简只排序，自定义才顺带钉住。
+                if (!CanDragChip(cell)) return true;
+                _order.PressCell = cell;
                 _order.PressId = e.PointerId;
                 _order.PressPos = p;
                 _order.Pointer = p;
@@ -1632,6 +1647,13 @@ public sealed partial class FullUi
             _press = idx;
             // 工具格：抬起执行；触摸/笔按住不动 = 长按候选（鼠标不武装）
             if (touchLike && TipContent(idx).Title != null) ArmTipHold(idx);
+            return true;
+        }
+
+        // 主条外面的「结束放映」独立尾按钮：不参与拖动，抬起执行。
+        if (TailShown && TailRect().Contains(p.X, p.Y))
+        {
+            _press = -4;
             return true;
         }
 
@@ -1813,7 +1835,7 @@ public sealed partial class FullUi
             if (_tipHoldFired) return true;
             // **动作按钮不参与拖动**：只有点在**主条上**（球或者工具格）才算"抓住面板"。
             // （「更多」面板的行有它自己的 `_morePress`，走不到这里——它是全屏模态。）
-            bool draggable = _press < 1000 && !IsDocCamMode;
+            bool draggable = _press != -4 && _press < 1000 && !IsDocCamMode;
             if (draggable && !_dragging && Vector2.Distance(p, _pressPos) > Tokens.DragThreshold)
             {
                 _dragging = true;
@@ -1841,6 +1863,7 @@ public sealed partial class FullUi
         int hover = _expand.Value < 0.5f
             ? (BallRect().Contains(p.X, p.Y) ? -2 : -1)
             : HoverAt(p.X, p.Y);
+        if (hover == -1 && TailShown && TailRect().Contains(p.X, p.Y)) hover = -4;
         if (hover != _hover)
         {
             _hover = hover;
@@ -2055,7 +2078,7 @@ public sealed partial class FullUi
                 _order.Dragging = false;
                 _order.Drop = -1;
                 if (wasDrag) MoveChipTo(cell, drop);
-                else TogglePin(cell);
+                else if (PinControlsShown && FullUi.CanUnpin(cell)) TogglePin(cell);
                 Invalidate();
                 return true;
             }
@@ -2085,6 +2108,12 @@ public sealed partial class FullUi
             int hit = MoreHitAt(e.X, e.Y);
             int pressed = _morePress;
             _morePress = -1;
+            if (pressed == MoreHitResetOrder)
+            {
+                if (hit == MoreHitResetOrder) ResetToolOrder();
+                Invalidate();
+                return true;
+            }
             if (pressed >= MoreHitRow && pressed <= MoreHitRow + Rows.Length - 1 && hit == pressed)
                 ActivateRow(pressed - MoreHitRow);
             else if (pressed >= MoreHitTile && pressed < MoreHitBottom && hit == pressed)
@@ -2158,6 +2187,7 @@ public sealed partial class FullUi
             return true;
         }
 
+        if (idx == -4) { _host.Commands.EndPptShow(); return true; }   // 尾部：结束放映
         if (idx == -2) { Toggle(); return true; }        // 点球：展开
         if (idx == 0) { Toggle(); return true; }         // 点带子最左那格：收起
         Activate(idx);
@@ -2395,17 +2425,6 @@ public sealed partial class FullUi
                 // 引擎侧 ClearCurrentPageFromUi 可一步撤销，快捷键沿用 Ctrl+Shift+C。
                 cmd.Clear();
                 _trashFlashUntil = _host.NowMs + 260;
-                break;
-            case 16:
-                // 结束放映（2026-11-26）：和翻页条菜单最后一项**同一条命令**
-                //（引擎先把当前页墨迹落盘，再让放映程序退出放映；PPT 本身不动）。
-                // 这一格只在放映时存在（见 VisibleCells），所以这里不用再判状态。
-                cmd.EndPptShow();
-                break;
-            case 17:
-                // 聚焦放大（2026-11-30）：开 / 关。开 = 冻结当前整屏、滚轮/双指缩放；
-                // 关 = 相机还原。翻页 / Esc / 退出放映也会自动退出。
-                cmd.ToggleFocus();
                 break;
         }
         Invalidate();

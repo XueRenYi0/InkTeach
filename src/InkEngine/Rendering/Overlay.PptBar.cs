@@ -125,7 +125,7 @@ internal sealed partial class OverlayWindow
         // 1px 分隔线：把"翻页组"和"菜单键"分成两块（页码组内部一对箭头 + 页码仍然是一套）。
         // 画在 8 宽分隔带的正中间，上下各留 10——不是通栏，看着不割裂。
         {
-            float dx = PptBar.DividerX(bar, dpi);
+            float dx = PptBar.DividerX(bar, dpi, app.PptFocusBar);
             _scratch.Color = new Color4(theme.PanelBorder.R, theme.PanelBorder.G,
                                         theme.PanelBorder.B, 0.7f);
             _ctx.DrawLine(new Vector2(dx, bar.MinY + 10f * dpi),
@@ -144,6 +144,12 @@ internal sealed partial class OverlayWindow
             _scratch.Color = theme.Hover;
             _ctx.FillRoundedRectangle(new RoundedRectangle(cBg, cBr, cBr), _scratch);
         }
+
+        // PPT 聚焦放大镜（☰ 左边；只有 PPT 放映时出现）。
+        if (app.PptFocusBar)
+            DrawPptFocusButton(app, PptBar.FocusCell(bar, dpi),
+                               hot: app.PptBarHover == (int)PptBarZone.Focus,
+                               active: app.FocusActive);
 
         // 菜单键（最右 ☰）：悬停有底，三横线自绘（和箭头一样不借 `IconPaths`，
         // 那张表是生成物、且界面那本引擎看不到）。
@@ -335,6 +341,36 @@ internal sealed partial class OverlayWindow
     /// 比 40 的点击格小一圈，扫一眼是"更多"，不抢页码。悬停时三条线一起变深 ＋ 底色，
     /// 和箭头 / 页码格同一套反馈。
     /// </summary>
+    /// <summary>PPT 聚焦放大镜：圆环 + 手柄 + 镜片里的加号（比例照 UI 的 Focus 图标）。</summary>
+    private void DrawPptFocusButton(InkEngine app, in RectF box, bool hot, bool active)
+    {
+        float dpi = app.UiUnit;
+        var theme = app.FloatingTheme;
+        if (active || hot)
+        {
+            float inset = 4f * dpi;
+            var bg = new Vortice.RawRectF(box.MinX + inset, box.MinY + inset,
+                                          box.MaxX - inset, box.MaxY - inset);
+            float br = MathF.Min(bg.Right - bg.Left, bg.Bottom - bg.Top) * 0.3f;
+            _scratch.Color = active ? theme.ActiveBg : theme.Hover;
+            _ctx.FillRoundedRectangle(new RoundedRectangle(bg, br, br), _scratch);
+        }
+
+        _scratch.Color = active ? theme.ActiveText : hot ? theme.Text : theme.TextMuted;
+        float cx = (box.MinX + box.MaxX) * 0.5f, cy = (box.MinY + box.MaxY) * 0.5f;
+        float k = 22f * dpi / 24f;                 // 图标 22 逻辑像素，坐标按 24 网格缩放
+        float x0 = cx - 12f * k, y0 = cy - 12f * k;
+        float lw = 1.6f * dpi;
+        var c = new Vector2(x0 + 10.2f * k, y0 + 10.2f * k);
+        _ctx.DrawEllipse(new Ellipse(c, 6.4f * k, 6.4f * k), _scratch, lw);
+        _ctx.DrawLine(new Vector2(x0 + 15.1f * k, y0 + 15.1f * k),
+                      new Vector2(x0 + 20.4f * k, y0 + 20.4f * k), _scratch, 1.8f * dpi);
+        _ctx.DrawLine(new Vector2(x0 + 7.6f * k, y0 + 10.2f * k),
+                      new Vector2(x0 + 12.8f * k, y0 + 10.2f * k), _scratch, 1.5f * dpi);
+        _ctx.DrawLine(new Vector2(x0 + 10.2f * k, y0 + 7.6f * k),
+                      new Vector2(x0 + 10.2f * k, y0 + 12.8f * k), _scratch, 1.5f * dpi);
+    }
+
     private void DrawPptMenuButton(InkEngine app, in RectF box, bool hot)
     {
         float dpi = app.UiUnit;

@@ -1,4 +1,4 @@
-{
+﻿{
   "strings": {
     "1A · 生成后用「选择」工具点卡片管理": "1A · après génération, utilisez Sélection pour gérer la carte",
     "1A 暂未接入语音 · 可直接输入或点预设": "La voix n'est pas disponible dans 1A · saisissez ou choisissez un préréglage",
@@ -84,6 +84,7 @@
     "颜色与粗细": "Couleur et largeur",
     "已钉在工具条上（点一下取消）": "Épinglé à la barre d'outils (cliquer pour détacher)",
     "点一下钉到工具条上；按住拖动可调整顺序": "Cliquer pour épingler à la barre d'outils; faites glisser pour réordonner",
+    "重置顺序": "Réinitialiser l'ordre",
     "已钉在工具条上（点一下取消）；按住拖动可调整顺序": "Épinglé à la barre d'outils (cliquer pour détacher); faites glisser pour réordonner",
     "仅 PPT 放映时显示（点一下取消）；按住拖动可调整顺序": "Affiché uniquement pendant le diaporama (cliquer pour désactiver); faites glisser pour réordonner",
     "点一下启用（仅 PPT 放映时显示）；按住拖动可调整顺序": "Cliquez pour activer (affiché uniquement pendant le diaporama); faites glisser pour réordonner",
@@ -284,3 +285,4 @@
     "参数：{0}": "Paramètres : {0}"
   }
 }
+

@@ -1675,7 +1675,7 @@ internal sealed partial class App
                   + $"（应 {(work.MinX + work.MaxX) * 0.5f:F0}）");
         }
 
-        // 聚焦里开「拖动平移」：箭头格亮、聚焦格亮，工具格一律熄灭（亮着笔却拖出平移，
+        // 聚焦里开「拖动平移」：箭头格亮，工具格一律熄灭（亮着笔却拖出平移，
         // 老师会以为坏了——2026-12-01 用户截图指出）；关掉平移 = 画笔格亮回来。
         {
             Tool tool0 = Tool;
@@ -1687,8 +1687,8 @@ internal sealed partial class App
             ToggleFocusPan();
             SettleFrames(80);
             Check("聚焦里拖动平移：箭头格亮，画笔格熄灭",
-                  ui.CellActiveForTest(1) && ui.CellActiveForTest(17) && !ui.CellActiveForTest(3),
-                  $"箭头 {ui.CellActiveForTest(1)} 聚焦 {ui.CellActiveForTest(17)} 画笔 {ui.CellActiveForTest(3)}");
+                  ui.CellActiveForTest(1) && FocusActive && !ui.CellActiveForTest(3),
+                  $"箭头 {ui.CellActiveForTest(1)} 聚焦 {FocusActive} 画笔 {ui.CellActiveForTest(3)}");
             ToggleFocusPan();
             SettleFrames(80);
             Check("聚焦里关掉拖动平移：画笔格亮回来",
@@ -2371,8 +2371,8 @@ internal sealed partial class App
         bool BeforeChip(RectF a, RectF b)
             => a.MinY < b.MinY - 0.5f
             || (MathF.Abs(a.MinY - b.MinY) <= 0.5f && a.MinX < b.MinX);
-        // 宫格现在也包含放映专用的「聚焦(17) / 结束放映(16)」两格（默认排在「更多」前）。
-        int[] chipOrder = { 1, 2, 3, 4, 5, 7, 6, 15, 8, 9, 10, 11, 12, 13, 17, 16, 14 };
+        // 宫格 = 普通工具 16 格；「更多」固定在最后，PPT 专用动作不再进主条宫格。
+        int[] chipOrder = { 1, 2, 3, 4, 5, 7, 6, 15, 8, 9, 10, 11, 12, 13, 14 };
         bool chipOk = true;
         for (int k = 1; k < chipOrder.Length; k++)
             chipOk &= BeforeChip(ui.ChipRectForTest(chipOrder[k - 1]), ui.ChipRectForTest(chipOrder[k]));

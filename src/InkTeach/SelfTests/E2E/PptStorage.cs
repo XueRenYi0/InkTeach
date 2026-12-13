@@ -763,6 +763,16 @@ internal sealed partial class App
             Check("菜单宽固定 180、**不跟条同宽**",
                   Math.Abs(PptBar.MenuW - 180f) < 0.01f && PptBar.BarW > PptBar.MenuW + 20f,
                   $"MenuW={PptBar.MenuW:F0}，BarW={PptBar.BarW:F0}");
+            // PPT 专用放大镜：BarW 不变（普通条仍 206），聚焦时在 ☰ 左边多一格。
+            {
+                var fb = PptBar.RectAt(0, 0, DpiScale, true);
+                var fc = PptBar.FocusCell(fb, DpiScale);
+                float fx = (fc.MinX + fc.MaxX) * 0.5f;
+                Check("PPT 聚焦：条宽 + 一格放大镜，☰ 左边命中 Focus",
+                      Math.Abs(PptBar.BarWFor(true) - (PptBar.BarW + PptBar.FocusBtnW)) < 0.01f
+                      && PptBar.ZoneAt(fb, fx, (fb.MinY + fb.MaxY) * 0.5f, DpiScale, true) == PptBarZone.Focus,
+                      $"BarW={PptBar.BarWFor(true):F0}，focusX={fx:F0}");
+            }
 
             // 菜单锚法（纯几何，不碰运行状态）：条在左半边 → 左缘对齐；右半边 → 右缘对齐。
             // 只按屏幕中线分（不按"右边放不放得下"），否则条拖到某条线上菜单会突然换边。
@@ -982,11 +992,11 @@ internal sealed partial class App
 
             // 分隔带（页码组与 ☰ 之间的 8 宽）不是热区：**但必须被吃掉**，
             // 漏下去就变成画布上的一笔（拖动也不许从这儿起手）。
-            float divX = PptBar.DividerX(PptBarRect(), DpiScale);
+            float divX = PptBar.DividerX(PptBarRect(), DpiScale, PptFocusBar);
             Check("分隔带：不算热区、但这一下归条（不漏成笔画）",
-                  PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale) == PptBarZone.None
+                  PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale, PptFocusBar) == PptBarZone.None
                   && PptBarPointerDown(divX, midY) && !PptBarDragging,
-                  $"zone={PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale)}，拖动={PptBarDragging}");
+                  $"zone={PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale, PptFocusBar)}，拖动={PptBarDragging}");
 
             // 条内顺序**固定、不镜像**：拖到屏幕右半边，页码组仍在左、☰ 仍最右。
             {
@@ -999,8 +1009,10 @@ internal sealed partial class App
             }
 
             // **按下就移** → 直接拖动（用户 2026-09-26："点中页码那一块直接拖动就能走"）
+            // 抓的是页码格，不是条中心：PPT 聚焦时条右端多一格放大镜，几何中心已经不在页码格。
             bar = PptBarRect();
-            float gx = (bar.MinX + bar.MaxX) * 0.5f, gy = (bar.MinY + bar.MaxY) * 0.5f;
+            var dragCell = PptBar.MidCell(bar, DpiScale);
+            float gx = (dragCell.MinX + dragCell.MaxX) * 0.5f, gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(gx + 240f, gy - 320f);      // 一步就过阈值，**不用等 600ms**
             Check("按下就移（不用长按）：直接进入拖动", PptBarDragging, $"拖动={PptBarDragging}");
@@ -1025,7 +1037,8 @@ internal sealed partial class App
 
             // 拖到屏幕外：必须被夹住（**拖出去找不回来**是这个功能最坏的失败模式）
             bar = PptBarRect();
-            gx = (bar.MinX + bar.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
+            dragCell = PptBar.MidCell(bar, DpiScale);
+            gx = (dragCell.MinX + dragCell.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(_virtualX - 5000f, screenBottom + 5000f);   // 拼命往屏幕外拖（按下就移）
             PptBarPointerUp(_virtualX - 5000f, screenBottom + 5000f);
@@ -1039,7 +1052,8 @@ internal sealed partial class App
             // 现在"拖"和"单击"是同一次按下的两条岔路：移动超阈值 → 变拖动、按下标记清掉，
             // 松手只放条，不会再被当成单击去开菜单。
             bar = PptBarRect();
-            gx = (bar.MinX + bar.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
+            dragCell = PptBar.MidCell(bar, DpiScale);
+            gx = (dragCell.MinX + dragCell.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(gx + 30f, gy - 12f);        // 慢慢拖起来（过阈值）
             SettleFrames(750);                            // 过 600ms：以前这里会弹菜单

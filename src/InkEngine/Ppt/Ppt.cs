@@ -1,4 +1,4 @@
-// [职责] PPT 批注：放映联动、按页落盘、翻页。
+﻿// [职责] PPT 批注：放映联动、按页落盘、翻页。
 // [测试] --ppttest
 
 using System.Globalization;
@@ -1456,6 +1456,9 @@ public partial class InkEngine
     /// 避让界面（工具条）：**只在"还没被用户拖过"时**做一次。用户亲手放的位置是他的决定，
     /// 我们不再擅自挪（那会变成"我放好了它自己跑"）。
     /// </summary>
+    /// <summary>PPT 翻页条上是否显示放大镜（只有真正放映、非白板/文档时）。</summary>
+    internal bool PptFocusBar => PptMode && !BoardOn && !DocView.IsOpen && !DocCam.Active;
+
     internal RectF PptBarRect()
     {
         var screen = ScreenRectPhysical();
@@ -1467,7 +1470,7 @@ public partial class InkEngine
             var d = PptBar.DefaultTopLeft(screen, dpi);
             _pptBarX = d.X; _pptBarY = d.Y;
         }
-        var p = PptBar.ClampTopLeft(_pptBarX, _pptBarY, screen, dpi);
+        var p = PptBar.ClampTopLeft(_pptBarX, _pptBarY, screen, dpi, PptFocusBar);
 
         if (first)
         {
@@ -1478,16 +1481,16 @@ public partial class InkEngine
             // 而默认位置是左下角。用户实测"先放映、再开面板"看不到这条，因为条在放映
             // 第一帧就定位完了；真正的危险顺序是"面板先开着、PptMode 才打开"。
             if (!ui.IsEmpty && !UiLooksFullscreen(ui, screen)
-                && RectsOverlap(PptBar.RectAt(p.X, p.Y, dpi), ui))
+                && RectsOverlap(PptBar.RectAt(p.X, p.Y, dpi, PptFocusBar), ui))
             {
                 // 界面（工具条）也在底部那一带：上移到它上面，留 8 不重叠。
                 float above = ui.MinY - 8f * dpi - PptBar.BarH * dpi;
-                p = PptBar.ClampTopLeft(p.X, above, screen, dpi);
+                p = PptBar.ClampTopLeft(p.X, above, screen, dpi, PptFocusBar);
             }
         }
 
         _pptBarX = p.X; _pptBarY = p.Y;
-        return PptBar.RectAt(p.X, p.Y, dpi);
+        return PptBar.RectAt(p.X, p.Y, dpi, PptFocusBar);
     }
 
     /// <summary>
@@ -1764,7 +1767,7 @@ public partial class InkEngine
 
     /// <summary>翻页条的命中判据。引擎里所有 <see cref="PptBar.ZoneAt"/> 都从这里走。</summary>
     private PptBarZone BarZoneAt(float x, float y)
-        => PptBar.ZoneAt(PptBarRect(), x, y, UiUnit);
+        => PptBar.ZoneAt(PptBarRect(), x, y, UiUnit, PptFocusBar);
 
     /// <summary>缩放条的命中判据（文档模式没开时一律 None）。</summary>
     private PptBarZone ZoomBarZoneAt(float x, float y)
@@ -1861,6 +1864,7 @@ public partial class InkEngine
         if (zone == PptBarZone.None) return bar.Contains(x, y);
         if (zone == PptBarZone.LeftArrow) { BarPrev(); return true; }
         if (zone == PptBarZone.RightArrow) { BarNext(); return true; }
+        if (zone == PptBarZone.Focus) { ToggleFocus(); return true; }
         if (zone == PptBarZone.Menu)
         {
             // 三层浮层**不并存**：开菜单就把另外两层收掉（每颗键各管一层）。
@@ -1920,7 +1924,7 @@ public partial class InkEngine
         // ---- 拖动中：条跟着指针走 ----
         if (PptBarDragging)
         {
-            var sp = PptBar.ClampTopLeft(x - _pptGrabDX, y - _pptGrabDY, ScreenRectPhysical(), UiUnit);
+            var sp = PptBar.ClampTopLeft(x - _pptGrabDX, y - _pptGrabDY, ScreenRectPhysical(), UiUnit, PptFocusBar);
             _pptBarX = sp.X; _pptBarY = sp.Y;
             _dirty = true;
             return true;                           // 拖动中吃掉所有移动，别去落墨
@@ -2025,7 +2029,7 @@ public partial class InkEngine
 
         if (PptBarDragging)
         {
-            var p = PptBar.ClampTopLeft(_pptBarX, _pptBarY, ScreenRectPhysical(), UiUnit);
+            var p = PptBar.ClampTopLeft(_pptBarX, _pptBarY, ScreenRectPhysical(), UiUnit, PptFocusBar);
             _pptBarX = p.X; _pptBarY = p.Y;
             SavePptBarPos();                       // 记住（下次打开还在）
             PptBarDragging = false;
@@ -2577,3 +2581,4 @@ public partial class InkEngine
         _docZoomBar.Y = screen.MinY + y * DpiScale;
     }
 }
+

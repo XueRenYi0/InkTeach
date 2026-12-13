@@ -1,4 +1,4 @@
-{
+﻿{
   "strings": {
     "1A · 生成后用「选择」工具点卡片管理": "1A · after generating, use Select to manage the card",
     "1A 暂未接入语音 · 可直接输入或点预设": "Voice is not available in 1A · type or pick a preset",
@@ -84,6 +84,7 @@
     "颜色与粗细": "Color and width",
     "已钉在工具条上（点一下取消）": "Pinned to the toolbar (click to unpin)",
     "点一下钉到工具条上；按住拖动可调整顺序": "Click to pin to the toolbar; drag to reorder",
+    "重置顺序": "Reset order",
     "已钉在工具条上（点一下取消）；按住拖动可调整顺序": "Pinned to the toolbar (click to unpin); drag to reorder",
     "仅 PPT 放映时显示（点一下取消）；按住拖动可调整顺序": "Shown only during a slideshow (click to disable); drag to reorder",
     "点一下启用（仅 PPT 放映时显示）；按住拖动可调整顺序": "Click to enable (shown only during a slideshow); drag to reorder",

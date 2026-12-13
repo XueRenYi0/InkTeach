@@ -9,6 +9,7 @@ internal enum PptBarZone
     LeftArrow,      // ◀ 上一页
     RightArrow,     // ▶ 下一页
     Page,           // 页码格：**点它直接开页号面板**；按下后移动 = 拖条
+    Focus,          // PPT 专用：放大镜（聚焦进入 / 退出）
     Menu,           // 最右 ☰：**点它开 / 收菜单**
     // ---- 下面三档只在文档模式（PDF / 图片）那条**独立的缩放条**里有 ----
     ZoomOut,        // −：缩小一档
@@ -60,11 +61,16 @@ internal static class PptBar
     public const float ArrowW = 40f;
     public const float PageCellW = BarH * 1.618f;            // ≈ 78（黄金矩形）
     public const float MenuBtnW = 40f;                       // 最右 ☰ 的点击格
-    /// <summary>页码组与 ☰ 之间的分隔带：**1px 竖线画在正中间**，两边各留 3.5 的呼吸。
+    /// <summary>PPT 专用放大镜格（只在 PPT 放映时出现，放在 ☰ 左边）。</summary>
+    public const float FocusBtnW = 40f;
+    /// <summary>页码组与右侧按钮之间的分隔带：**1px 竖线画在正中间**，两边各留 3.5 的呼吸。
     /// 这一带不算热区（见 <see cref="ZoneAt"/>）——点在线上不动作，也不会漏成画布笔画。</summary>
     public const float MenuGapW = 8f;
-    /// <summary>条宽：`[◀] [页码] [▶] │ [☰]` = 206（三种模式同一尺寸）。</summary>
+    /// <summary>普通条宽：`[◀] [页码] [▶] │ [☰]` = 206（PDF / 白板 / 无聚焦按钮时）。</summary>
     public const float BarW = ArrowW * 2f + PageCellW + MenuGapW + MenuBtnW;   // ≈ 206
+    /// <summary>PPT 放映时多一格放大镜：`[◀] [页码] [▶] │ [🔍] [☰]`。</summary>
+    public static float BarWFor(bool focus)
+        => BarW + (focus ? FocusBtnW : 0f);
     public const float EdgeMargin = 16f;                     // 默认位置离屏幕左/右/下边
 
     // ---- 文档模式的缩放条（2026-11-16）：`[−] [100% ▾] [+]`，独立一条 ----
@@ -148,11 +154,11 @@ internal static class PptBar
         };
     }
 
-    /// <summary>由左上角位置算矩形（位置是物理像素）。翻页条永远 206 宽。</summary>
-    public static RectF RectAt(float x, float y, float dpi) => new()
+    /// <summary>由左上角位置算矩形（位置是物理像素）。PPT 聚焦时多一格放大镜。</summary>
+    public static RectF RectAt(float x, float y, float dpi, bool focus = false) => new()
     {
         MinX = x, MinY = y,
-        MaxX = x + BarW * dpi, MaxY = y + BarH * dpi,
+        MaxX = x + BarWFor(focus) * dpi, MaxY = y + BarH * dpi,
     };
 
     /// <summary>默认位置：**屏幕左下角**（用户 2026-09-26 定的："因为 PPT 本来的工具
@@ -162,9 +168,9 @@ internal static class PptBar
 
     /// <summary>把位置夹进屏幕（离边至少 <see cref="EdgeMargin"/>）——
     /// **拖出去找不回来**是这个功能最坏的失败模式。</summary>
-    public static Vector2 ClampTopLeft(float x, float y, in RectF screen, float dpi)
+    public static Vector2 ClampTopLeft(float x, float y, in RectF screen, float dpi, bool focus = false)
     {
-        float w = BarW * dpi, h = BarH * dpi, m = EdgeMargin * dpi;
+        float w = BarWFor(focus) * dpi, h = BarH * dpi, m = EdgeMargin * dpi;
         float minX = screen.MinX + m, maxX = screen.MaxX - m - w;
         if (maxX < minX) maxX = minX;                  // 屏幕比条还窄：钉在左边
         float minY = screen.MinY + m, maxY = screen.MaxY - m - h;
@@ -199,9 +205,20 @@ internal static class PptBar
         return new RectF { MinX = bar.MaxX - m, MinY = bar.MinY, MaxX = bar.MaxX, MaxY = bar.MaxY };
     }
 
-    /// <summary>页码组与 ☰ 之间那条 1px 竖线的中心 x（绘制用；命中把整条分隔带留空）。</summary>
-    public static float DividerX(in RectF bar, float dpi)
-        => bar.MaxX - (MenuBtnW + MenuGapW * 0.5f) * dpi;
+    /// <summary>PPT 聚焦格：在 ☰ 左边，40 宽。</summary>
+    public static RectF FocusCell(in RectF bar, float dpi)
+    {
+        float m = MenuBtnW * dpi;
+        return new RectF
+        {
+            MinX = bar.MaxX - m - FocusBtnW * dpi, MinY = bar.MinY,
+            MaxX = bar.MaxX - m, MaxY = bar.MaxY,
+        };
+    }
+
+    /// <summary>页码组与右侧按钮之间那条 1px 竖线的中心 x（绘制用；命中把整条分隔带留空）。</summary>
+    public static float DividerX(in RectF bar, float dpi, bool focus = false)
+        => bar.MaxX - (MenuBtnW + (focus ? FocusBtnW : 0f) + MenuGapW * 0.5f) * dpi;
 
     // ---- 文档模式的缩放条（`bar` 参数一律是**它自己的矩形**，不是翻页条）----
 
@@ -274,16 +291,18 @@ internal static class PptBar
     /// 翻页条点到了哪一块（不重叠也不留缝）。
     /// 页码组与 ☰ 之间的分隔带（8 宽）**不是热区**——调用方仍然要把它吃掉。
     /// </summary>
-    public static PptBarZone ZoneAt(in RectF bar, float x, float y, float dpi)
+    public static PptBarZone ZoneAt(in RectF bar, float x, float y, float dpi, bool focus = false)
     {
         if (!bar.Contains(x, y)) return PptBarZone.None;
 
         float mb = MenuBtnW * dpi;
         if (x >= bar.MaxX - mb) return PptBarZone.Menu;      // 最右 ☰
+        if (focus && x >= bar.MaxX - (MenuBtnW + FocusBtnW) * dpi)
+            return PptBarZone.Focus;
 
         // 分隔带（8 宽）不是热区：它只是两个组之间的呼吸。指针落在这儿什么也不做
         // （调用方仍然把它吃掉，绝不能让这一下漏成画布上的笔画）。
-        float groupEnd = bar.MaxX - (MenuBtnW + MenuGapW) * dpi;
+        float groupEnd = bar.MaxX - (MenuBtnW + (focus ? FocusBtnW : 0f) + MenuGapW) * dpi;
         if (x >= groupEnd) return PptBarZone.None;
 
         float a = ArrowW * dpi;

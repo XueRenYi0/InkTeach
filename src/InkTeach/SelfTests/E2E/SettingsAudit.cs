@@ -276,10 +276,21 @@ internal static class SettingsAudit
             ui3.PrepareSettingsAuditForTest(screen);
             ui3.SetProfileForTest(1);            // 自定义档：宫格才显示/可拖
             var chip = ui3.ChipRectForTest(3);
+            var chip2 = ui3.ChipRectForTest(5);
             float hx = (chip.MinX + chip.MaxX) * 0.5f, hy = (chip.MinY + chip.MaxY) * 0.5f;
+            float tx = (chip2.MinX + chip2.MaxX) * 0.5f, ty = (chip2.MinY + chip2.MaxY) * 0.5f;
             ui3.PointerDown(new UiPointerEvent(hx, hy, 0.5f, false, false, true, 41));
-            ui3.PointerMove(new UiPointerEvent(hx + 40f, hy, 0.5f, false, false, true, 41));
-            ui3.PointerUp(new UiPointerEvent(hx + 40f, hy, 0.5f, false, false, true, 41));
+            ui3.PointerMove(new UiPointerEvent(tx, ty, 0.5f, false, false, true, 41));
+            ui3.PointerUp(new UiPointerEvent(tx, ty, 0.5f, false, false, true, 41));
+            // 重置顺序：只清顺序，不动档位/钉住；改过顺序后按钮才可命中。
+            var reset = ui3.ResetOrderRectForTest;
+            float sx = (reset.MinX + reset.MaxX) * 0.5f, sy = (reset.MinY + reset.MaxY) * 0.5f;
+            int resetHit = ui3.MoreHitAtForTest(sx, sy);
+            ui3.PointerDown(new UiPointerEvent(sx, sy, 0.5f, false, false, false, 43));
+            ui3.PointerUp(new UiPointerEvent(sx, sy, 0.5f, false, false, false, 43));
+            Check("重置顺序：可命中，点完恢复默认（钉住/档位不动）",
+                  resetHit == 350 && ui3.OrderIsDefaultForTest && ui3.ProfileForTest == 1,
+                  $"hit={resetHit} default={ui3.OrderIsDefaultForTest} profile={ui3.ProfileForTest}");
             // 单指点 ✕：必须真的关掉面板（以前这一下被当"双指手势"吃掉了）
             var close = ui3.MoreCloseRectForTest;
             float qx = (close.MinX + close.MaxX) * 0.5f, qy = (close.MinY + close.MaxY) * 0.5f;

@@ -1,4 +1,4 @@
-{
+﻿{
   "strings": {
     "1A · 生成后用「选择」工具点卡片管理": "1A · tras generar, usa Seleccionar para gestionar la tarjeta",
     "1A 暂未接入语音 · 可直接输入或点预设": "La voz no está disponible en 1A · escribe o elige un preajuste",
@@ -84,6 +84,7 @@
     "颜色与粗细": "Color y grosor",
     "已钉在工具条上（点一下取消）": "Fijado a la barra de herramientas (haz clic para desfijar)",
     "点一下钉到工具条上；按住拖动可调整顺序": "Haz clic para fijar a la barra de herramientas; arrastra para reordenar",
+    "重置顺序": "Restablecer orden",
     "已钉在工具条上（点一下取消）；按住拖动可调整顺序": "Fijado a la barra de herramientas (haz clic para desfijar); arrastra para reordenar",
     "仅 PPT 放映时显示（点一下取消）；按住拖动可调整顺序": "Solo se muestra durante la presentación (clic para desactivar); arrastra para reordenar",
     "点一下启用（仅 PPT 放映时显示）；按住拖动可调整顺序": "Clic para activar (solo se muestra durante la presentación); arrastra para reordenar",
