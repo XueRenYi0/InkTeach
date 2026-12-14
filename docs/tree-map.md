@@ -140,8 +140,8 @@
       - `Tooltip.cs` 293 行
       - `TrayIcon.cs` 186 行 — 系统托盘图标（非课件时工具栏设为「仅 PPT 显示」时的兜底入口：临时呼出/收起、恢复常驻、打开设置、退出）。
       - `UiScale.cs` 63 行
-      - `Update.cs` 1,136 行 — 自动更新：版本比较、清单解析、下载/换壳。
-      - `UpdateProbe.cs` 364 行
+      - `Update.cs` 1,175 行 — 自动更新：版本比较、清单解析、下载/换壳。
+      - `UpdateProbe.cs` 396 行
       - `WindowOpacityPresets.cs` 49 行
 
     **InkEngine/Plugins/**
@@ -180,7 +180,7 @@
       - `Overlay.PptBar.BoardBg.cs` 115 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
       - `Overlay.PptBar.cs` 798 行 — PPT 条/回放条/滚动条绘制。
       - `Overlay.Radial.cs` 652 行 — 呼出盘绘制。
-      - `Overlay.Readout.cs` 1,689 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
+      - `Overlay.Readout.cs` 1,693 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
       - `Overlay.SelectionBar.cs` 1,064 行 — 选中操作条/色板/字体/图层/菜单的绘制。
       - `Overlay.Toast.cs` 343 行
       - `Overlay.Ui.cs` 1,612 行 — 界面层合成与界面位图上传。
@@ -319,7 +319,7 @@
         - `InkOpenAsync.cs` 213 行 — 「异步打开墨迹 / 打开提示」E2E：大 .inkb 不卡界面、提示可见、按代作废、失败不动板书。
         - `InkPng.cs` 45 行
         - `InkShape.cs` 1,556 行 — 笔迹形状 E2E（墨量/端点/折角/自交）。
-        - `LibraryShow.cs` 198 行
+        - `LibraryShow.cs` 211 行
         - `Navigation.cs` 1,154 行 — 滚动/翻页/相机 E2E。
         - `NoteIsolation.cs` 406 行 — 笔记隔离专项 E2E：PDF / 白板 / PPT / 展台互不串槽（--notetest）。
         - `OverlayAudit.cs` 218 行

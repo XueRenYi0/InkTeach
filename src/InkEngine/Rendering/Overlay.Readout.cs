@@ -824,7 +824,11 @@ internal sealed partial class OverlayWindow
         if (b.IsEmpty) b = s.InkBounds;
         b = b.Inflate(s.Width * 0.5f);
         float w = box.MaxX - box.MinX, h = box.MaxY - box.MinY;
-        float side = MathF.Min(w, h) * 0.92f;
+        // 2026-12-14 用户反馈"图形图标都偏大"：卡片是 72×82，小样按 **44×38**
+        //（2026-11-02 定的图标区）等比缩放。原来是短边 × 0.92 ≈ 55，
+        // 几乎顶满卡片，坐标系 / 锥体这些还会贴到边上。
+        float maxW = MathF.Min(w, 44f * dpi);
+        float maxH = MathF.Min(h, 38f * dpi);
         float cx = (box.MinX + box.MaxX) * 0.5f;
         float cy = (box.MinY + box.MaxY) * 0.5f;
 
@@ -832,7 +836,7 @@ internal sealed partial class OverlayWindow
         // 避免各自的轮廓包围盒略有差异，导致三条振幅看起来不一样高。
         if (preset.Tool is Tool.Sine or Tool.Cosine or Tool.Wave)
         {
-            float s0 = side / 76f;
+            float s0 = MathF.Min(maxW / 76f, maxH / 64f);
             var wm = Matrix3x2.CreateScale(s0)
                    * Matrix3x2.CreateTranslation(cx - 50f * s0, cy - 50f * s0);
             DrawStroke(s, wm);
@@ -841,7 +845,7 @@ internal sealed partial class OverlayWindow
 
         float bw = b.MaxX - b.MinX, bh = b.MaxY - b.MinY;
         if (bw <= 0.01f || bh <= 0.01f) return;
-        float scale = side / MathF.Max(bw, bh);
+        float scale = MathF.Min(maxW / bw, maxH / bh);
         var m = Matrix3x2.CreateScale(scale)
               * Matrix3x2.CreateTranslation(cx - (b.MinX + b.MaxX) * 0.5f * scale,
                                             cy - (b.MinY + b.MaxY) * 0.5f * scale);

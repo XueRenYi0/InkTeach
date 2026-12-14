@@ -123,23 +123,27 @@ internal static class UpdateFeed
     }
 
     /// <summary>
-    /// **同时**问所有候选源：谁先报出比当前新的版本就用谁（早退，剩下的不等），
+    /// **同时**问所有候选源，取**版本号最高**的那份清单（不是谁先答完就用谁）；
     /// 全都说"已是最新"才算数（返回其中响应最快的一份）。
     ///
     /// <paramref name="downloads"/>：按"先用谁下载"排好序的 zip 候选（同版本的国内加速站
     /// 在前、GitHub 直连在后兜底，失败逐条换）。每项带"走不走系统代理"——加速站一律直连，
     /// GitHub 直链 / 用户自配源才用系统代理（理由见 <see cref="NewHttp"/>）。
     ///
-    /// ⚠ 规则不是"第一个能取到就用"，而是**"第一个报'有新版'的才收工"**：
-    /// 每个加速站都有自己的缓存，刚发新版的那几分钟它可能还在送旧清单
-    /// （2026-09-29 真机踩到：发了 8.0.2 之后 gh-proxy.com 仍送 8.0.1，App 显示
-    /// "已是最新"，用户就再也点不动了）。所以：**任一源报了比当前新的版本就采纳**；
-    /// 全都说"已是最新"才算数，这时返回响应最快的那份（内容等价）。
+    /// ⚠ 规则不是"第一个能取到就用"，也**不是"谁先报新版就听谁的"**：
+    /// 每个加速站 / CDN 都有自己的缓存，刚发新版时旧清单可能先答完
+    /// （2026-09-29 真机踩到：发了 8.0.2 之后 gh-proxy.com 仍送 8.0.1，
+    /// App 显示"已是最新"，用户就再也点不动了）。
+    ///
+    /// 2026-12-14 用户实测又踩到另一半：落后好几个版本的用户会**先升到中间版本**，
+    /// 重启后再升一次才到最新——因为 10.5.4 的旧清单先答、旧逻辑当场收工。
+    /// 现在收到第一个"确实有新版本"后，再等最多 <c>SettleMs</c>（2.5 秒）或等所有源
+    /// 答完，把这段时间内的应答都收进来，取**版本号最高**的那份。
     ///
     /// 为什么并行（2026-10-02，用户反馈"有时检查失败、有时等很久"）：原来是按顺序试，
     /// 每条最多 15 秒，六条全挂最坏要等 90 秒才报失败，而挂掉的源恰恰最耗时。
     /// 现在同时发出、单条超时 8 秒（<see cref="ManifestTimeout"/>）：有新版本时
-    /// 谁先答完谁说了算（通常 1~2 秒），只有"已是最新"才需要等到最慢的一条。
+    /// 通常 1~2 秒内就能收齐；只有"已是最新"才需要等到最慢的一条。
     /// </summary>
     public static Manifest FetchBest(string currentVersion, out string usedUrl, out string error)
         => FetchBest(currentVersion, out usedUrl, out error, out _);
@@ -180,11 +184,28 @@ internal static class UpdateFeed
 
         var errs = new List<string>();
         var answered = new List<Probe>();
-        Probe winner = null;
+        long firstNewAt = 0;                    // 收到第一个"确实有新版本"的时刻
 
+        // 2026-12-14：**收到第一个新版后别立刻收工**。镜像 / CDN 的清单有滞后，
+        // 落后好几个版本的用户会先被带到中间版本（用户实测：更新两次才到最新）。
+        // 再等一小会儿（最多 2.5 秒，或者等所有源都答完）把所有应答收齐，取最高版本。
+        const int SettleMs = 2500;
         while (pending.Count > 0)
         {
-            var t = Task.WhenAny(pending).GetAwaiter().GetResult();
+            Task<Probe> t;
+            if (firstNewAt == 0)
+            {
+                t = Task.WhenAny(pending).GetAwaiter().GetResult();
+            }
+            else
+            {
+                long left = SettleMs - (Environment.TickCount64 - firstNewAt);
+                if (left <= 0) break;
+                var any = Task.WhenAny(pending);
+                if (!any.Wait((int)left)) break;   // 等超时就不再为慢源拖时间
+                t = any.Result;
+            }
+
             pending.Remove(t);
             Probe p;
             try { p = t.GetAwaiter().GetResult(); }
@@ -193,27 +214,12 @@ internal static class UpdateFeed
             if (p.Manifest == null) { errs.Add(p.Error); continue; }
 
             answered.Add(p);
-            if (CompareVersions(p.Manifest.Version, currentVersion) > 0)
-            {
-                winner = p;
-                break;                              // 谁先报新版就用谁（剩下的不等了）
-            }
+            if (firstNewAt == 0 && CompareVersions(p.Manifest.Version, currentVersion) > 0)
+                firstNewAt = Environment.TickCount64;
         }
 
-        // 早退前顺手看一眼**已经答完**的其他源：A 刚报 8.5.1、B 其实同时答了 8.6.0 的
-        // 情况别倒挂（只比已经完成的，绝不为它多等，2026-10-02）。
-        if (winner != null)
-        {
-            foreach (var t in pending)
-            {
-                if (!t.IsCompletedSuccessfully) continue;
-                var q = t.GetAwaiter().GetResult();
-                if (q.Manifest != null
-                    && CompareVersions(q.Manifest.Version, winner.Manifest.Version) > 0)
-                    winner = q;
-            }
-        }
-
+        // 取**所有应答里版本最高**的那份；只有"没有更高版本"才回退到最快的那份（已是最新）。
+        Probe winner = PickWinner(answered, currentVersion);
         Probe chosen = winner ?? (answered.Count > 0 ? answered[0] : null);
         if (chosen == null)
         {
@@ -278,6 +284,37 @@ internal static class UpdateFeed
             Manifest = m,
             Error = $"{HostOf(s.Url)}（{(noProxy ? "直连" : "走系统代理")}）：{e}",
         };
+    }
+
+    /// <summary>在所有应答里挑**版本号最高且高于当前版本**的那份；没有就返回 null。</summary>
+    private static Probe PickWinner(List<Probe> answered, string currentVersion)
+    {
+        Probe best = null;
+        foreach (var p in answered)
+        {
+            if (p.Manifest == null) continue;
+            if (CompareVersions(p.Manifest.Version, currentVersion) <= 0) continue;
+            if (best == null || CompareVersions(p.Manifest.Version, best.Manifest.Version) > 0)
+                best = p;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// 从一组版本号里挑最高的、且高于 <paramref name="currentVersion"/> 的那个；
+    /// 没有则返回 null。抽成纯函数是为了离线自检（`--updatetest`）能直接钉住
+    /// 「落后多个版本时不能先升到中间版本」这条规则。
+    /// </summary>
+    internal static string NewestVersion(IEnumerable<string> versions, string currentVersion)
+    {
+        string best = null;
+        foreach (var v in versions)
+        {
+            if (string.IsNullOrWhiteSpace(v)) continue;
+            if (CompareVersions(v, currentVersion) <= 0) continue;
+            if (best == null || CompareVersions(v, best) > 0) best = v;
+        }
+        return best;
     }
 
     /// <summary>加一条下载候选（去重、空地址跳过）。</summary>
@@ -880,7 +917,7 @@ internal static class UpdateFeed
         # then fails to parse (measured 2026-09-29). Keep this file ASCII.
         $ErrorActionPreference = 'Continue'
         $log = Join-Path (Split-Path -Parent $PSCommandPath) 'swap.log'
-        function Log($m) { try { Add-Content -LiteralPath $log -Value ("{0}  {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) } catch { /* 有意忽略：日志失败不能再抛（ADR-005 D5） */ } }
+        function Log($m) { try { Add-Content -LiteralPath $log -Value ("{0}  {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) } catch { /* ignore log failure (ADR-005 D5) */ } }
 
         Log "waiting for pid $AppPid (dir=$AppDir)"
         $deadline = (Get-Date).AddSeconds(90)
@@ -980,7 +1017,7 @@ internal static class UpdateFeed
         } catch {
             Log ("extract failed: " + $_.Exception.Message + " -- rolling back")
             try { Remove-Item -LiteralPath $AppDir -Recurse -Force -ErrorAction SilentlyContinue
-                  Rename-Item -LiteralPath $bak -NewName $leaf -ErrorAction Stop } catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
+                  Rename-Item -LiteralPath $bak -NewName $leaf -ErrorAction Stop } catch { /* ignore rollback failure (ADR-005 D5) */ }
             exit 1
         }
 
@@ -1036,7 +1073,9 @@ internal static class UpdateFeed
                     $fv = (Get-Item -LiteralPath $oldPdfium).VersionInfo.FileVersion
                     if (-not [string]::IsNullOrWhiteSpace($fv)) { $pdfVer = $fv.Trim() }
                 } catch { $pdfVer = "0.0.0" }
-                $mfJson = '{"id":"pdfium","name":"PDF 批注引擎","version":"' + $pdfVer + '","pluginVersion":"1.0.0","kind":0,"entry":"pdfium.dll","capabilities":["pdf.render"]}'
+                # ASCII-only script: JSON \u escapes keep the Chinese display name
+                # without putting non-ASCII bytes into this PowerShell file.
+                $mfJson = '{"id":"pdfium","name":"PDF \u6279\u6ce8\u5f15\u64ce","version":"' + $pdfVer + '","pluginVersion":"1.0.0","kind":0,"entry":"pdfium.dll","capabilities":["pdf.render"]}'
                 [System.IO.File]::WriteAllText((Join-Path $dstPdfDir 'plugin.json'), $mfJson, (New-Object System.Text.UTF8Encoding($false)))
                 Log "migrated legacy pdfium.dll -> plugins\pdfium"
             } catch { Log ("migrate pdfium failed: " + $_.Exception.Message) }

@@ -155,7 +155,7 @@ internal sealed partial class App
             IconShow(args.Length > 1 ? args[1] : "reports/laser-icons.bmp");
             return null;
         }),
-        new("--libraryshow", "[图]  收藏弹窗摆样（横排 / 竖排 / 分类菜单各出一张；不依赖合成鼠标）", args =>
+        new("--libraryshow", "[图] [--shapes]  收藏弹窗摆样（横排 / 竖排 / 分类菜单各出一张；--shapes 只出图形页；不依赖合成鼠标）", args =>
         {
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;

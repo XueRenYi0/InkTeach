@@ -20,6 +20,19 @@ internal sealed partial class App
         if (CurrentUi is InkUi.FullUi ui) ui.SetExpandForTest(1f);
         SettleFrames(300);
 
+        // `--libraryshow <图> --shapes`：只出图形页（45 张档位卡），
+        // 用来肉眼核对卡片小样大小 / 留白；不建收藏条目，也不出后续四张图。
+        if (Environment.GetCommandLineArgs().Contains("--shapes"))
+        {
+            OpenLibraryPanel(LibraryTab.Shapes);
+            SettleFrames(400);
+            var panelShape = LibraryPanelRectNow();
+            if (OffscreenFloatingShot(path, panelShape.Inflate(16f)))
+                Console.WriteLine($"  已出图：{path}");
+            else Console.WriteLine("  出图失败：" + path);
+            return;
+        }
+
         for (int i = 0; i < 9; i++)
         {
             var st = new Stroke

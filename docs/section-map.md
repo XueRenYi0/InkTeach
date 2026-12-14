@@ -807,23 +807,23 @@
 | 1653 | synthetic input (used by the automated input-path test) |
 | 1680 | 合成键盘输入（自检用：验证全局热键真的能"按"出来） |
 
-## src/InkEngine/Platform/Update.cs（1,136 行）
+## src/InkEngine/Platform/Update.cs（1,175 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 11 | `public enum UpdateStage` |
 | 53 | `internal static class UpdateFeed` |
-| 263 | `private sealed class Probe` |
-| 588 | `internal sealed class Manifest` |
-| 1120 | `public static class ProductInfo` |
+| 269 | `private sealed class Probe` |
+| 625 | `internal sealed class Manifest` |
+| 1159 | `public static class ProductInfo` |
 
 | 行 | 段落 |
 | --- | --- |
-| 172 | 同时发出，谁先答完谁先被处理（完成顺序 = 响应快慢） |
-| 226 | 下载候选排序（2026-10-03 起"优先国内"） |
-| 599 | 版本比较 |
-| 633 | 取清单 |
-| 732 | 下载与校验 |
+| 176 | 同时发出，谁先答完谁先被处理（完成顺序 = 响应快慢） |
+| 232 | 下载候选排序（2026-10-03 起"优先国内"） |
+| 636 | 版本比较 |
+| 670 | 取清单 |
+| 769 | 下载与校验 |
 
 ## src/InkEngine/Plugins/PluginHost.cs（692 行）
 
@@ -1003,7 +1003,7 @@
 | 23 | 呼出盘（Ctrl+Q）：按住 → 划向扇区 → 松手 |
 | 25 | 和落点反馈一样画在**浮动层**、坐标和指针同源（画布坐标 + CanvasToWindow）， |
 
-## src/InkEngine/Rendering/Overlay.Readout.cs（1,689 行）
+## src/InkEngine/Rendering/Overlay.Readout.cs（1,693 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1012,7 +1012,7 @@
 | 行 | 段落 |
 | --- | --- |
 | 23 | 多边形读数（规格 9.7）：三角形的三个内角 / 平行四边形的两个夹角 |
-| 1460 | 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头） |
+| 1464 | 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头） |
 
 ## src/InkEngine/Rendering/Overlay.SelectionBar.cs（1,064 行）
 

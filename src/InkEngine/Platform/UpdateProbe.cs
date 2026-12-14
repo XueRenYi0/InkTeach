@@ -61,7 +61,10 @@ internal static class UpdateProbe
         Check("清单：null → null", UpdateFeed.ParseManifest(null) == null);
 
         // ---- ③ 本地取清单（file:// 与裸路径）---------------------------------
-        string dir = Path.Combine(Path.GetTempPath(), "inkteach-updatetest");
+        // 2026-12-14：走统一的 TempRoot（%TEMP% 被沙箱封掉时自动退到可写目录），
+        // 不要直接用 Path.GetTempPath()——本机自检环境里 %TEMP% 不可写，
+        // 原来会在这里直接 FATAL，更新自检根本跑不完。
+        string dir = TempRoot.Combine("inkteach-updatetest");
         try { Directory.CreateDirectory(dir); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         string manifestPath = Path.Combine(dir, "update.json");
         File.WriteAllText(manifestPath, """
@@ -198,7 +201,10 @@ internal static class UpdateProbe
         string stage = Path.Combine(sandbox, "stage");
         Directory.CreateDirectory(stage);
         File.WriteAllText(Path.Combine(stage, "new-marker.txt"), "new");
-        File.WriteAllText(Path.Combine(stage, "InkTeach.exe"), "fake-exe");
+        // 换壳脚本最后会 Start-Process 这个 exe；文本假 exe 会弹
+        // “不是有效的 Win32 应用”对话框把自检挂住。放一个真能启动的小程序。
+        File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"),
+                  Path.Combine(stage, "InkTeach.exe"), overwrite: true);
         string newZip = Path.Combine(sandbox, "new.zip");
         System.IO.Compression.ZipFile.CreateFromDirectory(stage, newZip);
         string swapDir = Path.Combine(sandbox, "upd");
@@ -255,7 +261,11 @@ internal static class UpdateProbe
         Directory.CreateDirectory(nestedRoot);
         string nestedMain = Path.Combine(nestedRoot, "InkTeach-9.4.2-win-x64");
         Directory.CreateDirectory(nestedMain);
-        File.WriteAllText(Path.Combine(nestedMain, "InkTeach.exe"), "main");
+        // 换壳脚本从 .old 备份启动时会改成启动稳定目录里的 InkTeach.exe。
+        // 这里放一个**真能启动**的小程序：用文本假 exe 时 Windows 会弹
+        // “不是有效的 Win32 应用”对话框，把自检挂住（2026-12-14 实测）。
+        File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"),
+                  Path.Combine(nestedMain, "InkTeach.exe"), overwrite: true);
         string nestedOld = Path.Combine(nestedRoot,
             "InkTeach-9.4.2-win-x64.old-20260101-000000.old-20260102-000000.old-20260103-000000");
         Directory.CreateDirectory(nestedOld);
@@ -297,6 +307,28 @@ internal static class UpdateProbe
             Check("下载候选：并列第一条就是这条源（下载也走同一批源，失败能换下一条）",
                   dl != null && dl.Count > 0 && dl[0].Url == "y.zip",
                   dl == null || dl.Count == 0 ? "空" : dl[0].Url + $"（共 {dl.Count} 条）");
+
+            // ---- ⑥c 落后多个版本时，不能先升到中间版本（2026-12-14 用户实测）----
+            // 镜像/CDN 的旧清单先答完时，旧逻辑会当场收工（比如先升 10.5.4，
+            // 重启后才发现 10.6.0）。这里用两个本地清单把"取最高版本"钉住。
+            string midJson = Path.Combine(dir, "mid-8.0.3.json");
+            File.WriteAllText(midJson, """{ "version": "8.0.3", "url": "mid.zip", "sha256": "00", "notes": "", "minVersion": "" }""");
+            string newestJson = Path.Combine(dir, "newest-8.0.4.json");
+            File.WriteAllText(newestJson, """{ "version": "8.0.4", "url": "newest.zip", "sha256": "00", "notes": "", "minVersion": "" }""");
+
+            UpdateFeed.Sources = new[]
+            {
+                (Prefix: "", Url: midJson, NoProxy: true),
+                (Prefix: "", Url: newestJson, NoProxy: true),
+            };
+            var multi = UpdateFeed.FetchBest("8.0.2", out _, out _, out _);
+            Check("镜像：同时看到 8.0.3 / 8.0.4 → 直接取最高 8.0.4（不先升中间版）",
+                  multi != null && multi.Version == "8.0.4", multi?.Version ?? "null");
+
+            Check("选版纯函数：当前 8.0.1，看到 8.0.2 / 8.0.4 → 8.0.4",
+                  UpdateFeed.NewestVersion(new[] { "8.0.2", "8.0.4" }, "8.0.1") == "8.0.4");
+            Check("选版纯函数：全部不高于当前 → null（仍报已是最新）",
+                  UpdateFeed.NewestVersion(new[] { "8.0.1", "8.0.0" }, "8.0.1") == null);
         }
         finally
         {
