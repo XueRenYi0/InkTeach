@@ -20,7 +20,10 @@ internal static class PdfNotePackage
 {
     public const string ManifestName = "inkteach.manifest.json";
     public const string NotesName = "inkteach.notes.inkb";
-    public const int Version = 1;
+    /// <summary>干净底页：回编时用它渲染，避免把压平的 A 层墨迹和可编辑 B 层叠在一起。</summary>
+    public const string BaseName = "inkteach.base.pdf";
+    /// <summary>v2 = 带 base.pdf；v1 只可看（重开因会叠墨，不回编，提示重新导出）。</summary>
+    public const int Version = 2;
 
     internal sealed class PageEntry
     {
@@ -85,11 +88,13 @@ internal static class PdfNotePackage
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return false;
-            if (!root.TryGetProperty("v", out var v) || v.GetInt32() != Version) return false;
+            if (!root.TryGetProperty("v", out var v)) return false;
+            int version = v.GetInt32();
+            if (version < 1 || version > Version) return false;
 
             var result = new Manifest
             {
-                Version = Version,
+                Version = version,
                 SourceName = root.TryGetProperty("source", out var src) && src.ValueKind == JsonValueKind.Object
                     && src.TryGetProperty("name", out var nm) ? (nm.GetString() ?? "") : "",
                 SourcePages = root.TryGetProperty("source", out var src2) && src2.ValueKind == JsonValueKind.Object

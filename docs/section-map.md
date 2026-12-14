@@ -391,7 +391,7 @@
 | 2669 | 自定义取色板（8.2.0，色相条 + 饱和度/明度方块）的尺寸（逻辑像素） |
 | 3330 | 选中条弹层（AI / `⋯` 共用一套几何，2026-11-08） |
 
-## src/InkEngine/Doc/DocImport.cs（919 行）
+## src/InkEngine/Doc/DocImport.cs（970 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -399,8 +399,8 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 63 | 底部页码条（"像打开 PPT 一样"——2026-10-07 用户定，见 计划-文档模式-状态模型.md） |
-| 177 | 文档页空间（墨迹和桌面板书 / PPT 批注互不污染；相机各自记忆） |
+| 78 | 底部页码条（"像打开 PPT 一样"——2026-10-07 用户定，见 计划-文档模式-状态模型.md） |
+| 192 | 文档页空间（墨迹和桌面板书 / PPT 批注互不污染；相机各自记忆） |
 
 ## src/InkEngine/Doc/DocImport.Pan.cs（799 行）
 
@@ -513,13 +513,13 @@
 | 904 | 墨迹文件（.inkb）的保存 / 打开（墨迹 A，2026-10-01） |
 | 1236 | "打开文档…"（图片批量 / PDF；2026-10-07，图片与 PDF 导入第一步） |
 
-## src/InkEngine/Export/PdfExport.cs（755 行）
+## src/InkEngine/Export/PdfExport.cs（764 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 17 | `public partial class InkEngine` |
-| 219 | `private sealed class PdfPagePlan` |
-| 497 | `private sealed class PdfVectorShape` |
+| 225 | `private sealed class PdfPagePlan` |
+| 534 | `private sealed class PdfVectorShape` |
 
 ## src/InkEngine/Input/Engine.Capture.cs（642 行）
 
@@ -1639,6 +1639,12 @@
 | 6072 | ⑭ 真键盘 + 穿透：开着穿透按 Ctrl+Alt+Shift+Q 也能调出笔来 |
 | 6094 | ⑮ 真键盘：西南清屏，松手即清（2026-11-16：不再要按住 0.8 秒） |
 
+## src/InkTeach/SelfTests/E2E/PdfExportTest.cs（687 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 15 | `internal sealed partial class App` |
+
 ## src/InkTeach/SelfTests/E2E/PptStorage.cs（2,375 行）
 
 | 行 | 顶层类型 |
@@ -2112,4 +2118,4 @@
 
 ---
 
-共 104 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`
+共 105 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`

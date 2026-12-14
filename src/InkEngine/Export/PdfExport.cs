@@ -18,6 +18,9 @@ public partial class InkEngine
 {
     private bool _pdfExporting;
 
+    /// <summary>自检用：当前显示页真正用的渲染源（普通 PDF = 原文件；回编导出 PDF = 临时干净底页）。</summary>
+    internal string PdfRenderSourceForTest => DocView.IsOpen ? DocView.At(0)?.Spec?.Source : null;
+
     /// <summary>导出菜单项/自检用：当前是不是一份能导出批注的 PDF。</summary>
     internal bool PdfExportReady => _pdfDoc != null && DocView.IsOpen && DocStoreKey.Length > 0;
 
@@ -105,7 +108,10 @@ public partial class InkEngine
         toPage = Math.Clamp(toPage, 1, total);
         if (fromPage > toPage) (fromPage, toPage) = (toPage, fromPage);
 
+        // **矢量页来源**：普通 PDF 是原文件；回编打开的导出 PDF 是内嵌干净底页
+        // （Spec.Source 指向临时底页，DocPath 才是用户看到的那份 PDF）。
         string sourcePath = DocView.At(0)?.Spec?.Source;
+        string displayPath = string.IsNullOrEmpty(DocPath) ? sourcePath : DocPath;
         if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath))
         {
             error = "源 PDF 已不在原位置（无法保留矢量页面）";
@@ -113,7 +119,7 @@ public partial class InkEngine
         }
         try
         {
-            if (string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(outputPath),
+            if (string.Equals(Path.GetFullPath(displayPath), Path.GetFullPath(outputPath),
                               StringComparison.OrdinalIgnoreCase))
             {
                 error = "不能覆盖正在打开的源 PDF，请换一个文件名";
@@ -132,7 +138,7 @@ public partial class InkEngine
             if (plans == null) return false;
 
             AssignStrokesToPages(plans, allStrokes);
-            BuildNotePackage(sourcePath, dpi, plans, out int noteCount,
+            BuildNotePackage(displayPath, dpi, plans, out int noteCount,
                              out byte[] notesBlob, out byte[] manifestBlob);
 
             // 写 PDF：原页克隆（矢量）优先；单页失败才退化成该页栅格。
@@ -355,15 +361,35 @@ public partial class InkEngine
         }
 
         var keepAlive = new List<IDisposable>();
+        var baseKeepAlive = new List<IDisposable>();
         try
         {
             using var output = new PdfDocument();
             output.Info.Title = Path.GetFileNameWithoutExtension(outputPath);
             output.Info.Creator = "InkTeach";
 
+            // 有可回编笔记时，**同时**生成一份“干净底页”作为附件：
+            // 回开时用它渲染页面，避免压平的 A 层墨迹和可编辑的 B 层叠在一起。
+            // 学生用别的软件打开主 PDF，看到的仍是“底页 + 墨迹”。
+            using var baseOutput = notesBlob.Length > 0 ? new PdfDocument() : null;
+            if (baseOutput != null)
+            {
+                baseOutput.Info.Title = Path.GetFileNameWithoutExtension(outputPath) + "（底页）";
+                baseOutput.Info.Creator = "InkTeach";
+            }
+
             for (int i = 0; i < plans.Count; i++)
             {
                 var plan = plans[i];
+
+                if (baseOutput != null)
+                {
+                    var bpage = OpenPdfPage(baseOutput, input, plan);
+                    using var bgfx = XGraphics.FromPdfPage(bpage, XGraphicsPdfPageOptions.Append);
+                    bgfx.SmoothingMode = XSmoothingMode.HighQuality;
+                    DrawRasterPageBase(bgfx, plan, dpi, baseKeepAlive);
+                }
+
                 PdfPage page = OpenPdfPage(output, input, plan);
                 using var gfx = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Append);
                 gfx.SmoothingMode = XSmoothingMode.HighQuality;
@@ -378,6 +404,16 @@ public partial class InkEngine
             {
                 using var ns = new MemoryStream(notesBlob);
                 output.AddEmbeddedFile(PdfNotePackage.NotesName, ns);
+
+                // 底页在 notes 之后塞：先有可回编数据，底页才有意义。
+                if (baseOutput != null)
+                {
+                    var bs = new MemoryStream();
+                    baseOutput.Save(bs);
+                    bs.Position = 0;
+                    keepAlive.Add(bs);
+                    output.AddEmbeddedFile(PdfNotePackage.BaseName, bs);
+                }
             }
 
             string tmp = outputPath + ".tmp";
@@ -388,6 +424,7 @@ public partial class InkEngine
         }
         finally
         {
+            foreach (var d in baseKeepAlive) d.Dispose();
             foreach (var d in keepAlive) d.Dispose();
             input?.Dispose();
         }
@@ -575,7 +612,7 @@ public partial class InkEngine
             return shape;
         }
 
-        var runs = VisibleRuns(s);
+        var runs = PdfInkRuns.Visible(s);
         if (runs.Count == 0) return null;
 
         foreach (var (start, end) in runs)
@@ -623,44 +660,6 @@ public partial class InkEngine
     }
 
     /// <summary>
-    /// 没被像素橡皮擦掉的连续点段。参数 = 点序号；边界上保留端点，
-    /// 这样擦出来的断口不会比屏幕上多留一截。
-    /// </summary>
-    private static List<(int start, int end)> VisibleRuns(Stroke s)
-    {
-        int n = s.Points.Count;
-        var runs = new List<(int start, int end)>();
-        if (n == 0) return runs;
-        if (s.Erased.Count == 0)
-        {
-            runs.Add((0, n - 1));
-            return runs;
-        }
-
-        int runStart = -1;
-        for (int i = 0; i < n; i++)
-        {
-            bool hidden = false;
-            for (int e = 0; e < s.Erased.Count; e++)
-            {
-                var (a, b) = s.Erased[e];
-                if (i > a + 1e-4f && i < b - 1e-4f) { hidden = true; break; }
-            }
-            if (!hidden)
-            {
-                if (runStart < 0) runStart = i;
-            }
-            else if (runStart >= 0)
-            {
-                runs.Add((runStart, i - 1));
-                runStart = -1;
-            }
-        }
-        if (runStart >= 0) runs.Add((runStart, n - 1));
-        return runs;
-    }
-
-    /// <summary>
     /// B 方案回读：从当前 PDF 的附件里恢复笔记对象。
     /// **只在页数、页尺寸、切片都对得上时恢复**；任何一项不对就返回 false，
     /// 调用方按普通 PDF 打开（旧墨迹已经压进页面，仍然看得见）。
@@ -671,7 +670,6 @@ public partial class InkEngine
     internal bool TryLoadPdfNotesFromAttachment(int slot, out int restoredCount)
     {
         restoredCount = 0;
-        PdfNoteLoadReason = null;
         if (_pdfDoc == null || !DocView.IsOpen || DocView.Count == 0) return false;
         string source = DocView.At(0)?.Spec?.Source;
         if (string.IsNullOrEmpty(source)
@@ -686,9 +684,20 @@ public partial class InkEngine
             return false;
         }
 
-        if (!_pdfDoc.TryReadAttachment(PdfNotePackage.ManifestName, out var manifestBytes))
-            return Fail("没有 manifest.json 附件", visible: false);
-        if (!_pdfDoc.TryReadAttachment(PdfNotePackage.NotesName, out var notesBytes))
+        var attachDoc = _pdfNoteDoc ?? _pdfDoc;
+        if (!attachDoc.TryReadAttachment(PdfNotePackage.ManifestName, out var manifestBytes))
+        {
+            PdfNoteLoadReason = null;
+            return false;
+        }
+        if (!PdfRenderIsCleanBase)
+        {
+            if (string.IsNullOrEmpty(PdfNoteLoadReason))
+                PdfNoteLoadReason = "缺少干净底页，请用 10.5.2+ 重新导出";
+            return false;
+        }
+        PdfNoteLoadReason = null;
+        if (!attachDoc.TryReadAttachment(PdfNotePackage.NotesName, out var notesBytes))
             return Fail("没有 notes.inkb 附件（或笔记为空）", visible: false);
         if (!PdfNotePackage.TryParse(manifestBytes, out var manifest))
             return Fail("manifest 版本/内容不认");

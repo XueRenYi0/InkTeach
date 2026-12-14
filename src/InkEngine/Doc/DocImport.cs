@@ -22,6 +22,21 @@ public partial class InkEngine
     private PdfiumDoc _pdfDoc;
 
     /// <summary>
+    /// 导出 PDF 的“原文件”（附件所在）。回编时 <see cref="_pdfDoc"/> 指向临时干净底页，
+    /// 附件/清单仍在原导出文件里；普通 PDF 时它是 null。
+    /// </summary>
+    private PdfiumDoc _pdfNoteDoc;
+
+    /// <summary>回编用的临时干净底页路径（关文档时删除）。</summary>
+    private string _pdfBaseTempPath;
+
+    /// <summary>当前 PDF 的真实文件路径（导出/覆盖保护用；底页替换后 Spec.Source 是临时路径）。</summary>
+    internal string DocPath = "";
+
+    /// <summary>当前渲染页是不是从导出 PDF 的干净底页解出来的（B 回编的前提）。</summary>
+    internal bool PdfRenderIsCleanBase;
+
+    /// <summary>
     /// PDF 页的**视口高清补丁**（2026-11-16）：1× 整页底图之上的设备分辨率小图。
     /// 只有 PDF 文档才建（`_pdfDoc != null`）；关文档 / 换文档时必须先 Dispose 它，
     /// 再 Dispose `_pdfDoc`——它的后台线程正拿着 PDFium 文档渲。
@@ -664,6 +679,23 @@ public partial class InkEngine
             return err;
         }
 
+        // 导出 PDF 自带“干净底页”：回编时渲染它，压平墨迹只留给别的软件看。
+        PdfiumDoc renderDoc = doc;
+        PdfiumDoc noteDoc = null;
+        string baseTemp = null;
+        string baseWhy = null;
+        PdfNoteLoadReason = null;
+        if (PdfCleanBase.TryPrepare(doc, out var cleanDoc, out baseTemp, out baseWhy))
+        {
+            renderDoc = cleanDoc;
+            noteDoc = doc;
+        }
+        else if (!string.IsNullOrEmpty(baseWhy))
+        {
+            PdfNoteLoadReason = baseWhy;
+            Console.WriteLine("[文档] " + baseWhy);
+        }
+
         var specs = new List<DocPages.Spec>();
         try
         {
@@ -671,9 +703,9 @@ public partial class InkEngine
             if (primaryW <= 0) primaryW = _virtualW;
             int layoutW = DocMemory.LayoutWidth(primaryW);
             int maxPx = DocMemory.MaxPagePixelsBase;
-            for (int i = 0; i < doc.PageCount; i++)
+            for (int i = 0; i < renderDoc.PageCount; i++)
             {
-                var (pw, ph) = doc.Size(i);
+                var (pw, ph) = renderDoc.Size(i);
                 // 显示宽 = 主屏宽（页仍铺满屏）；渲染宽 = 档位上限（省内存靠它，不缩页面）。
                 int displayW = Math.Max(1, primaryW);
                 int displayH = Math.Max(1, (int)MathF.Round(ph * (displayW / pw)));
@@ -690,7 +722,7 @@ public partial class InkEngine
                 specs.Add(new DocPages.Spec
                 {
                     Kind = 1,
-                    Source = path,
+                    Source = baseTemp ?? path,
                     SourceIndex = i,
                     SrcX = 0f, SrcY = 0f, SrcW = pw, SrcH = ph,
                     OutW = displayW, OutH = displayH,
@@ -704,6 +736,9 @@ public partial class InkEngine
         catch (Exception ex)
         {
             doc.Dispose();
+            if (!ReferenceEquals(renderDoc, doc)) renderDoc.Dispose();
+            noteDoc?.Dispose();
+            if (!string.IsNullOrEmpty(baseTemp)) try { File.Delete(baseTemp); } catch { /* 删除失败不影响主流程 */ }
             EnsureDocPatch();          // 同上：新文档没成，旧文档的补丁补回来
             return "读取 PDF 页面尺寸失败：" + ex.Message;
         }
@@ -712,7 +747,13 @@ public partial class InkEngine
         // 切回桌面，然后 `StartDocView` 再进新文档页槽。失败路径完全不动旧文档。
         if (DocView.IsOpen || _pdfDoc != null) CloseDocument(enterPassThrough: false);
         _pdfDoc?.Dispose();            // 旧文档这时才放：它上面已经没有 worker 了（CloseDocument 正常已置空）
-        _pdfDoc = doc;
+        _pdfNoteDoc?.Dispose();
+        _pdfNoteDoc = null;
+        _pdfDoc = renderDoc;
+        _pdfNoteDoc = noteDoc;
+        _pdfBaseTempPath = baseTemp;
+        PdfRenderIsCleanBase = noteDoc != null;
+        DocPath = path;
 
         StartDocView(specs, System.IO.Path.GetFileName(path), DocStore.KeyOf(new[] { path }), new[] { path });
         RecordRecentDoc(new[] { path });   // 最近文档：PDF 一份
@@ -886,6 +927,16 @@ public partial class InkEngine
         _pdfDoc?.Dispose();
         T("pdfDoc.Dispose");
         _pdfDoc = null;
+        _pdfNoteDoc?.Dispose();
+        _pdfNoteDoc = null;
+        T("pdfNoteDoc.Dispose");
+        if (!string.IsNullOrEmpty(_pdfBaseTempPath))
+        {
+            try { File.Delete(_pdfBaseTempPath); } catch { /* 临时底页删除失败不影响关文档 */ }
+            _pdfBaseTempPath = null;
+        }
+        PdfRenderIsCleanBase = false;
+        DocPath = "";
         DiagLog.PdfNote = "";
 
         // 缩放在文档关闭时复位（相机先回 100%，再回桌面槽——桌面槽的偏移是

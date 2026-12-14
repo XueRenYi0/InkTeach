@@ -66,6 +66,20 @@ internal sealed partial class App
             PdfExportRealReopen(args.Length > 1 ? args[1] : null);
             return null;
         }),
+        new("--pdfduptest", "[源PDF]  PDF 导出重复层回归（回开后擦除，页面内容不得残留）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PdfExportDuplicateTest(args.Length > 1 ? args[1] : null);
+            return null;
+        }),
+        new("--pdfinspect", "<PDF>   打开 PDF 并打印页数/可编辑对象/回编失败原因", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PdfInspect(args.Length > 1 ? args[1] : null);
+            return null;
+        }),
         new("--zoomtest", "文档缩放自检（50~300%：中心不动、页矩形不变、底图恒 1×＋高清补丁、页+墨一起缩、回到 100%）", args =>
         {
             _autoExitAt = double.MaxValue;

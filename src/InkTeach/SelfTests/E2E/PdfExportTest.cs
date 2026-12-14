@@ -166,6 +166,137 @@ internal sealed partial class App
         _quit = true;
     }
 
+    /// <summary>只打开一份 PDF，打印页数/可编辑对象/回编失败原因（支持排障）。</summary>
+    internal void PdfInspect(string path)
+    {
+        Console.WriteLine();
+        Console.WriteLine("=== PDF 回编探针（--pdfinspect） ===");
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        {
+            Console.WriteLine("  FAIL：文件不存在");
+            _quit = true;
+            return;
+        }
+        string dir = Path.Combine(SelfTestTemp.Root, "inkteach-pdfinspect-" + Environment.ProcessId);
+        Directory.CreateDirectory(dir);
+        string oldRoot = DocStore.RootOverride;
+        bool oldWorker = DocView.UseWorker;
+        bool oldPageWorker = DocPageWorker;
+        DocStore.RootOverride = Path.Combine(dir, "docstore");
+        DocView.UseWorker = false;
+        DocPageWorker = false;
+        try
+        {
+            if (DocView.IsOpen) CloseDocument();
+            string err = OpenPdfDocument(path);
+            Console.WriteLine($"  打开：{(err ?? "成功")}");
+            if (err != null) return;
+            Console.WriteLine($"  页数：{DocView.Count}");
+            Console.WriteLine($"  可编辑对象：{Doc.Strokes.Count}");
+            Console.WriteLine($"  渲染源：{PdfRenderSourceForTest}");
+            Console.WriteLine($"  真实路径：{DocPath}");
+            Console.WriteLine($"  干净底页：{PdfRenderIsCleanBase}");
+            if (!string.IsNullOrEmpty(PdfNoteLoadReason))
+                Console.WriteLine($"  回编未恢复原因：{PdfNoteLoadReason}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("  FAIL：异常 " + ex.Message);
+        }
+        finally
+        {
+            if (DocView.IsOpen) CloseDocument();
+            Doc.ResetToSinglePage();
+            Doc.ClearHistory();
+            DocStore.RootOverride = oldRoot;
+            DocView.UseWorker = oldWorker;
+            DocPageWorker = oldPageWorker;
+            try { Directory.Delete(dir, recursive: true); } catch { /* 探针清理失败不影响结果 */ }
+            _quit = true;
+        }
+    }
+
+    /// <summary>
+    /// 重复层回归：导出 → 回开 → 擦掉可编辑对象 → **重渲导出的 PDF 页面**。
+    /// 如果页面内容里还烘着一层压平墨迹，擦完还能数到红色像素 = 用户看到的“移走下面还有一层”。
+    /// </summary>
+    internal void PdfExportDuplicateTest(string sourcePath = null)
+    {
+        Console.WriteLine();
+        Console.WriteLine("=== PDF 导出重复层回归（--pdfduptest） ===");
+        string dir = Path.Combine(SelfTestTemp.Root, "inkteach-pdfdup-" + Environment.ProcessId);
+        Directory.CreateDirectory(dir);
+        string src = Path.Combine(dir, "source.pdf");
+        string outPdf = Path.Combine(dir, "out.pdf");
+        string oldRoot = DocStore.RootOverride;
+        bool oldWorker = DocView.UseWorker;
+        bool oldPageWorker = DocPageWorker;
+        DocStore.RootOverride = Path.Combine(dir, "docstore");
+        DocView.UseWorker = false;
+        DocPageWorker = false;
+        try
+        {
+            if (DocView.IsOpen) CloseDocument();
+            if (string.IsNullOrEmpty(sourcePath)) MakePdfExportSample(src);
+            else src = Path.GetFullPath(sourcePath);
+            string err = OpenPdfDocument(src);
+            if (err != null) { Console.WriteLine("  FAIL：打开源 PDF " + err); return; }
+            var r = DocView.At(0).Rect;
+            // 用洋红：真实试卷里几乎不会有，擦完后数它 = 0 就证明页面内容没残留。
+            float x = r.MinX + 180, y = r.MinY + 520;
+            Doc.AddStroke(PdfTestPen(x, y, new Color4(1f, 0f, 1f, 1f)));
+            int lastPage = Math.Min(3, DocView.Count);
+            if (!ExportPdfToFile(outPdf, 1, lastPage, 200, out err))
+            {
+                Console.WriteLine("  FAIL：导出 " + err);
+                return;
+            }
+            CloseDocument();
+
+            err = OpenPdfDocument(outPdf);
+            if (err != null) { Console.WriteLine("  FAIL：回开 " + err); return; }
+            int n0 = Doc.Strokes.Count;
+            var p = DocView.At(0).Rect;
+            float px = p.MinX + 180, py = p.MinY + 520;
+            int hit = Doc.EraseAt(px, py, 60f);
+            int n1 = Doc.Strokes.Count;
+            // **验的是应用真正显示的渲染源**：普通 PDF 是 outPdf；回编导出 PDF 是干净底页。
+            string renderSrc = PdfRenderSourceForTest;
+
+            int magenta = 0;
+            if (!string.IsNullOrEmpty(renderSrc)
+                && Pdfium.Open(renderSrc, out var doc, out err) && doc.PageCount == lastPage)
+            {
+                try
+                {
+                    var bgra = doc.RenderPage(0, 1240, 1754);
+                    magenta = PdfCountPixels(bgra, 1240, 1754, (rr, gg, bb) => rr > 180 && bb > 180 && gg < 90);
+                }
+                finally { doc.Dispose(); }
+            }
+            CloseDocument();
+            Console.WriteLine($"  回开对象 {n0}，擦除命中 {hit}，剩余 {n1}，页面洋红像素 {magenta}");
+            Console.WriteLine(n0 == 1 && hit > 0 && n1 == 0 && magenta < 50
+                ? "  PASS：擦除后页面内容也没有残留"
+                : "  FAIL：页面内容里仍烘着压平墨迹（或回开失败）");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("  FAIL：异常 " + ex.Message);
+        }
+        finally
+        {
+            if (DocView.IsOpen) CloseDocument();
+            Doc.ResetToSinglePage();
+            Doc.ClearHistory();
+            DocStore.RootOverride = oldRoot;
+            DocView.UseWorker = oldWorker;
+            DocPageWorker = oldPageWorker;
+            try { Directory.Delete(dir, recursive: true); } catch { /* 探针清理失败不影响结果 */ }
+            _quit = true;
+        }
+    }
+
     /// <summary>真实 PDF 回编探针：导出前 3 页 → 关掉 → 直接重开，看能不能恢复对象。</summary>
     internal void PdfExportRealReopen(string sourcePath)
     {

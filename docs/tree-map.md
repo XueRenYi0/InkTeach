@@ -53,7 +53,7 @@
 
     **InkEngine/Doc/**
       - `DocImageSource.cs` 292 行
-      - `DocImport.cs` 919 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
+      - `DocImport.cs` 970 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
       - `DocImport.Pan.cs` 799 行 — 文档「手掌」拖页 + 双指捏合缩放 / 放大后平移 / 触控板捏合缩放（文档相机）。
       - `DocMemory.cs` 86 行
       - `DocPages.cs` 690 行 — 文档页底层：页配方、惰性生成、视口窗口回收；缩放只记相机倍率（页位图恒 1×）。
@@ -81,9 +81,11 @@
       - `Export.cs` 1,305 行 — 导出格式表：PNG/JPEG/BMP 与编码器选择。
       - `ImageData.cs` 264 行
       - `ImageFile.cs` 263 行
-      - `PdfExport.cs` 755 行 — 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
+      - `PdfCleanBase.cs` 82 行 — 导出 PDF 的“干净底页”回读：解到临时文件，供回编时渲染（避免压平层与可编辑层叠加）。
+      - `PdfExport.cs` 764 行 — 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
       - `PdfExportRangeDialog.cs` 373 行 — 「导出批注 PDF」的范围/清晰度小对话框（原生模态框，不占主界面图标位）。
-      - `PdfNotePackage.cs` 132 行 — 导出 PDF 内嵌的“可回编笔记包”格式：manifest + notes 两个附件。
+      - `PdfInkRuns.cs` 45 行 — PDF 矢量笔迹的“可见点段”：按像素橡皮擦区间切段（参数 = 点序号）。
+      - `PdfNotePackage.cs` 137 行 — 导出 PDF 内嵌的“可回编笔记包”格式：manifest + notes 两个附件。
       - `PhotoBeautify.cs` 345 行
       - `ScreenCapture.cs` 106 行
 
@@ -275,7 +277,7 @@
       - `App.Dev.Show.cs` 429 行
       - `App.Modes.Catalog.cs` 46 行 — 自检模式注册表：总表与查找（ADR-005 D2）。
       - `App.Modes.Dev.cs` 218 行 — 自检模式注册表：Dev 域（ADR-005 D2）。新增模式只改本文件。
-      - `App.Modes.Doc.cs` 146 行 — 自检模式注册表：Doc 域（ADR-005 D2）。新增模式只改本文件。
+      - `App.Modes.Doc.cs` 160 行 — 自检模式注册表：Doc 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Ink.cs` 623 行 — 自检模式注册表：Ink 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Shape.cs` 259 行 — 自检模式注册表：Shape 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Sys.cs` 596 行 — 自检模式注册表：Sys 域（ADR-005 D2）。新增模式只改本文件。
@@ -320,7 +322,7 @@
         - `OverlayAudit.cs` 218 行
         - `PageAudit.cs` 153 行
         - `PanelAndKeys.cs` 6,141 行 — 产品界面/键位/穿透 E2E。
-        - `PdfExportTest.cs` 556 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
+        - `PdfExportTest.cs` 687 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
         - `PhotoBeautifyShow.cs` 80 行
         - `PlotFromCard.cs` 174 行
         - `PlotSuiteTest.cs` 205 行
