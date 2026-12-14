@@ -166,6 +166,75 @@ internal sealed partial class App
         _quit = true;
     }
 
+    /// <summary>真实 PDF 回编探针：导出前 3 页 → 关掉 → 直接重开，看能不能恢复对象。</summary>
+    internal void PdfExportRealReopen(string sourcePath)
+    {
+        Console.WriteLine();
+        Console.WriteLine("=== PDF 真实回编探针（--pdfreal） ===");
+        if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath))
+        {
+            Console.WriteLine("  FAIL：给的 PDF 不存在");
+            _quit = true;
+            return;
+        }
+        string dir = Path.Combine(SelfTestTemp.Root, "inkteach-pdfreal-" + Environment.ProcessId);
+        Directory.CreateDirectory(dir);
+        string outPdf = Path.Combine(dir, "out.pdf");
+        string oldRoot = DocStore.RootOverride;
+        bool oldWorker = DocView.UseWorker;
+        bool oldPageWorker = DocPageWorker;
+        DocStore.RootOverride = Path.Combine(dir, "docstore");
+        DocView.UseWorker = false;
+        DocPageWorker = false;
+        try
+        {
+            if (DocView.IsOpen) CloseDocument();
+            string err = OpenPdfDocument(Path.GetFullPath(sourcePath));
+            if (err != null) { Console.WriteLine("  FAIL：打开失败 " + err); return; }
+            var r = DocView.At(0).Rect;
+            var pen = new Stroke
+            {
+                Tool = Tool.Pen, Kind = StrokeKind.Freehand, HasPressure = true,
+                Color = new Color4(0.9f, 0.1f, 0.1f, 1f), Width = 9f,
+            };
+            for (int i = 0; i < 40; i++)
+                pen.AddPoint(r.MinX + 80 + i * 6, r.MinY + 160 + MathF.Sin(i * 0.4f) * 25,
+                             0.4f, i * 8);
+            Doc.AddStroke(pen);
+            Console.WriteLine($"  源文档：{DocView.Count} 页，{Doc.Strokes.Count} 个对象");
+
+            int last = Math.Min(3, DocView.Count);
+            if (!ExportPdfToFile(outPdf, 1, last, 200, out err))
+            {
+                Console.WriteLine("  FAIL：导出失败 " + err);
+                return;
+            }
+            Console.WriteLine($"  导出：{last} 页 → {new FileInfo(outPdf).Length / 1024} KB");
+            CloseDocument();
+
+            err = OpenPdfDocument(outPdf);
+            Console.WriteLine($"  回开：{(err ?? "成功")}，{DocView.Count} 页，{Doc.Strokes.Count} 个可编辑对象");
+            Console.WriteLine(Doc.Strokes.Count > 0
+                ? "  PASS：回开仍可编辑"
+                : "  FAIL：回开不可编辑（看上面的『内嵌笔记未恢复』原因）");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("  FAIL：异常 " + ex.Message);
+        }
+        finally
+        {
+            if (DocView.IsOpen) CloseDocument();
+            Doc.ResetToSinglePage();
+            Doc.ClearHistory();
+            DocStore.RootOverride = oldRoot;
+            DocView.UseWorker = oldWorker;
+            DocPageWorker = oldPageWorker;
+            try { Directory.Delete(dir, recursive: true); } catch { /* 探针清理失败不影响结果 */ }
+            _quit = true;
+        }
+    }
+
     /// <summary>开发期测速：真实 PDF 全量导出（200 DPI），打耗时/文件大小。</summary>
     internal void PdfExportPerf(string sourcePath)
     {

@@ -59,6 +59,13 @@ internal sealed partial class App
             PdfExportPerf(args.Length > 1 ? args[1] : null);
             return null;
         }),
+        new("--pdfreal", "<源PDF>   真实 PDF 导出→回开探针（前 3 页，验 B 层回编）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PdfExportRealReopen(args.Length > 1 ? args[1] : null);
+            return null;
+        }),
         new("--zoomtest", "文档缩放自检（50~300%：中心不动、页矩形不变、底图恒 1×＋高清补丁、页+墨一起缩、回到 100%）", args =>
         {
             _autoExitAt = double.MaxValue;

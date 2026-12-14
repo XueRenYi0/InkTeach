@@ -665,30 +665,44 @@ public partial class InkEngine
     /// **只在页数、页尺寸、切片都对得上时恢复**；任何一项不对就返回 false，
     /// 调用方按普通 PDF 打开（旧墨迹已经压进页面，仍然看得见）。
     /// </summary>
+    /// <summary>上一次内嵌笔记回读失败的原因（仅“有附件但校验不过”时非空，给界面提示用）。</summary>
+    internal string PdfNoteLoadReason { get; private set; }
+
     internal bool TryLoadPdfNotesFromAttachment(int slot, out int restoredCount)
     {
         restoredCount = 0;
+        PdfNoteLoadReason = null;
         if (_pdfDoc == null || !DocView.IsOpen || DocView.Count == 0) return false;
         string source = DocView.At(0)?.Spec?.Source;
         if (string.IsNullOrEmpty(source)
             || !string.Equals(Path.GetExtension(source), ".pdf", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        if (!_pdfDoc.TryReadAttachment(PdfNotePackage.ManifestName, out var manifestBytes)
-            || !_pdfDoc.TryReadAttachment(PdfNotePackage.NotesName, out var notesBytes))
+        // 只在“有附件但校验不过”时打一行原因：正常普通 PDF 不该刷屏。
+        bool Fail(string why, bool visible = true)
+        {
+            PdfNoteLoadReason = visible ? why : null;
+            Console.WriteLine("[PDF 导出] 内嵌笔记未恢复（按普通 PDF）：" + why);
             return false;
-        if (!PdfNotePackage.TryParse(manifestBytes, out var manifest)) return false;
-        if (manifest.Pages.Count != DocView.Count) return false;
+        }
+
+        if (!_pdfDoc.TryReadAttachment(PdfNotePackage.ManifestName, out var manifestBytes))
+            return Fail("没有 manifest.json 附件", visible: false);
+        if (!_pdfDoc.TryReadAttachment(PdfNotePackage.NotesName, out var notesBytes))
+            return Fail("没有 notes.inkb 附件（或笔记为空）", visible: false);
+        if (!PdfNotePackage.TryParse(manifestBytes, out var manifest))
+            return Fail("manifest 版本/内容不认");
+        if (manifest.Pages.Count != DocView.Count)
+            return Fail($"页数对不上：manifest {manifest.Pages.Count} / 当前 {DocView.Count}");
 
         List<Stroke> loaded;
         int maxId;
         try { loaded = InkSerializer.LoadStrokes(notesBytes, out maxId); }
         catch (Exception ex)
         {
-            Console.WriteLine("[PDF 导出] 内嵌笔记读不出（按普通 PDF）：" + ex.Message);
-            return false;
+            return Fail("笔记包解析异常：" + ex.Message);
         }
-        if (loaded == null) return false;
+        if (loaded == null) return Fail("笔记包为空");
 
         var byPage = new List<Stroke>[manifest.Pages.Count];
         for (int i = 0; i < byPage.Length; i++) byPage[i] = new List<Stroke>();
@@ -696,19 +710,24 @@ public partial class InkEngine
         int next = 0;
         foreach (var p in manifest.Pages)
         {
-            if (p.ExportIndex < 0 || p.ExportIndex >= DocView.Count) return false;
-            if (p.Start != next || p.Count < 0 || p.Start + p.Count > loaded.Count) return false;
+            if (p.ExportIndex < 0 || p.ExportIndex >= DocView.Count)
+                return Fail($"导出页号越界：{p.ExportIndex}（共 {DocView.Count} 页）");
+            if (p.Start != next || p.Count < 0 || p.Start + p.Count > loaded.Count)
+                return Fail($"notes 切片不对：start={p.Start} next={next} count={p.Count} total={loaded.Count}");
             next = p.Start + p.Count;
 
             var cur = DocView.At(p.ExportIndex);
-            if (cur == null || cur.Spec == null) return false;
+            if (cur == null || cur.Spec == null) return Fail("当前页规格为空");
             var (cw, ch) = _pdfDoc.Size(cur.Spec.SourceIndex);
-            if (Math.Abs(cw - p.PageW) > 2.0f || Math.Abs(ch - p.PageH) > 2.0f) return false;
+            if (Math.Abs(cw - p.PageW) > 2.0f || Math.Abs(ch - p.PageH) > 2.0f)
+                return Fail($"页尺寸对不上：当前 {cw:F2}x{ch:F2} / manifest {p.PageW:F2}x{p.PageH:F2}");
 
             var nr = cur.Rect;
-            if (RW(nr) <= 0f || RH(nr) <= 0f || p.W <= 0f || p.H <= 0f) return false;
+            if (RW(nr) <= 0f || RH(nr) <= 0f || p.W <= 0f || p.H <= 0f)
+                return Fail($"页矩形为空：当前 {RW(nr):F0}x{RH(nr):F0} / manifest {p.W:F0}x{p.H:F0}");
             float kx = RW(nr) / p.W, ky = RH(nr) / p.H;
-            if (Math.Abs(kx - ky) > 0.02f * Math.Max(kx, ky)) return false;
+            if (Math.Abs(kx - ky) > 0.02f * Math.Max(kx, ky))
+                return Fail($"页面纵横比变了：kx={kx:F4} ky={ky:F4}");
 
             var toCanvas = Matrix3x2.CreateTranslation(-p.X, -p.Y)
                          * Matrix3x2.CreateScale(kx, ky)
@@ -723,7 +742,8 @@ public partial class InkEngine
                 byPage[p.ExportIndex].Add(c);
             }
         }
-        if (next != loaded.Count) return false;
+        if (next != loaded.Count)
+            return Fail($"notes 条数对不上：切片到 {next} / 实际 {loaded.Count}");
 
         var merged = new List<Stroke>(loaded.Count);
         foreach (var page in byPage) merged.AddRange(page);

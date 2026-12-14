@@ -34,6 +34,9 @@ public partial class InkEngine
     /// </summary>
     internal string DocStoreKey = "";
 
+    /// <summary>这次打开文档从 PDF 内嵌数据恢复的可编辑对象数（0 = 没有/未恢复；状态行用）。</summary>
+    internal int DocEmbeddedRestoredCount;
+
     /// <summary>文档批注节流保存的下一次时刻 / 上次存过的版本（"没变就不写"）。</summary>
     private double _nextDocAutoSaveAtMs;
     private long _docSavedVersion = -1;
@@ -205,37 +208,50 @@ public partial class InkEngine
     }
 
     /// <summary>
-    /// 读回这份文档的批注（自动保存关着就不读盘，但**目标槽一定先清空**）。
+    /// 读回这份文档的批注（侧车优先，其次 PDF 内嵌；**目标槽一定先清空**）。
     ///
     /// 为什么“没文件”也要清槽：同一个哈希槽可能在本次运行里被别的路径先塞过内容
     /// （历史版本 PPT 整份保存就干过），不清就会把上一份笔记当成这一份的空白继承下来。
     /// 读坏也走“当作没有”，绝不合并。
+    ///
+    /// **自动保存只关侧车，不关内嵌数据**：导出 PDF 里的笔记是文件本身的一部分，
+    /// 老师关掉“自动保存墨迹”也不该让回编失效；只有侧车读写受这个开关影响。
     /// </summary>
     private void LoadDocInk(string storeKey)
     {
         if (storeKey.Length == 0) return;
         int slot = Doc.PageKey;
+        DocEmbeddedRestoredCount = 0;
         Doc.LoadPageContent(slot, new List<Stroke>(), 0);   // 先清；自带清撤销栈
 
-        if (!PptAutoSaveOn)
-        {
-            Console.WriteLine("[文档] 自动保存关着：这次不读盘上的批注（盘上原样留着）");
-            return;
-        }
         try
         {
-            var blob = DocStore.Load(storeKey);
-            if (blob != null)
+            if (PptAutoSaveOn)
             {
-                var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
-                Doc.LoadPageContent(slot, strokes, maxId);
-                Console.WriteLine($"[文档] 读回批注 {strokes.Count} 个对象");
-                return;
+                var blob = DocStore.Load(storeKey);
+                if (blob != null)
+                {
+                    var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
+                    Doc.LoadPageContent(slot, strokes, maxId);
+                    Console.WriteLine($"[文档] 读回批注 {strokes.Count} 个对象");
+                    return;
+                }
+            }
+            else
+            {
+                Console.WriteLine("[文档] 自动保存关着：不读本机侧车；仍尝试 PDF 内嵌笔记");
             }
 
-            // 盘上还没有侧车时，再试 PDF 内嵌的“可回编笔记包”（导出批注 PDF 的 B 层）。
-            // 侧车优先：老师在本机继续编辑过之后，侧车才是最新的。
-            if (TryLoadPdfNotesFromAttachment(slot, out _)) return;
+            // 侧车没有 / 自动保存关着时，再试 PDF 内嵌的“可回编笔记包”。
+            if (TryLoadPdfNotesFromAttachment(slot, out int restored))
+            {
+                DocEmbeddedRestoredCount = restored;
+                if (restored > 0)
+                    ShowToast($"已从 PDF 内嵌数据恢复 {restored} 个可编辑批注", 2600);
+                return;
+            }
+            if (!string.IsNullOrEmpty(PdfNoteLoadReason))
+                ShowToast($"这份 PDF 有内嵌笔记但未恢复：{PdfNoteLoadReason}（旧墨迹只能查看）", 5200);
 
             // 两边都没有 = 这份 PDF 还没有批注；槽已经在上面清过了。
         }
@@ -761,6 +777,7 @@ public partial class InkEngine
         MaybeAutoShowTimerOnDocEntry();
         _docSavedVersion = Doc.Version;
         SetInkStatus($"文档：{title}（{DocView.Count} 页）"
+                   + (DocEmbeddedRestoredCount > 0 ? $"，内嵌可回编 {DocEmbeddedRestoredCount} 笔" : "")
                    + (identityChanged ? "；同名文件已更换，旧笔记未加载" : ""));
         Console.WriteLine($"[文档] 已打开 {title}：{DocView.Count} 页（页图惰性生成）"
                         + (identityChanged ? "（源文件已更换，旧笔记归档未加载）" : ""));
