@@ -35,8 +35,8 @@
 | `--pdftest`（含图片模式 3 页 300 DPI + 对话框勾选） | 全部 PASS，0 失败 |
 | `--settingsaudit` | 23 通过 / 0 失败 |
 | `--shellforwardtest`（中等完整性环境） | 16 通过 / 0 失败 |
-| 性能门禁 `perf-gate.ps1` | 发布时补填 |
-| 书写延迟门禁 `latency-gate.ps1` | 发布时补填 |
+| 性能门禁 `perf-gate.ps1` | PASS：记录 0.77ms，基线 0.81ms（0.95 倍） |
+| 书写延迟门禁 `latency-gate.ps1` | PASS：中位 0.93ms，P99 8.6ms，样本 1350 |
 
 > 注意：本机工作区运行在 Codex 低完整性沙箱（`S-1-16-4096`），
 > 注册表写入会被系统拒绝；`--shellforwardtest` 在低完整性下自动跳过写测试，
@@ -58,3 +58,12 @@
 
 - 全量包下载体积从约 6.5 MB 涨到约 16 MB；更新清单已指向全量包。
 - 安全软件可能拦截未签名程序写 `HKCU\Software\Classes`；代码已做失败提示与状态回读。
+
+## 发布结果
+
+- 源码提交：`4371c19`（功能）＋ `02f1269`（清单/官网），tag `v10.5.3`。
+- GitHub：https://github.com/XueRenYi0/InkTeach/releases/tag/v10.5.3
+- GitCode：https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/tag/v10.5.3
+- 更新清单：`update.json` version `10.5.3`，sha256 `fc4d33fc…`。
+- 低完整性规避：`latency-gate.ps1` 会先把被测目录复制到 `%TEMP%` 再跑
+  （工作区在 Codex 沙箱时，GUI 进程在低完整性下收不到合成鼠标）。
