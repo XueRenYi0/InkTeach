@@ -441,7 +441,9 @@ public partial class InkEngine
         {
             // 记住用户意愿：10.5.4 起启动时会按这个值补注册/清注册——
             // 自动更新只换文件、不跑安装器，不能只靠安装器写注册表。
+            // 同时记住是哪个 exe 的意愿：测试包 / 绿色副本不能拿另一份的偏好去改注册表。
             SetUiPref("fileOpenWith", on ? "1" : "0");
+            SetUiPref("fileOpenWithExe", Environment.ProcessPath);
             FlushSettings();
             SetInkStatus(on ? "已加入 PDF/PPT 右键打开方式" : "已取消右键打开方式");
             ShowToast(on ? "已加入右键打开方式（默认打开程序没变）" : "已取消右键打开方式", 2600);
@@ -457,16 +459,29 @@ public partial class InkEngine
     /// 只替换程序文件，**不会跑安装器**；从 10.3.0 安装、一路自动更新到 10.5.3 的机器，
     /// `HKCU\Software\Classes\Applications\InkTeach.exe` 根本不存在，右键菜单自然没有。
     /// 这里按“用户意愿 + 是否安装版”补：
-    ///   · 有偏好（1/0）：按意愿补注册/清注册；
-    ///   · 没偏好 + 目录里有 unins000.exe（安装版）：默认开，补注册并记成 1；
+    ///   · 有偏好（1/0）：只在**同一个 exe** 上执行（测试包/绿色副本不碰别人的注册）；
+    ///   · 没偏好 + 目录里有 unins*.exe（安装版）：默认开，补注册并记成 1；
     ///   · 没偏好 + 绿色版：保持关，等用户自己开（绿色版不应擅自写注册表）。
     /// </summary>
     private void ReconcileFileOpenWithOnStartup()
     {
         string exe = Environment.ProcessPath;
         if (string.IsNullOrEmpty(exe)) return;
-        bool installed = File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? "", "unins000.exe"));
+        string dir = Path.GetDirectoryName(exe) ?? "";
+        bool installed = Directory.Exists(dir)
+                         && Directory.GetFiles(dir, "unins*.exe").Length > 0;
         string pref = GetUiPref("fileOpenWith");
+        string prefExe = GetUiPref("fileOpenWithExe");
+
+        // 偏好属于另一个副本（安装版 / 绿色版 / 测试门禁包）：本副本不执行，
+        // 否则 perf/latency 门禁或一次测试就能把用户真正的右键注册改到 dist\ 下。
+        if (!string.IsNullOrEmpty(pref))
+        {
+            bool sameCopy = !string.IsNullOrEmpty(prefExe)
+                            && string.Equals(Path.GetFullPath(prefExe), Path.GetFullPath(exe),
+                                             StringComparison.OrdinalIgnoreCase);
+            if (!sameCopy) return;
+        }
 
         if (pref == "0")
         {
@@ -495,6 +510,7 @@ public partial class InkEngine
         if (FileOpenWithOn)
         {
             SetUiPref("fileOpenWith", "1");
+            SetUiPref("fileOpenWithExe", exe);
             FlushSettings();
             // 安装器已经注册过（或用户 10.5.3 里手动开过）：把 Win11 的位置提示一次。
             ShowToast("PDF/PPT 右键入口已启用；Win11 在右键“显示更多选项”里", 4200);
@@ -505,6 +521,7 @@ public partial class InkEngine
         {
             FileOpenWithOn = true;
             SetUiPref("fileOpenWith", "1");
+            SetUiPref("fileOpenWithExe", exe);
             FlushSettings();
             Console.WriteLine("右键打开方式：安装版首次运行，已自动注册");
             ShowToast("已加入 PDF/PPT 右键打开方式；Win11 在右键“显示更多选项”里（设置→常规可关闭）", 5200);
