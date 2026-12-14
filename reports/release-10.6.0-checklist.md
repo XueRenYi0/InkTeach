@@ -40,7 +40,10 @@
 
 ## 发布结果
 
-- 源码提交：`1e3d762`（全模式定格）＋ 发布清单提交，tag `v10.6.0`。
-- GitHub / GitCode 发布后补链接。
-- 本机 AOT 门禁：`--freezetest` 20 通过 / 0 失败；性能 0.84ms（1.04 倍）；
+- 源码提交：`1e3d762`（全模式定格）＋ `45050e4`（清单/官网），tag `v10.6.0`。
+- GitHub：https://github.com/XueRenYi0/InkTeach/releases/tag/v10.6.0
+- GitCode：https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/tag/v10.6.0
+- 更新清单：version `10.6.0`，sha256 `3c6ed2c3…`（下载复核一致）。
+- AOT 门禁：`--freezetest` 20 通过 / 0 失败；性能 0.84ms（1.04 倍）；
   书写延迟中位 0.95ms / 1365 样本。
+- 公开 Release 已不再上传插件 zip / `plugins.json`；`-full` 稳定别名仍在。
