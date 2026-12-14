@@ -170,6 +170,7 @@ public partial class InkEngine
                 Console.WriteLine("开机自启：修路径失败（不影响本次启动）：" + autoStartErr);
 
             FileOpenWithOn = FileOpenWith.IsRegistered(Environment.ProcessPath);
+            ReconcileFileOpenWithOnStartup();
         }
 
         // 点名名单（`%APPDATA%\InkTeach\Names.txt`）：产品模式启动读一次；

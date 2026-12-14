@@ -51,17 +51,32 @@ internal sealed partial class App
     /// <summary>注册表部分：注册 → 核对命令/扩展/右键标签 → 取消，以及设置页命令链。</summary>
     private void CheckFileOpenWith(Action<string, bool, string> check, string exe, bool canWriteRegistry)
     {
-        bool wasRegistered = false;
-        try { wasRegistered = FileOpenWith.IsRegistered(exe); } catch { /* 读不到按未注册处理 */ }
+        string existingCommand = "";
+        try
+        {
+            using var cmd = Registry.CurrentUser.OpenSubKey(
+                @"Software\Classes\Applications\InkTeach.exe\shell\open\command");
+            existingCommand = cmd?.GetValue(null) as string ?? "";
+        }
+        catch { /* 读不到按未注册处理 */ }
+        bool anyRegistered = !string.IsNullOrEmpty(existingCommand);
+        bool registeredToMe = string.Equals(existingCommand, $"\"{exe}\" --doc \"%1\"",
+                                            StringComparison.OrdinalIgnoreCase);
         if (!canWriteRegistry)
         {
-            check("② 注册状态可读（低完整性环境，跳过写入）", true, wasRegistered ? "已注册" : "未注册");
+            check("② 注册状态可读（低完整性环境，跳过写入）", true,
+                  anyRegistered ? "已注册" : "未注册");
             return;
         }
-        if (wasRegistered)
+        // **自检不能删掉用户已装版本的注册**：本机/开发机上可能已经指向真正的安装目录。
+        if (anyRegistered && !registeredToMe)
         {
-            // 不动用户已有配置：只验“读得回来”，写/取消留给干净的机器。
-            check("② 注册状态可读（已有注册，跳过写测试）", true, exe);
+            check("② 注册状态可读（已有其他路径注册，跳过写测试）", true, existingCommand);
+            return;
+        }
+        if (registeredToMe)
+        {
+            check("② 注册状态可读（本测试已注册，跳过写测试）", true, exe);
             return;
         }
 
@@ -98,11 +113,13 @@ internal sealed partial class App
         SetFileOpenWithFromUi(true);
         check("⑦b 设置命令注册并更新 UiState",
               FileOpenWithOn && FileOpenWith.IsRegistered(exe), $"FileOpenWithOn={FileOpenWithOn}");
+        check("⑦b2 用户意愿落盘为开", GetUiPref("fileOpenWith") == "1", GetUiPref("fileOpenWith") ?? "(空)");
         RefreshFileOpenWithFromUi();
         check("⑦c 设置页重读状态一致", FileOpenWithOn, $"FileOpenWithOn={FileOpenWithOn}");
         SetFileOpenWithFromUi(false);
         check("⑦d 设置命令取消并归零",
               !FileOpenWithOn && !FileOpenWith.IsRegistered(exe), $"FileOpenWithOn={FileOpenWithOn}");
+        check("⑦d2 用户意愿落盘为关", GetUiPref("fileOpenWith") == "0", GetUiPref("fileOpenWith") ?? "(空)");
     }
 
     /// <summary>起一个真子进程把 --doc 发回本实例，验证跨进程转交与真正打开。</summary>

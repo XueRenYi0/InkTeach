@@ -439,11 +439,80 @@ public partial class InkEngine
         }
         else
         {
+            // 记住用户意愿：10.5.4 起启动时会按这个值补注册/清注册——
+            // 自动更新只换文件、不跑安装器，不能只靠安装器写注册表。
+            SetUiPref("fileOpenWith", on ? "1" : "0");
+            FlushSettings();
             SetInkStatus(on ? "已加入 PDF/PPT 右键打开方式" : "已取消右键打开方式");
             ShowToast(on ? "已加入右键打开方式（默认打开程序没变）" : "已取消右键打开方式", 2600);
             Console.WriteLine($"打开方式：已{(on ? "注册" : "取消")}");
         }
         NotifyUiStateChanged();
+    }
+
+    /// <summary>
+    /// 启动时对账“右键打开方式”。
+    ///
+    /// **为什么必须有这一条（2026-12-14 用户反馈）**：自动更新是“换壳”脚本，
+    /// 只替换程序文件，**不会跑安装器**；从 10.3.0 安装、一路自动更新到 10.5.3 的机器，
+    /// `HKCU\Software\Classes\Applications\InkTeach.exe` 根本不存在，右键菜单自然没有。
+    /// 这里按“用户意愿 + 是否安装版”补：
+    ///   · 有偏好（1/0）：按意愿补注册/清注册；
+    ///   · 没偏好 + 目录里有 unins000.exe（安装版）：默认开，补注册并记成 1；
+    ///   · 没偏好 + 绿色版：保持关，等用户自己开（绿色版不应擅自写注册表）。
+    /// </summary>
+    private void ReconcileFileOpenWithOnStartup()
+    {
+        string exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe)) return;
+        bool installed = File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? "", "unins000.exe"));
+        string pref = GetUiPref("fileOpenWith");
+
+        if (pref == "0")
+        {
+            if (FileOpenWithOn)
+            {
+                bool ok = FileOpenWith.Unregister(out string offErr);
+                if (ok) FileOpenWithOn = false;
+                else Console.WriteLine("右键打开方式：按“关”清理失败（不影响启动）：" + offErr);
+            }
+            return;
+        }
+
+        if (pref == "1")
+        {
+            if (!FileOpenWithOn)
+            {
+                bool ok = FileOpenWith.Register(exe, out string onErr);
+                if (ok) FileOpenWithOn = true;
+                else Console.WriteLine("右键打开方式：补注册失败（不影响启动）：" + onErr);
+            }
+            return;
+        }
+
+        if (!installed) return;
+
+        if (FileOpenWithOn)
+        {
+            SetUiPref("fileOpenWith", "1");
+            FlushSettings();
+            // 安装器已经注册过（或用户 10.5.3 里手动开过）：把 Win11 的位置提示一次。
+            ShowToast("PDF/PPT 右键入口已启用；Win11 在右键“显示更多选项”里", 4200);
+            return;
+        }
+
+        if (FileOpenWith.Register(exe, out string autoErr))
+        {
+            FileOpenWithOn = true;
+            SetUiPref("fileOpenWith", "1");
+            FlushSettings();
+            Console.WriteLine("右键打开方式：安装版首次运行，已自动注册");
+            ShowToast("已加入 PDF/PPT 右键打开方式；Win11 在右键“显示更多选项”里（设置→常规可关闭）", 5200);
+        }
+        else
+        {
+            Console.WriteLine("右键打开方式：自动注册失败：" + autoErr);
+        }
     }
 
     /// <summary>设置页打开时重读一次（用户可能在安装器/注册表里改过）。</summary>
