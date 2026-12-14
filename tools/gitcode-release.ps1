@@ -39,8 +39,6 @@ foreach ($f in @($zip, $setup)) { if (-not (Test-Path $f)) { throw "缺文件：
 # 固定名副本（官网"永不失效"的免登录直链用，见 publish.ps1 同名区块）：有就一起传。
 $stableZip = Join-Path $root "dist\InkTeach-win-x64.zip"
 $stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
-$fullZip = Join-Path $root "dist\InkTeach-$Version-full-win-x64.zip"
-$fullSetup = Join-Path $root "dist\InkTeach-Setup-$Version-full.exe"
 $stableFullZip = Join-Path $root "dist\InkTeach-full-win-x64.zip"
 $stableFullSetup = Join-Path $root "dist\InkTeach-Full-Setup.exe"
 $pluginZips = @(Get-ChildItem (Join-Path $root 'dist\plugins') -Filter 'inkteach-plugin-*.zip' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
@@ -82,7 +80,7 @@ else {
 
 # ③ 附件：同名已在就跳过，缺的先取 upload_url 再 PUT（含固定名副本，有就传）
 $existing = @($rel.assets | Where-Object { $_.type -eq 'attach' } | ForEach-Object { $_.name })
-$uploads = @($zip, $setup, $stableZip, $stableSetup, $fullZip, $fullSetup, $stableFullZip, $stableFullSetup) + $pluginZips |
+$uploads = @($zip, $setup, $stableZip, $stableSetup, $stableFullZip, $stableFullSetup) + $pluginZips |
            Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
 foreach ($f in $uploads) {
     $leaf = Split-Path $f -Leaf

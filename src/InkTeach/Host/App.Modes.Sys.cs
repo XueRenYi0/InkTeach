@@ -498,6 +498,13 @@ internal sealed partial class App
             StartupCheck();
             return null;
         }),
+        new("--shellforwardtest", "[pdf]  打开方式 / 单实例文件转交自检（第二实例把 --doc 发给已运行实例）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            ShellForwardTest(args.Length > 1 ? args[1] : null);
+            return null;
+        }),
         new("--tailjumptest", "", args =>
         {
             // [重启 2026-10-08] B4 预测尾"突突跳"检测（老系统 2026-10-05 停用；见 已停用-渲染实验.md）

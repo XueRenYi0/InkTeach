@@ -219,6 +219,7 @@ public partial class InkEngine
         KeyboardMode = KeyboardMode,
         ColorPickActive = ColorPickActive,
         AutoStartOn = AutoStartOn,
+        FileOpenWithOn = FileOpenWithOn,
         Board = BoardOn,
         BoardColor = BoardColor,
         BoardPattern = BoardPattern,

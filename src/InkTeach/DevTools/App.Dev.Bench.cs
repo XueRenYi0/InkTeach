@@ -498,6 +498,28 @@ internal sealed partial class App
         float cx = _virtualX + _virtualW * 0.5f;
         float cy = _virtualY + _virtualH * 0.45f;
 
+        // **无人值守/后台启动时的关键一步**：覆盖层初始是“穿透 + 小球收起”，
+        // 合成鼠标会直接打到底下桌面（实测 0 笔画）。门禁要的是真实批注路径，
+        // 所以先退出穿透、展开工具条，再尝试把覆盖层提到前台。
+        ActivateFromExternal();
+        if (_windows.Count > 0)
+        {
+            IntPtr hwnd = _windows[0].Hwnd;
+            Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            // 直接 SetForegroundWindow 会被系统的“前台锁”拒绝；借前台窗口的输入线程
+            // 是文档里给的标准绕法（同 Export.CenterAndBringUp）。门禁在无人值守/
+            // 远程会话里跑时，这一步决定合成鼠标到底打在覆盖层还是别的窗口上。
+            IntPtr fg = Native.GetForegroundWindow();
+            uint fgTid = fg == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(fg, out _);
+            uint myTid = Native.GetCurrentThreadId();
+            bool attached = fgTid != 0 && fgTid != myTid
+                            && Native.AttachThreadInput(myTid, fgTid, true);
+            Native.SetForegroundWindow(hwnd);
+            if (attached) Native.AttachThreadInput(myTid, fgTid, false);
+        }
+        SettleFrames(20);
+
         // 1) 空白页，正常书写速度。
         Doc.Clear();
         Doc.InvalidateAll();

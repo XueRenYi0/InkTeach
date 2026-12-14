@@ -1,4 +1,4 @@
-// [职责] 「更多 → 插件与组件」独立页面：展示清单、在线下载、离线导入与卸载。
+// [职责] 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
 
 using InkEngine;
 using Vortice.Direct2D1;
@@ -19,15 +19,12 @@ internal sealed class PluginsPage : IPage
     private const float BtnW = 84f;
     private const float BtnH = 30f;
 
-    private const int HitRefresh = 1;
-    private const int HitImport = 2;
     private const int HitPrimaryBase = 100;
-    private const int HitUninstallBase = 200;
 
     public PluginsPage(FullUi ui) => _ui = ui;
 
     public string Id => "more.plugins";
-    public string Title => "插件与组件";
+    public string Title => "组件";
     public PageSize PreferredSize => new(0f, CalcPreferredHeight());
     public bool CanBack => true;
     public bool Modal => true;
@@ -38,6 +35,9 @@ internal sealed class PluginsPage : IPage
         _scroll = 0f;
         _hoverHit = -1;
         _pressHit = -1;
+        // 只读页：进入时重扫一次**本地**组件状态（用户可能手工删过 plugins\ 下的目录）。
+        // 不调用 RefreshPlugins()：那会联网拉插件清单，10.5.3 起用户侧不再需要插件下载。
+        _ui.UiHostRef?.Commands.RescanPlugins();
     }
 
     public void OnLeave(PageLeaveReason reason, PageResult result) { }
@@ -56,7 +56,7 @@ internal sealed class PluginsPage : IPage
         ctx.PushAxisAlignedClip(new Vortice.RawRectF(vp.MinX, vp.MinY, vp.MaxX, vp.MaxY), AntialiasMode.Aliased);
         if (items.Count == 0)
         {
-            _ui.UiWidgets.Text(ctx, "暂无可用插件，可点击下方「刷新清单」或「导入离线包」", vp, 12.5f,
+            _ui.UiWidgets.Text(ctx, "组件信息暂不可用；重新启动 InkTeach 后再看", vp, 12.5f,
                 _ui.UiBrush(ctx, _ui.UiMutedCol));
         }
         else
@@ -79,8 +79,7 @@ internal sealed class PluginsPage : IPage
         ctx.FillRoundedRectangle(rr, _ui.UiBrush(ctx, _ui.UiHoverCol));
         ctx.DrawRoundedRectangle(rr, _ui.UiBrush(ctx, _ui.UiBorderCol), 1f);
 
-        bool hasSecondary = item.Status == 1 && item.CanLaunch && !item.IsPortable;
-        float buttonsLeft = PrimaryBtnRect(r).MinX - (hasSecondary ? BtnW + 8f : 0f) - 12f;
+        float buttonsLeft = PrimaryBtnRect(r).MinX - 12f;
 
         string head = $"{item.Name}  [{item.KindLabel}]";
         if (!string.IsNullOrEmpty(item.Version)) head += $"  v{item.Version}";
@@ -104,15 +103,10 @@ internal sealed class PluginsPage : IPage
         if (item.Status == 1 && item.CanLaunch)
         {
             DrawButton(ctx, pRect, "打开", HitPrimaryBase + index, primary: true, enabled: true);
-            if (!item.IsPortable)
-                DrawButton(ctx, SecondaryBtnRect(r), "卸载", HitUninstallBase + index, primary: false, enabled: true);
         }
         else if (item.Status == 1)
         {
-            if (item.IsPortable)
-                DrawButton(ctx, pRect, "便携版", -1, primary: false, enabled: false);
-            else
-                DrawButton(ctx, pRect, "卸载", HitUninstallBase + index, primary: false, enabled: true);
+            DrawButton(ctx, pRect, "已预装", -1, primary: false, enabled: false);
         }
         else if (item.Status == 3 || item.Status == 4)
         {
@@ -120,24 +114,15 @@ internal sealed class PluginsPage : IPage
         }
         else
         {
-            string label = !item.CanInstall
-                ? "不兼容"
-                : (item.Status == 2 ? "更新" : (item.Status == 5 ? "重试" : "下载安装"));
-            DrawButton(ctx, pRect, label, item.CanInstall ? HitPrimaryBase + index : -1,
-                primary: item.CanInstall, enabled: item.CanInstall);
+            DrawButton(ctx, pRect, "需重装", -1, primary: false, enabled: false);
         }
     }
 
     private void DrawFooter(ID2D1DeviceContext ctx)
     {
-        var refRect = RefreshBtnRect();
-        var impRect = ImportBtnRect();
-        DrawButton(ctx, refRect, "刷新清单", HitRefresh, primary: false, enabled: true);
-        DrawButton(ctx, impRect, "导入离线包 (.zip)", HitImport, primary: false, enabled: true);
-
         string notice = _ui.UiHostRef?.State.PluginNotice ?? "";
         if (string.IsNullOrEmpty(notice))
-            notice = "更新写入当前生效目录；绿色版放同级 plugins\\，同版本便携优先";
+            notice = "组件已随安装包预装，无需下载；若显示“需重装”，请重新运行安装包覆盖安装。";
         _ui.UiWidgets.TextLeftMiddle(ctx, notice, NoticeRect(), 11f, _ui.UiBrush(ctx, _ui.UiMutedCol));
     }
 
@@ -200,30 +185,17 @@ internal sealed class PluginsPage : IPage
     {
         var cmds = _ui.UiHostRef?.Commands;
         if (cmds == null) return;
-        if (hit == HitRefresh) { cmds.RefreshPlugins(); return; }
-        if (hit == HitImport) { cmds.ImportPluginZip(); return; }
 
         var items = Items;
         if (hit >= HitPrimaryBase && hit < HitPrimaryBase + items.Count)
         {
             var item = items[hit - HitPrimaryBase];
             if (item.Status == 1 && item.CanLaunch) cmds.LaunchPlugin(item.Id);
-            else if (item.CanInstall && item.Status != 1 && item.Status != 3 && item.Status != 4)
-                cmds.InstallPlugin(item.Id);
-            return;
-        }
-        if (hit >= HitUninstallBase && hit < HitUninstallBase + items.Count)
-        {
-            var item = items[hit - HitUninstallBase];
-            if (item.Status == 1 && !item.IsPortable) cmds.UninstallPlugin(item.Id);
         }
     }
 
     private int HitAt(float x, float y)
     {
-        if (RefreshBtnRect().Contains(x, y)) return HitRefresh;
-        if (ImportBtnRect().Contains(x, y)) return HitImport;
-
         var items = Items;
         var vp = ViewportRect();
         if (!vp.Contains(x, y)) return -1;
@@ -232,19 +204,8 @@ internal sealed class PluginsPage : IPage
             var r = CardRect(i, vp);
             if (r.MaxY < vp.MinY || r.MinY > vp.MaxY) continue;
             var item = items[i];
-            if (item.Status == 1 && item.CanLaunch)
-            {
-                if (PrimaryBtnRect(r).Contains(x, y)) return HitPrimaryBase + i;
-                if (!item.IsPortable && SecondaryBtnRect(r).Contains(x, y)) return HitUninstallBase + i;
-            }
-            else if (item.Status == 1 && !item.IsPortable)
-            {
-                if (PrimaryBtnRect(r).Contains(x, y)) return HitUninstallBase + i;
-            }
-            else if (item.Status != 1 && item.Status != 3 && item.Status != 4)
-            {
-                if (item.CanInstall && PrimaryBtnRect(r).Contains(x, y)) return HitPrimaryBase + i;
-            }
+            if (item.Status == 1 && item.CanLaunch && PrimaryBtnRect(r).Contains(x, y))
+                return HitPrimaryBase + i;
         }
         return -1;
     }
@@ -284,27 +245,6 @@ internal sealed class PluginsPage : IPage
         MaxX = card.MaxX - 12f,
         MaxY = card.MinY + (card.MaxY - card.MinY - BtnH) * 0.5f + BtnH,
     };
-
-    private static RectF SecondaryBtnRect(in RectF card) => new()
-    {
-        MinX = card.MaxX - 12f - BtnW * 2f - 8f,
-        MinY = card.MinY + (card.MaxY - card.MinY - BtnH) * 0.5f,
-        MaxX = card.MaxX - 12f - BtnW - 8f,
-        MaxY = card.MinY + (card.MaxY - card.MinY - BtnH) * 0.5f + BtnH,
-    };
-
-    private RectF RefreshBtnRect()
-    {
-        var mr = _ui.UiMoreRect();
-        float y = mr.MaxY - 20f - BtnH - 22f;
-        return new RectF { MinX = _ui.UiMoreLeftX(), MinY = y, MaxX = _ui.UiMoreLeftX() + 92f, MaxY = y + BtnH };
-    }
-
-    private RectF ImportBtnRect()
-    {
-        var rf = RefreshBtnRect();
-        return new RectF { MinX = rf.MaxX + 10f, MinY = rf.MinY, MaxX = rf.MaxX + 150f, MaxY = rf.MaxY };
-    }
 
     private RectF NoticeRect()
     {

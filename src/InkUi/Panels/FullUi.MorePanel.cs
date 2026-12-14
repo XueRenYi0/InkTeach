@@ -804,6 +804,7 @@ public sealed partial class FullUi
         Row.RestoreInk => _host.GetPref("restoreInk") == "1",
         Row.PptAutoSave => _host.GetPref("pptAutoSave") != "0",
         Row.AutoStart => _host != null && _host.State.AutoStartOn,
+        Row.FileOpenWith => _host != null && _host.State.FileOpenWithOn,
         // 「箭头清屏」：引擎持有（只在桌面批注生效，界面只显示开关）。
         Row.ClearOnArrow => _host != null && _host.State.ClearOnArrow,
         // 边缘翻页条（2026-11-25，默认关）：引擎持有；界面只显示开关。
@@ -1754,6 +1755,7 @@ public sealed partial class FullUi
     {
         _host?.Commands.CloseLibraryPanel();
         _host?.Commands.RefreshAutoStart();
+        _host?.Commands.RefreshFileOpenWith();
         EnsurePageHost();
         _moreOpen = true;
         SetMorePage(MorePage.Settings, push: false);

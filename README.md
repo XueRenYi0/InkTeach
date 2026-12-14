@@ -232,8 +232,10 @@
 - **页位图是独立的"文档页层"，不是笔迹**：不写进 `.inkb`、不进回放 / 导出、不占撤销栈；
   **只留视口附近的几页**（后台线程渲染，滚动不卡），内存不随页数涨——
   实测一份 122MB / 663 页的 PDF **1.5 秒内首页上屏**，后台渲一页时主线程一拍只花 0.2ms。
-- PDF 渲染用 **PDFium**（Chrome 的 PDF 引擎，BSD-3），10.1.0 起作为**按需下载插件（3.6 MB）**独立分发；
-  精简版未安装时打开 PDF 会引导至「更多 → 插件」一键下载或导入离线 `.zip`（**其它功能不受影响**）；全量离线版已预置。
+- PDF 渲染用 **PDFium**（Chrome 的 PDF 引擎，BSD-3）。10.1.0 起曾作为按需插件分发；
+  **10.5.3 起改为全量预装**，打开 PDF 不再提示下载组件，断网教室也能直接用。
+- 10.5.3 起支持 **Windows 右键入口**：设置 → 常规 →「右键打开方式」可把 InkTeach
+  加进 PDF / PPT 的“打开方式”和右键菜单（只写 HKCU、**不抢系统默认关联**，可随时关闭）。
 
 > 有意留在下一步的：按页独立撤销 / 清空、重开文档自动读回批注、带批注导出 PDF、
 > 密码 PDF、拖拽导入、裁剪白边、缩略图导航。
@@ -370,21 +372,22 @@ Excalidraw 的相机处理、Windows Terminal 的后缓冲不变量**。能直�
 
 ## 轻量：Windows 10 / 11，免装 .NET
 
-- Native AOT 单 exe（11.4 MB），10.1.0 精简版安装包仅 **6.2 MB**、绿色包 **5.9 MB**（剔除自检代码，PDF / AI 改按需插件）。
-- **不用装 .NET、不弹 UAC、不需要管理员权限**；同时提供预置 PDF + AI 插件的**全量离线版**（安装包 15.8 MB），适合断网教室或 U 盘携带。
+- Native AOT 单 exe（约 11 MB），10.5.3 起**统一发全量版**：安装包约 13–14 MB、绿色包约 16 MB（预置 PDF 引擎 + AI 插件）。
+- **不用装 .NET、不弹 UAC、不需要管理员权限**；PDF / AI 组件随包提供，适合断网教室或 U 盘携带。
 - 针对 4GB 教室机，PDF 只缓存视口附近的页，翻页时后台渲染，不把内存越堆越高。
 - 底层是 Direct2D 自绘 + Native AOT；老师不用关心，能感知到的是工具栏跟手、笔迹顺滑、安装包极小。
 
 ## 下载与安装
 
-1. **标准精简版（推荐）**：`InkTeach-Setup.exe`（6.2 MB）或 `InkTeach-win-x64.zip`（5.9 MB）。
-   只含核心批注与插件中心，用到 PDF / AI 时在「更多 → 插件」一键按需下载或导入离线 `.zip`。
+1. **正式版（10.5.3 起只有一个）**：`InkTeach-Setup.exe`（约 13–14 MB）或 `InkTeach-win-x64.zip`（约 16 MB）。
+   PDF 批注引擎与 AI 助手已随包预置，**不需要再下载任何组件**；设置 → 常规 →「右键打开方式」
+   可把 InkTeach 加进 PDF / PPT 右键菜单（不改变系统默认打开程序）。
    **不弹 UAC**：装到 `%LOCALAPPDATA%\Programs\InkTeach`（只给当前用户），自动更新因此才能无感换壳。批量部署可静默安装：
    ```powershell
    .\InkTeach-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
    ```
-2. **全量离线版（断网教室 / U 盘便携）**：`InkTeach-Full-Setup.exe`（15.8 MB）或 `InkTeach-full-win-x64.zip`（18.9 MB）。
-   同级 `plugins\` 目录已预置 PDF 批注引擎与 AI 助手插件，解压或安装即可离线使用。
+2. **旧“全量版”直链仍可用**：`InkTeach-Full-Setup.exe` / `InkTeach-full-win-x64.zip`
+   与上面的正式包是**同一份文件**的别名，老链接不会 404。
    拷给别人时只拷软件目录，不要把开发机的 `%APPDATA%\InkTeach` 一起带过去。
 
 **系统要求**：Windows 10 / 11，64 位。**不需要安装 .NET**（运行时随包发布）。
@@ -432,10 +435,9 @@ dotnet run --project src/InkTeach -c Release
 powershell -ExecutionPolicy Bypass -File tools/check-all.ps1
 dotnet exec src\InkTeach\bin\Release\net10.0-windows\InkTeach.dll --unittest
 
-# 打包发布：插件包 / 精简版 / 全量离线版
+# 打包发布：插件包 + 全量版（10.5.3 起只发 Full，默认就是它）
 powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin all -NoManifest
-powershell -ExecutionPolicy Bypass -File publish.ps1 -Edition Slim -NoManifest
-powershell -ExecutionPolicy Bypass -File publish.ps1 -Edition Full -NoManifest
+powershell -ExecutionPolicy Bypass -File publish.ps1 -NoManifest
 ```
 
 开发构建自带合成输入与纯逻辑单元测试（发布版通过 `-p:IncludeSelfTests=false` 完整剔除，不进入用户安装包）。

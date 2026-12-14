@@ -121,6 +121,9 @@ public partial class InkEngine
     /// <summary>开机自启当前真实生效（HKCU Run 有值且未被任务管理器禁用）。</summary>
     internal bool AutoStartOn;
 
+    /// <summary>当前用户是否已把 InkTeach 注册到 PDF/PPT 的“打开方式/右键菜单”。</summary>
+    internal bool FileOpenWithOn;
+
     /// <summary>启动时拿到的那个参数（`args[0]`）。只给"自检模式"那行诊断用。</summary>
     private string _modeName = "";
 

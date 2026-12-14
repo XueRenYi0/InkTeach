@@ -55,9 +55,10 @@ param(
     [switch]$IncludeSelfTests,
     # ADR-006 Step 2：PDFium 默认改为按需组件包，不随主包捆绑；需要打全量合包时可传 -BundlePdfium。
     [switch]$BundlePdfium,
-    # ADR-006 双轨发布：Slim（默认按需瘦身版）| Full（预装 pdfium + ai 插件进便携 plugins\ 的离线全量版）
+    # 发布分支：**10.5.3 起默认且正式发布只用 Full**（预装 pdfium + ai 插件进便携 plugins\）。
+    # Slim 保留为内部/历史兼容分支，正式发版不再使用（用户侧不再需要下载插件）。
     [ValidateSet("Slim", "Full")]
-    [string]$Edition = "Slim"
+    [string]$Edition = "Full"
 )
 if ($Jit -and $Aot) { throw "-Jit 和 -Aot 只能选一个（默认就是 AOT）" }
 $useAot = -not $Jit
@@ -138,7 +139,9 @@ $isTest = $Label.Length -gt 0
 if ($isTest -and $Label -match '[\\/:*?"<>|]') { throw "-Label 里不能有文件名非法字符：$Label" }
 $pkgTag = if ($isTest) { $Label } else { $ver }
 $isFull = $Edition -eq "Full"
-$editionSuffix = if ($isFull) { "-full" } else { "" }
+# 10.5.3 起 Full 成为唯一正式分支：**不再带 -full 后缀**，直接用稳定名发。
+# Slim 已不用于正式发布，加 -slim 防止误覆盖正式包名。
+$editionSuffix = if ($isFull) { "" } else { "-slim" }
 if ($isTest) {
     Write-Host "测试版：包名用“$Label”，不写固定名副本、不碰更新清单" -ForegroundColor Yellow
     $NoSetup = $true          # 测试包发 zip；安装包是正式发布的事
@@ -241,7 +244,7 @@ $pubArgs = @(
 if ($IncludeSelfTests) {
     Write-Host "  模式：包含自检代码（-IncludeSelfTests）" -ForegroundColor Yellow
 } else {
-    Write-Host "  模式：精简发布版（已剔除 SelfTests / DevTools）" -ForegroundColor Cyan
+    Write-Host "  模式：正式发布版（已剔除 SelfTests / DevTools）" -ForegroundColor Cyan
 }
 if ($SingleFile) {
     if ($useAot) { Write-Host "  （AOT 产物本身就是单文件，-SingleFile 忽略）" -ForegroundColor DarkGray }
@@ -420,9 +423,9 @@ InkTeach $pkgTag（win-x64$(if ($isTest) { "，测试版；内部版本号 $ver"
 
 系统要求：Windows 10 / 11，64 位。**不需要装 .NET**（运行时已经打进来了）。
 
-⚠ PDF 批注组件为按需下载（主包默认精简、不含 pdfium.dll）：
-   打开 PDF 时若未安装组件，请在「更多 → 插件」点击一键下载，或导入离线插件包（.zip）；
-   绿色版也可将插件解压放到程序同级 plugins\ 目录随 U 盘携带。图片与板书批注不受影响。
+⚠ 组件说明：**10.5.3 起所有版本都是全量版**，PDF 引擎与 AI 组件已经随包预装（plugins\ 目录），
+   不需要联网下载、也不需要导入离线包。右键打开方式：设置 → 常规 →「右键打开方式」
+   可以把 InkTeach 加进 PDF / PPT 的右键菜单（不改变系统默认打开程序）。
 
 数据在哪：设置和自动存档都在 %LOCALAPPDATA%\InkTeach\ 与 %APPDATA%\InkTeach\，
 删掉这个软件目录本身不影响它们（想彻底清干净就把这两个目录也删了）。
@@ -500,15 +503,27 @@ if ($NoSetup) {
 #  上传发行版附件时把这两个固定名文件也带上（tools\release.ps1 已经带）：
 #    · GitCode：tools\gitcode-release.ps1 已自动带上；
 #    · GitHub：`gh release upload <tag> dist\InkTeach-Setup.exe dist\InkTeach-win-x64.zip update.json`
-$stableZip = Join-Path $root $(if ($isFull) { "dist\InkTeach-full-win-x64.zip" } else { "dist\InkTeach-win-x64.zip" })
-$stableSetup = Join-Path $root $(if ($isFull) { "dist\InkTeach-Full-Setup.exe" } else { "dist\InkTeach-Setup.exe" })
+$stableZip = Join-Path $root "dist\InkTeach-win-x64.zip"
+$stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
+# 10.5.3 起主包就是全量包。旧“全量版”直链（官网历史按钮、论坛旧贴）继续可用：
+# 同一份全量包再留两个别名，不让老链接 404。
+$legacyFullZip = Join-Path $root "dist\InkTeach-full-win-x64.zip"
+$legacyFullSetup = Join-Path $root "dist\InkTeach-Full-Setup.exe"
 if ($isTest) {
     Write-Host "  （测试版：不写固定名副本）" -ForegroundColor DarkGray
+} elseif (-not $isFull) {
+    Write-Host "  （Slim 为内部兼容分支：不写固定名副本，避免覆盖正式全量包）" -ForegroundColor DarkGray
 } else {
-    if (Test-Path $zip)   { Copy-Item $zip   $stableZip   -Force }
-    if (Test-Path $setup) { Copy-Item $setup $stableSetup -Force }
+    if (Test-Path $zip) {
+        Copy-Item $zip $stableZip   -Force
+        Copy-Item $zip $legacyFullZip -Force
+    }
+    if (Test-Path $setup) {
+        Copy-Item $setup $stableSetup   -Force
+        Copy-Item $setup $legacyFullSetup -Force
+    }
 }
-if (-not $isTest) {
+if (-not $isTest -and $isFull) {
     if (Test-Path $stableZip)   { Write-Host "  固定名副本 $(Split-Path $stableZip -Leaf)（官网直链用）" -ForegroundColor DarkGray }
     if (Test-Path $stableSetup) { Write-Host "  固定名副本 $(Split-Path $stableSetup -Leaf)（官网直链用）" -ForegroundColor DarkGray }
 }
@@ -526,8 +541,9 @@ if ($isTest) {
     # 测试版**绝不碰更新清单**：线上清单是给所有用户看的，测试包的哈希写进去会广播错。
     Write-Host "  （测试版：跳过 update.json / 仓库根清单）" -ForegroundColor DarkGray
 }
-elseif ($isFull) {
-    Write-Host "  （全量版：不覆盖 update.json；核心包由精简版清单负责，自动更新会保留便携 plugins\）" -ForegroundColor DarkGray
+elseif (-not $isFull) {
+    # Slim 只剩内部/历史兼容用途：正式清单必须指向全量包，别让 Slim 的哈希覆盖它。
+    Write-Host "  （Slim 为内部兼容分支：跳过 update.json / 仓库根清单）" -ForegroundColor DarkGray
 }
 elseif (-not $updateBase) {
     if (Test-Path $json) { Remove-Item $json -Force }
@@ -635,11 +651,7 @@ function Assert-PackageLayout([string]$dir, [string]$label) {
     return $true
 }
 
-$layoutOk = Assert-PackageLayout $outDir "精简版"
-if ($Edition -eq "Full") {
-    $fullDir = Join-Path $root "dist\InkTeach-$ver-full-win-x64"
-    if (Test-Path $fullDir) { $layoutOk = (Assert-PackageLayout $fullDir "全量版") -and $layoutOk }
-}
+$layoutOk = Assert-PackageLayout $outDir $(if ($isFull) { "全量版" } else { "精简版" })
 if (-not $layoutOk -and -not $SkipChecks) {
     throw "发布包结构断言失败。按发布纪律：不许发布带结构问题的包（演练可加 -SkipChecks）。"
 }
@@ -716,6 +728,16 @@ if ($SkipChecks) {
 
     Write-Host ""
     Write-Host "=== 性能门禁（发布前必跑，最高原则 3）===" -ForegroundColor Cyan
+
+    # 门禁包本身不带 plugins\：把**刚发布的全量包**里那份真实插件复制进去，
+    # 否则 perf-gate 只能测裸 exe（10.2.0 那类卡顿只在有 pdfium.dll 时复现）。
+    $gateRoot = Split-Path $gateExe -Parent
+    $gatePlugins = Join-Path $gateRoot 'plugins'
+    $publishedPlugins = Join-Path $outDir 'plugins'
+    if ($isFull -and (Test-Path $publishedPlugins) -and -not (Test-Path $gatePlugins)) {
+        Copy-Item $publishedPlugins $gatePlugins -Recurse -Force
+        Write-Host "  门禁包已带真实 plugins\（pdfium + ai）" -ForegroundColor DarkGray
+    }
 
     # 自动读上一版的记录均值当基线（2026-12-08 补）。
     #   ⚠ 以前这里**没传 -Baseline**，于是门禁实际只查绝对阈值（8ms / 20ms）。

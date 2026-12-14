@@ -113,6 +113,32 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: 
 ; 桌面图标：**无条件建**（原来挂在 Tasks 上，为了让"零点击安装"成立，任务页整个不要了）
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Comment: "{#AppName}"
 
+[Registry]
+; 只注册“打开方式/右键”，**不写 .pdf/.pptx 的默认关联**。
+Root: HKCU; Subkey: "Software\Classes\Applications\InkTeach.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "InkTeach 批注"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\InkTeach.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\InkTeach.exe"" --doc ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\InkTeach.exe\SupportedTypes"; ValueType: string; ValueName: ".pdf"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\InkTeach.exe\SupportedTypes"; ValueType: string; ValueName: ".ppt"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\InkTeach.exe\SupportedTypes"; ValueType: string; ValueName: ".pptx"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\InkTeach.exe\SupportedTypes"; ValueType: string; ValueName: ".pps"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\InkTeach.exe\SupportedTypes"; ValueType: string; ValueName: ".ppsx"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.pdf\OpenWithList"; ValueType: string; ValueName: "InkTeach.exe"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.ppt\OpenWithList"; ValueType: string; ValueName: "InkTeach.exe"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.pptx\OpenWithList"; ValueType: string; ValueName: "InkTeach.exe"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.pps\OpenWithList"; ValueType: string; ValueName: "InkTeach.exe"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.ppsx\OpenWithList"; ValueType: string; ValueName: "InkTeach.exe"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\InkTeach"; ValueType: string; ValueName: ""; ValueData: "用 InkTeach 打开"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\InkTeach"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\InkTeach.exe"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pdf\shell\InkTeach\command"; ValueType: string; ValueName: ""; ValueData: """{app}\InkTeach.exe"" --doc ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ppt\shell\InkTeach"; ValueType: string; ValueName: ""; ValueData: "用 InkTeach 放映"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ppt\shell\InkTeach\command"; ValueType: string; ValueName: ""; ValueData: """{app}\InkTeach.exe"" --doc ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pptx\shell\InkTeach"; ValueType: string; ValueName: ""; ValueData: "用 InkTeach 放映"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pptx\shell\InkTeach\command"; ValueType: string; ValueName: ""; ValueData: """{app}\InkTeach.exe"" --doc ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pps\shell\InkTeach"; ValueType: string; ValueName: ""; ValueData: "用 InkTeach 放映"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.pps\shell\InkTeach\command"; ValueType: string; ValueName: ""; ValueData: """{app}\InkTeach.exe"" --doc ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ppsx\shell\InkTeach"; ValueType: string; ValueName: ""; ValueData: "用 InkTeach 放映"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ppsx\shell\InkTeach\command"; ValueType: string; ValueName: ""; ValueData: """{app}\InkTeach.exe"" --doc ""%1"""; Flags: uninsdeletekey
+
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
@@ -123,6 +149,9 @@ Filename: "taskkill.exe"; Parameters: "/IM {#AppExeName} /F"; Flags: runhidden; 
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+procedure SHChangeNotify(EventId: Integer; Flags: Cardinal; Item1: Integer; Item2: Integer);
+  external 'SHChangeNotify@shell32.dll stdcall';
+
 function InitializeSetup(): Boolean;
 var
   ResultCode: Integer;
@@ -143,6 +172,8 @@ begin
     LangFile := ExpandConstant('{userappdata}\InkTeach\install-language.txt');
     ForceDirectories(ExtractFileDir(LangFile));
     SaveStringToFile(LangFile, ActiveLanguage, False);
+    { 让资源管理器立刻刷新“打开方式/右键菜单”。 }
+    SHChangeNotify($08000000, 0, 0, 0);
   end;
 end;
 

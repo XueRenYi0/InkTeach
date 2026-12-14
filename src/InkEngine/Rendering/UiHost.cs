@@ -231,6 +231,8 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void SetKeyboardMode(bool on) => _engine.SetKeyboardMode(on);
     public void SetAutoStart(bool on) => _engine.SetAutoStartFromUi(on);
     public void RefreshAutoStart() => _engine.RefreshAutoStartFromUi();
+    public void SetFileOpenWith(bool on) => _engine.SetFileOpenWithFromUi(on);
+    public void RefreshFileOpenWith() => _engine.RefreshFileOpenWithFromUi();
     public void SetBoard(bool on) => _engine.SetBoardFromUi(on);
     public void SetBoardColor(Color4 color) => _engine.SetBoardColorFromUi(color);
     public void SetSelectMode(SelectMode mode) => _engine.SetSelectModeFromUi(mode);
@@ -313,6 +315,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void CheckUpdate() => _engine.CheckUpdateFromUi();
     public void ApplyUpdate() => _engine.ApplyUpdateFromUi();
     public void RefreshPlugins() => PluginHost.Shared.RefreshCatalogAsync();
+    public void RescanPlugins() => PluginHost.Shared.RefreshInstalled();
     public void InstallPlugin(string id) => PluginHost.Shared.InstallAsync(id);
     public void UninstallPlugin(string id) => PluginHost.Shared.Uninstall(id);
     public void ImportPluginZip() => _engine.ImportPluginZipFromUi();

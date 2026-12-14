@@ -59,6 +59,14 @@ internal sealed partial class App
             PdfExportPerf(args.Length > 1 ? args[1] : null);
             return null;
         }),
+        new("--pdfflat", "[源PDF] [dpi]   图片模式导出探针（默认 300 DPI；打印页数/用时/文件大小）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PdfFlatProbe(args.Length > 1 ? args[1] : null,
+                         args.Length > 2 && int.TryParse(args[2], out int d) ? d : 300);
+            return null;
+        }),
         new("--pdfreal", "<源PDF>   真实 PDF 导出→回开探针（前 3 页，验 B 层回编）", args =>
         {
             _autoExitAt = double.MaxValue;

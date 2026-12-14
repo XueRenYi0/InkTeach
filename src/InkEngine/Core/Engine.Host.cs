@@ -168,6 +168,8 @@ public partial class InkEngine
                 Console.WriteLine("开机自启：已把记录路径修成当前程序");
             else if (!string.IsNullOrEmpty(autoStartErr))
                 Console.WriteLine("开机自启：修路径失败（不影响本次启动）：" + autoStartErr);
+
+            FileOpenWithOn = FileOpenWith.IsRegistered(Environment.ProcessPath);
         }
 
         // 点名名单（`%APPDATA%\InkTeach\Names.txt`）：产品模式启动读一次；
@@ -2357,6 +2359,35 @@ public partial class InkEngine
         {
             ActivateFromExternal();
             return IntPtr.Zero;
+        }
+
+        // 第二个实例通过右键“用 InkTeach 打开/放映”传来文件路径：
+        // 叫醒窗口后真正打开它。**只认我们自己的 dwData**，别的程序发的 COPYDATA 一律不接。
+        if (msg == Native.WM_COPYDATA && lParam != IntPtr.Zero)
+        {
+            try
+            {
+                var cds = Marshal.PtrToStructure<Native.COPYDATASTRUCT>(lParam);
+                if (cds.dwData == new IntPtr(0x496E6B54) && cds.cbData > 2 && cds.lpData != IntPtr.Zero)
+                {
+                    string path = Marshal.PtrToStringUni(cds.lpData) ?? "";
+                    if (path.Length > 0 && System.IO.File.Exists(path))
+                    {
+                        ActivateFromExternal();
+                        string err = OpenDocuments(new[] { path });
+                        if (err != null)
+                        {
+                            SetInkStatus("打开失败：" + err);
+                            ShowToast("打开失败：" + err, 4200);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[打开方式] 转交文件失败：" + ex.Message);
+            }
+            return new IntPtr(1);
         }
 
         // 面板的"接输入小窗"（方案 B）：它只收输入，什么都不画。

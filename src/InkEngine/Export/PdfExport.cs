@@ -1,4 +1,4 @@
-﻿// [职责] 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
+// [职责] 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
 // [测试] --pdftest
 
 using System.Diagnostics;
@@ -75,7 +75,7 @@ public partial class InkEngine
         if (!output.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) output += ".pdf";
         SetUiPref("pdfExportDir", System.IO.Path.GetDirectoryName(output) ?? "");
 
-        if (!ExportPdfToFile(output, range.From, range.To, range.Dpi, out string error))
+        if (!ExportPdfToFile(output, range.From, range.To, range.Dpi, out string error, range.Flatten))
         {
             ShowToast("导出 PDF 失败：" + error, 5000);
             SetInkStatus("导出 PDF 失败：" + error);
@@ -89,7 +89,7 @@ public partial class InkEngine
     /// 返回 false 时 <paramref name="error"/> 是一句给用户看的话。
     /// </summary>
     internal bool ExportPdfToFile(string outputPath, int fromPage, int toPage, int dpi,
-                                  out string error)
+                                  out string error, bool flatten = false)
     {
         error = null;
         if (_pdfDoc == null || !DocView.IsOpen)
@@ -138,17 +138,26 @@ public partial class InkEngine
             if (plans == null) return false;
 
             AssignStrokesToPages(plans, allStrokes);
-            BuildNotePackage(displayPath, dpi, plans, out int noteCount,
-                             out byte[] notesBlob, out byte[] manifestBlob);
 
-            // 写 PDF：原页克隆（矢量）优先；单页失败才退化成该页栅格。
-            WritePdfFile(sourcePath, outputPath, plans, notesBlob, manifestBlob, dpi);
+            int noteCount = 0;
+            if (flatten)
+            {
+                WriteFlattenedPdf(outputPath, plans, dpi);
+            }
+            else
+            {
+                BuildNotePackage(displayPath, dpi, plans, out noteCount,
+                                 out byte[] notesBlob, out byte[] manifestBlob);
+                // 写 PDF：原页克隆（矢量）优先；单页失败才退化成该页栅格。
+                WritePdfFile(sourcePath, outputPath, plans, notesBlob, manifestBlob, dpi);
+            }
 
             long ms = sw.ElapsedMilliseconds;
             long size = new FileInfo(outputPath).Length;
             string range = fromPage == toPage ? $"第 {fromPage} 页" : $"第 {fromPage}~{toPage} 页";
-            Console.WriteLine($"[PDF 导出] {range}，{plans.Count} 页，{noteCount} 个对象，"
-                            + $"{dpi} DPI，{ms} ms，{size / 1024} KB → {outputPath}");
+            Console.WriteLine($"[PDF 导出] {range}，{plans.Count} 页，"
+                            + (flatten ? "图片模式（只读）" : $"{noteCount} 个对象")
+                            + $"，{dpi} DPI，{ms} ms，{size / 1024} KB → {outputPath}");
             return true;
         }
         catch (Exception ex)
@@ -430,7 +439,6 @@ public partial class InkEngine
         }
     }
 
-    /// <summary>
     /// 建/克隆一页：能克隆原页就保留矢量；失败或旋转页就新建同尺寸页并标记整页退栅格。
     /// </summary>
     private static PdfPage OpenPdfPage(PdfDocument output, PdfDocument input, PdfPagePlan plan)

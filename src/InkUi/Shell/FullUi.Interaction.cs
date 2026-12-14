@@ -650,7 +650,7 @@ public sealed partial class FullUi
             MorePage.Log => "日志与反馈",
             MorePage.Api => "AI 服务",
             MorePage.Recent => "最近文档",
-            MorePage.Plugins => "插件与组件",
+            MorePage.Plugins => "组件",
             MorePage.Pressure => "压感曲线",
             _ => "使用说明",
         };
@@ -820,8 +820,8 @@ public sealed partial class FullUi
         HelpTileCode => ("使用说明",
               "4 步上手 / 手势 / 快捷键；F1 也能打开",
               true, false),
-        PluginsTileCode => ("插件",
-              "按需下载组件与扩展插件（支持导入离线 .zip）",
+        PluginsTileCode => ("组件",
+              "查看已预装组件；AI 助手从这里打开（组件随安装包提供，无需下载）",
               true, false),
         _ => ("", "", false, false),
     };
@@ -1090,12 +1090,11 @@ public sealed partial class FullUi
                 _moreH.To(MoreHelpH(), Tokens.MoreOpenMs);
                 Invalidate();
                 break;
-            case PluginsTileCode:                     // 插件与组件（ADR-006）
+            case PluginsTileCode:                     // 组件状态（10.5.3 起只读；本地重扫由页面进入时做）
                 SetMorePage(MorePage.Plugins, push: true);
                 _moreHover = MoreHitNone;
                 _morePress = -1;
                 _moreH.To(MoreTargetH(), Tokens.MoreOpenMs);
-                _host?.Commands.RefreshPlugins();
                 Invalidate();
                 break;
             case DocCamTileCode:                      // 视频展台（内嵌模式，毫秒级直开）

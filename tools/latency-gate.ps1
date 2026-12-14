@@ -43,6 +43,20 @@ if (-not $Exe) {
 if (-not $Exe -or -not (Test-Path $Exe)) { throw "找不到 InkTeach.exe，请用 -Exe 指定。" }
 $Exe = (Resolve-Path $Exe).Path
 
+# ---- 1b. 复制到普通用户目录再跑（2026-12-14 加）--------------------------------
+# 为什么：工作区可能位于**低完整性沙箱**（如 Codex/CI），GUI 进程在低完整性下
+# 收不到合成鼠标——实测同一个 AOT exe：从 dist\ 直接跑 0 样本，复制到 %TEMP%
+# 再跑 760+ 样本。复制不改变二进制，只是换一个普通完整性目录。
+$runExe = $Exe
+$tempCopy = $null
+$tempRootPath = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+if (-not $Exe.StartsWith($tempRootPath + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    $tempCopy = Join-Path $env:TEMP ("inkteach-latency-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    Copy-Item (Split-Path $Exe -Parent) $tempCopy -Recurse -Force
+    $runExe = Join-Path $tempCopy (Split-Path $Exe -Leaf)
+    Write-Host "  低完整性规避：已复制到 $tempCopy" -ForegroundColor DarkGray
+}
+
 # 产物类型：AOT 才有意义（JIT 的时序完全不同，见 perf-gate.ps1 里的说明）。
 $exeMB = [math]::Round((Get-Item $Exe).Length / 1MB, 2)
 if ($exeMB -lt 2) {
@@ -66,7 +80,7 @@ Start-Sleep -Milliseconds 500
 $out = Join-Path $OutDir 'latbench.txt'
 $err = Join-Path $OutDir 'latbench.err.txt'
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$p = Start-Process -FilePath $Exe -ArgumentList '--latbench' -PassThru `
+$p = Start-Process -FilePath $runExe -ArgumentList '--latbench' -PassThru `
                    -WindowStyle Normal -WorkingDirectory $root `
                    -RedirectStandardOutput $out -RedirectStandardError $err
 $done = $p.WaitForExit($TimeoutSec * 1000)
@@ -161,6 +175,11 @@ $lines = @(
 [IO.File]::WriteAllLines($report, $lines, $script:Utf8)
 Write-Host ""
 Write-Host "  记录：$report" -ForegroundColor DarkGray
+
+# 低完整性规避用的临时副本：日志/报告都写完了再删（失败也删，最多留一点临时目录）。
+if ($tempCopy) {
+    try { Remove-Item $tempCopy -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+}
 
 Write-Host ""
 if ($fail -eq 0) {

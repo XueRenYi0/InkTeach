@@ -56,8 +56,7 @@ $zip = Join-Path $root "dist\InkTeach-$ver-win-x64.zip"
 $setup = Join-Path $root "dist\InkTeach-Setup-$ver.exe"
 $stableZip = Join-Path $root "dist\InkTeach-win-x64.zip"
 $stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
-$fullZip = Join-Path $root "dist\InkTeach-$ver-full-win-x64.zip"
-$fullSetup = Join-Path $root "dist\InkTeach-Setup-$ver-full.exe"
+# 10.5.3 起只有全量包；这两个是历史“全量版”直链的别名（publish.ps1 复制同一份）。
 $stableFullZip = Join-Path $root "dist\InkTeach-full-win-x64.zip"
 $stableFullSetup = Join-Path $root "dist\InkTeach-Full-Setup.exe"
 $manifest = Join-Path $root 'update.json'
@@ -69,29 +68,26 @@ function Run([scriptblock]$sb) { & $sb; if ($LASTEXITCODE -and $LASTEXITCODE -ne
 Step 1 "官网跟随版本（docs\release.json + JSON-LD + sitemap）"
 Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sync-site.ps1') -Version $ver }
 
-Step 2 "打包（插件包 + 精简版 + 全量版 + update.json + plugins.json）"
+Step 2 "打包（全量版 + update.json + plugins.json）"
 $distArtifacts = @(
     @{ Path = $zip; Name = 'zip' },
     @{ Path = $setup; Name = 'Setup' },
-    @{ Path = $fullZip; Name = 'full-zip' },
-    @{ Path = $fullSetup; Name = 'full-Setup' },
     @{ Path = $manifest; Name = 'update.json' },
     @{ Path = $pluginsManifest; Name = 'plugins.json' }
 )
 $missing = @($distArtifacts | Where-Object { -not (Test-Path $_.Path) } | ForEach-Object { $_.Name })
 if ($ReuseDist -and $missing.Count -eq 0) {
-    Write-Host "  -ReuseDist：dist 里 $ver 的精简/全量包与清单都在，跳过重建" -ForegroundColor DarkGray
+    Write-Host "  -ReuseDist：dist 里 $ver 的全量包与清单都在，跳过重建" -ForegroundColor DarkGray
 } else {
     if ($ReuseDist) {
         Write-Host "  -ReuseDist：缺 $($missing -join ' / ')，照常重建" -ForegroundColor Yellow
     }
     Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'publish-plugin.ps1') -Plugin all }
-    $pubArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'publish.ps1'), '-Edition', 'Slim')
+    $pubArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'publish.ps1'))
     if ($SkipChecks) { $pubArgs += '-SkipChecks' }
     Run { & powershell @pubArgs }
-    Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'publish.ps1') -Edition Full -SkipChecks }
 }
-foreach ($f in @($zip, $setup, $fullZip, $fullSetup, $manifest, $pluginsManifest)) {
+foreach ($f in @($zip, $setup, $manifest, $pluginsManifest)) {
     if (-not (Test-Path $f)) { throw "打包没产出：$f" }
 }
 
@@ -132,7 +128,7 @@ finally { Pop-Location }
 
 Step 4 "GitHub Release $tag"
 $pluginZips = @(Get-ChildItem (Join-Path $root 'dist\plugins') -Filter 'inkteach-plugin-*.zip' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-$assets = @($zip, $setup, $stableZip, $stableSetup, $fullZip, $fullSetup, $stableFullZip, $stableFullSetup, $manifest, $pluginsManifest) + $pluginZips |
+$assets = @($zip, $setup, $stableZip, $stableSetup, $stableFullZip, $stableFullSetup, $manifest, $pluginsManifest) + $pluginZips |
           Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
 # 查询发行版是否存在：`gh` 在发行版不存在时会往 stderr 写 "release not found"，
 # 在 `$ErrorActionPreference = 'Stop'` 下 PowerShell 5.1 会把 native stderr 当终止异常，

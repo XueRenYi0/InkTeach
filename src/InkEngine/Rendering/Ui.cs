@@ -566,6 +566,11 @@ public interface IEngineCommands
     /// 设置页打开时调用，不写注册表。
     /// </summary>
     void RefreshAutoStart();
+
+    /// <summary>把 InkTeach 加入/移出 PDF/PPT 的“打开方式”和右键菜单；不改默认关联。</summary>
+    void SetFileOpenWith(bool on);
+    /// <summary>重读一次打开方式注册状态（安装器/注册表可能在运行期间改过）。</summary>
+    void RefreshFileOpenWith();
     /// <summary>
     /// 白板开关。开=给画布铺一层不透明底色（遮住桌面，像一块白板）；
     /// 关=透明批注，直接写在别的程序上面。
@@ -920,6 +925,9 @@ public interface IEngineCommands
 
     /// <summary>「更多 → 插件」：刷新在线插件清单。</summary>
     void RefreshPlugins() { }
+
+    /// <summary>「更多 → 组件」：只重扫本地已装组件（不联网）。</summary>
+    void RescanPlugins() { }
 
     /// <summary>「更多 → 插件」：下载并安装指定插件。</summary>
     void InstallPlugin(string id) { }
@@ -1617,6 +1625,11 @@ public readonly struct UiState
     /// 设置页那一行的开关读它；写它只走 <see cref="IEngineCommands.SetAutoStart"/>。
     /// </summary>
     public bool AutoStartOn { get; init; }
+    /// <summary>
+    /// 当前用户是否已把 InkTeach 注册到 PDF/PPT 的“打开方式/右键菜单”。
+    /// 设置页开关读它；写它只走 <see cref="IEngineCommands.SetFileOpenWith"/>。
+    /// </summary>
+    public bool FileOpenWithOn { get; init; }
     /// <summary>是否处于白板模式（画布有不透明底色）。</summary>
     public bool Board { get; init; }
     /// <summary>白板底色（界面用它高亮"现在是哪种板"）。</summary>

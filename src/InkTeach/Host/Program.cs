@@ -1,13 +1,16 @@
+// [职责] 进程入口：解析启动参数、单实例保护（第二个实例把 --doc 转交给已运行实例）、崩溃兜底。
+// [测试] --startupcheck / --shellforwardtest
+
 #if INCLUDE_SELFTESTS
 using System.Buffers;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime;
-using System.Runtime.InteropServices;
 using System.Threading;
 using Vortice.Direct2D1;
 using Vortice.Mathematics;
 #endif
+using System.Runtime.InteropServices;
 using InkEngine;
 
 namespace InkTeach;
@@ -321,7 +324,8 @@ internal static class Program
 #else
             bool isHelper = Array.IndexOf(args, "--help") >= 0;   // --help 随时能打（不抢单实例）
 #endif
-            if (!isHelper && !AcquireSingleInstance()) return 0;
+            string startupDoc = StartupDocFromArgs(args);
+            if (!isHelper && !AcquireSingleInstance(startupDoc)) return 0;
             return new App().Run(args);
         }
         catch (Exception ex)
@@ -450,7 +454,16 @@ internal static class Program
     /// 抢"唯一实例"。已经在跑 → 把那个实例的覆盖层窗口提到前面，返回 false。
     /// 用 `Local\` 前缀：**每个登录会话一个**（同一台机器两个用户各开一个互不打扰）。
     /// </summary>
-    private static bool AcquireSingleInstance()
+    /// <summary>从 `--doc &lt;路径&gt;` 取出第二个实例要转交的文件（没有就返回 null）。</summary>
+    private static string StartupDocFromArgs(string[] args)
+    {
+        if (args == null) return null;
+        for (int i = 0; i + 1 < args.Length; i++)
+            if (args[i] == "--doc") return args[i + 1];
+        return null;
+    }
+
+    private static bool AcquireSingleInstance(string startupDoc = null)
     {
         System.Threading.Mutex mutex;
         try
@@ -467,6 +480,17 @@ internal static class Program
             // 互斥体本身建不出来（极少见）不该把软件拦死：按"没有别的实例"继续。
             Console.WriteLine("单实例互斥体创建失败，按“没有别的实例”继续：" + ex.Message);
             return true;
+        }
+
+        // 右键“用 InkTeach 打开/放映”：已有实例的覆盖层窗口在，就不必等那 2 秒
+        // （那 2 秒是给“界面里的重启：新进程先起、老进程后腿”留的；带文件打开时
+        //  用户就在等，能确认窗口已存在就立刻转交）。
+        if (!string.IsNullOrEmpty(startupDoc) && FindOverlayWindow() != IntPtr.Zero)
+        {
+            mutex.Dispose();
+            Console.WriteLine("已经有 InkTeach 在运行：直接把文件转交给它。");
+            BringExistingToFront(startupDoc);
+            return false;
         }
 
         // 抢不到时**先等一小会儿再判**——"界面上的重启"那条路是"先起新进程、
@@ -504,22 +528,18 @@ internal static class Program
 
         mutex.Dispose();
         Console.WriteLine("已经有 InkTeach 在运行了（单实例保护）：把它的窗口提到前面，这一个退出。");
-        BringExistingToFront();
+        BringExistingToFront(startupDoc);
         return false;
     }
 
     /// <summary>
-    /// 找到已经在跑的那个实例的窗口，把它激活。找不到就提示一句
-    /// （覆盖层是透明的、还可能被贴边隐藏收成底部一条，用户多半以为"双击没反应"）。
-    ///
-    /// **认窗口靠"窗口类名前缀"，不靠标题**：实测从别的进程读这几个窗口的标题，
-    /// 拿到的是 `"I"`（建窗口时那个名字被截成了一个字符，原因没深究——
-    /// 那几个窗口都是 WS_EX_TOOLWINDOW，不进 Alt+Tab，标题本来也没人看），
-    /// 而**类名读出来是完整的** `InkTeachOverlay_<guid>`（见 OverlayWindow 注册窗口类）。
-    /// 同一批里还有两个"接输入小窗"（`Engine` 里建的界面面板 / PPT 条），
-    /// 它们不算"实例的窗口"，所以按**面积挑最大的那张**——覆盖层是整块屏幕那块。
+    /// 找到已经在跑的那个实例的覆盖层窗口（找不到返回 0）。只认窗口类名前缀，不认标题：
+    /// 从别的进程读那几个窗口的标题拿到的是 `"I"`（建窗口时名字被截断），
+    /// 而类名是完整的 `InkTeachOverlay_&lt;guid&gt;`（见 OverlayWindow 注册窗口类）。
+    /// 同一批还有两个"接输入小窗"（界面面板 / PPT 条），它们不算实例窗口，
+    /// 所以按**面积挑最大的那张**——覆盖层是整块屏幕那块。
     /// </summary>
-    private static void BringExistingToFront()
+    private static IntPtr FindOverlayWindow()
     {
         IntPtr found = IntPtr.Zero;
         long bestArea = 0;
@@ -534,6 +554,16 @@ internal static class Program
             if (area > bestArea) { bestArea = area; found = h; }
             return true;
         }, IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>
+    /// 把已有实例的窗口激活。找不到就提示一句
+    /// （覆盖层是透明的、还可能被贴边隐藏收成底部一条，用户多半以为"双击没反应"）。
+    /// </summary>
+    private static void BringExistingToFront(string openPath = null)
+    {
+        IntPtr found = FindOverlayWindow();
 
         if (found != IntPtr.Zero)
         {
@@ -545,6 +575,28 @@ internal static class Program
             Native.SendMessage(found, InkEngine.Native.WM_INKTEACH_ACTIVATE, IntPtr.Zero, IntPtr.Zero);
             Console.WriteLine($"单实例：已叫醒运行中的窗口（pid {foundPid}）");
             Native.SetForegroundWindow(found);
+            if (!string.IsNullOrEmpty(openPath) && System.IO.File.Exists(openPath))
+            {
+                IntPtr text = Marshal.StringToHGlobalUni(openPath);
+                IntPtr data = Marshal.AllocHGlobal(Marshal.SizeOf<InkEngine.Native.COPYDATASTRUCT>());
+                try
+                {
+                    var cds = new InkEngine.Native.COPYDATASTRUCT
+                    {
+                        dwData = new IntPtr(0x496E6B54),   // 'InkT'：只接我们自己的消息
+                        cbData = (openPath.Length + 1) * 2,
+                        lpData = text,
+                    };
+                    Marshal.StructureToPtr(cds, data, false);
+                    Native.SendMessage(found, InkEngine.Native.WM_COPYDATA, IntPtr.Zero, data);
+                    Console.WriteLine("单实例：已把要打开的文件转交给运行中的窗口");
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(data);
+                    Marshal.FreeHGlobal(text);
+                }
+            }
             return;
         }
         Native.MessageBoxW(IntPtr.Zero,

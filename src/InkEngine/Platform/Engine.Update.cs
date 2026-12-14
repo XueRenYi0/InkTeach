@@ -418,6 +418,43 @@ public partial class InkEngine
         NotifyUiStateChanged();
     }
 
+    /// <summary>
+    /// 设置页“右键打开方式”：只写 HKCU，不碰默认关联。
+    /// 失败时保留原状态，界面以 <see cref="FileOpenWithOn"/> 为准。
+    /// </summary>
+    internal void SetFileOpenWithFromUi(bool on)
+    {
+        bool ok;
+        string err;
+        if (on) ok = FileOpenWith.Register(Environment.ProcessPath, out err);
+        else ok = FileOpenWith.Unregister(out err);
+
+        FileOpenWithOn = FileOpenWith.IsRegistered(Environment.ProcessPath);
+        if (ok && FileOpenWithOn != on)
+            ok = false;
+        if (!ok)
+        {
+            Console.WriteLine($"打开方式：{(on ? "注册" : "取消")}失败：" + err);
+            SetInkStatus("打开方式设置失败：" + (err ?? "注册表未生效"));
+        }
+        else
+        {
+            SetInkStatus(on ? "已加入 PDF/PPT 右键打开方式" : "已取消右键打开方式");
+            ShowToast(on ? "已加入右键打开方式（默认打开程序没变）" : "已取消右键打开方式", 2600);
+            Console.WriteLine($"打开方式：已{(on ? "注册" : "取消")}");
+        }
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>设置页打开时重读一次（用户可能在安装器/注册表里改过）。</summary>
+    internal void RefreshFileOpenWithFromUi()
+    {
+        bool now = FileOpenWith.IsRegistered(Environment.ProcessPath);
+        if (now == FileOpenWithOn) return;
+        FileOpenWithOn = now;
+        NotifyUiStateChanged();
+    }
+
     /// <summary>设置页打开时重读一次；任务管理器可能在运行期间改过。</summary>
     internal void RefreshAutoStartFromUi()
     {

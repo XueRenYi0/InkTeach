@@ -1233,7 +1233,7 @@ public sealed partial class FullUi
         => kind is Row.DarkTheme or Row.AutoHide or Row.RailPin or Row.DwellShape
            or Row.Pressure or Row.Taper or Row.Predict or Row.Privacy or Row.RestoreInk or Row.PptAutoSave
            or Row.EraserProtectShapes
-           or Row.AutoStart or Row.ClearOnArrow or Row.PageEdge;
+           or Row.AutoStart or Row.FileOpenWith or Row.ClearOnArrow or Row.PageEdge;
 
     private bool IsToggleRow(int i) => IsToggleRow(Rows[i].Kind);
 
@@ -1411,6 +1411,7 @@ public sealed partial class FullUi
         Row.BarOnlyPpt => "settings.general.barOnlyPpt",
         Row.Language => "settings.general.language",
         Row.AutoStart => "settings.general.autoStart",
+        Row.FileOpenWith => "settings.general.fileOpenWith",
         Row.DwellShape => "settings.writing.dwellShape",
         Row.Pressure => "settings.writing.pressure",
         Row.PressureCurve => "settings.writing.pressureCurve",
@@ -1524,6 +1525,9 @@ public sealed partial class FullUi
                 break;
             case Row.AutoStart:
                 _host.Commands.SetAutoStart(!_host.State.AutoStartOn);
+                break;
+            case Row.FileOpenWith:
+                _host.Commands.SetFileOpenWith(!_host.State.FileOpenWithOn);
                 break;
             // 「箭头清屏」：引擎持有并落盘（clearOnArrow）。
             case Row.ClearOnArrow:
@@ -1682,7 +1686,7 @@ public sealed partial class FullUi
         { "工具栏", "常规", "书写", "墨迹", "AI 服务", "备份", "关于" };
 
     private static readonly Row[] SettingsGeneralRows =
-        { Row.DarkTheme, Row.AutoHide, Row.RailPin, Row.UiSize, Row.WindowOpacity, Row.PageEdge, Row.BarOnlyPpt, Row.Language, Row.AutoStart };
+        { Row.DarkTheme, Row.AutoHide, Row.RailPin, Row.UiSize, Row.WindowOpacity, Row.PageEdge, Row.BarOnlyPpt, Row.Language, Row.AutoStart, Row.FileOpenWith };
     private static readonly Row[] SettingsWritingRows =
         { Row.DwellShape, Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
           Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow };

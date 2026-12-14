@@ -21,6 +21,7 @@ internal static class PdfExportRangeDialog
         public int From;          // 1 起，含
         public int To;            // 1 起，含
         public int Dpi;           // 200 / 300
+        public bool Flatten;      // true = 图片模式（压平、只读）
     }
 
     private sealed class Context
@@ -32,6 +33,9 @@ internal static class PdfExportRangeDialog
 
     /// <summary>自检用：创建后立刻发“取消”，验证模板/控件能正常建起来。</summary>
     internal static bool AutoCancelForTest;
+
+    /// <summary>自检用：创建后勾上“图片模式”并直接确认，验证 Flatten 能从控件读回。</summary>
+    internal static bool AutoConfirmFlattenForTest;
 
     /// <summary>自检用：WM_INITDIALOG 是否真的走到（= 模板没有在创建阶段失败）。</summary>
     internal static bool LastOpenedForTest;
@@ -92,7 +96,7 @@ internal static class PdfExportRangeDialog
     private const uint ES_NUMBER = 0x00002000;
 
     private const int IdAll = 100, IdCurrent = 101, IdCustom = 102;
-    private const int IdFrom = 103, IdTo = 104, IdDpi = 105;
+    private const int IdFrom = 103, IdTo = 104, IdDpi = 105, IdFlatten = 106;
     private const int IdOk = 1, IdCancel = 2;
 
     private static IntPtr BuildTemplate()
@@ -103,8 +107,8 @@ internal static class PdfExportRangeDialog
         // DLGTEMPLATE
         w.Write(WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT);
         w.Write(0u);                 // exStyle
-        w.Write((ushort)12);         // cdit
-        w.Write((short)10); w.Write((short)10); w.Write((short)250); w.Write((short)130);
+        w.Write((ushort)13);         // cdit
+        w.Write((short)10); w.Write((short)10); w.Write((short)250); w.Write((short)148);
         w.Write((ushort)0);          // menu = none
         w.Write((ushort)0);          // class = default
         WriteSz(w, "导出批注 PDF");
@@ -131,11 +135,13 @@ internal static class PdfExportRangeDialog
         Item(ms, w, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 157, 47, 12, 8, 202, "页", 0xFFFF, 0x0082);
         Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 10, 64, 220, 10, IdDpi,
              "打印级 300 DPI（更清晰，文件更大；默认 200 DPI）", 0xFFFF, 0x0080);
-        Item(ms, w, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 10, 79, 230, 20, 203,
-             "页面保留原 PDF 矢量文字；批注另存为高清层，回到 InkTeach 可继续编辑。", 0xFFFF, 0x0082);
-        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 130, 108, 48, 14, IdOk,
+        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 10, 78, 220, 10, IdFlatten,
+             "图片模式（压平、只读：任何软件显示一致，不能回编）", 0xFFFF, 0x0080);
+        Item(ms, w, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 10, 93, 230, 22, 203,
+             "默认保留矢量文字，回编可继续编辑；图片模式每页压成图片，适合打印/发给学生。", 0xFFFF, 0x0082);
+        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 130, 122, 48, 14, IdOk,
              "导出", 0xFFFF, 0x0080);
-        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 184, 108, 48, 14, IdCancel,
+        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 184, 122, 48, 14, IdCancel,
              "取消", 0xFFFF, 0x0080);
 
         return CopyToNative(ms.ToArray());
@@ -209,6 +215,11 @@ internal static class PdfExportRangeDialog
                 LastOpenedForTest = true;
                 if (AutoCancelForTest)
                     PostMessageW(hwnd, WM_COMMAND, (IntPtr)IdCancel, IntPtr.Zero);
+                else if (AutoConfirmFlattenForTest)
+                {
+                    CheckDlgButton(hwnd, IdFlatten, 1);
+                    PostMessageW(hwnd, WM_COMMAND, (IntPtr)IdOk, IntPtr.Zero);
+                }
                 return (IntPtr)1;
             }
             case WM_COMMAND:
@@ -225,14 +236,15 @@ internal static class PdfExportRangeDialog
                 }
                 if (id == IdOk)
                 {
-                    if (!ReadResult(hwnd, out int from, out int to, out int dpi)) return (IntPtr)1;
+                    if (!ReadResult(hwnd, out int from, out int to, out int dpi, out bool flatten))
+                        return (IntPtr)1;
                     var ctx = GetContext(hwnd);
                     if (ctx == null) { EndDialog(hwnd, 0); return (IntPtr)1; }
                     ctx.Value = new Result
                     {
                         Scope = IsDlgButtonChecked(hwnd, IdCustom) != 0 ? Scope.Custom
                               : IsDlgButtonChecked(hwnd, IdCurrent) != 0 ? Scope.Current : Scope.All,
-                        From = from, To = to, Dpi = dpi,
+                        From = from, To = to, Dpi = dpi, Flatten = flatten,
                     };
                     EndDialog(hwnd, 1);
                     return (IntPtr)1;
@@ -254,10 +266,11 @@ internal static class PdfExportRangeDialog
     private static Context GetContext(IntPtr hwnd)
         => GCHandle.FromIntPtr(GetWindowLongPtrW(hwnd, GWLP_USERDATA)).Target as Context;
 
-    private static bool ReadResult(IntPtr hwnd, out int from, out int to, out int dpi)
+    private static bool ReadResult(IntPtr hwnd, out int from, out int to, out int dpi, out bool flatten)
     {
         from = to = 0;
         dpi = IsDlgButtonChecked(hwnd, IdDpi) != 0 ? 300 : 200;
+        flatten = IsDlgButtonChecked(hwnd, IdFlatten) != 0;
         var ctx = GetContext(hwnd);
         if (ctx == null) return false;
 
@@ -337,6 +350,10 @@ internal static class PdfExportRangeDialog
 
     [DllImport("user32.dll")]
     private static extern uint IsDlgButtonChecked(IntPtr hDlg, int id);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CheckDlgButton(IntPtr hDlg, int id, uint check);
 
     [DllImport("user32.dll")]
     private static extern bool EndDialog(IntPtr hDlg, IntPtr result);

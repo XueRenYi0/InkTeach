@@ -474,6 +474,7 @@ internal sealed partial class App
 
             PdfTestPhaseSource(src, Check);
             PdfTestPhaseAll(allPdf, Check);
+            PdfTestPhaseFlat(src, allPdf, Check);
             PdfTestPhaseB(allPdf, dir, Check);
             PdfTestPhaseRange(src, page3Pdf, page2Pdf, Check);
             PdfTestPhaseSidecar(src, allPdf, Check);
@@ -512,6 +513,15 @@ internal sealed partial class App
         check("①b 范围对话框可创建/取消",
               dialogCancelled && PdfExportRangeDialog.LastOpenedForTest,
               $"已打开={PdfExportRangeDialog.LastOpenedForTest}");
+
+        PdfExportRangeDialog.AutoConfirmFlattenForTest = true;
+        bool flattenConfirmed = PdfExportRangeDialog.Ask(IntPtr.Zero, 12, 5, out var flatRange);
+        PdfExportRangeDialog.AutoConfirmFlattenForTest = false;
+        check("①c 对话框能读出“图片模式”勾选",
+              flattenConfirmed && flatRange != null && flatRange.Flatten
+              && flatRange.From == 1 && flatRange.To == 12,
+              flatRange == null ? "无结果"
+                  : $"flatten={flatRange.Flatten} {flatRange.From}~{flatRange.To} {flatRange.Dpi}DPI");
 
         string srcKey = DocStore.KeyOf(new[] { src });
         DocStore.Delete(srcKey);
@@ -567,6 +577,38 @@ internal sealed partial class App
                   hasPageImage ? "页上仍有位图 XObject" : "纯路径");
         }
         finally { outDoc.Dispose(); }
+    }
+
+    /// <summary>②b 图片模式：只读 A 版，无内嵌笔记；3 页 300 DPI，打开后仍是 0 个可编辑对象。</summary>
+    private void PdfTestPhaseFlat(string src, string allPdf, Action<string, bool, string> check)
+    {
+        string flat = Path.Combine(Path.GetDirectoryName(allPdf) ?? ".", "flat.pdf");
+        bool ok = ExportPdfToFile(flat, 1, 3, 300, out string err, flatten: true);
+        check("⑯ 图片模式导出成功（3 页 / 300 DPI）", ok && File.Exists(flat),
+              ok ? $"{new FileInfo(flat).Length / 1024} KB" : err);
+        if (!ok) return;
+
+        if (DocView.IsOpen) CloseDocument();
+        err = OpenPdfDocument(flat);
+        check("⑰ 图片模式回开：3 页 / 0 个可编辑对象",
+              err == null && DocView.Count == 3 && Doc.Strokes.Count == 0,
+              err ?? $"页={DocView.Count} 对象={Doc.Strokes.Count}");
+        if (DocView.IsOpen) CloseDocument();
+
+        int red = 0, green = 0;
+        if (Pdfium.Open(flat, out var doc, out err) && doc.PageCount == 3)
+        {
+            try
+            {
+                var p1 = doc.RenderPage(0, 2480, 3508);
+                red = PdfCountPixels(p1, 2480, 3508, (r, g, b) => r > 180 && g < 110 && b < 110);
+                var p3 = doc.RenderPage(2, 2480, 3508);
+                green = PdfCountPixels(p3, 2480, 3508, (r, g, b) => g > 130 && r < 110 && b < 110);
+            }
+            finally { doc.Dispose(); }
+        }
+        check("⑱ 图片模式：第 1/3 页墨迹都已压平", red > 600 && green > 600,
+              $"红={red}px 绿={green}px");
     }
 
     /// <summary>③ B 层回编 + 页码映射 + 第三方丢附件后退 A。</summary>
@@ -683,5 +725,70 @@ internal sealed partial class App
         bool refused = !ExportPdfToFile(src, 1, 1, 200, out string overwriteErr)
                     && (overwriteErr ?? "").Contains("覆盖", StringComparison.Ordinal);
         check("⑮ 拒绝覆盖正在打开的源 PDF", refused, overwriteErr ?? "(没有报错)");
+    }
+
+    /// <summary>
+    /// 图片模式导出探针（`--pdfflat [源PDF] [dpi]`）：真实文件、全页、打印用时/大小。
+    /// 不判 PASS/FAIL，只把“100 页会不会慢/内存炸”的量级摆出来；默认 300 DPI。
+    /// </summary>
+    internal void PdfFlatProbe(string sourcePath, int dpi)
+    {
+        Console.WriteLine();
+        Console.WriteLine("=== 图片模式导出探针（--pdfflat） ===");
+        if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath))
+        {
+            Console.WriteLine("  FAIL：文件不存在（用法：--pdfflat <源PDF> [200|300]）");
+            _quit = true;
+            return;
+        }
+        if (dpi != 300) dpi = 200;
+
+        string dir = Path.Combine(SelfTestTemp.Root, "inkteach-pdfflat-" + Environment.ProcessId);
+        Directory.CreateDirectory(dir);
+        string outPdf = Path.Combine(dir, "flat.pdf");
+        string oldRoot = DocStore.RootOverride;
+        bool oldWorker = DocView.UseWorker;
+        bool oldPageWorker = DocPageWorker;
+        DocStore.RootOverride = Path.Combine(dir, "docstore");
+        DocView.UseWorker = false;
+        DocPageWorker = false;
+        try
+        {
+            if (DocView.IsOpen) CloseDocument();
+            string err = OpenPdfDocument(Path.GetFullPath(sourcePath));
+            if (err != null) { Console.WriteLine("  FAIL：打开 " + err); return; }
+
+            int pages = DocView.Count;
+            var r = DocView.At(0).Rect;
+            Doc.AddStroke(PdfTestPen(r.MinX + 60, r.MinY + 120, new Color4(1f, 0f, 0f, 1f)));
+
+            var sw = Stopwatch.StartNew();
+            bool ok = ExportPdfToFile(outPdf, 1, pages, dpi, out err, flatten: true);
+            sw.Stop();
+            long size = File.Exists(outPdf) ? new FileInfo(outPdf).Length : 0;
+            Console.WriteLine($"  导出：{(ok ? "成功" : "失败：" + err)}");
+            Console.WriteLine($"  页数={pages} DPI={dpi} 用时={sw.ElapsedMilliseconds}ms "
+                              + $"平均={sw.ElapsedMilliseconds / Math.Max(1, pages)}ms/页 大小={size / 1024}KB");
+
+            if (ok)
+            {
+                CloseDocument();
+                err = OpenPdfDocument(outPdf);
+                Console.WriteLine($"  回开：{(err ?? "成功")} 页={DocView.Count} 可编辑对象={Doc.Strokes.Count}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("  FAIL：异常 " + ex.Message);
+        }
+        finally
+        {
+            if (DocView.IsOpen) CloseDocument();
+            DocStore.RootOverride = oldRoot;
+            DocView.UseWorker = oldWorker;
+            DocPageWorker = oldPageWorker;
+            try { Directory.Delete(dir, recursive: true); } catch { /* 探针清理失败不影响结果 */ }
+        }
+        _quit = true;
     }
 }

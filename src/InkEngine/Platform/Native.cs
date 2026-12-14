@@ -987,6 +987,17 @@ internal static class Native
     /// </summary>
     public const uint WM_INKTEACH_ACTIVATE = 0x8000 + 0x51;
 
+    /// <summary>第二个实例把要打开的文件路径传给已运行实例（标准 WM_COPYDATA）。</summary>
+    public const uint WM_COPYDATA = 0x004A;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct COPYDATASTRUCT
+    {
+        public IntPtr dwData;
+        public int cbData;
+        public IntPtr lpData;
+    }
+
     // ======================================================================
     //  系统托盘（Shell_NotifyIcon；「仅 PPT 显示」桌面零痕迹时的兜底入口）
     // ======================================================================
