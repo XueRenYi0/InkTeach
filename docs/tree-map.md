@@ -324,7 +324,8 @@
         - `OverlayAudit.cs` 218 行
         - `PageAudit.cs` 153 行
         - `PanelAndKeys.cs` 6,141 行 — 产品界面/键位/穿透 E2E。
-        - `PdfExportTest.cs` 794 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
+        - `PdfExportTest.cs` 734 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
+        - `PdfExportTest.Flat.cs` 89 行 — 图片模式导出探针（--pdfflat）：真实文件或现造 N 页，打印用时/大小。
         - `PhotoBeautifyShow.cs` 80 行
         - `PlotFromCard.cs` 174 行
         - `PlotSuiteTest.cs` 205 行

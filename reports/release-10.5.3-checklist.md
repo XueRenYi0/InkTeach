@@ -35,6 +35,7 @@
 | `--pdftest`（含图片模式 3 页 300 DPI + 对话框勾选） | 全部 PASS，0 失败 |
 | `--settingsaudit` | 23 通过 / 0 失败 |
 | `--shellforwardtest`（中等完整性环境） | 16 通过 / 0 失败 |
+| `--pdfflat 100 300`（100 页 300 DPI 图片模式） | 14.2 秒 / 970 KB，回开 100 页 0 个可编辑对象 |
 | 性能门禁 `perf-gate.ps1` | PASS：记录 0.77ms，基线 0.81ms（0.95 倍） |
 | 书写延迟门禁 `latency-gate.ps1` | PASS：中位 0.93ms，P99 8.6ms，样本 1350 |
 

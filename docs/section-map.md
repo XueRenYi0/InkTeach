@@ -1654,7 +1654,7 @@
 | 6072 | ⑭ 真键盘 + 穿透：开着穿透按 Ctrl+Alt+Shift+Q 也能调出笔来 |
 | 6094 | ⑮ 真键盘：西南清屏，松手即清（2026-11-16：不再要按住 0.8 秒） |
 
-## src/InkTeach/SelfTests/E2E/PdfExportTest.cs（794 行）
+## src/InkTeach/SelfTests/E2E/PdfExportTest.cs（734 行）
 
 | 行 | 顶层类型 |
 | --- | --- |

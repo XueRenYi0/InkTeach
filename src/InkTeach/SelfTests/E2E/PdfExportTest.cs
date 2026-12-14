@@ -1,4 +1,4 @@
-﻿// [职责] PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
+// [职责] PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
 // [测试] --pdftest
 
 using System;
@@ -19,15 +19,19 @@ internal sealed partial class App
     /// 不写文字（PDFsharp Core 不保证字体解析），只验“矢量页还在 + 墨迹叠上去了”。
     /// </summary>
     private static void MakePdfExportSample(string path)
+        => MakePdfExportSampleN(path, 3);
+
+    /// <summary>造一份 N 页的测试 PDF（每页一个黑矩形 + 一条蓝线）。</summary>
+    private static void MakePdfExportSampleN(string path, int pages)
     {
         using var doc = new PdfDocument();
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < pages; i++)
         {
             var page = doc.AddPage();
             page.Width = XUnit.FromPoint(595);
             page.Height = XUnit.FromPoint(842);
             using var g = XGraphics.FromPdfPage(page);
-            g.DrawRectangle(new XPen(XColors.Black, 2), 40, 40, 180 + i * 20, 90);
+            g.DrawRectangle(new XPen(XColors.Black, 2), 40, 40, 180 + (i % 5) * 20, 90);
             g.DrawLine(new XPen(XColors.Blue, 2), 40, 200, 420, 200);
         }
         doc.Save(path);
@@ -727,68 +731,4 @@ internal sealed partial class App
         check("⑮ 拒绝覆盖正在打开的源 PDF", refused, overwriteErr ?? "(没有报错)");
     }
 
-    /// <summary>
-    /// 图片模式导出探针（`--pdfflat [源PDF] [dpi]`）：真实文件、全页、打印用时/大小。
-    /// 不判 PASS/FAIL，只把“100 页会不会慢/内存炸”的量级摆出来；默认 300 DPI。
-    /// </summary>
-    internal void PdfFlatProbe(string sourcePath, int dpi)
-    {
-        Console.WriteLine();
-        Console.WriteLine("=== 图片模式导出探针（--pdfflat） ===");
-        if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath))
-        {
-            Console.WriteLine("  FAIL：文件不存在（用法：--pdfflat <源PDF> [200|300]）");
-            _quit = true;
-            return;
-        }
-        if (dpi != 300) dpi = 200;
-
-        string dir = Path.Combine(SelfTestTemp.Root, "inkteach-pdfflat-" + Environment.ProcessId);
-        Directory.CreateDirectory(dir);
-        string outPdf = Path.Combine(dir, "flat.pdf");
-        string oldRoot = DocStore.RootOverride;
-        bool oldWorker = DocView.UseWorker;
-        bool oldPageWorker = DocPageWorker;
-        DocStore.RootOverride = Path.Combine(dir, "docstore");
-        DocView.UseWorker = false;
-        DocPageWorker = false;
-        try
-        {
-            if (DocView.IsOpen) CloseDocument();
-            string err = OpenPdfDocument(Path.GetFullPath(sourcePath));
-            if (err != null) { Console.WriteLine("  FAIL：打开 " + err); return; }
-
-            int pages = DocView.Count;
-            var r = DocView.At(0).Rect;
-            Doc.AddStroke(PdfTestPen(r.MinX + 60, r.MinY + 120, new Color4(1f, 0f, 0f, 1f)));
-
-            var sw = Stopwatch.StartNew();
-            bool ok = ExportPdfToFile(outPdf, 1, pages, dpi, out err, flatten: true);
-            sw.Stop();
-            long size = File.Exists(outPdf) ? new FileInfo(outPdf).Length : 0;
-            Console.WriteLine($"  导出：{(ok ? "成功" : "失败：" + err)}");
-            Console.WriteLine($"  页数={pages} DPI={dpi} 用时={sw.ElapsedMilliseconds}ms "
-                              + $"平均={sw.ElapsedMilliseconds / Math.Max(1, pages)}ms/页 大小={size / 1024}KB");
-
-            if (ok)
-            {
-                CloseDocument();
-                err = OpenPdfDocument(outPdf);
-                Console.WriteLine($"  回开：{(err ?? "成功")} 页={DocView.Count} 可编辑对象={Doc.Strokes.Count}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("  FAIL：异常 " + ex.Message);
-        }
-        finally
-        {
-            if (DocView.IsOpen) CloseDocument();
-            DocStore.RootOverride = oldRoot;
-            DocView.UseWorker = oldWorker;
-            DocPageWorker = oldPageWorker;
-            try { Directory.Delete(dir, recursive: true); } catch { /* 探针清理失败不影响结果 */ }
-        }
-        _quit = true;
-    }
 }
