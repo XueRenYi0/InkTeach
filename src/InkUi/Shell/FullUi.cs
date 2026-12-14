@@ -505,19 +505,6 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private bool _peekArmed;
 
-    /// <summary>
-    /// 下压贴边的临时状态：
-    ///   · `_dockPushing` = 正在拖动中、且已经压过底部夹取位置；
-    ///   · `_dockPushOver` = 压过了多少逻辑像素（松手时和阈值比）；
-    ///   · `_manualPeek` = 开关没开时，这一次手动收起要“记住”，否则下一帧会被弹回；
-    ///   · `_peekAwaitLeave` = 刚压下收起时指针还在露头上，先别急着又展开。
-    /// 都是会话内状态，不落盘。
-    /// </summary>
-    private bool _dockPushing;
-    private float _dockPushOver;
-    private bool _manualPeek;
-    private bool _peekAwaitLeave;
-
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
     private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, FileOpenWith, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, Freeze }
@@ -670,10 +657,8 @@ public sealed partial class FullUi : IOverlayUi
     private bool IsDocCamMode => _docCamMode;
     private bool _docCamMode;
 
-    /// <summary>自动贴边隐藏是否生效（手动开启贴边隐藏，或退放映/关文档触发的自动收球贴边；
-    /// 或用户正在下压/已经手动收起一次；展台模式下禁用）。</summary>
-    private bool EffectiveAutoHide => !IsDocCamMode
-        && (_hideEnabled || _autoStowed || _dockPushing || _manualPeek);
+    /// <summary>自动贴边隐藏是否生效（手动开启贴边隐藏，或退放映/关文档触发的自动收球贴边；展台模式下禁用）。</summary>
+    private bool EffectiveAutoHide => !IsDocCamMode && (_hideEnabled || _autoStowed);
 
     public bool IsAnimating
     {

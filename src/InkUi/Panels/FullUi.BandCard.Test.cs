@@ -585,11 +585,6 @@ public sealed partial class FullUi
         Check("恢复：工具条完整可见", restored.MaxY - restored.MinY > 40f,
               $"占用高 {restored.MaxY - restored.MinY:F1}");
 
-        // ---- 下压贴边：单独文件（--hidetest 仍一起跑）----
-        var dockPush = DockPushSelfTest();
-        pass += dockPush.Pass;
-        fail += dockPush.Fail;
-
         // ---- 球收起态：仍是 56px 把手，宽度不变 ----
         SetHideEnabledForTest(true);
         SetAnchorForTest(new Vector2(left, _screen.MaxY - Tokens.Ball));

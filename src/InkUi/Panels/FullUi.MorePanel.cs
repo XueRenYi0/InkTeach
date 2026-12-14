@@ -2122,18 +2122,7 @@ public sealed partial class FullUi
     internal void ForcePeekForTest(float v)
     {
         _peekArmed = true;
-        _peekAwaitLeave = false;
         _peek.Jump(v);
-        _frameShiftValid = false;
-    }
-
-    /// <summary>自检用：手动收起的一次性锁（开关关着时用）。</summary>
-    internal bool ManualPeekForTest => _manualPeek;
-
-    /// <summary>自检用：直接摆手动收起锁，不走真实拖动。</summary>
-    internal void SetManualPeekForTest(bool on)
-    {
-        _manualPeek = on;
         _frameShiftValid = false;
     }
 
@@ -2150,10 +2139,6 @@ public sealed partial class FullUi
     internal void SetHideEnabledForTest(bool on)
     {
         _hideEnabled = on;
-        _manualPeek = false;
-        _dockPushing = false;
-        _dockPushOver = 0f;
-        _peekAwaitLeave = false;
         _frameShiftValid = false;
     }
 

@@ -324,7 +324,7 @@
         - `NoteIsolation.cs` 406 行 — 笔记隔离专项 E2E：PDF / 白板 / PPT / 展台互不串槽（--notetest）。
         - `OverlayAudit.cs` 218 行
         - `PageAudit.cs` 153 行
-        - `PanelAndKeys.cs` 6,177 行 — 产品界面/键位/穿透 E2E。
+        - `PanelAndKeys.cs` 6,141 行 — 产品界面/键位/穿透 E2E。
         - `PdfExportTest.cs` 734 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
         - `PdfExportTest.Flat.cs` 89 行 — 图片模式导出探针（--pdfflat）：真实文件或现造 N 页，打印用时/大小。
         - `PhotoBeautifyShow.cs` 80 行
@@ -385,7 +385,7 @@
     **InkUi/Design/**
       - `IconAtlas.cs` 2,092 行 — 图标绘制：路径解析/缓存/尺寸缩放。
       - `Icons.g.cs` 516 行
-      - `Tokens.cs` 531 行
+      - `Tokens.cs` 523 行
       - `Widgets.cs` 149 行
 
     **InkUi/Framework/**
@@ -408,21 +408,20 @@
       - `FullUi.BandCard.Hit.cs` 302 行 — 属性卡片的命中分区 + 每张卡独立状态（开/锁/位置/Z）。
       - `FullUi.BandCard.Laser.cs` 37 行 — 激光属性卡片：标题栏的实时激光线样本（颜色 / 粗细）。
       - `FullUi.BandCard.Select.cs` 92 行 — 选择属性卡片：一行模式「矩形 / 套索」＋ 一行动作「全选 / 复制 / 粘贴」。
-      - `FullUi.BandCard.Test.cs` 769 行 — 属性卡片 / 贴边隐藏的零输入自检（--cardtest / --cardstacktest / --hidetest）。
+      - `FullUi.BandCard.Test.cs` 764 行 — 属性卡片 / 贴边隐藏的零输入自检（--cardtest / --cardstacktest / --hidetest）。
       - `FullUi.BandCard.Text.cs` 81 行 — 文本属性卡片：标题栏的实时文字样本（颜色 / 字号）＋ 5 档字号行。
-      - `FullUi.DockPush.Test.cs` 122 行 — 下压贴边的零输入自检（模拟 PointerDown/Move/Up，不依赖系统鼠标）。
-      - `FullUi.MorePanel.cs` 2,674 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
+      - `FullUi.MorePanel.cs` 2,659 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
       - `FullUi.Pages.cs` 748 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
       - `FullUi.PenShelf.cs` 364 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
-      - `FullUi.Settings.cs` 2,481 行 — 设置页：工具条/通用/书写/墨迹/AI/备份。
+      - `FullUi.Settings.cs` 2,477 行 — 设置页：工具条/通用/书写/墨迹/AI/备份。
       - `FullUi.Settings.PenPicker.cs` 692 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 500 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
 
     **InkUi/Shell/**
       - `Anim.cs` 89 行
-      - `FullUi.cs` 1,977 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 2,788 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.cs` 1,962 行 — 工具条/球/上带/色带的主体布局与绘制。
+      - `FullUi.Interaction.cs` 2,683 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Ai/**
       - `AiFormulaRenderer.cs` 49 行 — 独立插件内的 LaTeX 公式高清渲染器（基于 CSharpMath.SkiaSharp）。

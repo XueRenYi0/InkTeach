@@ -161,7 +161,7 @@
                           "App":  30,
                           "Engine":  24,
                           "Overlay":  15,
-                          "FullUi":  20
+                          "FullUi":  19
                       },
     "wideFields":  [
                        "Engine._dirty",

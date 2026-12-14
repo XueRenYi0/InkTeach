@@ -1550,10 +1550,6 @@ public sealed partial class FullUi
 
             case Row.AutoHide:
                 _hideEnabled = !_hideEnabled;
-                _manualPeek = false;     // 开关一变，手动收起的一次性状态作废
-                _dockPushing = false;
-                _dockPushOver = 0f;
-                _peekAwaitLeave = false;
                 _peek.Jump(1f);          // 刚打开时先给个完整的，别一开就缩起来
                 SavePrefs();
                 return true;
