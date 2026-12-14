@@ -785,8 +785,6 @@ public sealed partial class FullUi
     private bool IsOn(int i) => Rows[i].Kind switch
     {
         Row.DarkTheme => _dark,
-        // 色带常开（2026-10-05）：同贴边隐藏，界面自己的偏好。
-        Row.RailPin => _railPinned,
         // 停顿成型：**默认开**，所以配置里没有这一项时显示的就是"开"
         //（见 LoadPrefs 里那一行：只有读到 "0" 才关）。
         Row.DwellShape => _host == null || _host.State.DwellShapeOn,
@@ -1906,11 +1904,10 @@ public sealed partial class FullUi
     /// <summary>自检/出图用：把色线张开成设置条（产品里是鼠标碰到它）。</summary>
     internal void OpenRailForTest() { _railHover = true; _rail.Jump(1f); }
 
-    /// <summary>自检用：把色带相关的临时状态全部清干净（滑条拖拽 / 常开 / 取色板 / 字号菜单 / 悬停）。</summary>
+    /// <summary>自检用：把色带相关的临时状态全部清干净（滑条拖拽 / 取色板 / 字号菜单 / 悬停）。</summary>
     internal void ForceRailClosedForTest()
     {
         _sliderDragging = false;
-        _railPinned = false;
         _railHover = false;
         _penPickerOpen = false;
         _textFontMenuOpen = false;
@@ -2125,7 +2122,18 @@ public sealed partial class FullUi
     internal void ForcePeekForTest(float v)
     {
         _peekArmed = true;
+        _peekAwaitLeave = false;
         _peek.Jump(v);
+        _frameShiftValid = false;
+    }
+
+    /// <summary>自检用：手动收起的一次性锁（开关关着时用）。</summary>
+    internal bool ManualPeekForTest => _manualPeek;
+
+    /// <summary>自检用：直接摆手动收起锁，不走真实拖动。</summary>
+    internal void SetManualPeekForTest(bool on)
+    {
+        _manualPeek = on;
         _frameShiftValid = false;
     }
 
@@ -2142,6 +2150,10 @@ public sealed partial class FullUi
     internal void SetHideEnabledForTest(bool on)
     {
         _hideEnabled = on;
+        _manualPeek = false;
+        _dockPushing = false;
+        _dockPushOver = 0f;
+        _peekAwaitLeave = false;
         _frameShiftValid = false;
     }
 

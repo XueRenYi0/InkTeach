@@ -517,14 +517,6 @@ public sealed partial class FullUi
             return;
         }
 
-        // 色带常开（2026-10-05 用户点名的开关）：一直摊着，不参与悬停那套收放。
-        if (_railPinned)
-        {
-            _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
-            _rail.To(1f, Tokens.RailMs);
-            return;
-        }
-
         // 触摸没有悬停：手指点在**面板任意处**（点工具格也算）就把设置条张开，并保持一段
         // （松手后 2.5s 内不收）——不然触摸用户只能去点那条色线（10 像素），很难点中
         // （2026-10-05 用户实测："点击图标色带不会展开，必须点色带位置"，触摸屏上太麻烦）。
@@ -1230,7 +1222,7 @@ public sealed partial class FullUi
     }
 
     private static bool IsToggleRow(Row kind)
-        => kind is Row.DarkTheme or Row.AutoHide or Row.RailPin or Row.DwellShape
+        => kind is Row.DarkTheme or Row.AutoHide or Row.DwellShape
            or Row.Pressure or Row.Taper or Row.Predict or Row.Privacy or Row.RestoreInk or Row.PptAutoSave
            or Row.EraserProtectShapes
            or Row.AutoStart or Row.FileOpenWith or Row.ClearOnArrow or Row.PageEdge;
@@ -1404,7 +1396,6 @@ public sealed partial class FullUi
     {
         Row.DarkTheme => "settings.general.darkTheme",
         Row.AutoHide => "settings.general.autoHide",
-        Row.RailPin => "settings.general.railPin",
         Row.UiSize => "settings.general.uiSize",
         Row.WindowOpacity => "settings.general.windowOpacity",
         Row.PageEdge => "settings.general.pageEdge",
@@ -1559,14 +1550,11 @@ public sealed partial class FullUi
 
             case Row.AutoHide:
                 _hideEnabled = !_hideEnabled;
+                _manualPeek = false;     // 开关一变，手动收起的一次性状态作废
+                _dockPushing = false;
+                _dockPushOver = 0f;
+                _peekAwaitLeave = false;
                 _peek.Jump(1f);          // 刚打开时先给个完整的，别一开就缩起来
-                SavePrefs();
-                return true;
-
-            // 色带常开（2026-10-05）：打开时立刻把它摊开；关掉后交回悬停那套（触摸仍有自适应）。
-            case Row.RailPin:
-                _railPinned = !_railPinned;
-                if (_railPinned) _rail.To(1f, Tokens.RailMs);
                 SavePrefs();
                 return true;
 
@@ -1690,7 +1678,7 @@ public sealed partial class FullUi
         { "工具栏", "常规", "书写", "墨迹", "AI 服务", "备份", "关于" };
 
     private static readonly Row[] SettingsGeneralRows =
-        { Row.DarkTheme, Row.AutoHide, Row.RailPin, Row.UiSize, Row.WindowOpacity, Row.PageEdge, Row.BarOnlyPpt, Row.Language, Row.AutoStart, Row.FileOpenWith };
+        { Row.DarkTheme, Row.AutoHide, Row.UiSize, Row.WindowOpacity, Row.PageEdge, Row.BarOnlyPpt, Row.Language, Row.AutoStart, Row.FileOpenWith };
     private static readonly Row[] SettingsWritingRows =
         { Row.DwellShape, Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
           Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow, Row.Freeze };

@@ -1278,6 +1278,11 @@ public sealed partial class FullUi
 
     private void UpdatePeek()
     {
+        // 下压手势进行中：`PointerMove` 正在跟手写 `_peek`，这里别抢目标。
+        if (_dockPushing) { _peekPendingCollapse = false; return; }
+        // 刚压下收起、指针还停在露头上：先保持收起，等指针离开/点击再展开。
+        if (_peekAwaitLeave) { _peekPendingCollapse = false; return; }
+
         if (!EffectiveAutoHide)
         {
             if (!(_peek.Running && _peek.Target >= 0.99f)) _peek.To(1f, 0);
@@ -1340,6 +1345,14 @@ public sealed partial class FullUi
         if (keepOpen)
         {
             _leftAtMs = _host.NowMs;
+            // 开关关着时手动收起的“一次锁”：展开就开始解除，之后按正常（开关关 = 保持展开）走。
+            if (_manualPeek)
+            {
+                _manualPeek = false;
+                _peek.To(1f, Tokens.SnapMs);
+                _peekPendingCollapse = false;
+                return;
+            }
             _peek.To(1f, Tokens.SnapMs);
             return;
         }
@@ -1379,6 +1392,81 @@ public sealed partial class FullUi
         return QueryBounds().Contains(x, y);
     }
 
+    /// <summary>
+    /// 拖动中的“继续往下压”：已经贴到底边后，超过夹取位置的这段距离算 `over`。
+    /// `over` 从 4px 到 28/32px 时把 `_peek` 从 1 跟手压到 0；松手时再决定收起还是回弹。
+    /// 这里只改预览，不改最终状态。
+    /// </summary>
+    private void UpdateDockPushPreview(in UiPointerEvent e, Vector2 p)
+    {
+        if (IsDocCamMode || BandSuppressed)
+        {
+            ResetDockPushPreview();
+            return;
+        }
+        float dy = p.Y - _pressPos.Y;
+        float dx = p.X - _pressPos.X;
+        // 只认“向下压”的竖向拖动；横向拖 / 往上拖都不触发。
+        if (dy <= 0f || MathF.Abs(dy) < MathF.Abs(dx) || !DockNearBottom)
+        {
+            ResetDockPushPreview();
+            return;
+        }
+
+        float rawY = _anchor?.Y ?? 0f;
+        float over = MathF.Max(0f, rawY - Anchor().Y);   // 夹取吃掉了多少 = 压过了多少
+        if (over <= 0.5f)
+        {
+            ResetDockPushPreview();
+            return;
+        }
+
+        float threshold = e.FromTouch ? Tokens.DockPushDistanceTouch : Tokens.DockPushDistance;
+        _dockPushing = true;
+        _dockPushOver = over;
+        float t = Math.Clamp((over - Tokens.DockPushDeadZone) /
+                             MathF.Max(1f, threshold - Tokens.DockPushDeadZone), 0f, 1f);
+        _peek.Jump(1f - t);
+        _frameShiftValid = false;
+        Invalidate();
+    }
+
+    private void ResetDockPushPreview()
+    {
+        if (!_dockPushing) return;
+        _dockPushing = false;
+        _dockPushOver = 0f;
+        _peek.Jump(1f);             // 拖回上面：立刻恢复完整，不留下半截
+        _frameShiftValid = false;
+        Invalidate();
+    }
+
+    /// <summary>松手结算：够阈值就收起（开关关着时用 `_manualPeek` 记住），不够就回弹。</summary>
+    private void FinishDockPush(in UiPointerEvent e)
+    {
+        float threshold = e.FromTouch ? Tokens.DockPushDistanceTouch : Tokens.DockPushDistance;
+        if (_dockPushing && _dockPushOver >= threshold)
+        {
+            _manualPeek = !_hideEnabled;     // 开关开着交给原来的自动隐藏；关着才需要这一次锁
+            _peekArmed = true;
+            _leftAtMs = _host.NowMs;
+            // 触摸有 2.5 秒“按住后别收”的停留；下压是明确要收，必须清掉。
+            _peekHoldUntilMs = double.NegativeInfinity;
+            // 指针刚松开时通常还压在把手上：先别因为 hover 又弹开，等它离开或点一下。
+            _peekAwaitLeave = HoverInsideForPeek(e.X, e.Y);
+            _hoverInside = false;
+            _peek.To(0f, Tokens.SnapMs);
+        }
+        else
+        {
+            _peek.To(1f, Tokens.SnapMs);
+        }
+        _dockPushing = false;
+        _dockPushOver = 0f;
+        _frameShiftValid = false;
+        Invalidate();
+    }
+
     // ---- 输入 ---------------------------------------------------------------
 
     public bool PointerDown(in UiPointerEvent e)
@@ -1399,6 +1487,7 @@ public sealed partial class FullUi
         // 而**写字期间引擎不转发 PointerMove**（那一笔已经归画布了），没人去把它改回来 →
         // `UpdatePeek` 一直以为"指针还在面板上" → 把藏好的露头重新拽出来。
         _hoverInside = HoverInsideForPeek(e.X, e.Y);
+        _peekAwaitLeave = false;           // 点一下 = 明确要它回来，立刻解除“刚收起”的等待
         _peekArmed = true;                 // 碰过了 → 之后允许"离开就收"
         _leftAtMs = _host.NowMs;
         _pressPos = p;
@@ -1855,6 +1944,7 @@ public sealed partial class FullUi
             if (_dragging)
             {
                 _anchor = _dragStartAnchor + (p - _pressPos);
+                UpdateDockPushPreview(e, p);
                 Invalidate();               // 位置一变就要重画；引擎那边每帧都会加进脏区
             }
             return true;
@@ -1960,6 +2050,7 @@ public sealed partial class FullUi
             _settingsScrollDrag = false;
             Invalidate();
         }
+        _peekAwaitLeave = false;
         if (!_hoverInside) return;
         _hoverInside = false;
         _railHover = false;              // 指针离开面板 = 焦点不在了，设置条该收（走 ExitDelay）
@@ -2188,9 +2279,21 @@ public sealed partial class FullUi
 
         int idx = _press;
         bool dragged = _dragging;
+        bool dockPushing = _dockPushing;
         _press = -1;
         _dragging = false;
-        if (idx == -1) return false;
+        if (idx == -1)
+        {
+            _dockPushing = false;
+            _dockPushOver = 0f;
+            return false;
+        }
+        // 拖到底后继续下压的松手：先结算收起/回弹，不再执行格子的点击动作。
+        if (dockPushing)
+        {
+            FinishDockPush(e);
+            return true;
+        }
         if (idx == -3) return true;              // 主条空白：只是拖动/点一下，不执行功能
 
         if (dragged)
@@ -2225,6 +2328,8 @@ public sealed partial class FullUi
         {
             _autoStowed = false;
             _autoStowPendingPeek = false;
+            _manualPeek = false;            // 明确展开 = 手动收起这一次结束
+            _peekAwaitLeave = false;
             if (_peek.Value < 0.99f) _peek.To(1f, Tokens.SnapMs);
         }
         // 系统关掉动画时直接跳终态（教室里老机器上很常见）

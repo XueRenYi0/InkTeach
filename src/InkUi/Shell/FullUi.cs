@@ -477,8 +477,6 @@ public sealed partial class FullUi : IOverlayUi
     private bool _hideEnabled;
     private readonly Anim _peek;           // 0 = 只剩露头，1 = 完全显示
     private readonly Anim _rail;           // 0 = 收起（普通工具无上带），1 = 图形带完全张开
-    /// <summary>色带常开（「设置 → 外观 → 色带常开」，2026-10-05）：一直摊着，不参与悬停收放。</summary>
-    private bool _railPinned;
     /// <summary>触摸把设置条"带出来"后的保持截止（触摸没有悬停，不能靠指针位置维持展开）。</summary>
     private double _railTouchHoldUntilMs = double.NegativeInfinity;
     private bool _railHover;
@@ -507,9 +505,22 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private bool _peekArmed;
 
+    /// <summary>
+    /// 下压贴边的临时状态：
+    ///   · `_dockPushing` = 正在拖动中、且已经压过底部夹取位置；
+    ///   · `_dockPushOver` = 压过了多少逻辑像素（松手时和阈值比）；
+    ///   · `_manualPeek` = 开关没开时，这一次手动收起要“记住”，否则下一帧会被弹回；
+    ///   · `_peekAwaitLeave` = 刚压下收起时指针还在露头上，先别急着又展开。
+    /// 都是会话内状态，不落盘。
+    /// </summary>
+    private bool _dockPushing;
+    private float _dockPushOver;
+    private bool _manualPeek;
+    private bool _peekAwaitLeave;
+
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
-    private enum Row { DarkTheme, AutoHide, RailPin, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, FileOpenWith, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, Freeze }
+    private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, FileOpenWith, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, Freeze }
 
     /// <summary>
     /// 行表：**绘制 / 命中 / 执行 / 自检都读这一份**（本仓"同一份名单写两处必漏一处"的老毛病）。
@@ -519,9 +530,6 @@ public sealed partial class FullUi : IOverlayUi
     {
         (Row.DarkTheme, "深色主题", false, false, ""),
         (Row.AutoHide, "贴边隐藏", false, false, ""),
-        // 色带常开（2026-10-05 用户实测点名）：设置条一直摊着。触摸屏上那条 10 像素的色线很难点中，
-        // 触摸点工具格也会自动带出来（自适应，见 UpdateRail 的 _railTouchHoldUntilMs）。
-        (Row.RailPin, "色带常开", false, false, "设置条一直摊开（触摸屏不用去碰那条色线）"),
         // 悬停提示：原来这里有一行「功能提示」开关（2026-10-02 加，默认开）——
         // **2026-10-16 用户定：开关撤除、改常开**（逻辑变成"第一次慢、之后快"，
         // 见 Tokens.TipFastDelayMs / 引擎 Tooltip.cs）。
@@ -662,8 +670,10 @@ public sealed partial class FullUi : IOverlayUi
     private bool IsDocCamMode => _docCamMode;
     private bool _docCamMode;
 
-    /// <summary>自动贴边隐藏是否生效（手动开启贴边隐藏，或退放映/关文档触发的自动收球贴边；展台模式下禁用）。</summary>
-    private bool EffectiveAutoHide => !IsDocCamMode && (_hideEnabled || _autoStowed);
+    /// <summary>自动贴边隐藏是否生效（手动开启贴边隐藏，或退放映/关文档触发的自动收球贴边；
+    /// 或用户正在下压/已经手动收起一次；展台模式下禁用）。</summary>
+    private bool EffectiveAutoHide => !IsDocCamMode
+        && (_hideEnabled || _autoStowed || _dockPushing || _manualPeek);
 
     public bool IsAnimating
     {
@@ -800,8 +810,6 @@ public sealed partial class FullUi : IOverlayUi
     {
         _dark = _host.GetPref("dark") == "1";
         _hideEnabled = _host.GetPref("hide") == "1";
-        // 色带常开（2026-10-05）：设置条一直摊着——触摸屏上不用去碰那条 10 像素的色线。
-        _railPinned = _host.GetPref("railPin") == "1";
         // 悬停提示：**常开**（原「功能提示」设置 2026-10-16 撤除，用户定）。
 
         string prof = _host.GetPref("profile");
@@ -951,8 +959,6 @@ public sealed partial class FullUi : IOverlayUi
         // 图标顺序：默认顺序不写（和 unpinned 一样只存差异）；改了才按稳定 key 落盘。
         _host.SetPref("cellOrder", !OrderIsDefault()
             ? string.Join(",", _order.Order.Select(c => CellKeys[c])) : null);
-        // 色带常开：默认关，只写"开了"这一种情况。
-        _host.SetPref("railPin", _railPinned ? "1" : null);
         // 主条格表版本：每次加新格都要写，老用户的迁移靠它只跑一次。
         _host.SetPref("cellsVersion", CellsVersion.ToString());
     }

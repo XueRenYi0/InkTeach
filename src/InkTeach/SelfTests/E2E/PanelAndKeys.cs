@@ -2329,6 +2329,42 @@ internal sealed partial class App
         SettleFrames(250);
         Check("关掉贴边隐藏", !ui.HideEnabledForTest, $"开关 = {ui.HideEnabledForTest}");
 
+        // ---- ⑦.2 开关关着：下压也能收成露头；唤回后保持展开 ----
+        {
+            var pushBar = ui.BarRectForTest;
+            float pushX = (pushBar.MinX + pushBar.MaxX) * 0.5f * DpiScale;
+            float pushY = (pushBar.MinY + pushBar.MaxY) * 0.5f * DpiScale;
+            float pushTo = _virtualY + _virtualH + 80f * (float)DpiScale;
+            SendMouse((int)pushX, (int)pushY, 0);                          SettleFrames(60);
+            SendMouse((int)pushX, (int)pushY, Native.MOUSEEVENTF_LEFTDOWN);  SettleFrames(40);
+            for (int i = 1; i <= 8; i++)
+            {
+                SendMouse((int)pushX, (int)(pushY + (pushTo - pushY) * i / 8f), 0);
+                SettleFrames(20);
+            }
+            SendMouse((int)pushX, (int)pushTo, Native.MOUSEEVENTF_LEFTUP);   SettleFrames(500);
+            var pushed = ui.QueryBounds();
+            Check("开关关：下压也能收成露头（手动锁生效）",
+                  pushed.MaxY - pushed.MinY <= 12f && ui.ManualPeekForTest,
+                  $"占用 {pushed.MaxX - pushed.MinX:F0}×{pushed.MaxY - pushed.MinY:F0}，手动锁={ui.ManualPeekForTest}");
+
+            SendMouse((int)((pushed.MinX + pushed.MaxX) * 0.5f * DpiScale),
+                      (int)((pushed.MinY + pushed.MaxY) * 0.5f * DpiScale), 0);
+            SettleFrames(500);
+            var pushedBack = ui.QueryBounds();
+            Check("开关关：碰露头能长回来",
+                  pushedBack.MaxY - pushedBack.MinY > 40f && !ui.ManualPeekForTest,
+                  $"占用 {pushedBack.MaxX - pushedBack.MinX:F0}×{pushedBack.MaxY - pushedBack.MinY:F0}");
+
+            SendMouse((int)(_virtualX + _virtualW * 0.5f),
+                      (int)(_virtualY + _virtualH * 0.4f), 0);
+            SettleFrames(1500);
+            var pushedStill = ui.QueryBounds();
+            Check("开关关：唤回后保持展开（不再自动收）",
+                  pushedStill.MaxY - pushedStill.MinY > 40f,
+                  $"占用 {pushedStill.MaxX - pushedStill.MinX:F0}×{pushedStill.MaxY - pushedStill.MinY:F0}");
+        }
+
         // ---- ⑦.5 界面档位与钉住 ----
         var moreCell4 = ui.CellRectForTest(14);
         ClickPhysical((moreCell4.MinX + moreCell4.MaxX) * 0.5f * DpiScale,

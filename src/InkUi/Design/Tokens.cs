@@ -117,6 +117,14 @@ internal static class Tokens
     /// </summary>
     public const float DockHideDistance = 10f;
 
+    /// <summary>
+    /// 下压贴边：已经贴到屏幕底边后，还要再往下压多少才算"主动收起"（逻辑像素）。
+    /// 鼠标/笔 28；触摸手指钝一些，用 32。超过前面 4px 的死区才开始跟手下沉。
+    /// </summary>
+    public const float DockPushDistance = 28f;
+    public const float DockPushDistanceTouch = 32f;
+    public const float DockPushDeadZone = 4f;
+
     /// <summary>拖动的判定阈值：超过它才算"拖动"，否则算"点了一下"。</summary>
     public const float DragThreshold = 4f;
 
