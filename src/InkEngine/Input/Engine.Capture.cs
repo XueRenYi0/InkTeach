@@ -659,16 +659,17 @@ public partial class InkEngine
     {
         if (FreezeOn) return;
 
-        // V1 只做桌面批注：文档 / 白板 / 放映 / 展台各自已有页面或聚焦，
-        // 再叠一层“冻结整屏”只会让人分不清哪一层在动。
-        if (DocView.IsOpen || BoardOn || PptMode || DocCam.Active)
+        // 展台：画面是相机实时帧，不是屏幕快照；用展台自己的冻结（同一个“再点恢复”语义）。
+        if (DocCam.Active)
         {
-            SetInkStatus("定格只在桌面批注里可用");
-            ShowToast("先退出文档 / 白板 / 放映，再定格桌面", 3200);
+            DocCam.ToggleFreeze();
             return;
         }
 
-        // 收球/贴边时先把工具条叫出来：定格后桌面被静态图盖住，
+        // 聚焦放大本身是一张冻结图；再叠一层定格会拍到“未放大的底图”，先退出聚焦。
+        if (FocusActive) ExitFocus("定格");
+
+        // 收球/贴边时先把工具条叫出来：定格后屏幕被静态图盖住，
         // 只剩一颗球的话用户没有明显的“取消”入口。
         if (BarSuppressedNow)
         {
@@ -684,11 +685,19 @@ public partial class InkEngine
         int h = (int)MathF.Round(vs.MaxY - vs.MinY);
         if (w <= 0 || h <= 0) return;
 
-        // 藏起整个覆盖层（工具条 / 墨迹 / 小窗）再抓，背景里不会留下我们自己的 UI。
-        // 抓完立刻把前台/键盘拿回来，否则 Ctrl+Q / Esc 这些键收不到。
+        // **所有模式都能定格**：文档 / 白板 / PPT 的内容画在我们自己的覆盖层里，
+        // 不能像桌面那样“把窗口藏起来再抓”（会抓到后面的桌面）。这里先渲染一帧
+        // “只有背景、没有笔迹/浮动层/界面”的画面，再 BitBlt——冻结图里既没有旧墨，
+        // 也不会把工具条拍进去；文档页 / 白板底纹 / PPT 画面都能正确带上。
         byte[] px;
-        using (ScreenCapture.HiddenOverlay(OverlayHandles()))
-            px = ScreenCapture.Grab(x, y, w, h);
+        FreezeCaptureFrame = true;
+        _dirty = true;
+        RenderAll();
+        Native.DwmFlush();
+        px = ScreenCapture.Grab(x, y, w, h);
+        FreezeCaptureFrame = false;
+        _dirty = true;
+        Doc.InvalidateAll();          // 抓完恢复原内容：分块缓存整层重烘
         RegainKeyboardFocus();
 
         if (px == null)
@@ -702,12 +711,12 @@ public partial class InkEngine
         FreezeX = x; FreezeY = y; FreezeW = w; FreezeH = h;
         FreezeOn = true;
         _dirty = true;
-        Doc.InvalidateAll();          // 定格期间走直画路径；退出后内容缓存必须整层重烘
+        Doc.InvalidateAll();          // 定格图进内容层：整层重烘一次
         if (Ui != null) Ui.Activate();
         NotifyUiStateChanged();
         SetInkStatus("已定格当前画面；再点一次取消");
         ShowToast("已定格；取消后会切回选择，墨迹保留", 3000);
-        Console.WriteLine($"[定格] 已冻结虚拟桌面 {w}x{h} @ ({x},{y})");
+        Console.WriteLine($"[定格] 已冻结 {w}x{h} @ ({x},{y})（文档={DocView.IsOpen} 白板={BoardOn} 放映={PptMode}）");
     }
 
     /// <summary>

@@ -134,32 +134,8 @@ if (Test-Path $localManifest) {
     }
 }
 
-# ⑥ 同步插件清单 plugins.json 到 GitCode main 分支（国内免梯子拉取插件目录用）
-$localPluginsManifest = Join-Path $root 'plugins.json'
-if (Test-Path $localPluginsManifest) {
-    $pApi = "https://api.gitcode.com/api/v5/repos/$owner/$repo/contents/plugins.json"
-    $curP = $null
-    try { $curP = curl.exe -s --max-time 60 "$pApi`?ref=main&access_token=$tok" | ConvertFrom-Json } catch { }
-    $pb64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($localPluginsManifest))
-    if ($curP -and $curP.content -and ($curP.content -replace '\s', '') -eq $pb64) {
-        Write-Host "  插件清单已是最新（$Version）" -ForegroundColor DarkGray
-    } else {
-        $pBody = @{
-            message = "sync plugins.json $Version"
-            content = $pb64
-            branch  = 'main'
-        }
-        $pMethod = if ($curP -and $curP.sha) { 'PUT' } else { 'POST' }
-        if ($curP -and $curP.sha) { $pBody.sha = $curP.sha }
-        $pFile = Join-Path $env:TEMP "inkteach-gc-plugins-$Version.json"
-        [System.IO.File]::WriteAllText($pFile, ($pBody | ConvertTo-Json -Compress),
-            (New-Object System.Text.UTF8Encoding($false)))
-        $pOut = curl.exe -s --max-time 60 -X $pMethod "$pApi`?access_token=$tok" -H 'Content-Type: application/json' --data-binary "@$pFile"
-        Remove-Item $pFile -Force -ErrorAction SilentlyContinue
-        if ($pOut -match '"commit"') { Write-Host "  GitCode 插件清单已更新（$Version）" -ForegroundColor Green }
-        else { Write-Host "  ⚠ GitCode 插件清单更新失败：$($pOut.Substring(0, [Math]::Min(160, $pOut.Length)))" -ForegroundColor Yellow }
-    }
-}
+# ⑥ 插件清单 plugins.json：10.6.0 起不再随公开发行版更新（用户侧已无插件下载；
+#    旧 10.5.x 客户端继续从 10.5.4 的 old release 附件/旧清单取，保持原样不指向空地址）。
 
 Write-Host "  完成：https://gitcode.com/$owner/$repo/releases/tag/$tag" -ForegroundColor Green
 Remove-Item $tmpJson -Force -ErrorAction SilentlyContinue

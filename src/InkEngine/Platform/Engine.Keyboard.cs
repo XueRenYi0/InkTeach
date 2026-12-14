@@ -672,6 +672,7 @@ public partial class InkEngine
         // 往下滚时 delta = -120，要先变负（内容上移）——所以这里是 +=。
         // 写成 -= 会把符号翻过来：滚轮往下 = 视图往上，正好抵掉，
         // 再被"不许滚过顶部"夹回 0，表现就是**完全滚不动**。
+        if (FreezeOn) ExitFreeze(toSelect: false);
         ViewOffsetY += delta / 120f * 72f * DpiScale;   // 一格 = 72 逻辑像素
         // 上下都夹住画布范围（内容边界 ∪ 一屏）。
         // 不夹的话会滚进无尽的空白，而且比例滚动条拿不到有意义的范围。

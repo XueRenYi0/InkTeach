@@ -599,7 +599,7 @@ public sealed partial class FullUi : IOverlayUi
         (Row.FileOpenWith, "右键打开方式", false, false,
          "加入 PDF/PPT 右键菜单；Win11 在右键“显示更多选项”里；不改变默认打开程序"),
         (Row.Freeze, "定格当前画面", false, false,
-         "冻结屏幕后批注；再点取消（Ctrl+Q）；只在桌面批注可用"),
+         "冻结屏幕后批注；再点取消（Ctrl+Q）；桌面/文档/白板/放映都可用"),
         // 板书历史本身没有开关（默认留、默认不显示）；上限是"总量 1 GB、份数不限"，
         // 见 BoardHistory。老师想清空就删 `%LOCALAPPDATA%\InkTeach\History`，或把这一行设成 7 天。
         // ⚠ 「精细笔迹」开关 2026-10-09 晚撤掉（默认开）；「触摸模式」2026-10-24

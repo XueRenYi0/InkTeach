@@ -22,7 +22,7 @@
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 170 行
-      - `Engine.cs` 3,147 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.cs` 3,154 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
       - `Engine.Host.cs` 2,869 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
@@ -54,7 +54,7 @@
     **InkEngine/Doc/**
       - `DocImageSource.cs` 292 行
       - `DocImport.cs` 971 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
-      - `DocImport.Pan.cs` 799 行 — 文档「手掌」拖页 + 双指捏合缩放 / 放大后平移 / 触控板捏合缩放（文档相机）。
+      - `DocImport.Pan.cs` 800 行 — 文档「手掌」拖页 + 双指捏合缩放 / 放大后平移 / 触控板捏合缩放（文档相机）。
       - `DocMemory.cs` 86 行
       - `DocPages.cs` 690 行 — 文档页底层：页配方、惰性生成、视口窗口回收；缩放只记相机倍率（页位图恒 1×）。
       - `DocPanFling.cs` 167 行 — PDF 手模式下拖动松手后的滑动惯性（12 槽采样 + 指数衰减，参数对齐 UiTouchFling）。
@@ -93,7 +93,7 @@
     **InkEngine/Input/**
       - `CurveFit.cs` 88 行
       - `DwellAssist.cs` 122 行
-      - `Engine.Capture.cs` 730 行 — 截图状态、确认/取消、手柄与读数。
+      - `Engine.Capture.cs` 739 行 — 截图状态、确认/取消、手柄与读数。
       - `Engine.Clipboard.cs` 527 行
       - `Engine.Input.cs` 2,370 行 — 指针输入、停顿成型、动态橡皮。
       - `Engine.TouchGestures.cs` 825 行 — 触摸手势：单指/双指/三指/长按/惯性。
@@ -122,9 +122,9 @@
       - `Backup.cs` 457 行
       - `DiagLog.cs` 1,270 行 — 运行日志、设备卡、日志上传同意。
       - `Engine.Hotkey.cs` 679 行 — 热键处理：WM_HOTKEY → 动作。
-      - `Engine.Keyboard.cs` 689 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
+      - `Engine.Keyboard.cs` 690 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 794 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
-      - `Engine.Update.cs` 1,368 行 — 自动更新：检查/下载/换壳。
+      - `Engine.Update.cs` 1,369 行 — 自动更新：检查/下载/换壳。
       - `EraserTelemetry.cs` 329 行
       - `FileOpenWith.cs` 139 行 — 把 InkTeach 注册到当前用户的“打开方式”和 PDF/PPT 右键菜单（不抢默认关联）。
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
@@ -154,7 +154,7 @@
     **InkEngine/Ppt/**
       - `PageEdge.cs` 121 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
       - `PageEdgeBar.cs` 370 行 — 边缘翻页条的运行期状态：显隐动画 + 穿透下的"接输入小窗"（左右各一块）+ 悬停。
-      - `Ppt.cs` 2,735 行 — PPT 批注：放映联动、按页落盘、翻页。
+      - `Ppt.cs` 2,737 行 — PPT 批注：放映联动、按页落盘、翻页。
       - `PptBar.cs` 426 行
       - `PptComLate.cs` 375 行
       - `PptComSource.cs` 823 行 — PPT 放映联动：真实 COM 源（ROT / GetActiveObject / ViewType + 放映窗交叉验证）。
@@ -175,8 +175,8 @@
       - `MultiMonitorSkip.cs` 443 行 — 多屏按窗跳帧：这一帧某扇覆盖窗口要不要 RenderFrame+Present 的纯判定、帧级事实收集、每窗一帧记忆。
       - `Overlay.Capture.cs` 885 行 — 截图取景框绘制：遮罩/准线/读数/手柄。
       - `Overlay.Content.cs` 778 行 — 内容层合成：分块光栅、相机变换、缩放合成、滚动条。
-      - `Overlay.cs` 1,503 行 — 覆盖层主文件：窗口/初始化/生命周期。
-      - `Overlay.Frame.cs` 2,038 行 — 覆盖层帧渲染：内容/界面/装饰合成。
+      - `Overlay.cs` 1,506 行 — 覆盖层主文件：窗口/初始化/生命周期。
+      - `Overlay.Frame.cs` 2,069 行 — 覆盖层帧渲染：内容/界面/装饰合成。
       - `Overlay.PptBar.BoardBg.cs` 115 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
       - `Overlay.PptBar.cs` 798 行 — PPT 条/回放条/滚动条绘制。
       - `Overlay.Radial.cs` 652 行 — 呼出盘绘制。
@@ -301,7 +301,7 @@
         - `Documents.cs` 1,587 行 — 文档导入 E2E。
         - `Erasers.cs` 1,003 行 — 橡皮擦 E2E（整笔/像素/动态）。
         - `FacesProbe.cs` 282 行
-        - `FreezeTest.cs` 112 行 — 桌面定格自检：进入/退出、墨迹保留、切回选择、文档/白板/穿透自动退出。
+        - `FreezeTest.cs` 137 行 — 定格自检：桌面/文档/白板都能冻结、墨迹保留、切回选择、翻页/穿透自动退出。
         - `GlyphEraseTest.cs` 59 行
         - `GlyphInkTest.cs` 213 行
         - `GlyphLineTest.cs` 88 行

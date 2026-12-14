@@ -150,6 +150,10 @@ internal sealed partial class OverlayWindow
     {        _app = app;
         s_frameNo++;
 
+        // 定格抓屏：只画背景（白板/文档页/展台），不画笔迹/浮动层/界面；
+        // 文档、白板、PPT 里也能拿到干净的冻结图。
+        bool freezeCapture = app.FreezeCaptureFrame;
+
         // 抓屏专用：整窗清成透明（不画内容/界面/光标），让 BitBlt 直接看到桌面。
         // 比“把窗口藏起来再显示”少一次闪屏；见 Engine.CaptureTransparentFrame。
         if (app.CaptureTransparentFrame)
@@ -177,12 +181,14 @@ internal sealed partial class OverlayWindow
         _auxOnlyStroke = app.HyperAsymptotePreviewOnly ? app.ActiveStroke : null;
 
         // 界面：先布局、该重画就重画一次，拿到这一帧的矩形。
-        bool uiVisible = PrepareUi(app);
+        bool uiVisible = !freezeCapture && PrepareUi(app);
 
         // The content layer must be rebuilt *before* the swap-chain target is
         // bound: switching targets in the middle of BeginDraw/EndDraw puts
         // Direct2D into an error state.
-        if (!app.NoContentCache && !app.DocCam.Active)
+        if (freezeCapture)
+            SyncDocPages(app);      // 冻结抓屏只用背景，不碰分块缓存（缓存里有墨）
+        else if (!app.NoContentCache && !app.DocCam.Active)
             SyncTiles(app);
         else if (!app.DocCam.Active)
             SyncDocPages(app);      // 调试路径不碰分块，但文档页层照样要生成/回收/报脏
@@ -227,6 +233,23 @@ internal sealed partial class OverlayWindow
             _ctx.PrimitiveBlend = PrimitiveBlend.SourceOver;
             if (docCamLayer)
                 app.DocCam.RenderBackground(_ctx, app, Width, Height, app.DpiScale * app.UiScale);
+
+            // 定格抓屏：只画“纸”（板色/底纹/文档页/展台背景），不画笔迹和任何浮层。
+            // 这样在文档/白板里抓到的冻结图不含旧墨，用户取消后墨迹仍可编辑。
+            if (freezeCapture)
+            {
+                _ctx.Transform = CanvasToWindow;
+                var cvF = new RectF
+                {
+                    MinX = WindowToCanvasX(c.MinX),
+                    MinY = WindowToCanvasY(c.MinY),
+                    MaxX = WindowToCanvasX(c.MaxX),
+                    MaxY = WindowToCanvasY(c.MaxY),
+                };
+                if (app.BoardOn) DrawBoardPattern(app, cvF);
+                if (!docCamLayer) DrawDocPages(app, cvF);
+                continue;
+            }
 
             if (app.NoContentCache || docCamLayer)
             {
@@ -297,6 +320,8 @@ internal sealed partial class OverlayWindow
 
             _ctx.Transform = Matrix3x2.Identity;
 
+        if (!freezeCapture)
+        {
         if (app.ShowHud)
         {
             var swBlit = Stopwatch.StartNew();
@@ -368,6 +393,7 @@ internal sealed partial class OverlayWindow
         else if (app.CaptureActive) DrawCaptureOverlay(app, CanvasToWindow);
         else ReleaseFrozenBitmap();
         if (!app.FreezeOn) ReleaseFreezeBitmap();
+        }
 
         _ctx.PopAxisAlignedClip();
         }
@@ -377,7 +403,7 @@ internal sealed partial class OverlayWindow
             DrawUi(app);
 
         // 反馈群二维码：最上面一层（连界面一起盖住），点一下 / Esc 关。
-        if (app.FeedbackQrVisible)
+        if (!freezeCapture && app.FeedbackQrVisible)
             DrawFeedbackQr(app);
 
         var hr = _ctx.EndDraw();
@@ -659,6 +685,11 @@ internal sealed partial class OverlayWindow
         if (app.FreezeOn != _freezeWasOn)
             r.Add(FullWindowRect);
         _freezeWasOn = app.FreezeOn;
+
+        // 定格抓屏那一帧只画背景；抓完下一帧必须整窗重画，恢复墨迹/工具条/浮动层。
+        if (app.FreezeCaptureFrame || _freezeCaptureWas)
+            r.Add(FullWindowRect);
+        _freezeCaptureWas = app.FreezeCaptureFrame;
 
         // 屏幕吸管（2026-10-28）：冻结帧铺满整窗，放大镜跟着指针每帧移动，
         // 退出后的第一帧还要把上一次的镜片/读数擦掉。和截图同理，短时模态，

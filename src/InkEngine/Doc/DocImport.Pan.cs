@@ -40,6 +40,7 @@ public partial class InkEngine
     /// </summary>
     internal void ToggleDocPanFromUi()
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         if (!DocView.IsOpen) return;
         SetDocPan(!DocPanMode);
     }

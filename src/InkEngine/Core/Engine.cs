@@ -715,6 +715,12 @@ public partial class InkEngine
     /// </summary>
     internal bool CaptureTransparentFrame;
 
+    /// <summary>
+    /// 定格抓屏专用：画“背景”（白板 / 文档页 / 展台画面），但**不画笔迹、浮动层、界面**。
+    /// 这样文档 / 白板 / PPT 里也能定格，且冻结图里不会叠一份旧墨。
+    /// </summary>
+    internal bool FreezeCaptureFrame;
+
     // ---- 白板底纹（方格 / 横线）--------------------------------------------
     //
     // 用户 2026-09-17 要的："给白板增加网格和横线功能，可以参[考]inkclass 的实现"。
@@ -1980,6 +1986,7 @@ public partial class InkEngine
     /// </summary>
     internal void SetDocZoomFromUi(float zoom)
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         SetDocZoomCore(zoom, DocZoomMin,
             _virtualX + _virtualW * 0.5f, _virtualY + _virtualH * 0.5f);
     }

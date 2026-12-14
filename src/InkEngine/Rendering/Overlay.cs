@@ -565,6 +565,9 @@ internal sealed partial class OverlayWindow : IDisposable
     /// <summary>上一帧是不是定格：进/出那一帧必须整窗重画（否则静态图会擦不干净）。</summary>
     private bool _freezeWasOn;
 
+    /// <summary>上一帧是不是“定格抓屏”那一帧：抓完下一帧整窗重画，恢复工具条/墨迹。</summary>
+    private bool _freezeCaptureWas;
+
     /// <summary>
     /// 上一帧"屏幕吸管"开着吗——吸管也是整屏模态：放大镜每帧跟着指针跑，
     /// 退出那一帧还要把镜片擦干净。只算 CaptureActive 不够（用户 2026-10-28 报的

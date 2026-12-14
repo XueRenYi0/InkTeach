@@ -804,6 +804,7 @@ public partial class InkEngine
     /// <summary>界面上的"上一屏 / 下一屏"（整屏翻页）。</summary>
     internal void FlipPageFromUi(bool down)
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         ExitReplayForEdit("翻页");
         if (!FlipPage(down)) return;
         NotifyUiStateChanged();

@@ -380,6 +380,7 @@ public partial class InkEngine
 
     private void EnterFocus()
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         if (FocusActive || _drawing || ActiveStroke != null) return;
         // 截图 / 吸管 / 图库落点这些整屏模态期间不进聚焦（它们的取景/落点还在跑）。
         if (CaptureActive || ColorPickActive || LibraryPlacementMode) return;
@@ -1013,6 +1014,7 @@ public partial class InkEngine
     /// </summary>
     private bool GotoPage(int key)
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         // 聚焦放大里换页：先把相机还回去（否则放大用的 offset 会被存成这一页的滚动位置）。
         ExitFocus("换页");
         // 文本编辑中换页（遥控器 / 放映翻页 / 页号面板）：先提交文本框，
