@@ -73,6 +73,8 @@ public enum KeyAction
     Clear,
     /// <summary>白板开关（Ctrl+B）：和点面板白板格同一条命令（`SetBoardFromUi`），开会顺手退穿透。</summary>
     ToggleBoard,
+    /// <summary>桌面定格（Ctrl+Q）：冻结当前屏幕作为静态背景；再按取消并切回选择。</summary>
+    ToggleFreeze,
     ToggleHud,
     /// <summary>湿墨档位循环（0→1→2→3→0，2026-10-13 新增，用户要求"档位式切换"）：
     /// 原路径 / +系统委托轨迹 / +应用湿墨层 / 全开。**全局键**——试档位时前台可能是
@@ -558,6 +560,7 @@ internal sealed class KeyMap
         // 白板开关（2026-10-05 用户定）：和点面板白板格同一条命令（`SetBoardFromUi`，
         // 开板会顺手退穿透）；**只在批注内**——放映时白板归 PptBar 那套，不抢全局键。
         m.Add(A, KeyAction.ToggleBoard, "Ctrl+B", "开/关白板（和点白板格同一条命令）");
+        m.Add(A, KeyAction.ToggleFreeze, "Ctrl+Q", "定格当前画面（再按取消，墨迹保留）");
         return m;
     }
 

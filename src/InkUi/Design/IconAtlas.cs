@@ -65,6 +65,9 @@ internal static class IconAtlas
         // 结束放映（2026-11-26）：显示器中间一个叉。Fluent 没有"关掉放映"这张，
         // 自绘一张，线宽/圆头和旁边那排 1.5 的图标同一套光学比例。
         if (name == "endShow") { DrawEndShowIcon(ctx, x, y, size, brush); return; }
+        // 定格（10.6.0）：显示器 + 中心雪花。取景框像拍照，雪花才是“冻结”的通用符号。
+        if (name == "freeze") { DrawFreezeIcon(ctx, x, y, size, brush, active: false); return; }
+        if (name == "freezeActive") { DrawFreezeIcon(ctx, x, y, size, brush, active: true); return; }
         // 聚焦放大（2026-11-30）：放大镜 + 中心一个加号（"放大来看"）。
         if (name == "focus") { DrawFocusIcon(ctx, x, y, size, brush); return; }
         if (name == "oval") { DrawOval(ctx, x, y, size, brush); return; }
@@ -363,6 +366,50 @@ internal static class IconAtlas
         // 屏幕中心的叉：内切于屏幕（左右各留 4.2，上下各留 2.6）。
         ctx.DrawLine(new Vector2(8.6f, 6.9f), new Vector2(15.4f, 12.7f), brush, 1.8f, _round);
         ctx.DrawLine(new Vector2(15.4f, 6.9f), new Vector2(8.6f, 12.7f), brush, 1.8f, _round);
+
+        ctx.Transform = saved;
+    }
+
+    /// <summary>
+    /// **定格**：显示器 + 中心雪花（2026-12-14 用户从三张候选里选 A）。
+    /// 取景框 + 快门像“拍照”；雪花才是跨软件通用的“冻结”语义。
+    /// 屏幕比例照 Fluent Desktop；雪花 6 根主枝 + 末端短枝，24 网格、1.5 线宽。
+    /// </summary>
+    private static void DrawFreezeIcon(ID2D1DeviceContext ctx, float x, float y,
+                                       float size, ID2D1Brush brush, bool active)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+
+        // 显示器：2..22 × 3..16.6，圆角 2.5；底座和 DrawEndShowIcon 同一位置。
+        var screen = new RoundedRectangle(new Vortice.RawRectF(2f, 3f, 22f, 16.6f), 2.5f, 2.5f);
+        ctx.DrawRoundedRectangle(screen, brush, 1.5f);
+        ctx.DrawLine(new Vector2(12f, 16.6f), new Vector2(12f, 20.2f), brush, 1.5f, _round);
+        ctx.DrawLine(new Vector2(8.2f, 20.2f), new Vector2(15.8f, 20.2f), brush, 1.5f, _round);
+
+        // 雪花：中心 (12, 9.8)，半径 4.1；6 根主枝 + 每根中段一小段分叉。
+        const float cx = 12f, cy = 9.8f, r = 4.1f;
+        for (int i = 0; i < 6; i++)
+        {
+            float a = i * MathF.PI / 3f;
+            float cos = MathF.Cos(a), sin = MathF.Sin(a);
+            ctx.DrawLine(new Vector2(cx, cy), new Vector2(cx + cos * r, cy + sin * r),
+                         brush, 1.35f, _round);
+            var bx = cx + cos * r * 0.62f;
+            var by = cy + sin * r * 0.62f;
+            for (int j = -1; j <= 1; j += 2)
+            {
+                float ba = a + j * 0.58f;
+                ctx.DrawLine(new Vector2(bx, by),
+                             new Vector2(bx + MathF.Cos(ba) * r * 0.3f,
+                                         by + MathF.Sin(ba) * r * 0.3f),
+                             brush, 1.35f, _round);
+            }
+        }
+        if (active)
+            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), 1.45f, 1.45f), brush);
 
         ctx.Transform = saved;
     }

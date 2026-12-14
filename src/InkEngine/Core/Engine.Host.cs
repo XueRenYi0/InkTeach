@@ -2362,6 +2362,10 @@ public partial class InkEngine
             return IntPtr.Zero;
         }
 
+        // 分辨率 / DPI 变了：冻结图的坐标和像素都对不上了，直接退出定格（墨迹保留）。
+        if ((msg == 0x007E /*WM_DISPLAYCHANGE*/ || msg == 0x02E0 /*WM_DPICHANGED*/) && FreezeOn)
+            ExitFreeze(toSelect: false);
+
         // 第二个实例通过右键“用 InkTeach 打开/放映”传来文件路径：
         // 叫醒窗口后真正打开它。**只认我们自己的 dwData**，别的程序发的 COPYDATA 一律不接。
         if (msg == Native.WM_COPYDATA && lParam != IntPtr.Zero)

@@ -2339,7 +2339,7 @@ internal sealed partial class App
                       (setTile45.MinY + setTile45.MaxY) * 0.5f * DpiScale);   // 设置子页（档位/宫格在这页）
         SettleFrames(250);
 
-        Check("完整档是 16 格", ui.VisibleCountForTest == 16, $"显示 {ui.VisibleCountForTest} 格");
+        Check("完整档是 17 格", ui.VisibleCountForTest == 17, $"显示 {ui.VisibleCountForTest} 格");
         // 2026-11-15 新顺序：画笔、荧光笔、激光笔、文本、橡皮、垃圾桶，
         // 后面才是选择 / 截屏 / 图形 / 收藏 / 撤销 / 重做 / 更多。
         // 身份下标仍是旧的稳定值（7 = 文本、6 = 橡皮、15 = 垃圾桶），
@@ -2371,8 +2371,8 @@ internal sealed partial class App
         bool BeforeChip(RectF a, RectF b)
             => a.MinY < b.MinY - 0.5f
             || (MathF.Abs(a.MinY - b.MinY) <= 0.5f && a.MinX < b.MinX);
-        // 宫格 = 普通工具 16 格；「更多」固定在最后，PPT 专用动作不再进主条宫格。
-        int[] chipOrder = { 1, 2, 3, 4, 5, 7, 6, 15, 8, 9, 10, 11, 12, 13, 14 };
+        // 宫格 = 普通工具 17 格；「更多」固定在最后，PPT 专用动作不再进主条宫格。
+        int[] chipOrder = { 1, 2, 16, 3, 4, 5, 7, 6, 15, 8, 9, 10, 11, 12, 13, 14 };
         bool chipOk = true;
         for (int k = 1; k < chipOrder.Length; k++)
             chipOk &= BeforeChip(ui.ChipRectForTest(chipOrder[k - 1]), ui.ChipRectForTest(chipOrder[k]));
@@ -2431,7 +2431,7 @@ internal sealed partial class App
         ClickPhysical((fullSeg.MinX + fullSeg.MaxX) * 0.5f * DpiScale,
                       (fullSeg.MinY + fullSeg.MaxY) * 0.5f * DpiScale);
         SettleFrames(250);
-        Check("切回完整档", ui.VisibleCountForTest == 16, $"显示 {ui.VisibleCountForTest} 格");
+        Check("切回完整档", ui.VisibleCountForTest == 17, $"显示 {ui.VisibleCountForTest} 格");
 
         // 取消钉住"图形"（下标 10）：档位自动变成自定义，主条上少一格。
         // ⚠ 宫格**只在自定义档显示**（2026-10-02 拍板），所以先切到自定义档再点宫格。
@@ -2543,7 +2543,7 @@ internal sealed partial class App
         ui.CloseMoreForTest();
         SettleFrames(250);
         Check("收尾：回到完整档、面板已关",
-              ui.ProfileForTest == 2 && ui.VisibleCountForTest == 16 && !ui.MoreOpenForTest,
+              ui.ProfileForTest == 2 && ui.VisibleCountForTest == 17 && !ui.MoreOpenForTest,
               $"档位 = {ui.ProfileForTest}，显示 {ui.VisibleCountForTest} 格，面板 = {ui.MoreOpenForTest}");
 
         // ---- ⑥ 收起来，然后空闲必须 0 帧 ----
@@ -2611,7 +2611,7 @@ internal sealed partial class App
             bool cover = true; string missing = "";
             void Need(bool ok, string what) { if (!ok) { cover = false; missing += what + " "; } }
 
-            for (int c = 1; c <= 15; c++)                       // 1..15 该有（0 号收起格不配）
+            for (int c = 1; c <= 16; c++)                       // 1..15 该有（0 号收起格不配）
                 Need(ui.TipContentForTest(c).Title != null, $"缺格{c}");
             Need(ui.TipContentForTest(0).Title == null, "收起格不该有");
             Need(ui.TipContentForTest(-2).Title == null, "球不该有");
@@ -2648,7 +2648,7 @@ internal sealed partial class App
                 Need(ui.TipContentForTest(200 + i).Title == null, $"截图段{i}不该有");
             Host.Commands.SetTool(Tool.Pen);
             Check("提示范围：该有的都有、该没有的都没有（收窄后的清单）", cover,
-                  cover ? "16 格 + 各格上带逐个数过" : $"不符：{missing}");
+                  cover ? "17 格 + 各格上带逐个数过" : $"不符：{missing}");
 
             // --- 触摸长按（2026-10-02 第二轮）：主流四步手势 ---
             //   短按=执行 / 按住不动 0.6 秒=出提示且松手不执行 / 按住后滑走=不弹提示。

@@ -1014,6 +1014,7 @@ public sealed partial class FullUi
             : (st.DocOpen ? st.DocPanMode
                : (_host != null && _host.FocusActive ? _host.FocusPan : st.PassThrough));
         if (i == 2) return st.Board;
+        if (i == 16) return st.FreezeOn;
         if (i == 11) return st.LibraryOpen && !st.LibraryShapesTab;
         // 手里是"拖"的三种时候（文档拖页 / 展台拖画面 / 聚焦里拖动平移）：工具格一律不高亮——
         // 和穿透同一条道理：亮着笔却一笔也画不出来，老师会以为坏了（2026-11-15 / 2026-12-01 用户截图指出）。
@@ -1314,6 +1315,7 @@ public sealed partial class FullUi
                 13 => (c.Tip, Key(KeyAction.Redo), ""),
                 14 => (c.Tip, "", UpdateAvailable ? "有新版本，点开去「检查更新」" : "课堂工具、墨迹、设置都在这儿"),
                 15 => (c.Tip, Key(KeyAction.Clear), "只清当前页 / 当前幻灯片 / 当前这一屏；可撤销"),
+                16 => (c.Tip, Key(KeyAction.ToggleFreeze), "冻结当前画面；再点取消，墨迹保留"),
                 _ => default,
             };
         }

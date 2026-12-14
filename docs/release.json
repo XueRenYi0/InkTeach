@@ -11,28 +11,18 @@
                 "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.5.4/InkTeach-win-x64.zip",
                 "mb":  16.8
             },
-    "fullSetup":  {
-                      "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Full-Setup.exe",
-                      "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.5.4/InkTeach-Full-Setup.exe",
-                      "mb":  14
-                  },
-    "fullZip":  {
-                    "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-full-win-x64.zip",
-                    "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.5.4/InkTeach-full-win-x64.zip",
-                    "mb":  16.8
-                },
     "highlights":  [
                        {
-                           "title":  "右键打开方式（自动更新也能用）",
+                           "title":  "桌面定格（Ctrl+Q）",
+                           "body":  "冻结当前屏幕作为静态背景，用画笔 / 荧光笔从容讲解；再按一次取消会切回选择，墨迹留在原位。老用户工具条不变，可在设置 → 书写 →「定格当前画面」或自定义工具栏里找到。"
+                       },
+                       {
+                           "title":  "右键入口自动补注册",
                            "body":  "安装版升级后首次启动自动补注册 PDF / PPT 右键入口；Win11 在右键「显示更多选项」里。只写 HKCU，不改变默认打开程序，可在设置 → 常规关闭。"
                        },
                        {
-                           "title":  "PDF/PPT 右键 + 图片模式导出",
-                           "body":  "PDF「用 InkTeach 打开」、PPT「用 InkTeach 放映」；导出 PDF 可选“图片模式”，每页压平成图片，适合打印和发给学生。"
-                       },
-                       {
-                           "title":  "带批注导出 PDF（单文件）",
-                           "body":  "文档模式 ☰ → 导出批注 PDF：原 PDF 文字保持矢量，自由笔迹也写成矢量路径；同一个 PDF 内嵌笔记数据，回到 InkTeach 还能继续编辑。"
+                           "title":  "全部版本都是全量版",
+                           "body":  "PDF 引擎与 AI 组件随包预装，不再需要下载插件；官网从这一版起只保留安装包 / 绿色包两种形态，不再区分精简版 / 全量版。"
                        }
                    ]
 }

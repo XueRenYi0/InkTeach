@@ -367,6 +367,7 @@ internal sealed partial class OverlayWindow
         if (app.ColorPickActive) DrawColorPickOverlay(app, CanvasToWindow);
         else if (app.CaptureActive) DrawCaptureOverlay(app, CanvasToWindow);
         else ReleaseFrozenBitmap();
+        if (!app.FreezeOn) ReleaseFreezeBitmap();
 
         _ctx.PopAxisAlignedClip();
         }
@@ -653,6 +654,11 @@ internal sealed partial class OverlayWindow
         if (app.CaptureActive || _captureWasActive)
             r.Add(FullWindowRect);
         _captureWasActive = app.CaptureActive;
+
+        // 定格（10.6.0）：进/出那一帧整窗重画；定格中的笔迹仍按脏区走。
+        if (app.FreezeOn != _freezeWasOn)
+            r.Add(FullWindowRect);
+        _freezeWasOn = app.FreezeOn;
 
         // 屏幕吸管（2026-10-28）：冻结帧铺满整窗，放大镜跟着指针每帧移动，
         // 退出后的第一帧还要把上一次的镜片/读数擦掉。和截图同理，短时模态，

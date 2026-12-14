@@ -224,6 +224,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void Redo() => _engine.RedoFromUi();
     public void Clear() => _engine.ClearCurrentPageFromUi();
     public void SetPassThrough(bool on) => _engine.SetPassThroughFromUi(on, toPen: !on);
+    public void ToggleFreeze() => _engine.ToggleFreezeFromUi();
     public void ToggleDocPan() => _engine.ToggleDocPanFromUi();
     public void SetDocZoom(float zoom) => _engine.SetDocZoomFromUi(zoom);
     public void DocZoomIn() => _engine.DocZoomIn();

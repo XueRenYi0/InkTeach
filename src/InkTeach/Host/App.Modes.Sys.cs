@@ -505,6 +505,13 @@ internal sealed partial class App
             ShellForwardTest(args.Length > 1 ? args[1] : null);
             return null;
         }),
+        new("--freezetest", "桌面定格自检（冻结/取消/墨迹保留/切回选择/文档白板穿透自动退出）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            FreezeTest();
+            return null;
+        }),
         new("--tailjumptest", "", args =>
         {
             // [重启 2026-10-08] B4 预测尾"突突跳"检测（老系统 2026-10-05 停用；见 已停用-渲染实验.md）

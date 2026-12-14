@@ -639,4 +639,92 @@ public partial class InkEngine
         _dirty = true;
     }
 
+
+
+    /// <summary>定格中吗（工具栏高亮 / 渲染底层 / 自检读它）。</summary>
+    internal bool FreezeOn;
+
+    /// <summary>定格的整屏 BGRA（虚拟桌面物理像素；退出/切场景时释放）。</summary>
+    internal byte[] FreezeBgra;
+    internal int FreezeX, FreezeY, FreezeW, FreezeH;
+
+    /// <summary>工具栏“定格”格 / Ctrl+Q 的同一条路。</summary>
+    internal void ToggleFreezeFromUi()
+    {
+        if (FreezeOn) ExitFreeze(toSelect: true);
+        else EnterFreeze();
+    }
+
+    private void EnterFreeze()
+    {
+        if (FreezeOn) return;
+
+        // V1 只做桌面批注：文档 / 白板 / 放映 / 展台各自已有页面或聚焦，
+        // 再叠一层“冻结整屏”只会让人分不清哪一层在动。
+        if (DocView.IsOpen || BoardOn || PptMode || DocCam.Active)
+        {
+            SetInkStatus("定格只在桌面批注里可用");
+            ShowToast("先退出文档 / 白板 / 放映，再定格桌面", 3200);
+            return;
+        }
+
+        // 收球/贴边时先把工具条叫出来：定格后桌面被静态图盖住，
+        // 只剩一颗球的话用户没有明显的“取消”入口。
+        if (BarSuppressedNow)
+        {
+            BarTempShown = true;
+            NotifyUiStateChanged();
+        }
+        if (PassThrough) SetPassThroughFromUi(false, toPen: false);
+
+        var vs = VirtualScreen;
+        int x = (int)MathF.Round(vs.MinX);
+        int y = (int)MathF.Round(vs.MinY);
+        int w = (int)MathF.Round(vs.MaxX - vs.MinX);
+        int h = (int)MathF.Round(vs.MaxY - vs.MinY);
+        if (w <= 0 || h <= 0) return;
+
+        // 藏起整个覆盖层（工具条 / 墨迹 / 小窗）再抓，背景里不会留下我们自己的 UI。
+        // 抓完立刻把前台/键盘拿回来，否则 Ctrl+Q / Esc 这些键收不到。
+        byte[] px;
+        using (ScreenCapture.HiddenOverlay(OverlayHandles()))
+            px = ScreenCapture.Grab(x, y, w, h);
+        RegainKeyboardFocus();
+
+        if (px == null)
+        {
+            SetInkStatus("当前画面无法定格（可能受保护）");
+            ShowToast("当前画面无法定格（可能受保护）", 3400);
+            return;
+        }
+
+        FreezeBgra = px;
+        FreezeX = x; FreezeY = y; FreezeW = w; FreezeH = h;
+        FreezeOn = true;
+        _dirty = true;
+        Doc.InvalidateAll();          // 定格期间走直画路径；退出后内容缓存必须整层重烘
+        if (Ui != null) Ui.Activate();
+        NotifyUiStateChanged();
+        SetInkStatus("已定格当前画面；再点一次取消");
+        ShowToast("已定格；取消后会切回选择，墨迹保留", 3000);
+        Console.WriteLine($"[定格] 已冻结虚拟桌面 {w}x{h} @ ({x},{y})");
+    }
+
+    /// <summary>
+    /// 退出定格。<paramref name="toSelect"/>：用户主动取消 → 切回选择（Inkeys 同款）；
+    /// 因为打开文档/白板/穿透而被动退出 → 不动工具，让目标场景自己决定。
+    /// </summary>
+    internal void ExitFreeze(bool toSelect = true)
+    {
+        if (!FreezeOn) return;
+        FreezeOn = false;
+        FreezeBgra = null;
+        FreezeX = FreezeY = FreezeW = FreezeH = 0;
+        if (toSelect) SwitchTool(Tool.Marquee);
+        _dirty = true;
+        Doc.InvalidateAll();
+        NotifyUiStateChanged();
+        SetInkStatus("已取消定格（墨迹保留）");
+        Console.WriteLine("[定格] 已取消");
+    }
 }

@@ -1412,6 +1412,7 @@ public sealed partial class FullUi
         Row.Language => "settings.general.language",
         Row.AutoStart => "settings.general.autoStart",
         Row.FileOpenWith => "settings.general.fileOpenWith",
+        Row.Freeze => "settings.general.freeze",
         Row.DwellShape => "settings.writing.dwellShape",
         Row.Pressure => "settings.writing.pressure",
         Row.PressureCurve => "settings.writing.pressureCurve",
@@ -1528,6 +1529,9 @@ public sealed partial class FullUi
                 break;
             case Row.FileOpenWith:
                 _host.Commands.SetFileOpenWith(!_host.State.FileOpenWithOn);
+                break;
+            case Row.Freeze:
+                _host.Commands.ToggleFreeze();
                 break;
             // 「箭头清屏」：引擎持有并落盘（clearOnArrow）。
             case Row.ClearOnArrow:
@@ -1689,7 +1693,7 @@ public sealed partial class FullUi
         { Row.DarkTheme, Row.AutoHide, Row.RailPin, Row.UiSize, Row.WindowOpacity, Row.PageEdge, Row.BarOnlyPpt, Row.Language, Row.AutoStart, Row.FileOpenWith };
     private static readonly Row[] SettingsWritingRows =
         { Row.DwellShape, Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
-          Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow };
+          Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow, Row.Freeze };
     private static readonly Row[] SettingsInkRows =
         { Row.RestoreInk, Row.PptAutoSave, Row.HistoryDays };
     private static readonly Row[] SettingsAiRows = { Row.AiApi };

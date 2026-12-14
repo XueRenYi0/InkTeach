@@ -101,6 +101,7 @@ public partial class InkEngine
             // 整份文档/演示文稿的清空在翻页条菜单（2026-10-25 拆开）。
             case KeyAction.Clear: ClearCurrentPageFromUi(); break;
             case KeyAction.ToggleBoard: SetBoardFromUi(!BoardOn); break;
+            case KeyAction.ToggleFreeze: ToggleFreezeFromUi(); break;
             case KeyAction.ToggleHud: ShowHud = !ShowHud; break;
             case KeyAction.CycleWidth: CycleWidth(); break;
             case KeyAction.ToggleKeyboardMode: SetKeyboardMode(!KeyboardMode); break;

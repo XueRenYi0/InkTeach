@@ -57,6 +57,8 @@ public sealed partial class FullUi : IOverlayUi
         Redo = 13,
         More = 14,
         Trash = 15,
+        /// <summary>桌面定格（10.6.0）：冻结当前屏幕作为静态背景，再点取消。</summary>
+        Freeze = 16,
     }
 
     // 下标 = Cell 的值（**身份表**，不要为了排序改这里；排序看 CellOrder）。
@@ -78,6 +80,7 @@ public sealed partial class FullUi : IOverlayUi
         ("redo",      "redoFilled",      "重做"),
         ("more",      "moreFilled",      "更多"),
         ("delete",    "delete",          "清空本页（可撤销）"),
+        ("freeze",    "freezeActive",    "定格（冻结画面）"),
     };
 
     /// <summary>
@@ -86,7 +89,7 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private static readonly int[] CellOrder =
     {
-        (int)Cell.Ball, (int)Cell.Cursor, (int)Cell.Board,
+        (int)Cell.Ball, (int)Cell.Cursor, (int)Cell.Board, (int)Cell.Freeze,
         (int)Cell.Pen, (int)Cell.Highlighter, (int)Cell.Laser,
         (int)Cell.Text, (int)Cell.Eraser, (int)Cell.Trash,
         (int)Cell.Select, (int)Cell.Capture, (int)Cell.Shapes, (int)Cell.Star,
@@ -102,6 +105,7 @@ public sealed partial class FullUi : IOverlayUi
         4, 4,           // Undo, Redo
         5,              // More
         2,              // Trash（身份在末尾，视觉上排在橡皮后）
+        1,              // Freeze（身份在末尾；显示顺序由 CellOrder 放白板后）
     };
 
     /// <summary>
@@ -112,7 +116,7 @@ public sealed partial class FullUi : IOverlayUi
     {
         "ball", "cursor", "board", "pen", "highlighter", "laser", "eraser",
         "text", "select", "capture", "shapes", "star", "undo", "redo", "more",
-        "trash",
+        "trash", "freeze",
     };
 
     /// <summary>v2 落盘顺序（收藏追加在最右）。老配置的数字只在这个顺序里解释。</summary>
@@ -139,12 +143,12 @@ public sealed partial class FullUi : IOverlayUi
     /// 不把新格硬塞进老用户的工具条（用户 2026-10-25 定的硬规则）。
     /// v3 只重排（收藏挪到截屏后），不新增格子；老配置按稳定 key 迁移钉住状态。
     /// </summary>
-    private const int CellsVersion = 6;
+    private const int CellsVersion = 7;
 
     /// <summary>每一格从哪个版本开始存在（和 <see cref="CellKeys"/> 对齐）。</summary>
     private static readonly int[] CellSinceVersion =
     {
-        0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 6,
+        0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 6, 7,
     };
 
     // 极简固定 5 格：球 + 鼠标 + 画笔 + 橡皮 + 更多。
@@ -505,7 +509,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
-    private enum Row { DarkTheme, AutoHide, RailPin, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, FileOpenWith, AiApi, WindowOpacity, PageEdge, BarOnlyPpt }
+    private enum Row { DarkTheme, AutoHide, RailPin, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, FileOpenWith, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, Freeze }
 
     /// <summary>
     /// 行表：**绘制 / 命中 / 执行 / 自检都读这一份**（本仓"同一份名单写两处必漏一处"的老毛病）。
@@ -594,6 +598,8 @@ public sealed partial class FullUi : IOverlayUi
         (Row.AutoStart, "开机自动启动", false, false, "登录 Windows 后在后台待命：点小球再开始批注"),
         (Row.FileOpenWith, "右键打开方式", false, false,
          "加入 PDF/PPT 右键菜单；Win11 在右键“显示更多选项”里；不改变默认打开程序"),
+        (Row.Freeze, "定格当前画面", false, false,
+         "冻结屏幕后批注；再点取消（Ctrl+Q）；只在桌面批注可用"),
         // 板书历史本身没有开关（默认留、默认不显示）；上限是"总量 1 GB、份数不限"，
         // 见 BoardHistory。老师想清空就删 `%LOCALAPPDATA%\InkTeach\History`，或把这一行设成 7 天。
         // ⚠ 「精细笔迹」开关 2026-10-09 晚撤掉（默认开）；「触摸模式」2026-10-24

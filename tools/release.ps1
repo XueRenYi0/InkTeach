@@ -60,7 +60,6 @@ $stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
 $stableFullZip = Join-Path $root "dist\InkTeach-full-win-x64.zip"
 $stableFullSetup = Join-Path $root "dist\InkTeach-Full-Setup.exe"
 $manifest = Join-Path $root 'update.json'
-$pluginsManifest = Join-Path $root 'plugins.json'
 
 function Step([string]$n, [string]$what) { Write-Host "`n[$n] $what" -ForegroundColor Cyan }
 function Run([scriptblock]$sb) { & $sb; if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "上一步失败（exit=$LASTEXITCODE）" } }
@@ -68,12 +67,11 @@ function Run([scriptblock]$sb) { & $sb; if ($LASTEXITCODE -and $LASTEXITCODE -ne
 Step 1 "官网跟随版本（docs\release.json + JSON-LD + sitemap）"
 Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sync-site.ps1') -Version $ver }
 
-Step 2 "打包（全量版 + update.json + plugins.json）"
+Step 2 "打包（全量版 + update.json）"
 $distArtifacts = @(
     @{ Path = $zip; Name = 'zip' },
     @{ Path = $setup; Name = 'Setup' },
-    @{ Path = $manifest; Name = 'update.json' },
-    @{ Path = $pluginsManifest; Name = 'plugins.json' }
+    @{ Path = $manifest; Name = 'update.json' }
 )
 $missing = @($distArtifacts | Where-Object { -not (Test-Path $_.Path) } | ForEach-Object { $_.Name })
 if ($ReuseDist -and $missing.Count -eq 0) {
@@ -82,12 +80,12 @@ if ($ReuseDist -and $missing.Count -eq 0) {
     if ($ReuseDist) {
         Write-Host "  -ReuseDist：缺 $($missing -join ' / ')，照常重建" -ForegroundColor Yellow
     }
-    Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'publish-plugin.ps1') -Plugin all }
+    Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'publish-plugin.ps1') -Plugin all -NoManifest }
     $pubArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'publish.ps1'))
     if ($SkipChecks) { $pubArgs += '-SkipChecks' }
     Run { & powershell @pubArgs }
 }
-foreach ($f in @($zip, $setup, $manifest, $pluginsManifest)) {
+foreach ($f in @($zip, $setup, $manifest)) {
     if (-not (Test-Path $f)) { throw "打包没产出：$f" }
 }
 
@@ -109,7 +107,6 @@ Step 3 "提交 + 推 main / tag 到 $ghOwner/$ghRepo"
 Push-Location $root
 try {
     Run { git add update.json docs }
-    if (Test-Path $pluginsManifest) { Run { git add plugins.json } }
     git diff --cached --quiet
     if ($LASTEXITCODE -eq 0) { Write-Host '  没有需要提交的清单/站点改动' -ForegroundColor DarkGray }
     else {
@@ -127,8 +124,7 @@ try {
 finally { Pop-Location }
 
 Step 4 "GitHub Release $tag"
-$pluginZips = @(Get-ChildItem (Join-Path $root 'dist\plugins') -Filter 'inkteach-plugin-*.zip' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-$assets = @($zip, $setup, $stableZip, $stableSetup, $stableFullZip, $stableFullSetup, $manifest, $pluginsManifest) + $pluginZips |
+$assets = @($zip, $setup, $stableZip, $stableSetup, $stableFullZip, $stableFullSetup, $manifest) |
           Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
 # 查询发行版是否存在：`gh` 在发行版不存在时会往 stderr 写 "release not found"，
 # 在 `$ErrorActionPreference = 'Stop'` 下 PowerShell 5.1 会把 native stderr 当终止异常，

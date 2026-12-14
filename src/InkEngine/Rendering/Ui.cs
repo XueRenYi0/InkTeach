@@ -539,6 +539,8 @@ public interface IEngineCommands
     /// 课堂计时/点名那条内部强制路径不走这里（见引擎的 force）。
     /// </summary>
     void SetPassThrough(bool on);
+    /// <summary>桌面定格开/关（冻结当前屏幕作为静态背景；再调用一次取消并切回选择）。</summary>
+    void ToggleFreeze();
     /// <summary>
     /// 文档「手掌」开关（2026-11-15：PDF 模式像放映）。文档开着时主条那格就是它：
     /// 开 = 画布拖动改拖页（上下滚相机，不落墨），关 = 回到当前工具。
@@ -560,8 +562,7 @@ public interface IEngineCommands
     /// 打开/关闭“开机自动启动”。写当前用户的 Run 键，不要求管理员。
     /// 失败时保持原状态；真实状态以 <see cref="UiState.AutoStartOn"/> 为准。
     /// </summary>
-    void SetAutoStart(bool on);
-    /// <summary>
+    void SetAutoStart(bool on);    /// <summary>
     /// 重新读一次自启状态（任务管理器可能在软件运行期间改过开关）。
     /// 设置页打开时调用，不写注册表。
     /// </summary>
@@ -1630,6 +1631,8 @@ public readonly struct UiState
     /// 设置页开关读它；写它只走 <see cref="IEngineCommands.SetFileOpenWith"/>。
     /// </summary>
     public bool FileOpenWithOn { get; init; }
+    /// <summary>桌面定格中（冻结当前屏幕作为静态背景；工具栏高亮读它）。</summary>
+    public bool FreezeOn { get; init; }
     /// <summary>是否处于白板模式（画布有不透明底色）。</summary>
     public bool Board { get; init; }
     /// <summary>白板底色（界面用它高亮"现在是哪种板"）。</summary>

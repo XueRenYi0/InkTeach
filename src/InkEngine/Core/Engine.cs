@@ -820,6 +820,7 @@ public partial class InkEngine
 
     internal void SetBarIdleModeFromUi(BarIdleMode mode)
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         if (BarIdleMode == mode) return;
         BarIdleMode = mode;
         BarTempShown = false;

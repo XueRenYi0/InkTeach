@@ -220,6 +220,7 @@ public partial class InkEngine
         ColorPickActive = ColorPickActive,
         AutoStartOn = AutoStartOn,
         FileOpenWithOn = FileOpenWithOn,
+        FreezeOn = FreezeOn,
         Board = BoardOn,
         BoardColor = BoardColor,
         BoardPattern = BoardPattern,
@@ -1058,6 +1059,7 @@ public partial class InkEngine
 
     internal void OpenDocCamFromUi()
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         if (!PluginHost.Shared.IsInstalled("doccam"))
         {
             ShowToast("请先在「更多 → 插件」中安装视频展台插件");

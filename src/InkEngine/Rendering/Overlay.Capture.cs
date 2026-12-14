@@ -365,6 +365,55 @@ internal sealed partial class OverlayWindow
     private byte[] _frozenSrc;
     private int _frozenW, _frozenH;
 
+    // ---- 定格（10.6.0）：和截图冻结帧分开缓存；定格是常驻模式，不能跟截图一起释放 ----
+    private ID2D1Bitmap _freezeBmp;
+    private byte[] _freezeSrc;
+    private int _freezeW, _freezeH;
+
+    private void ReleaseFreezeBitmap()
+    {
+        if (_freezeBmp == null && _freezeSrc == null) return;
+        _freezeBmp?.Dispose();
+        _freezeBmp = null; _freezeSrc = null; _freezeW = _freezeH = 0;
+    }
+
+    private ID2D1Bitmap EnsureFreezeBitmap(InkEngine app)
+    {
+        if (app.FreezeBgra == null) return null;
+        if (_freezeBmp != null && ReferenceEquals(_freezeSrc, app.FreezeBgra)
+            && _freezeW == app.FreezeW && _freezeH == app.FreezeH)
+            return _freezeBmp;
+        _freezeBmp?.Dispose(); _freezeBmp = null; _freezeSrc = null;
+        var props = new BitmapProperties1(
+            new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Ignore),
+            96f, 96f, BitmapOptions.None);
+        var handle = GCHandle.Alloc(app.FreezeBgra, GCHandleType.Pinned);
+        try
+        {
+            _freezeBmp = _ctx.CreateBitmap(new SizeI(app.FreezeW, app.FreezeH),
+                                           handle.AddrOfPinnedObject(), (uint)(app.FreezeW * 4), props);
+        }
+        catch { _freezeBmp = null; }
+        finally { handle.Free(); }
+        if (_freezeBmp != null)
+        { _freezeSrc = app.FreezeBgra; _freezeW = app.FreezeW; _freezeH = app.FreezeH; }
+        return _freezeBmp;
+    }
+
+    /// <summary>把定格图铺在画布上（在笔迹下面；调用方负责先清/裁剪脏区）。</summary>
+    private void DrawFreezeBackground(InkEngine app)
+    {
+        var bmp = EnsureFreezeBitmap(app);
+        if (bmp == null) return;
+        var dest = new Vortice.RawRectF(
+            app.ScreenToCanvasX(app.FreezeX),
+            app.ScreenToCanvasY(app.FreezeY),
+            app.ScreenToCanvasX(app.FreezeX + app.FreezeW),
+            app.ScreenToCanvasY(app.FreezeY + app.FreezeH));
+        _ctx.DrawBitmap(bmp, dest, 1f, Vortice.Direct2D1.InterpolationMode.Linear, null, null);
+    }
+
+
     /// <summary>放掉冻结帧位图（截图收场后调用）。**连着那份像素数组一起松开**——
     /// 只清位图不清引用的话，那张 20MB 的整屏像素会被这块缓存一直拽着不放。</summary>
     private void ReleaseFrozenBitmap()
@@ -815,6 +864,7 @@ internal sealed partial class OverlayWindow
         _pickSvBmp?.Dispose();           // 自定义取色板的缓存位图（8.2.0）
         _pickHueBmp?.Dispose();
         _frozenBmp?.Dispose();           // 截图的冻结帧位图（8.3.0）
+        ReleaseFreezeBitmap();           // 定格的整屏位图（10.6.0）
         _tiles?.Dispose();
         _backBuffer?.Dispose();
         _inkStyle?.Dispose();          // 墨迹笔尖样式（压感变宽那条路）

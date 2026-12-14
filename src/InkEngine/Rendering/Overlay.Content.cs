@@ -446,6 +446,10 @@ internal sealed partial class OverlayWindow
         // 相机缩放/平移由 CompositeTiles 统一带上，所以图和笔迹一起缩放。
         if (app.FocusActive) DrawFocusImage(app);
 
+        // 桌面定格（10.6.0）：和聚焦一样把冻结图烘进内容层，写在笔迹下面。
+        // 这样定格期间仍走分块缓存，密集页面也不会因为“每帧直画所有笔迹”掉帧。
+        if (app.FreezeOn) DrawFreezeBackground(app);
+
         // 半透明盖文档：**板色（带透明度）盖在页图上**——"透过上面那张纸看到下面那张"。
         if (boardOverDocTranslucent)
         {

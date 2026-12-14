@@ -41,7 +41,6 @@ $stableZip = Join-Path $root "dist\InkTeach-win-x64.zip"
 $stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
 $stableFullZip = Join-Path $root "dist\InkTeach-full-win-x64.zip"
 $stableFullSetup = Join-Path $root "dist\InkTeach-Full-Setup.exe"
-$pluginZips = @(Get-ChildItem (Join-Path $root 'dist\plugins') -Filter 'inkteach-plugin-*.zip' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 
 # JSON 一律**先落文件、再按 UTF-8 读**：PowerShell 5.1 的 `curl | ConvertFrom-Json`
 # 管道会把 UTF-8 中文/长 JSON 解错（2026-10-04 发 8.6.4 时真踩过：发行版都建出来了，
@@ -80,7 +79,7 @@ else {
 
 # ③ 附件：同名已在就跳过，缺的先取 upload_url 再 PUT（含固定名副本，有就传）
 $existing = @($rel.assets | Where-Object { $_.type -eq 'attach' } | ForEach-Object { $_.name })
-$uploads = @($zip, $setup, $stableZip, $stableSetup, $stableFullZip, $stableFullSetup) + $pluginZips |
+$uploads = @($zip, $setup, $stableZip, $stableSetup, $stableFullZip, $stableFullSetup) |
            Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
 foreach ($f in $uploads) {
     $leaf = Split-Path $f -Leaf

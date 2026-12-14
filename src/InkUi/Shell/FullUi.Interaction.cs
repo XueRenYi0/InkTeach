@@ -2351,6 +2351,11 @@ public sealed partial class FullUi
                 // 点一下开板，再点一下关板。板色/底纹/透明度/间距都在 PptBar 的「白板背景…」里。
                 cmd.SetBoard(!st.Board);
                 break;
+            // 定格（10.6.0）：桌面批注专用；点一下冻结当前屏幕，再点取消并切回选择。
+            case 16:
+                CloseUnpinnedCards();
+                cmd.ToggleFreeze();
+                break;
             // 笔 / 荧光笔那两格：**已经是它、而且色带本来就在这一格 → 换下一个颜色**
             //（用户 2026-09-27 定的"已经是它了，点击切换颜色"）。
             //

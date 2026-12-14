@@ -660,6 +660,7 @@ public partial class InkEngine
     /// </summary>
     internal string LaunchPptShow(string file)
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         string msg;
         BorrowFocusForDialog();
         try { msg = PptLaunch.Run(file); }

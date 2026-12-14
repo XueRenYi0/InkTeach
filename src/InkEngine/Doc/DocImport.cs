@@ -542,6 +542,7 @@ public partial class InkEngine
     /// </summary>
     internal string OpenDocuments(IReadOnlyList<string> paths)
     {
+        if (FreezeOn) ExitFreeze(toSelect: false);
         if (paths == null || paths.Count == 0) return "没有选中文件";
         // 打开文档 = 换掉眼前这一份：在途的"打开墨迹"结果不能迟到地盖上来。
         CancelInkOpen();
