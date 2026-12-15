@@ -1,28 +1,28 @@
 {
-    "version":  "10.6.2",
+    "version":  "10.6.3",
     "date":  "2026-12-15",
     "setup":  {
                   "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe",
-                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.2/InkTeach-Setup.exe",
+                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.3/InkTeach-Setup.exe",
                   "mb":  14
               },
     "zip":  {
                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-win-x64.zip",
-                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.2/InkTeach-win-x64.zip",
+                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.3/InkTeach-win-x64.zip",
                 "mb":  16.8
             },
     "highlights":  [
                        {
-                           "title":  "导出 PDF：荧光笔不再丢墨",
-                           "body":  "修复导出的批注 PDF 里荧光笔端帽 / 折返处的白色缺口；荧光笔与压感笔在 WPS、平板以及导回继续批注时都保持一致，回编保留透明度与宽度。"
+                           "title":  "设置页精简：数据与隐私",
+                           "body":  "备份与关于合并为一个分类，设置分类 7 → 6；移除“定格当前画面”这个动作行（Ctrl+Q 和工具条定格格照常，老用户可在工具栏自定义里自行添加）。"
                        },
                        {
-                           "title":  "旋转页与零批注导出修正",
-                           "body":  "扫描件旋转页导出后方向、长宽比正确；没有批注的页不再写入半套附件、回开不误报；第三方转换丢附件时压平墨迹仍完整可见。"
+                           "title":  "系统湿墨默认开启，自动降级",
+                           "body":  "Win11 24H2+ 默认启用系统委托湿墨轨迹（笔尖更跟手），低于 24H2、接口不可用或运行时异常时自动退回软件自绘；不进设置，--wetmode 0 可关。"
                        },
                        {
-                           "title":  "手掌擦：换指继续擦",
-                           "body":  "手掌 / 手背落下进入与三指擦相同的共享擦除会话，同款橡皮与落点反馈；手掌只是起头，换 1~3 根手指继续擦，最后一根触点抬起才结束。"
+                           "title":  "隐私入口与多语言同步",
+                           "body":  "匿名设备统计开关移到 设置 → 数据与隐私；帮助、官网与 9 种界面语言的说明已同步更新。"
                        }
                    ]
 }
