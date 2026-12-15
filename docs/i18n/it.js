@@ -72,7 +72,7 @@
     "updates.title": `Novità in evidenza`,
     "updates.lead": `Versione attuale <b>{V}</b>. Solo ciò che conta di più in classe; il registro completo è nella cronologia.`,
     "u1t": `Statistiche anonime`,
-    "u1d": `Attive per impostazione predefinita, senza finestra modale; solo paese/regione, senza IP, provincia, città, account o contenuti della lavagna. Disattivandole in Impostazioni → Informazioni si elimina la scheda di questo dispositivo; l'invio dei log chiede ancora conferma separata.`,
+    "u1d": `Attive per impostazione predefinita, senza finestra modale; solo paese/regione, senza IP, provincia, città, account o contenuti della lavagna. Disattivandole in Impostazioni → Dati e privacy si elimina la scheda di questo dispositivo; l'invio dei log chiede ancora conferma separata.`,
     "u2t": `10 lingue dell'interfaccia`,
     "u2d": `Installer e app supportano cinese / inglese / giapponese / coreano / tedesco / francese / spagnolo / portoghese brasiliano / russo / italiano; cambia nelle impostazioni e riavvia. Il codice torna nel repository aperto originale sotto GPL-3.0.`,
     "u3t": `Miglioramento immagini / schede esercizio`,

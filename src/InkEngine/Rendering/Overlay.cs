@@ -747,8 +747,8 @@ internal sealed partial class OverlayWindow : IDisposable
     public static int PressureInkDraws;
 
     /// <summary>
-    /// 是否启用委托墨迹轨迹（只对 `PT_PEN` 喂点）。开关策略在 `Engine`：
-    /// 湿墨档位 1 时开（`--wetmode 1` / Ctrl+Alt+Shift+W），`--inktrail` / `--noinktrail` 可强制。
+    /// 是否启用委托墨迹轨迹（笔/鼠标/触摸都喂点）。开关策略在 `Engine`：
+    /// 2026-12-16 起产品默认 1（不进设置）；`--wetmode 0` 可关，`--inktrail` / `--noinktrail` 可强制。
     ///
     /// ✅ **2026-10-16 起只在 Win11 24H2+ 启用**（build &gt;= 26100）。依据：21H2~23H2
     /// 这条通道有系统已知缺陷（顶三分之一屏闪烁等），Chromium 也是从 24H2 才启用。
@@ -762,8 +762,7 @@ internal sealed partial class OverlayWindow : IDisposable
     ///
     /// **2026-12-08 复测**（本机 Win11 build 26300）：`--wetmode 1` 下
     /// `InkTrail: 开（接口可用（已挂视觉树））`——接口确实拿到了。
-    /// 但要注意：这条通道**只对 PT_PEN（真笔）喂点**，合成鼠标注入走不到，
-    /// 所以"用合成输入测不出它的收益"是正常的，不代表它不可用。
+    /// 合成输入下 DWM 是否真的画出湿墨要以 `--wetinktest` 实测为准，不能仅凭合成输入判断收益。
     /// </summary>
     public static bool InkTrailEnabled;
 

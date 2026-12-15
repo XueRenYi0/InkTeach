@@ -1,4 +1,4 @@
-﻿// [职责] 设置页：工具条/通用/书写/墨迹/AI/备份。
+﻿// [职责] 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
 // [测试] --settingsaudit
 
 using System.IO;
@@ -1403,7 +1403,6 @@ public sealed partial class FullUi
         Row.Language => "settings.general.language",
         Row.AutoStart => "settings.general.autoStart",
         Row.FileOpenWith => "settings.general.fileOpenWith",
-        Row.Freeze => "settings.general.freeze",
         Row.DwellShape => "settings.writing.dwellShape",
         Row.Pressure => "settings.writing.pressure",
         Row.PressureCurve => "settings.writing.pressureCurve",
@@ -1417,7 +1416,7 @@ public sealed partial class FullUi
         Row.AiApi => "settings.ai.api",
         Row.BackupAll => "settings.backup.backupAll",
         Row.RestoreAll => "settings.backup.restoreAll",
-        Row.Privacy => "settings.about.privacy",
+        Row.Privacy => "settings.backup.privacy",
         _ => "settings.unknown." + kind,
     };
 
@@ -1520,9 +1519,6 @@ public sealed partial class FullUi
                 break;
             case Row.FileOpenWith:
                 _host.Commands.SetFileOpenWith(!_host.State.FileOpenWithOn);
-                break;
-            case Row.Freeze:
-                _host.Commands.ToggleFreeze();
                 break;
             // 「箭头清屏」：引擎持有并落盘（clearOnArrow）。
             case Row.ClearOnArrow:
@@ -1634,7 +1630,7 @@ public sealed partial class FullUi
         : MorePage.Home;
     private SettingsCategory _settingsCat = SettingsCategory.Toolbar;
 
-    private enum SettingsCategory { Toolbar = 0, General = 1, Writing = 2, Ink = 3, Ai = 4, Backup = 5, About = 6 }
+    private enum SettingsCategory { Toolbar = 0, General = 1, Writing = 2, Ink = 3, Ai = 4, Backup = 5 }
 
     /// <summary>设置页右侧是**一整页连续内容**（不是一分类一页）：滚轮/拖动上下滑，
     /// 左侧分类只是"跳到哪一段"。所以滚动位置是页面级状态，不是分类级。</summary>
@@ -1671,18 +1667,19 @@ public sealed partial class FullUi
     private const float SettingsBodyH = 476f;
 
     private static readonly string[] SettingsCatNames =
-        { "工具栏", "常规", "书写", "墨迹", "AI 服务", "备份", "关于" };
+        { "工具栏", "常规", "书写", "墨迹", "AI 服务", "数据与隐私" };
 
     private static readonly Row[] SettingsGeneralRows =
         { Row.DarkTheme, Row.AutoHide, Row.UiSize, Row.WindowOpacity, Row.PageEdge, Row.BarOnlyPpt, Row.Language, Row.AutoStart, Row.FileOpenWith };
     private static readonly Row[] SettingsWritingRows =
         { Row.DwellShape, Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
-          Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow, Row.Freeze };
+          Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow };
     private static readonly Row[] SettingsInkRows =
         { Row.RestoreInk, Row.PptAutoSave, Row.HistoryDays };
     private static readonly Row[] SettingsAiRows = { Row.AiApi };
-    private static readonly Row[] SettingsBackupRows = { Row.BackupAll, Row.RestoreAll };
-    private static readonly Row[] SettingsAboutRows = { Row.Privacy };
+    // 2026-12-16：原「关于」只有匿名设备统计一行，并入「数据与隐私」；
+    // 原「备份」的两行动作 + 隐私开关共一段（少一个只有一行的分类）。
+    private static readonly Row[] SettingsBackupRows = { Row.BackupAll, Row.RestoreAll, Row.Privacy };
 
     private static Row[] SettingsRows(SettingsCategory cat) => cat switch
     {
@@ -1691,7 +1688,6 @@ public sealed partial class FullUi
         SettingsCategory.Ink => SettingsInkRows,
         SettingsCategory.Ai => SettingsAiRows,
         SettingsCategory.Backup => SettingsBackupRows,
-        SettingsCategory.About => SettingsAboutRows,
         _ => Array.Empty<Row>(),
     };
     private int _moreHover = MoreHitNone;
@@ -2151,7 +2147,7 @@ public sealed partial class FullUi
     }
 
     /// <summary>滚到哪一段 → 左侧分类高亮跟着走（不是反过来）。
-    /// 滚到最底时高亮最后一段——否则"关于"永远高亮不到。</summary>
+    /// 滚到最底时高亮最后一段——否则最后一类永远高亮不到。</summary>
     private void UpdateSettingsActiveFromScroll()
     {
         var max = SettingsScrollMax();
@@ -2189,7 +2185,7 @@ public sealed partial class FullUi
     }
 
     /// <summary>点左侧分类：**高亮必须停在被点的那个**。
-    /// 最后一段很短时，滚到它也只能滚到 max，按"视口顶部"算会跳回上一段（用户点了"关于"却亮"书写"）。</summary>
+    /// 最后一段很短时，滚到它也只能滚到 max，按"视口顶部"算会跳回上一段（用户点了最后一类却亮"书写"）。</summary>
     private void ScrollSettingsToCategory(SettingsCategory cat)
     {
         CloseLangMenu();

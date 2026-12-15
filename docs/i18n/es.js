@@ -72,7 +72,7 @@
     "updates.title": `Novedades destacadas`,
     "updates.lead": `Versión actual <b>{V}</b>. Solo lo que más afecta a la clase; el registro completo está en el historial.`,
     "u1t": `Estadísticas anónimas`,
-    "u1d": `Activadas por defecto y sin ventana modal; solo país/región, sin IP, provincia, ciudad, cuenta ni contenido de la pizarra. Al desactivarlas en Ajustes → Acerca de se elimina la tarjeta de este equipo; el envío de registros sigue pidiendo confirmación.`,
+    "u1d": `Activadas por defecto y sin ventana modal; solo país/región, sin IP, provincia, ciudad, cuenta ni contenido de la pizarra. Al desactivarlas en Ajustes → Datos y privacidad se elimina la tarjeta de este equipo; el envío de registros sigue pidiendo confirmación.`,
     "u2t": `10 idiomas de interfaz`,
     "u2d": `El instalador y la app admiten chino / inglés / japonés / coreano / alemán / francés / español / portugués de Brasil / ruso / italiano; cambia en Ajustes y reinicia. El código vuelve al repositorio abierto original bajo GPL-3.0.`,
     "u3t": `Mejora de imágenes / tarjetas de preguntas`,

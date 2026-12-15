@@ -42,8 +42,11 @@ internal static class SettingsAudit
 
         int cats = ui.SettingsCategoryCountForTest;
         int rows = ui.SettingsRowCountForTest;
-        Check("分类数", cats == 7, $"实际 {cats}");
+        Check("分类数", cats == 6, $"实际 {cats}");
         Check("行数", rows > 0, $"实际 {rows}");
+        Check("「定格当前画面」动作行已从设置撤除",
+              ui.RowRectByLabelForTest("定格当前画面").IsEmpty
+              && !ui.IsToggleRowByLabelForTest("定格当前画面"));
 
         // A0（2026-11-08）：动作表必须覆盖所有设置行，ID 唯一，稳定命中能对回同一动作。
         int actionCount = ui.UiActionCountForTest;

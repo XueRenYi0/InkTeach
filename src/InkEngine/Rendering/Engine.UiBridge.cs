@@ -579,7 +579,7 @@ public partial class InkEngine
         {
             SetUiPref("privacy.consent", "denied");
             PrivacyStore.Save(PrivacyVersion, false, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-            ShowToast(Loc.T("匿名设备统计默认关闭（欧盟/英国/瑞士）；设置 → 关于可开"), 6000);
+            ShowToast(Loc.T("匿名设备统计默认关闭（欧盟/英国/瑞士）；设置 → 数据与隐私可开"), 6000);
             Console.WriteLine("[隐私] 匿名设备统计：默认关闭（欧盟/英国/瑞士）");
             NotifyUiStateChanged();
             return;
@@ -587,7 +587,7 @@ public partial class InkEngine
 
         SetUiPref("privacy.consent", "granted");
         PrivacyStore.Save(PrivacyVersion, true, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-        ShowToast(Loc.T("匿名设备统计已开启；仅设备/性能，不含 IP/位置，设置 → 关于可关"), 6000);
+        ShowToast(Loc.T("匿名设备统计已开启；仅设备/性能，不含 IP/位置，设置 → 数据与隐私可关"), 6000);
         Console.WriteLine("[隐私] 匿名设备统计：默认开启（已提示）");
         NotifyUiStateChanged();
     }

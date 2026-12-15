@@ -1129,7 +1129,7 @@ public partial class InkEngine
             + "不会上传：板书内容、课件/作业文件、学生姓名/账号、屏幕截图。\n"
             + "日志里可能包含文件名/路径和错误堆栈，但不会包含文档内容。\n\n"
             + "选择“是”= 同意并上传；选择“否”= 只导出 zip，自己发给我们；选择“取消”= 什么都不做。\n"
-            + "日志上传与设备统计是两项独立选择；设备统计可在「设置 → 关于」关闭。";
+            + "日志上传与设备统计是两项独立选择；设备统计可在「设置 → 数据与隐私」关闭。";
 
         int r = Native.MessageBoxW(OwnerHwnd(), text, "上传日志前确认",
             Native.MB_YESNOCANCEL | Native.MB_ICONINFORMATION

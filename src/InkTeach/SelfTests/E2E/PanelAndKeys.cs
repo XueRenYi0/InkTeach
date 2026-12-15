@@ -2868,11 +2868,17 @@ internal sealed partial class App
                   !Host.State.PressureOn, $"PressureOn = {Host.State.PressureOn}");
         }
 
-        // 「湿墨档位」行与快捷键 2026-10-19 撤除（默认系统湿墨，自绘回退已稳定）。
+        // 「湿墨档位」行与快捷键 2026-10-19 撤除；2026-12-16 起产品默认 1（系统委托轨迹，
+        // Win11 24H2+ 才启用，低版本/探测失败/运行时异常自动降级回自绘），不进设置页。
         // 反向钉住：设置页里不能再出现这一行；快捷键表里也不能再出现 CycleWetMode。
         Check("「湿墨档位」设置行已撤",
               ui.RowRectByLabelForTest("湿墨档位").IsEmpty
               && !ui.IsToggleRowByLabelForTest("湿墨档位"));
+        // 「定格当前画面」2026-12-16 起从设置 → 书写撤除（它是动作不是设置；Ctrl+Q/工具条格保留，
+        // 老用户默认不钉该格，需要的人到设置 → 工具栏自定义里加图标）。
+        Check("「定格当前画面」设置行已撤",
+              ui.RowRectByLabelForTest("定格当前画面").IsEmpty
+              && !ui.IsToggleRowByLabelForTest("定格当前画面"));
 
         // 「精细笔迹」「触摸手势」两行 **2026-10-09 晚已撤**（用户真机试稳："开关拿掉，默认开"）。
         // 这里反过来钉住"两行都不在了 + 行为常开"，别再被无意加回来。

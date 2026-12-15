@@ -23,7 +23,7 @@
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 170 行
       - `Engine.cs` 3,151 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 2,868 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.Host.cs` 2,870 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
       - `Engine.Selection.Gesture.cs` 1,504 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -132,7 +132,7 @@
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
       - `GcLatency.cs` 109 行
       - `IdleMemoryTrimmer.cs` 113 行 — 空闲内存瘦身的时间驱动状态机（30s 轻度 / 穿透 5s / 90s 深度；任何活动重置）。
-      - `KeyBindings.cs` 581 行 — 键位表、作用域、冲突检测、解析。
+      - `KeyBindings.cs` 579 行 — 键位表、作用域、冲突检测、解析。
       - `Latency.cs` 216 行
       - `LogFeedback.cs` 93 行
       - `Native.cs` 1,741 行 — Win32 P/Invoke 集合。
@@ -177,7 +177,7 @@
       - `MultiMonitorSkip.cs` 443 行 — 多屏按窗跳帧：这一帧某扇覆盖窗口要不要 RenderFrame+Present 的纯判定、帧级事实收集、每窗一帧记忆。
       - `Overlay.Capture.cs` 885 行 — 截图取景框绘制：遮罩/准线/读数/手柄。
       - `Overlay.Content.cs` 778 行 — 内容层合成：分块光栅、相机变换、缩放合成、滚动条。
-      - `Overlay.cs` 1,506 行 — 覆盖层主文件：窗口/初始化/生命周期。
+      - `Overlay.cs` 1,505 行 — 覆盖层主文件：窗口/初始化/生命周期。
       - `Overlay.Frame.cs` 2,069 行 — 覆盖层帧渲染：内容/界面/装饰合成。
       - `Overlay.PptBar.BoardBg.cs` 115 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
       - `Overlay.PptBar.cs` 798 行 — PPT 条/回放条/滚动条绘制。
@@ -326,7 +326,7 @@
         - `NoteIsolation.cs` 406 行 — 笔记隔离专项 E2E：PDF / 白板 / PPT / 展台互不串槽（--notetest）。
         - `OverlayAudit.cs` 218 行
         - `PageAudit.cs` 153 行
-        - `PanelAndKeys.cs` 6,146 行 — 产品界面/键位/穿透 E2E。
+        - `PanelAndKeys.cs` 6,152 行 — 产品界面/键位/穿透 E2E。
         - `PdfExportTest.cs` 792 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
         - `PdfExportTest.Extra.cs` 231 行 — PDF 导出专项 E2E（2026-12-15 回归）：荧光笔缺墨、无批注误报、旋转页。
         - `PdfExportTest.Flat.cs` 89 行 — 图片模式导出探针（--pdfflat）：真实文件或现造 N 页，打印用时/大小。
@@ -341,7 +341,7 @@
         - `Selection.cs` 2,998 行 — 选择/套索/变换 E2E。
         - `SelfTestTemp.cs` 43 行 — 自检专用临时目录：转调 InkEngine.TempRoot（%TEMP% 不可写时自动退到可写目录）。
         - `SelMenuTest.cs` 215 行
-        - `SettingsAudit.cs` 624 行 — 设置页后台自检：分类/行/宫格/重置顺序的几何与命中（不建窗口、不抢前台）。
+        - `SettingsAudit.cs` 627 行 — 设置页后台自检：分类/行/宫格/重置顺序的几何与命中（不建窗口、不抢前台）。
         - `ShapeAudit.cs` 273 行
         - `ShapeLibrary.cs` 4,508 行 — 图形面板/收藏 E2E。
         - `ShapeMelt.cs` 320 行 — 图形面积擦除"零变形"像素级 E2E：熔墨前后未擦区域逐像素对比。
@@ -416,14 +416,14 @@
       - `FullUi.MorePanel.cs` 2,659 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
       - `FullUi.Pages.cs` 748 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
       - `FullUi.PenShelf.cs` 364 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
-      - `FullUi.Settings.cs` 2,477 行 — 设置页：工具条/通用/书写/墨迹/AI/备份。
+      - `FullUi.Settings.cs` 2,473 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
       - `FullUi.Settings.PenPicker.cs` 692 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 500 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
 
     **InkUi/Shell/**
       - `Anim.cs` 89 行
-      - `FullUi.cs` 1,970 行 — 工具条/球/上带/色带的主体布局与绘制。
+      - `FullUi.cs` 1,968 行 — 工具条/球/上带/色带的主体布局与绘制。
       - `FullUi.Interaction.cs` 2,708 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Ai/**

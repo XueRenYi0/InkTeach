@@ -416,7 +416,7 @@ internal sealed partial class App : InkEngine.InkEngine
         Console.WriteLine("  --himetric / --nohimetric  亚像素输入（默认开；--nohimetric 退回 D0 对照）");
         Console.WriteLine("  --notouch           触摸手势总开关**临时关掉**（保险丝 / A-B 对照；不写偏好）");
         Console.WriteLine("  --touchhud          触点诊断浮层（触点数 / 接触面积 / 最近的输入设备）");
-        Console.WriteLine("  --wetmode <0..1>    湿墨档位（记住到设置；运行时 Ctrl+Alt+Shift+W 循环切换）：");
+        Console.WriteLine("  --wetmode <0..1>    湿墨档位（默认 1 系统委托轨迹，0=原路径；记住到设置）：");
         Console.WriteLine("  --syswet            真笔 + 实线笔：湿墨只让系统轨迹画（诊断；⚠ 单条轨迹系统上限 128 点，长笔画会回滚）");
         Console.WriteLine("  --syscursor         三支笔一律系统斜笔（零延迟硬件光标）——**已是默认**，写上等于没写");
         Console.WriteLine("  --nosyscursor       退回自绘落点（笔尖环 / 荧光笔圆盘 / 激光实心点）做对照");

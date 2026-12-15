@@ -76,9 +76,7 @@ public enum KeyAction
     /// <summary>桌面定格（Ctrl+Q）：冻结当前屏幕作为静态背景；再按取消并切回选择。</summary>
     ToggleFreeze,
     ToggleHud,
-    /// <summary>湿墨档位循环（0→1→2→3→0，2026-10-13 新增，用户要求"档位式切换"）：
-    /// 原路径 / +系统委托轨迹 / +应用湿墨层 / 全开。**全局键**——试档位时前台可能是
-    /// PPT / 视频，也要能切。</summary>
+    /// <summary>切换当前工具粗细（Ctrl+6 循环档位）。</summary>
     CycleWidth,
 
     // —— 批注内（编辑类）——

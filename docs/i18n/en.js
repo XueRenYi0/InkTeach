@@ -72,7 +72,7 @@
     "updates.title": `Highlights`,
     "updates.lead": `Current version <b>{V}</b>. Only the changes that matter most in class; the full log is in the release history.`,
     "u1t": `Anonymous device stats`,
-    "u1d": `On by default with no modal; country/region only, no IP, province, city, account or board content. Turn it off in Settings → About to delete this device's card; log upload still asks separately.`,
+    "u1d": `On by default with no modal; country/region only, no IP, province, city, account or board content. Turn it off in Settings → Data & privacy to delete this device's card; log upload still asks separately.`,
     "u2t": `10 interface languages`,
     "u2d": `Installer and app support Chinese / English / Japanese / Korean / German / French / Spanish / Brazilian Portuguese / Russian / Italian; switch in Settings and restart. Source is back in the original open repository under GPL-3.0.`,
     "u3t": `Image enhancement / question cards`,

@@ -1547,7 +1547,7 @@ public partial class InkEngine
     // （2026-10-15 用户定：删掉原档 2「应用湿墨层（FastWet）」——真机看有锯齿、松手才平滑，
     //   也感觉不到优势；原档 3「全开」随 FastWet 一起消失，语义并入 1。）
     //
-    // 切换方式：`--wetmode N`（记住到设置里）或运行时 **Ctrl+Alt+Shift+W** 循环。
+    // 默认 1（2026-12-16 起，产品不走设置页）；关闭/排障用 `--wetmode 0`（记住到设置里）。
     internal static int WetMode;
 
     /// <summary>湿墨档位的用户偏好键（命令行/热键写，没有界面）。</summary>

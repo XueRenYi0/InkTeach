@@ -72,7 +72,7 @@
     "updates.title": `Destaques da versão`,
     "updates.lead": `Versão atual <b>{V}</b>. Só o que mais afeta a aula; o registro completo está no histórico.`,
     "u1t": `Estatísticas anônimas`,
-    "u1d": `Ativadas por padrão, sem janela modal; apenas país/região, sem IP, província, cidade, conta ou conteúdo do quadro. Ao desativar em Configurações → Sobre, o cartão deste dispositivo é excluído; o envio de logs continua pedindo confirmação separada.`,
+    "u1d": `Ativadas por padrão, sem janela modal; apenas país/região, sem IP, província, cidade, conta ou conteúdo do quadro. Ao desativar em Configurações → Dados e privacidade, o cartão deste dispositivo é excluído; o envio de logs continua pedindo confirmação separada.`,
     "u2t": `10 idiomas de interface`,
     "u2d": `O instalador e o app suportam chinês / inglês / japonês / coreano / alemão / francês / espanhol / português do Brasil / russo / italiano; troque em Configurações e reinicie. O código voltou ao repositório aberto original sob GPL-3.0.`,
     "u3t": `Melhoria de imagem / cartões de questões`,

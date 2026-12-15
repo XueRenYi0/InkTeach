@@ -72,7 +72,7 @@
     "updates.title": `Points forts`,
     "updates.lead": `Version actuelle <b>{V}</b>. Seuls les changements les plus importants en classe ; le journal complet est dans l'historique.`,
     "u1t": `Statistiques anonymes`,
-    "u1d": `Activées par défaut, sans fenêtre modale ; pays/région uniquement, sans IP, province, ville, compte ni contenu du tableau. Désactivation dans Paramètres → À propos : la carte de cet appareil est supprimée. L'envoi des journaux demande toujours confirmation.`,
+    "u1d": `Activées par défaut, sans fenêtre modale ; pays/région uniquement, sans IP, province, ville, compte ni contenu du tableau. Désactivation dans Paramètres → Données et confidentialité : la carte de cet appareil est supprimée. L'envoi des journaux demande toujours confirmation.`,
     "u2t": `10 langues d'interface`,
     "u2d": `L'installateur et l'application prennent en charge chinois / anglais / japonais / coréen / allemand / français / espagnol / portugais du Brésil / russe / italien ; changez dans les Paramètres puis redémarrez. Le code source revient dans le dépôt ouvert d'origine sous GPL-3.0.`,
     "u3t": `Amélioration d'image / cartes de questions`,

@@ -67,6 +67,7 @@
     "墨迹": "Tinte",
     "AI 服务": "KI-Dienste",
     "备份": "Sicherung",
+    "数据与隐私": "Daten & Datenschutz",
     "关于": "Über",
     "深色主题": "Dunkles Design",
     "贴边隐藏": "Am Rand automatisch ausblenden",
@@ -269,8 +270,8 @@
     "点页码跳页，点 ☰ 开菜单": "Seitenzahl antippen zum Springen; ☰ öffnet das Menü",
     "匿名设备统计": "Anonyme Gerätestatistik",
     "只上传版本、语言、国家/地区、机型和性能；不含 IP、位置、账号、课件或屏幕内容；关闭后删除本机统计卡": "Überträgt nur Version, Sprache, Land/Region, Modell und Leistung; kein IP, Standort, Konto, Folien oder Bildschirminhalte; beim Ausschalten wird die Statistik-Karte dieses Geräts gelöscht",
-    "默认开启；设置 → 关于可关。\n不含 IP、位置、账号、课件或屏幕内容。": "Standardmäßig an; in Einstellungen → Über abschaltbar.\nKein IP, Standort, Konto, Folien oder Bildschirminhalte.",
-    "匿名设备统计已开启；仅设备/性能，不含 IP/位置，设置 → 关于可关": "Anonyme Gerätestatistik an; nur Gerät/Leistung, kein IP/Standort. Einstellungen → Über.",
-    "匿名设备统计默认关闭（欧盟/英国/瑞士）；设置 → 关于可开": "Anonyme Gerätestatistik in EU/UK/Schweiz standardmäßig aus; Einstellungen → Über."
+    "默认开启；设置 → 数据与隐私可关。\n不含 IP、位置、账号、课件或屏幕内容。": "Standardmäßig an; in Einstellungen → Daten & Datenschutz abschaltbar.\nKein IP, Standort, Konto, Folien oder Bildschirminhalte.",
+    "匿名设备统计已开启；仅设备/性能，不含 IP/位置，设置 → 数据与隐私可关": "Anonyme Gerätestatistik an; nur Gerät/Leistung, kein IP/Standort. Einstellungen → Daten & Datenschutz.",
+    "匿名设备统计默认关闭（欧盟/英国/瑞士）；设置 → 数据与隐私可开": "Anonyme Gerätestatistik in EU/UK/Schweiz standardmäßig aus; Einstellungen → Daten & Datenschutz."
   }
 }

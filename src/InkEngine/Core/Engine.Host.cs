@@ -248,10 +248,12 @@ public partial class InkEngine
         // 先前"0 像素"是采样太稀漏掉了它（尾巴只存活到我们下一次上屏）。
         // 笔/鼠标/触摸都喂（每消息几次 COM 调用，代价可忽略）。
         // ---- 湿墨档位（0..1）---------------------------------------------------
-        // 顺序：**先读设置里记着的档**（没有 = 0 原路径），再看 `--wetmode N`
-        //（覆盖 + 记住），最后让老的开发/诊断开关覆盖（`--inktrail` / `--noinktrail`
-        // 的判据逐字不变，自检与对照全照旧）。
-        WetMode = int.TryParse(GetUiPref(WetModePrefKey), out int wmPref) ? Math.Clamp(wmPref, 0, 1) : 0;
+        // 2026-12-16 起产品**默认 1（系统委托轨迹）**：低于 Win11 24H2 / 接口探测失败 /
+        // 运行时异常都会由 Overlay 自动降级回软件自绘（主交换链自绘始终兜底），且不进设置页。
+        // 自检/合成输入保持 0 原路径，保证判据确定；`--wetmode N` 显式指定优先（并记住到偏好），
+        // `--inktrail` / `--noinktrail` 仍可强制覆盖。
+        int wetDefault = SelfCheckMode ? 0 : 1;
+        WetMode = int.TryParse(GetUiPref(WetModePrefKey), out int wmPref) ? Math.Clamp(wmPref, 0, 1) : wetDefault;
         for (int i = 0; i < args.Length - 1; i++)
             if (args[i] == "--wetmode" && int.TryParse(args[i + 1], out int wmArg))
             {
@@ -1210,7 +1212,7 @@ public partial class InkEngine
             _windows.Add(w);
             Console.WriteLine($"overlay on monitor {hMon}: {r.Width}x{r.Height} at ({r.Left},{r.Top}) dpi={w.Dpi}");
             Console.WriteLine($"湿墨档位: {WetMode} {WetModeName(WetMode)}"
-                              + "（设置里记着；Ctrl+Alt+Shift+W 循环切换，--wetmode 0..1 指定）");
+                              + "（默认开；低于 Win11 24H2/接口不可用时自动退回自绘；--wetmode 0 可关）");
             Console.WriteLine($"委托墨迹轨迹(InkTrail): {(OverlayWindow.InkTrailEnabled ? "开" : "关")}"
                               + $"（接口{OverlayWindow.InkTrailNote}）");
             Console.WriteLine($"湿墨呈现: {(OverlayWindow.SystemWetPreferred ? "系统轨迹独占（--syswet）" : "自己画（系统轨迹照喂）")}");
@@ -1505,7 +1507,7 @@ public partial class InkEngine
                 SetUiPref(WetModePrefKey, _pendingWetModePref);
                 FlushSettings();
                 Console.WriteLine($"  [湿墨] 已记住档位 {_pendingWetModePref}：{WetModeName(WetMode)}"
-                                  + "（下次启动照这个档跑；Ctrl+Alt+Shift+W 可随时切）");
+                                  + "（下次启动照这个档跑；再改传 --wetmode <0|1>）");
             }
             catch (Exception ex) { Console.WriteLine($"  [湿墨] 记档位失败（不影响使用）：{ex.Message}"); }
             _pendingWetModePref = "";
@@ -2318,7 +2320,7 @@ public partial class InkEngine
             (EraserTelemetry != null
                 ? $"橡皮手测台：记录中 · 已记 {EraserTelemetry.DragCount} 条拖拽（退出时写汇总）\n"
                 : "") +
-            $"湿墨档位 {WetMode} {WetModeName(WetMode)}（Ctrl+Alt+Shift+W 切下一档）\n" +
+            $"湿墨档位 {WetMode} {WetModeName(WetMode)}（默认开；--wetmode 0 可关）\n" +
             $"其它 Ctrl+Alt：I面板 P穿透 K键盘 Y穿透方式 X退出";
     }
 

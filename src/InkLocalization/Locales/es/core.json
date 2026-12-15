@@ -67,6 +67,7 @@
     "墨迹": "Tinta",
     "AI 服务": "Servicios de IA",
     "备份": "Copia de seguridad",
+    "数据与隐私": "Datos y privacidad",
     "关于": "Acerca de",
     "深色主题": "Tema oscuro",
     "贴边隐藏": "Ocultar en el borde",
@@ -269,8 +270,8 @@
     "点页码跳页，点 ☰ 开菜单": "Pulsa el número de página para saltar; ☰ abre el menú",
     "匿名设备统计": "Estadísticas anónimas",
     "只上传版本、语言、国家/地区、机型和性能；不含 IP、位置、账号、课件或屏幕内容；关闭后删除本机统计卡": "Envía solo versión, idioma, país/región, modelo y rendimiento; sin IP, ubicación, cuenta, diapositivas ni contenido de pantalla; al desactivar se elimina la tarjeta de estadísticas de este equipo",
-    "默认开启；设置 → 关于可关。\n不含 IP、位置、账号、课件或屏幕内容。": "Activadas por defecto; se desactivan en Ajustes → Acerca de.\nSin IP, ubicación, cuenta, diapositivas ni contenido de pantalla.",
-    "匿名设备统计已开启；仅设备/性能，不含 IP/位置，设置 → 关于可关": "Estadísticas anónimas activadas; solo equipo/rendimiento, sin IP/ubicación. Ajustes → Acerca de.",
-    "匿名设备统计默认关闭（欧盟/英国/瑞士）；设置 → 关于可开": "Estadísticas anónimas desactivadas por defecto (UE/Reino Unido/Suiza); Ajustes → Acerca de."
+    "默认开启；设置 → 数据与隐私可关。\n不含 IP、位置、账号、课件或屏幕内容。": "Activadas por defecto; se desactivan en Ajustes → Datos y privacidad.\nSin IP, ubicación, cuenta, diapositivas ni contenido de pantalla.",
+    "匿名设备统计已开启；仅设备/性能，不含 IP/位置，设置 → 数据与隐私可关": "Estadísticas anónimas activadas; solo equipo/rendimiento, sin IP/ubicación. Ajustes → Datos y privacidad.",
+    "匿名设备统计默认关闭（欧盟/英国/瑞士）；设置 → 数据与隐私可开": "Estadísticas anónimas desactivadas por defecto (UE/Reino Unido/Suiza); Ajustes → Datos y privacidad."
   }
 }

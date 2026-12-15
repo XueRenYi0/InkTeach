@@ -72,7 +72,7 @@
     "updates.title": `Versions-Highlights`,
     "updates.lead": `Aktuelle Version <b>{V}</b>. Nur die wichtigsten Änderungen für den Unterricht; alles Weitere im Versionsverlauf.`,
     "u1t": `Anonyme Gerätestatistik`,
-    "u1d": `Standardmäßig an, ohne Dialog; nur Land/Region, kein IP, keine Provinz/Stadt, kein Konto oder Tafel-Inhalt. In Einstellungen → Über abschaltbar; dabei wird die Gerätekarte gelöscht. Log-Upload fragt weiterhin separat.`,
+    "u1d": `Standardmäßig an, ohne Dialog; nur Land/Region, kein IP, keine Provinz/Stadt, kein Konto oder Tafel-Inhalt. In Einstellungen → Daten & Datenschutz abschaltbar; dabei wird die Gerätekarte gelöscht. Log-Upload fragt weiterhin separat.`,
     "u2t": `10 Oberflächensprachen`,
     "u2d": `Installer und App unterstützen Chinesisch / Englisch / Japanisch / Koreanisch / Deutsch / Französisch / Spanisch / Brasilianisches Portugiesisch / Russisch / Italienisch; in den Einstellungen wechseln und neu starten. Der Quellcode ist wieder im ursprünglichen offenen Repository unter GPL-3.0.`,
     "u3t": `Bildverbesserung / Aufgabenkarten`,
