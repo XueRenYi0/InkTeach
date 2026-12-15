@@ -116,15 +116,27 @@ public partial class InkEngine
     /// </summary>
     private bool TouchDownDispatch(IntPtr hWnd, uint id, float x, float y, float sizePx,
                                    int contactW, int contactH,
-                                   float screenX, float screenY, out bool stealPointer)
+                                   float screenX, float screenY, out bool stealPointer,
+                                   bool forceErase = false)
     {
         stealPointer = false;
-        var v = _touch.Down(id, x, y, sizePx, NowMs, DpiScale, screenX, screenY);
+        bool continuingErase = _touchMode == TouchMode.Erase;
+        var v = _touch.Down(id, x, y, sizePx, NowMs, DpiScale, screenX, screenY,
+                            forceErase || continuingErase);
 
         // 面积只采样、不参与判定；明细见 TouchStats。
         TouchStats.NoteDown(_touch.Count, contactW, contactH, sizePx,
                             _touch.FingerBaseline, _touch.PalmFactor,
                             _touch.WouldPalm, v.ToString(), _touch.Enabled, Tool);
+
+        // 擦除会话（三指 / 手掌）进行中：新落下的手指或换上的手指并入同一会话，
+        // 不重开擦除批次、不改工具；落点继续取全部触点中心。
+        if (continuingErase)
+        {
+            TouchEraseSample();
+            stealPointer = true;
+            return true;
+        }
 
         if (v == TouchVerdict.Write)
         {
@@ -145,36 +157,12 @@ public partial class InkEngine
                 return true;                       // 吃掉：不抢正在写的那一笔、也不落墨
 
             case TouchVerdict.Erase:
-                CancelFocusPan();                  // 聚焦里的单指平移让位给擦除手势
                 stealPointer = true;
-                // 可能是"两指变换进行中，第三根手指落下来变成擦"：先把变换收账
-                //（一点没动就不进撤销栈），不然 SelDragging 会一直挂着（松手后全变成拖动）。
-                if (SelDragging) EndSelDrag();
-                _g2Transform = false;
-                CancelTouchStroke();
-                _touchMode = TouchMode.Erase;
-                _drawing = true;
                 Native.SetCapture(hWnd);
-                GcLatency.Enter();
-                BeginStrokeMeasure();
-                // **跟鼠标同一条路**（2026-10-05 用户口径）：批次按当前那把橡皮开
-                //（整笔擦 = BeginErase、面积擦 = BeginEraseRect），下面的 TouchEraseSample 同源。
-                // 先 EndErase 兜底：如果第一根手指是**橡皮工具**按下来的（那一路自己开了批次），
-                // 这里先把它收账，免得批次被顶掉（没有批在开时 EndErase 是空操作）。
-                Doc.EndErase();
-                if (_eraserKind == Tool.PixelEraser)
-                {
-                    Doc.BeginEraseRect();
-                    // **动态橡皮**：和鼠标按下同一套（Reset → 移动中放大）。
-                    // 真机反馈"三指橡皮没有动态大小"就是这里没接上（PixelEraseDragging 一直是 false）。
-                    ResetDynamicEraser();
-                    PixelEraseDragging = true;
-                    if (TouchEraseCenter(out var c0)) { _lastEraseX = c0.X; _lastEraseY = c0.Y; }
-                }
-                else Doc.BeginErase();
-                // 面积橡皮已取消；走到这里只剩三指及以上擦（主动动作），按下即擦。
-                TouchEraseSample();
-                Console.WriteLine("触摸：三指及以上 → 擦除");
+                BeginTouchEraseSession();
+                Console.WriteLine(forceErase
+                    ? "触摸：手掌 → 擦除（与三指擦共享会话）"
+                    : "触摸：三指及以上 → 擦除");
                 return true;
 
             case TouchVerdict.Gesture2:
@@ -209,6 +197,39 @@ public partial class InkEngine
             default:
                 return false;                      // Write：走原来的写字那条路
         }
+    }
+
+    /// <summary>
+    /// 开一轮共享擦除会话（三指擦 / 手掌擦同一个入口）。
+    /// 语义：批次按**当前记住的那把橡皮**开（整笔擦 = BeginErase、像素擦 = BeginEraseRect），
+    /// 落点 = 所有触点中心，动态橡皮与鼠标同源；不改 Tool，抬起后自然回到原工具。
+    /// </summary>
+    private void BeginTouchEraseSession()
+    {
+        CancelFocusPan();                  // 聚焦里的单指平移让位给擦除手势
+        // 可能是"两指变换进行中，第三根手指落下来变成擦"：先把变换收账
+        //（一点没动就不进撤销栈），不然 SelDragging 会一直挂着（松手后全变成拖动）。
+        if (SelDragging) EndSelDrag();
+        _g2Transform = false;
+        CancelTouchStroke();
+        _touchMode = TouchMode.Erase;
+        _drawing = true;
+        GcLatency.Enter();
+        BeginStrokeMeasure();
+        // 先 EndErase 兜底：如果第一根手指是**橡皮工具**按下来的（那一路自己开了批次），
+        // 这里先把它收账，免得批次被顶掉（没有批在开时 EndErase 是空操作）。
+        Doc.EndErase();
+        if (_eraserKind == Tool.PixelEraser)
+        {
+            Doc.BeginEraseRect();
+            // **动态橡皮**：和鼠标按下同一套（Reset → 移动中放大）。
+            // 真机反馈"三指橡皮没有动态大小"就是这里没接上（PixelEraseDragging 一直是 false）。
+            ResetDynamicEraser();
+            PixelEraseDragging = true;
+            if (TouchEraseCenter(out var c0)) { _lastEraseX = c0.X; _lastEraseY = c0.Y; }
+        }
+        else Doc.BeginErase();
+        TouchEraseSample();
     }
 
     /// <summary>撤掉第一根手指在框选工具下起的那一个"还没拖的框"（手势接管时用；不能 apply）。
@@ -339,6 +360,10 @@ public partial class InkEngine
         }
 
         _touch.Up(id);
+
+        // 抬起一根但还有触点（例如手掌抬起、剩下手指）：落点立即收到剩余触点的中心，
+        // 不等到下一次移动才跳过去。
+        if (_touchMode == TouchMode.Erase && _touch.Any) TouchEraseSample();
 
         if (_touch.Any) return !normalStroke;   // 还有手指按着：手势继续
 
@@ -821,5 +846,28 @@ public partial class InkEngine
     internal TouchVerdict TouchClassifyForTest(uint id, float x, float y, float sizePx)
         => _touch.Down(id, x, y, sizePx, NowMs, DpiScale);
     internal void TouchResetForTest() { _touch.Reset(); _touchMode = TouchMode.None; _touchSelected = false; }
+
+    // ---- 自检用：直接驱动共享擦除会话（不依赖窗口/合成输入） ----
+    internal void TouchEraseBeginForTest(uint id, float x, float y, float sizePx = 80f)
+    {
+        _touch.Down(id, x, y, sizePx, NowMs, DpiScale, x, y, forceErase: true);
+        LastPointerType = Native.PT_TOUCH;
+        BeginTouchEraseSession();
+    }
+    internal void TouchEraseAddForTest(uint id, float x, float y)
+    {
+        _touch.Down(id, x, y, 24f, NowMs, DpiScale, x, y, forceErase: true);
+        TouchEraseSample();
+    }
+    internal void TouchEraseMoveForTest(uint id, float x, float y)
+    {
+        _touch.Move(id, x, y, DpiScale, x, y);
+        TouchEraseSample();
+    }
+    internal void TouchEraseEndForTest(uint id)
+    {
+        TouchUpDispatch(id);
+        if (!_touch.Any) _drawing = false;
+    }
 
 }

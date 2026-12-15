@@ -22,7 +22,7 @@
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 170 行
-      - `Engine.cs` 3,154 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.cs` 3,151 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
       - `Engine.Host.cs` 2,868 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
@@ -71,8 +71,8 @@
       - `DocCamFilters.cs` 483 行 — 内嵌视频展台的图像处理 / 滤镜增强 / 旋转镜像 / 多屏拼图合成与零依赖 PNG 编码。
       - `DocCamIconHook.cs` 26 行 — 让宿主界面（InkUi）把主图标表注入展台渲染器的挂钩。
       - `DocCamIcons.cs` 105 行 — 展台底栏的图标出口：优先走宿主统一图标表（IconAtlas），只补上游没有的几张。
-      - `DocCamRender.cs` 1,432 行 — 内嵌视频展台的希沃大屏高对比 Direct2D 渲染器：实时多屏画面底图、贴底三段条（与主条间隔 20dp）、白色设置浮窗与右侧全高抽屉。
-      - `DocCamSession.cs` 1,725 行 — 内嵌视频展台会话控制：与 InkEngine 页槽/输入/撤销/白板协同，管理异步摄像头、延时倒计时与相册状态。
+      - `DocCamRender.cs` 1,430 行 — 内嵌视频展台的希沃大屏高对比 Direct2D 渲染器：实时多屏画面底图、贴底三段条（与主条间隔 20dp）、白色设置浮窗与右侧全高抽屉。
+      - `DocCamSession.cs` 1,632 行 — 内嵌视频展台会话控制：与 InkEngine 页槽/输入/撤销/白板协同，管理异步摄像头、延时倒计时与相册状态。
 
     **InkEngine/Export/**
       - `ClipboardImage.cs` 191 行
@@ -96,8 +96,8 @@
       - `DwellAssist.cs` 122 行
       - `Engine.Capture.cs` 739 行 — 截图状态、确认/取消、手柄与读数。
       - `Engine.Clipboard.cs` 527 行
-      - `Engine.Input.cs` 2,370 行 — 指针输入、停顿成型、动态橡皮。
-      - `Engine.TouchGestures.cs` 825 行 — 触摸手势：单指/双指/三指/长按/惯性。
+      - `Engine.Input.cs` 2,308 行 — 指针输入、停顿成型、动态橡皮。
+      - `Engine.TouchGestures.cs` 873 行 — 触摸手势：单指/双指/三指/长按/惯性。
       - `GoogleInkSlidingWindow.cs` 670 行 — Google Ink 滑动窗口输入。
       - `InkModel.cs` 285 行
       - `InkModelProbe.cs` 278 行
@@ -114,7 +114,7 @@
       - `StrokeMotion.cs` 844 行 — 笔迹运动模型对照台（M0–M7）。
       - `StrokeSimplifier.cs` 215 行 — 抬笔时的三段式无损点抽稀：首段冻结 + 尾段绝对冻结（保笔锋）+ 中段超保守 RDP。
       - `StrokeSmoothing.cs` 538 行
-      - `Touch.cs` 362 行
+      - `Touch.cs` 366 行
       - `TouchStats.cs` 135 行
       - `WpfInkFit.cs` 599 行
 
@@ -168,7 +168,7 @@
     **InkEngine/Rendering/**
       - `CanvasTiles.cs` 732 行 — 内容层分块光栅缓存：画布空间分块、脏区/补画、分帧预算、预取与淘汰。
       - `Cursors.cs` 505 行
-      - `Engine.Cursor.cs` 819 行 — 光标形状与滚动条交互。
+      - `Engine.Cursor.cs` 811 行 — 光标形状与滚动条交互。
       - `Engine.UiBridge.cs` 1,234 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
       - `GlyphFill.cs` 280 行
       - `Icons.Paths.cs` 142 行
@@ -354,7 +354,7 @@
         - `TextStyleShow.cs` 171 行
         - `TimerDocTest.cs` 263 行 — 计时器 / 点名 × 文档 E2E（PDF 不被穿透吞掉 / 关文档补穿透）。
         - `ToastTest.cs` 43 行
-        - `Touch.cs` 1,782 行 — 触摸手势 E2E。
+        - `Touch.cs` 1,812 行 — 触摸手势 E2E。
         - `UiDragGhost.cs` 221 行
         - `Zoom.cs` 797 行 — 文档缩放 E2E（阶段 2：渲染核心 + 引擎缩放 API）。
         - `ZoomSelection.cs` 211 行 — 文档缩放 E2E（选中家具：手柄 / 操作条 / 面板 / 旋转柄在缩放下的屏幕恒定性）。
@@ -367,12 +367,12 @@
         - `DocCamDiag.cs` 140 行 — 摄像头后端兼容性诊断（--doccamdiag）：对比 MF 与系统能看到哪些设备，定位"拿不到摄像头"。
         - `DocCamPerf.cs` 73 行 — 视频展台性能基准（--doccamperf）：量化每帧各环节耗时，用于优化前后对比。
         - `DocCamProbe.cs` 62 行 — 视频展台实机探针（--doccamprobe）：验证采集路径与相机属性探测没被改坏。
-        - `UnitTestRunner.cs` 292 行
+        - `UnitTestRunner.cs` 294 行
         - `UnitTests.Algo.cs` 161 行 — L1 纯逻辑测试：空闲瘦身状态机（IdleMemoryTrimmer）。
         - `UnitTests.Args.cs` 161 行 — 启动参数解析的零窗口单测：mode 判定 / 开关白名单 / --lang / --startup / --nosettings。
         - `UnitTests.Camera.cs` 197 行
         - `UnitTests.Core.cs` 610 行 — L1 纯逻辑单元测试：序列化 / 编辑动作 / 几何包围盒 / 原子写盘。
-        - `UnitTests.DocCam.cs` 458 行 — 视频展台交互的零窗口逻辑自检：工具/移动互斥、浮层不吞第一笔、橡皮两态与档位路由、
+        - `UnitTests.DocCam.cs` 483 行 — 视频展台交互的零窗口逻辑自检：工具/移动互斥、浮层不吞第一笔、橡皮两态与档位路由、
         - `UnitTests.Overlay.cs` 84 行
         - `UnitTests.Perf.cs` 557 行 — L1 纯逻辑测试：多屏跳帧判定 / 高压保险丝 / 三段式点抽稀 / 熔墨精确折线 / 顶点圆心吸附 + Shift 正比例。
         - `UnitTests.Plugins.cs` 535 行 — L1 纯逻辑测试：插件 JSON 源生成、双目录优先级、离线包导入与 Zip-Slip 防护、命名管道 IPC、闲置休眠判定。

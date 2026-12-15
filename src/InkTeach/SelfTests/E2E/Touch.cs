@@ -456,31 +456,60 @@ internal sealed partial class App
                   $"opened={opened}，active={RadialPaletteActive}，色=({CurrentColor.R:F2},{CurrentColor.G:F2},{CurrentColor.B:F2})");
         }
 
-        // ---- ⑮ 大面积触点：2026-10-24 起**只统计、不再触发橡皮** ----
+        // ---- ⑮ 手掌擦：进入共享擦除会话（2026-12-15 统一，与三指擦同一套）----
         {
             TouchResetForTest();
             RadialCancelForTest("用例起手");
             Doc.Clear();
             Doc.ClearHistory();
+            Tool = Tool.Pen;
+            EraserKindForTest = Tool.PixelEraser;
+            float savedW = PixelEraserWidthLogical;
+            float savedAspect = PixelEraserAspect;
             var target = new Stroke { Tool = Tool.Pen, Color = new Color4(1f, 0f, 1f, 1f), Width = 30f * dpi };
-            for (int i = 0; i <= 20; i++) target.AddPoint(cx - 200 + i * 20, cy, 0.9f, i);
+            for (int i = 0; i <= 10; i++) target.AddPoint(cx - 20 + i * 4, cy, 0.9f, i);
             Doc.AddStroke(target);
             Doc.InvalidateAll();
             SettleFrames(150);
-            // 先喂一根"正常手指"（size 24）建立旧基线；再放大触点。
+            // 先喂一根正常手指建立基线，避免第一下就因基线=0 的路径不一样。
             TouchWrite(cx - 260, cy - 420, cx - 160, cy - 420, size: 24f);
             int before = Doc.Strokes.Count;
-            SendTouchesSized(true, (cx - 200, cy, 240f));
+
+            // 手掌（大触点）落下 = 进入共享擦除会话，不切换 Tool、不改橡皮形状。
+            SendTouchesSized(true, (cx, cy, 200f));
             SettleFrames(120);
-            bool inWrite = TouchModeForTest == TouchMode.Write;
-            SendTouchesSized(true, (cx - 100, cy, 240f));
-            SettleFrames(50);
-            SendTouchesSized(false, (cx - 100, cy, 240f));
-            SettleFrames(150);
-            Check("大面积触点只写字，不再触发橡皮（面积仅统计）",
-                  inWrite && Doc.Strokes.Contains(target),
-                  $"模式 = {TouchModeForTest}（应 Write），目标还在 = {Doc.Strokes.Contains(target)}，"
-                  + $"笔画 {before} → {Doc.Strokes.Count}");
+            bool palmStarted = TouchModeForTest == TouchMode.Erase && TouchEraseSessionActive
+                               && Tool == Tool.Pen
+                               && MathF.Abs(PixelEraserAspect - savedAspect) < 0.001f
+                               && MathF.Abs(PixelEraserWidthLogical - savedW) < 0.001f;
+            bool palmErased = !Doc.Strokes.Contains(target);
+
+            // 换成手指加入同一会话：多一个触点仍是 Erase，不重开。
+            SendTouchesSized(true, (cx, cy, 200f), (cx + 30, cy, 24f));
+            SettleFrames(80);
+            bool fingerJoined = TouchModeForTest == TouchMode.Erase && TouchCountForTest == 2;
+
+            // 手掌抬起，剩一根手指——会话继续（关键是别跟着手掌 pointer 一起结束）。
+            SendTouchesSized(false, (cx, cy, 200f));
+            SettleFrames(100);
+            bool fingerContinues = TouchModeForTest == TouchMode.Erase && TouchCountForTest == 1
+                                   && TouchEraseSessionActive;
+
+            // 最后一根手指抬起才收尾。
+            SendTouchesSized(false, (cx + 30, cy, 24f), (cx + 30, cy, 24f));
+            SettleFrames(160);
+            bool endedClean = TouchModeForTest == TouchMode.None && TouchCountForTest == 0
+                              && !TouchEraseSessionActive && Tool == Tool.Pen;
+
+            Check("手掌擦：大触点进共享擦除会话（工具/橡皮尺寸不变，确实擦除）",
+                  palmStarted && palmErased && Doc.Strokes.Count < before + 1
+                  && MathF.Abs(PixelEraserAspect - savedAspect) < 0.001f,
+                  $"模式={(palmStarted ? "Erase" : TouchModeForTest.ToString())}，擦掉={palmErased}，"
+                  + $"Tool={Tool}，高宽比={PixelEraserAspect:F3}（基准 {savedAspect:F3}）");
+            Check("手掌擦：换手指继续擦（手掌抬起后剩手指，会话不断）",
+                  fingerJoined && fingerContinues && endedClean,
+                  $"加手指={fingerJoined}，抬掌剩一指={fingerContinues}，全抬收尾={endedClean}，"
+                  + $"触点数={TouchCountForTest}，模式={TouchModeForTest}");
             TouchResetForTest();
         }
 
@@ -1059,6 +1088,7 @@ internal sealed partial class App
                 DocSpec(1400, 1500, "pad1.png"),
                 DocSpec(1400, 1500, "pad2.png"),
             }, "触控板捏合测试", halfW, 0f, 48f);
+            if (PassThrough) SetPassThroughFromUi(false);   // 上一段关文档会进穿透；本节直接开文档要复位
             ZoomTestResetCamera();
             SettleFrames(200);
 

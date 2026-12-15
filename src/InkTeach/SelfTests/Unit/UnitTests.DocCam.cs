@@ -352,11 +352,11 @@ internal static class UnitTestsDocCam
     }
 
     /// <summary>
-    /// **手掌擦的引擎路径**：切像素橡皮 → 擦掉笔画 → 抬起恢复原工具。
-    /// 真手写输入没法在零窗口自检里模拟，这里验证"调出动态橡皮 + 收账 + 还原"这一段。
+    /// **手掌擦 = 共享擦除会话**（2026-12-15 统一）：进入 TouchMode.Erase，
+    /// 用当前记住的那把橡皮擦掉笔画，且不再临时切换 Tool / 改橡皮宽度。
     /// </summary>
     [UnitTest]
-    internal static void DocCam_PalmErase_UsesDynamicEraserAndRestoresTool()
+    internal static void PalmErase_UsesSharedTouchEraseSession()
     {
         var e = new InkEngine.InkEngine();
         var s = new Stroke
@@ -368,52 +368,77 @@ internal static class UnitTestsDocCam
         s.AddPoint(155, 100, 1f, 8);
         e.Doc.AddStroke(s);
         e.SetToolFromUi(Tool.Pen);
+        e.EraserKindForTest = Tool.PixelEraser;
         Check.Equal(1, e.Doc.Strokes.Count, "先有一条要擦的笔画");
 
-        e.PalmEraseBegin(152, 100, 60f);
-        Check.True(e.Tool == Tool.PixelEraser, "手掌擦期间切到像素橡皮");
+        e.TouchEraseBeginForTest(9001, 152, 100, 90f);
+        Check.True(e.TouchEraseSessionActive, "手掌擦应进入共享擦除会话");
+        Check.True(e.Tool == Tool.Pen, "手掌擦不再临时切工具（和三指擦一致）");
+        Check.True(e.TouchEraseSessionPixel, "应按当前记住的像素橡皮擦");
         Check.Equal(0, e.Doc.Strokes.Count, "手掌擦应擦掉笔画");
 
-        e.PalmEraseEnd();
-        Check.True(e.Tool == Tool.Pen, "抬起恢复原工具");
+        e.TouchEraseEndForTest(9001);
+        Check.True(!e.TouchEraseSessionActive, "最后一根触点抬起后结束会话");
+        Check.True(e.Tool == Tool.Pen, "结束后工具保持原样");
     }
 
     /// <summary>
-    /// **手掌擦必须画出落点光标**（2026-12-08 用户实测报的："确实擦除了，但看不见橡皮擦"）。
-    ///
-    /// 根因有两层，缺一条都看不见：
-    /// <list type="number">
-    /// <item>`DrawnCursor` 的触摸放行条件要求 `_touchMode == TouchMode.Write`，
-    ///   而手掌擦由 DocCamSession 提前接管，`_touchMode` 一直是 None；</item>
-    /// <item>那条判据还要求 `LastPointerType == PT_TOUCH`，而手掌擦不经过
-    ///   `Engine.Input.OnPointerDown`，`LastPointerType` 会停在上一笔的 `PT_PEN`。</item>
-    /// </list>
-    /// 这条测试把两处一起钉住：手掌擦一开始，落点就必须是**矩形**（像素橡皮的形状），
-    /// 而且抬起后立刻收掉（不能留在屏幕上）。
+    /// **手掌擦与三指擦用同一个橡皮视觉与尺寸**：不再走单独的正方形/按手掌宽度放大那套，
+    /// 也不在 DrawnCursor 里重复画一份（共享会话统一由 DrawTouchEraseFeedback 画）。
     /// </summary>
     [UnitTest]
-    internal static void PalmErase_ShowsEraserCursor_WhileErasing()
+    internal static void PalmErase_UsesSharedEraserVisual()
     {
         var e = new InkEngine.InkEngine();
         e.SetToolFromUi(Tool.Pen);
+        e.EraserKindForTest = Tool.PixelEraser;
+        float w0 = e.PixelEraserWidthLogical;
+        float aspect0 = e.PixelEraserAspect;
 
-        // 模拟"老师刚用笔写完，笔还热着"：手掌擦开始前先标成笔。
-        e.LastPointerTypeForTest = Native.PT_PEN;
-        Check.True(e.DrawnCursorForTest == InkEngine.InkEngine.ToolCursorShape.None ||
-                   e.DrawnCursorForTest != InkEngine.InkEngine.ToolCursorShape.Rect,
-                   "没在擦之前不该是橡皮矩形");
+        e.TouchEraseBeginForTest(9001, 300, 300, 120f);
 
-        e.PalmEraseBegin(300, 300, 60f);
+        Check.True(e.TouchEraseSessionActive, "手掌擦会话进行中");
+        Check.True(e.DrawnCursorForTest == InkEngine.InkEngine.ToolCursorShape.None,
+                   $"共享擦除会话不再走独立的 DrawnCursor 方框，实际 {e.DrawnCursorForTest}");
+        Check.True(MathF.Abs(e.PixelEraserWidthLogical - w0) < 0.001f
+                   && MathF.Abs(e.PixelEraserAspect - aspect0) < 0.001f,
+                   $"手掌大小不应改橡皮尺寸/高宽比：{e.PixelEraserWidthLogical:F1}/{e.PixelEraserAspect:F3}");
+        Check.True(e.TouchEraseCenter(out var c) && MathF.Abs(c.X - 300f) < 0.5f && MathF.Abs(c.Y - 300f) < 0.5f,
+                   $"落点应为触点中心，实际 ({c.X:F1},{c.Y:F1})");
+        Check.True(e.PixelEraseDraggingForTest, "动态橡皮应打开（与三指擦同源）");
 
-        Check.True(e.LastPointerTypeForTest == Native.PT_TOUCH, "手掌擦应把指针类型标成触摸");
-        Check.True(e.DrawnCursorForTest == InkEngine.InkEngine.ToolCursorShape.Rect,
-                   $"手掌擦进行中应画矩形橡皮落点，实际 {e.DrawnCursorForTest}");
-        Check.True(e.PixelEraseDraggingForTest, "手掌擦应打开动态橡皮（尺寸随速度变）");
+        e.TouchEraseEndForTest(9001);
+        Check.True(!e.TouchEraseSessionActive && !e.PixelEraseDraggingForTest, "抬起后会话与动态橡皮都结束");
+    }
 
-        e.PalmEraseEnd();
-        Check.True(!e.PixelEraseDraggingForTest, "抬起后动态橡皮关闭");
-        Check.True(e.DrawnCursorForTest != InkEngine.InkEngine.ToolCursorShape.Rect || e.Tool != Tool.PixelEraser,
-                   "抬起后不该还留着一个橡皮矩形");
+    /// <summary>
+    /// **换指继续擦**：手掌起头后加手指、抬起手掌，剩余手指仍留在同一个擦除会话；
+    /// 直到最后一根触点抬起才结束（用户要的"手掌只是起头，后面用 1~3 根手指擦"）。
+    /// </summary>
+    [UnitTest]
+    internal static void PalmErase_SessionSurvivesFingerHandoff()
+    {
+        var e = new InkEngine.InkEngine();
+        e.SetToolFromUi(Tool.Pen);
+        e.EraserKindForTest = Tool.PixelEraser;
+
+        e.TouchEraseBeginForTest(9001, 200, 200, 110f);
+        Check.True(e.TouchEraseSessionActive && e.TouchCountForTest == 1, "手掌起头：1 个触点进入擦除会话");
+
+        e.TouchEraseAddForTest(9002, 300, 200);
+        Check.True(e.TouchEraseSessionActive && e.TouchCountForTest == 2, "再加一根手指：并入同一会话");
+
+        e.TouchEraseEndForTest(9001);
+        Check.True(e.TouchEraseSessionActive && e.TouchCountForTest == 1,
+                   "手掌抬起后剩一根手指：会话不结束");
+
+        e.TouchEraseMoveForTest(9002, 340, 220);
+        Check.True(e.TouchEraseCenter(out var c) && MathF.Abs(c.X - 340f) < 0.5f && MathF.Abs(c.Y - 220f) < 0.5f,
+                   $"落点应跟到剩余手指：({c.X:F1},{c.Y:F1})");
+        Check.True(e.TouchEraseSessionActive, "移动中会话持续");
+
+        e.TouchEraseEndForTest(9002);
+        Check.True(!e.TouchEraseSessionActive && e.TouchCountForTest == 0, "最后一根触点抬起才收尾");
     }
 
     /// <summary>

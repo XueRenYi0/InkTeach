@@ -93,14 +93,6 @@ internal sealed class DocCamSession : IDisposable
     public bool CompareMode => DrawerMode == DocCamDrawerMode.Compare;
     public bool SettingsOpen { get; set; }
 
-    private bool _palmErasing;
-    private uint _palmPointerId;
-    private long _lastPenContactTick;
-    /// <summary>手掌尺寸判定 + 手指基线自适应（主界面共用同一套，见 PalmDetector）。</summary>
-    private readonly PalmDetector _palm = new();
-    private bool _penDown;
-    private uint _penPointerId;
-
     // ---- 双指手势（2026-12-07）：主触摸层在 DocCam 激活时转进来 ----
     private bool _touchGesture;
     private int _touchGesturePane;
@@ -201,7 +193,6 @@ internal sealed class DocCamSession : IDisposable
     private int _nextSnapId = 1;
     private bool _draggingPan;
     public bool IsDraggingPan => _draggingPan;
-    public bool IsPalmErasing => _palmErasing;
     private float _dragStartX, _dragStartY, _dragOrigPanX, _dragOrigPanY;
     private long _lastHandClickTick;
 
@@ -555,11 +546,6 @@ internal sealed class DocCamSession : IDisposable
         bool wasActive = Active;
         Active = false;
         EndTouchGesture();
-        if (_palmErasing)
-        {
-            _palmErasing = false;
-            engine?.PalmEraseEnd();
-        }
         HandMode = false;
         Frozen = false;
         Connecting = false;
@@ -1431,48 +1417,12 @@ internal sealed class DocCamSession : IDisposable
         bgra = null; w = 0; h = 0; return false;
     }
 
-    /// <summary>
-    /// 手掌/笔的按下前置处理：笔接触打点（500ms 误触保护）、手掌擦接管、手掌擦进行中吞掉其它触点。
-    /// 返回 true = 这一下已经被处理，调用方直接 return。
-    /// </summary>
-    private bool TryPalmTouchDown(InkEngine engine, float sx, float sy,
-        uint pointerId, uint pointerType, float touchSize, float canvasX, float canvasY)
-    {
-        // 最近一次笔接触（手掌误触保护用）：Ultra 的规则是"最近 500ms 有笔，
-        // 手掌/宽触点一律吞掉，不当橡皮"。
-        if (pointerType == Native.PT_PEN)
-        {
-            _lastPenContactTick = Environment.TickCount64;
-            _penDown = true;
-            _penPointerId = pointerId;
-            if (_palmErasing)
-            {
-                _palmErasing = false;
-                engine?.PalmEraseEnd();
-            }
-        }
-        if (_palmErasing) return true;      // 手掌擦进行中：其它触点不落墨、不抢
-
-        // 手掌擦（参考 Ink-Canvas-Ultra）：只在设置里的「手势」档启用；
-        // 「单指书写」档一根手指永远写字、多余触点忽略（面积差不会再参与判定）。
-        if (pointerType == Native.PT_TOUCH && touchSize > 0f
-            && engine?.TouchGesturesOn == true && IsPalmSized(engine, touchSize))
-        {
-            if (_penDown || Environment.TickCount64 - _lastPenContactTick < 500) return true;
-            if (ChromeHit(sx, sy)) return true;
-            StartPalmErase(engine, canvasX, canvasY, touchSize, pointerId);
-            return true;
-        }
-        return false;
-    }
-
     public bool OnPointerDown(InkEngine engine, float sx, float sy,
         uint pointerId = 0, uint pointerType = 0, float touchSize = 0f,
         float canvasX = 0f, float canvasY = 0f)
     {
         if (!Active) return false;
         _overChrome = false;
-        if (TryPalmTouchDown(engine, sx, sy, pointerId, pointerType, touchSize, canvasX, canvasY)) return true;
 
         for (int i = Buttons.Count - 1; i >= 0; i--)
         {
@@ -1567,37 +1517,20 @@ internal sealed class DocCamSession : IDisposable
         return false; // 放行给 InkTeach 原生画笔/橡皮/图形直接书写批注
     }
 
-    /// <summary>
-    /// 手掌尺寸判定（2026-12-08 改为转调 <see cref="PalmDetector"/>）。
-    ///
-    /// **为什么要抽走**：这条判定原先只活在展台里，主界面完全没有手掌擦。
-    /// 抽成 <see cref="PalmDetector"/> 之后，主界面和展台共用同一套阈值与手指基线，
-    /// 不会出现"展台判定手掌、桌面判定手指"这种两边不一致的情况。
-    ///
-    /// 规则见 <see cref="PalmDetector.IsPalmContact"/>：≥75 逻辑像素，
-    /// 或 &gt; 本机基线 × 2.5 且 &gt; 40。接触面积为 0 的屏直接禁用。
-    /// </summary>
-    private bool IsPalmSized(InkEngine engine, float touchSizePx)
-        => _palm.Feed(touchSizePx, engine?.DpiScale ?? 1f, "[DocCam]");
-
     /// <summary>纯判定（单元测试用）：接触宽度（逻辑px）是否按手掌处理。</summary>
     internal static bool IsPalmContactForTest(float logical, float baseline)
         => PalmDetector.IsPalmContact(logical, baseline);
 
-    private void StartPalmErase(InkEngine engine, float canvasX, float canvasY, float touchSizePx, uint pointerId)
+    /// <summary>Engine 的手掌擦入口要用：手掌压在展台按钮/浮层上时吞掉，不擦也不点。</summary>
+    internal bool PalmChromeHit(float sx, float sy) => ChromeHit(sx, sy);
+
+    /// <summary>手掌擦开始：收起展台自己的浮层（与普通画布按下抢焦点的优先级一致）。</summary>
+    internal void OnPalmEraseStart()
     {
-        if (engine == null) return;
-        float dpi = MathF.Max(1f, engine.DpiScale);
-        float logical = touchSizePx / dpi;
-        _palmErasing = true;
-        _palmPointerId = pointerId;
-        // 手掌擦开始 = 进入书写上下文：收起浮层/设置，避免压在面板上还留着
         Popover = DocCamPopover.None;
         SettingsOpen = false;
         ResDropdown = CamDropdown.None;
-        // Ultra 的 EraserSize 默认 0.8：橡皮直径 = 接触宽度 × 0.8。
-        engine.PalmEraseBegin(canvasX, canvasY, Math.Clamp(logical * 0.8f, 24f, 320f));
-        Console.WriteLine($"[DocCam] 手掌擦：接触 {touchSizePx:F0}px → 橡皮 {Math.Clamp(logical * 0.8f, 24f, 320f):F0} 逻辑px");
+        _overChrome = false;
         MarkDirty();
     }
 
@@ -1617,16 +1550,6 @@ internal sealed class DocCamSession : IDisposable
         uint pointerId = 0, uint pointerType = 0, float canvasX = 0f, float canvasY = 0f)
     {
         if (!Active) return false;
-        if (pointerType == Native.PT_PEN) _lastPenContactTick = Environment.TickCount64;
-        if (_palmErasing)
-        {
-            if (pointerId == _palmPointerId || pointerId == 0)
-            {
-                engine?.PalmEraseMove(canvasX, canvasY);
-                MarkDirty();
-            }
-            return true;
-        }
         _lastPointerX = sx;
         _lastPointerY = sy;
         if (_drawerDragging)
@@ -1665,22 +1588,6 @@ internal sealed class DocCamSession : IDisposable
 
     public bool OnPointerUp(InkEngine engine, uint pointerId = 0, uint pointerType = 0)
     {
-        if (pointerId != 0 && pointerId == _penPointerId)
-        {
-            _penDown = false;
-            _lastPenContactTick = Environment.TickCount64;
-        }
-        if (pointerType == Native.PT_PEN) _lastPenContactTick = Environment.TickCount64;
-        if (_palmErasing)
-        {
-            if (pointerId == _palmPointerId || pointerId == 0)
-            {
-                _palmErasing = false;
-                engine?.PalmEraseEnd();
-                MarkDirty();
-            }
-            return true;
-        }
         if (_drawerDragging)
         {
             _drawerDragging = false;

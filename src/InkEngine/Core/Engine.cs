@@ -442,13 +442,10 @@ public partial class InkEngine
     internal StrokeDash PenDash = StrokeDash.Solid;
     internal float EraserRadius => EraserRadiusLogical * DpiScale;
     private float _lastEraseX, _lastEraseY;
-    // 手掌擦（2026-12-07）：一次性手势，抬起恢复原工具/橡皮宽度。
-    private bool _palmEraseActive;
-    private Tool _palmErasePrevTool;
-    private float _palmErasePrevWidth, _palmErasePrevAspect;
     // 手掌判定（2026-12-08）：主界面与展台共用同一套手指基线/阈值。
+    // 手掌擦本身自 2026-12-15 起并入共享的 TouchMode.Erase 会话（Engine.TouchGestures.cs），
+    // 这里只保留识别与笔误触保护所需的字段。
     private readonly PalmDetector _palm = new();
-    private uint _palmErasePointerId;
     /// <summary>
     /// 最近一次笔接触/离开的时刻。**手掌擦误触保护的核心**：老师写完一个字刚抬笔，
     /// 手掌紧跟着落下——如果只看"当下笔有没有压着"，这一下就会被当成手掌擦，
@@ -566,7 +563,7 @@ public partial class InkEngine
     /// </summary>
     internal const float GoldenRatio = 1.618f;
     internal float PixelEraserWidthLogical = 93f;
-    /// <summary>像素橡皮的高宽比；默认金比例（主界面的"竖长块"手感）。手掌擦临时改成 1（圆形）。</summary>
+    /// <summary>像素橡皮的高宽比；默认金比例（主界面的"竖长块"手感）。</summary>
     internal float PixelEraserAspect = GoldenRatio;
     /// <summary>
     /// 面积擦**保护参数化图形**（2026-12-12 用户群反馈）：默认开。

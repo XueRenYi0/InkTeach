@@ -213,7 +213,8 @@ internal sealed class TouchGestures
     /// （不传时退回画布坐标，只给"直接问判定"的自检用）。
     /// </summary>
     public TouchVerdict Down(uint id, float x, float y, float sizePx, double nowMs, float dpi,
-                             float screenX = float.NaN, float screenY = float.NaN)
+                             float screenX = float.NaN, float screenY = float.NaN,
+                             bool forceErase = false)
     {
         if (float.IsNaN(screenX)) screenX = x;
         if (float.IsNaN(screenY)) screenY = y;
@@ -240,6 +241,9 @@ internal sealed class TouchGestures
         LastSize = sizePx;
         WouldPalm = false;
         LastContactCount = _c.Count;
+        // 手掌擦 / 擦除会话中的追加触点：直接按擦除进会话，不参与“几指算擦”的角色判定，
+        // 也不污染手指基线（手掌面积很大，学进去会把以后的手指也当手掌）。
+        if (forceErase) return TouchVerdict.Erase;
         if (sizePx > 0f)
         {
             if (_fingerBaseline <= 0f)
