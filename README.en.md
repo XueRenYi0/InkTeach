@@ -199,8 +199,11 @@ right-click cancels or restores pinning; hovering about 0.5s (long-press 0.6s on
     two-finger tap or hold opens the radial palette; three-finger erase; one-finger hold selects.
   - **Single-finger**: only one contact writes; **no gestures at all** (no hold-to-select, no palette,
     no three-finger erase). The toolbar eraser still works.
-- **Palm/area erase (the eraser triggered by a large contact) is removed**: a large contact no longer
-  turns ink into an eraser; use the toolbar's whole-stroke or pixel eraser. Multi-writer is not enabled yet.
+- **Palm erase**: a palm or the back of your hand landing on the canvas enters the same shared erase
+  session as three-finger erase (same eraser, size and cursor feedback). The palm only starts it —
+  1–3 fingers can keep erasing after the palm lifts, and the session ends only when the last contact
+  lifts. It does not trigger while the pen is down or within 500 ms of pen-up; single-finger mode does
+  not enable palm erase. Multi-writer is not enabled yet.
 
 ### Three pens: pen / highlighter / laser (9.2.1)
 

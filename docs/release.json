@@ -1,28 +1,28 @@
 {
-    "version":  "10.6.1",
+    "version":  "10.6.2",
     "date":  "2026-12-15",
     "setup":  {
                   "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe",
-                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.1/InkTeach-Setup.exe",
-                  "mb":  14
+                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.2/InkTeach-Setup.exe",
+                  "mb":  null
               },
     "zip":  {
                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-win-x64.zip",
-                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.1/InkTeach-win-x64.zip",
-                "mb":  16.8
+                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.2/InkTeach-win-x64.zip",
+                "mb":  null
             },
     "highlights":  [
                        {
-                           "title":  "更新直接取最高版本",
-                           "body":  "同时收到多个更新源的清单时先收齐短窗口内的应答，再取版本号最高的那份；落后多个版本时不再先停在中间版本、重启后再检查一次。"
+                           "title":  "导出 PDF：荧光笔不再丢墨",
+                           "body":  "修复导出的批注 PDF 里荧光笔端帽 / 折返处的白色缺口；荧光笔与压感笔在 WPS、平板以及导回继续批注时都保持一致，回编保留透明度与宽度。"
                        },
                        {
-                           "title":  "课堂体验修整：定格 / 翻页条 / PPT",
-                           "body":  "取消定格保持当前工具和墨迹不动；边缘翻页条始终可见、与工具栏同透明度；PPT 进放映只读当前页并按需翻页，换页状态轮询更快；托盘隐藏态进放映不再上下跳；拖到底边松手即收起。"
+                           "title":  "旋转页与零批注导出修正",
+                           "body":  "扫描件旋转页导出后方向、长宽比正确；没有批注的页不再写入半套附件、回开不误报；第三方转换丢附件时压平墨迹仍完整可见。"
                        },
                        {
-                           "title":  "导出 PDF 保留页边批注",
-                           "body":  "页面边缘的圈画、箭头和批注不再被裁掉：导出时按墨迹外接框扩展该页白边（每边最多半页），原页内容坐标不动，干净底页与回编映射保持不变。"
+                           "title":  "手掌擦：换指继续擦",
+                           "body":  "手掌 / 手背落下进入与三指擦相同的共享擦除会话，同款橡皮与落点反馈；手掌只是起头，换 1~3 根手指继续擦，最后一根触点抬起才结束。"
                        }
                    ]
 }
