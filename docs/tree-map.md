@@ -82,13 +82,13 @@
       - `ImageData.cs` 264 行
       - `ImageFile.cs` 263 行
       - `PdfCleanBase.cs` 82 行 — 导出 PDF 的“干净底页”回读：解到临时文件，供回编时渲染（避免压平层与可编辑层叠加）。
-      - `PdfExport.Bleed.cs` 54 行 — PDF 导出页外墨迹：把页面 MediaBox / CropBox 扩到能装下页边的圈画与批注。
-      - `PdfExport.cs` 671 行 — 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
+      - `PdfExport.Bleed.cs` 84 行 — PDF 导出页外墨迹：把页面 MediaBox / CropBox 扩到能装下页边的圈画与批注。
+      - `PdfExport.cs` 729 行 — 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
       - `PdfExport.Flatten.cs` 118 行 — 图片模式（压平只读）PDF 导出：每页原页 + 墨迹合成 JPEG。
-      - `PdfExport.Vector.cs` 230 行 — PDF 导出的矢量墨迹：等宽描边 / 变宽单条轮廓 + 半圆端帽。
+      - `PdfExport.Vector.cs` 233 行 — PDF 导出的矢量墨迹：等宽描边 / 变宽单条轮廓 + 半圆端帽。
       - `PdfExportRangeDialog.cs` 390 行 — 「导出批注 PDF」的范围/清晰度小对话框（原生模态框，不占主界面图标位）。
       - `PdfInkRuns.cs` 45 行 — PDF 矢量笔迹的“可见点段”：按像素橡皮擦区间切段（参数 = 点序号）。
-      - `PdfNotePackage.cs` 137 行 — 导出 PDF 内嵌的“可回编笔记包”格式：manifest + notes 两个附件。
+      - `PdfNotePackage.cs` 162 行 — 导出 PDF 内嵌的“可回编笔记包”格式：manifest + notes 两个附件。
       - `PhotoBeautify.cs` 345 行
       - `ScreenCapture.cs` 106 行
 
@@ -327,8 +327,8 @@
         - `OverlayAudit.cs` 218 行
         - `PageAudit.cs` 153 行
         - `PanelAndKeys.cs` 6,152 行 — 产品界面/键位/穿透 E2E。
-        - `PdfExportTest.cs` 792 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
-        - `PdfExportTest.Extra.cs` 231 行 — PDF 导出专项 E2E（2026-12-15 回归）：荧光笔缺墨、无批注误报、旋转页。
+        - `PdfExportTest.cs` 794 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
+        - `PdfExportTest.Extra.cs` 336 行 — PDF 导出专项 E2E（2026-12-15 回归）：荧光笔缺墨、无批注误报、旋转页、页外墨迹回编/再导出。
         - `PdfExportTest.Flat.cs` 89 行 — 图片模式导出探针（--pdfflat）：真实文件或现造 N 页，打印用时/大小。
         - `PhotoBeautifyShow.cs` 80 行
         - `PlotFromCard.cs` 174 行

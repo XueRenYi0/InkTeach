@@ -744,7 +744,7 @@ internal sealed partial class App
     {
         string src = Path.Combine(dir, "overflow-src.pdf");
         string outPdf = Path.Combine(dir, "overflow-out.pdf");
-        MakePdfExportSampleN(src, 1);
+        MakePdfExportSampleN(src, 2);
         if (DocView.IsOpen) CloseDocument();
         if (BoardOn) SetBoardFromUi(false);
         if (PassThrough) SetPassThroughFromUi(false);
@@ -756,7 +756,7 @@ internal sealed partial class App
         var p = DocView.At(0).Rect;
         // 从页面左边外 80px 起笔、横跨到页内 80px：导出后左侧那一段也必须保留。
         Doc.AddStroke(PdfTestPen(p.MinX - 80f, p.MinY + 300f, new Color4(1f, 0f, 0f, 1f)));
-        bool ok = ExportPdfToFile(outPdf, 1, 1, 200, out err);
+        bool ok = ExportPdfToFile(outPdf, 1, 2, 200, out err);
         check("⑲ 页外墨迹：导出成功", ok && File.Exists(outPdf), err ?? outPdf);
 
         if (ok)
@@ -770,7 +770,7 @@ internal sealed partial class App
                       $"MediaBox=({mb.X1:F1},{mb.Y1:F1})..({mb.X2:F1},{mb.Y2:F1})");
             }
 
-            if (Pdfium.Open(outPdf, out var doc, out var openErr) && doc.PageCount == 1)
+            if (Pdfium.Open(outPdf, out var doc, out var openErr) && doc.PageCount == 2)
             {
                 const int rw = 1200, rh = 1600;
                 var px = doc.RenderPage(0, rw, rh);
@@ -786,6 +786,8 @@ internal sealed partial class App
             }
             else check("⑲ 页外墨迹：左侧白边里渲染出红笔", false, openErr ?? "页数不对");
         }
+
+        PdfTestBleedReopen(outPdf, check);
         if (DocView.IsOpen) CloseDocument();
     }
 

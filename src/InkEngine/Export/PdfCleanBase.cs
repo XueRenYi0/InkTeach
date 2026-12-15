@@ -24,7 +24,7 @@ internal static class PdfCleanBase
             reason = "内嵌清单损坏，无法确认底页";
             return false;
         }
-        if (manifest.Version < PdfNotePackage.Version)
+        if (manifest.Version < PdfNotePackage.CleanBaseVersion)
         {
             reason = "这是旧版导出的 PDF（没有干净底页），请用 10.5.2+ 重新导出";
             return false;

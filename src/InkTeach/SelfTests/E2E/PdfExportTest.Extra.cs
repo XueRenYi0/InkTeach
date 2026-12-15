@@ -1,4 +1,4 @@
-// [职责] PDF 导出专项 E2E（2026-12-15 回归）：荧光笔缺墨、无批注误报、旋转页。
+// [职责] PDF 导出专项 E2E（2026-12-15 回归）：荧光笔缺墨、无批注误报、旋转页、页外墨迹回编/再导出。
 // [测试] --pdftest
 
 using System;
@@ -226,6 +226,111 @@ internal sealed partial class App
         check("㉑ 旋转页：B 层回编（干净底页/无报错）", bOk,
               err ?? $"页={DocView.Count} 对象={Doc.Strokes.Count} 底页={PdfRenderIsCleanBase} 原因={PdfNoteLoadReason}");
         if (DocView.IsOpen) CloseDocument();
+    }
+
+    /// <summary>
+    /// ⑲ 页外墨迹的多页导出回编：扩展过 MediaBox 的干净底页和 manifest 必须仍能对上，
+    /// 恢复出的 Stroke 要能被橡皮擦命中。
+    /// </summary>
+    private void PdfTestBleedReopen(string outPdf, Action<string, bool, string> check)
+    {
+        if (DocView.IsOpen) CloseDocument();
+        string err = OpenPdfDocument(outPdf);
+        bool openOk = err == null && DocView.Count == 2 && PdfRenderIsCleanBase;
+        check("⑲ 页外墨迹：多页导出后可回编", openOk,
+              err ?? $"页={DocView.Count} 底页={PdfRenderIsCleanBase} 原因={PdfNoteLoadReason}");
+        if (!openOk)
+        {
+            if (DocView.IsOpen) CloseDocument();
+            return;
+        }
+
+        int restored = Doc.Strokes.Count;
+        var rp = DocView.At(0).Rect;
+        // 恢复后的笔迹坐标必须回到“原始页”，不能把扩展页左边当页内：
+        // MediaBox 左边的白边宽度 / 整页宽度 = 原始页左边在画布里的偏移。
+        float pageLeft = rp.MinX;
+        using (var exp = PdfSharp.Pdf.IO.PdfReader.Open(outPdf,
+                   PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import))
+        {
+            var mb = exp.Pages[0].MediaBoxReadOnly;
+            float mediaW = (float)(mb.X2 - mb.X1);
+            if (mediaW > 1f) pageLeft = rp.MinX + (rp.MaxX - rp.MinX) * (float)-mb.X1 / mediaW;
+        }
+        bool inMargin = restored == 1 && Doc.Strokes[0].Points.Count > 0
+                     && Doc.Strokes[0].Points[0].X < pageLeft - 1f;
+        check("⑲ 页外墨迹：回编笔迹仍在原页左边",
+              inMargin,
+              $"restored={restored}, x={(restored == 1 ? Doc.Strokes[0].Points[0].X : -1f):F1}, 原页左边={pageLeft:F1}");
+
+        // **回编之后再导出**：源页 MediaBox 已经带上一轮白边，若坐标系不补原点，
+        // 墨迹会整体平移一个白边宽度（2026-12-15 实测 20pt）。这里用 PDF 绝对值对。
+        string againPdf = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outPdf) ?? ".",
+                                                 "overflow-out-again.pdf");
+        float beforeX = PdfRedAbsX(outPdf, 0), beforeY = PdfRedAbsY(outPdf, 0);
+        bool reexport = ExportPdfToFile(againPdf, 1, DocView.Count, 200, out string againErr);
+        float afterX = PdfRedAbsX(againPdf, 0), afterY = PdfRedAbsY(againPdf, 0);
+        check("⑲ 页外墨迹：回编后再导出红笔不偏移",
+              reexport && beforeY > 0f && afterY > 0f
+              && MathF.Abs(afterX - beforeX) < 2f && MathF.Abs(afterY - beforeY) < 2f,
+              againErr ?? $"首次=({beforeX:F1},{beforeY:F1}) 再导出=({afterX:F1},{afterY:F1}) reexport={reexport}");
+
+        var mid = restored == 1 && Doc.Strokes[0].Points.Count > 0
+                ? Doc.Strokes[0].Points[Doc.Strokes[0].Points.Count / 2]
+                : default;
+        int hit = Doc.EraseAt(mid.X, mid.Y, 60f);
+        int remaining = Doc.Strokes.Count;
+        check("⑲ 页外墨迹：橡皮擦可删除恢复的批注",
+              restored == 1 && hit > 0 && remaining == 0,
+              $"restored={restored}, hit={hit}, remaining={remaining}");
+        if (DocView.IsOpen) CloseDocument();
+    }
+
+    /// <summary>导出 PDF 里红色墨迹重心的绝对 PDF 坐标（页原点 = MediaBox 左下角）。</summary>
+    private static float PdfRedAbsX(string pdf, int page)
+    {
+        var c = PdfRedAbs(pdf, page);
+        return c.N > 0 ? c.X : -1f;
+    }
+
+    private static float PdfRedAbsY(string pdf, int page)
+    {
+        var c = PdfRedAbs(pdf, page);
+        return c.N > 0 ? c.Y : -1f;
+    }
+
+    private static (float X, float Y, int N) PdfRedAbs(string pdf, int page, int outW = 1200)
+    {
+        float mx1, my1, mx2, my2;
+        using (var exp = PdfSharp.Pdf.IO.PdfReader.Open(pdf,
+                   PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import))
+        {
+            var mb = exp.Pages[page].MediaBoxReadOnly;
+            mx1 = (float)mb.X1; my1 = (float)mb.Y1;
+            mx2 = (float)mb.X2; my2 = (float)mb.Y2;
+        }
+        if (!Pdfium.Open(pdf, out var doc, out _)) return (-1f, -1f, 0);
+        try
+        {
+            var (pw, ph) = doc.Size(page);
+            int outH = Math.Max(1, (int)MathF.Round(outW * ph / pw));
+            var px = doc.RenderPage(page, outW, outH);
+            int n = 0;
+            double sx = 0, sy = 0;
+            for (int y = 0; y < outH; y++)
+                for (int x = 0; x < outW; x++)
+                {
+                    int o = (y * outW + x) * 4;
+                    if (px[o + 2] > 170 && px[o + 1] < 110 && px[o] < 110)
+                    {
+                        n++; sx += x; sy += y;
+                    }
+                }
+            if (n == 0) return (-1f, -1f, 0);
+            float cx = (float)(sx / n) / outW, cy = (float)(sy / n) / outH;
+            return (mx1 + cx * (mx2 - mx1), my2 - cy * (my2 - my1), n);
+        }
+        finally { doc.Dispose(); }
     }
 
 }

@@ -22,15 +22,25 @@ internal static class PdfNotePackage
     public const string NotesName = "inkteach.notes.inkb";
     /// <summary>干净底页：回编时用它渲染，避免把压平的 A 层墨迹和可编辑 B 层叠在一起。</summary>
     public const string BaseName = "inkteach.base.pdf";
-    /// <summary>v2 = 带 base.pdf；v1 只可看（重开因会叠墨，不回编，提示重新导出）。</summary>
-    public const int Version = 2;
+    /// <summary>v1 只可看；v2 起带 base.pdf（回编渲染干净底页）。旧版客户端仍按 2 判断底页能力。</summary>
+    public const int CleanBaseVersion = 2;
+    /// <summary>
+    /// v3 = manifest 记录扩展页字段（fw/fh/bl/br/bt/bb）。只有页外墨迹真的扩展了
+    /// MediaBox 的导出才写 v3；普通导出仍写 v2，旧客户端还能正常回编。
+    /// 旧客户端看到 v3 会整包拒绝、退回只看主 PDF（墨迹仍可见），
+    /// 不会再把扩展过 MediaBox 的底页误当成“尺寸对不上”的白页。
+    /// 新客户端能读 v1/v2/v3。
+    /// </summary>
+    public const int Version = 3;
 
     internal sealed class PageEntry
     {
         public int ExportIndex;
         public int SourceIndex;
-        public float X, Y, W, H;          // 导出时的画布页矩形（物理像素）
-        public float PageW, PageH;        // PDF 页尺寸（点）
+        public float X, Y, W, H;          // 导出时的原始画布页矩形（物理像素）
+        public float PageW, PageH;        // 原始 PDF 页尺寸（点，未含页外墨迹扩展）
+        public float FinalW, FinalH;      // 最终 PDF 页尺寸（点，含 MediaBox 扩展）
+        public float BleedL, BleedR, BleedT, BleedB; // 原始页四周扩展的 PDF 点边距
         public int Start, Count;          // notes 里的切片
     }
 
@@ -69,6 +79,12 @@ internal static class PdfNotePackage
                 w.WriteNumber("h", p.H);
                 w.WriteNumber("pw", p.PageW);
                 w.WriteNumber("ph", p.PageH);
+                w.WriteNumber("fw", p.FinalW);
+                w.WriteNumber("fh", p.FinalH);
+                w.WriteNumber("bl", p.BleedL);
+                w.WriteNumber("br", p.BleedR);
+                w.WriteNumber("bt", p.BleedT);
+                w.WriteNumber("bb", p.BleedB);
                 w.WriteNumber("start", p.Start);
                 w.WriteNumber("count", p.Count);
                 w.WriteEndObject();
@@ -120,7 +136,16 @@ internal static class PdfNotePackage
                     Start = e.GetProperty("start").GetInt32(),
                     Count = e.GetProperty("count").GetInt32(),
                 };
+                // 旧版 manifest 没有扩展页字段：最终尺寸等于原始尺寸，边距为 0。
+                p.FinalW = e.TryGetProperty("fw", out var fw) ? fw.GetSingle() : p.PageW;
+                p.FinalH = e.TryGetProperty("fh", out var fh) ? fh.GetSingle() : p.PageH;
+                p.BleedL = e.TryGetProperty("bl", out var bl) ? bl.GetSingle() : 0f;
+                p.BleedR = e.TryGetProperty("br", out var br) ? br.GetSingle() : 0f;
+                p.BleedT = e.TryGetProperty("bt", out var bt) ? bt.GetSingle() : 0f;
+                p.BleedB = e.TryGetProperty("bb", out var bb) ? bb.GetSingle() : 0f;
                 if (p.W <= 0f || p.H <= 0f || p.PageW <= 0f || p.PageH <= 0f
+                    || p.FinalW <= 0f || p.FinalH <= 0f
+                    || p.BleedL < 0f || p.BleedR < 0f || p.BleedT < 0f || p.BleedB < 0f
                     || p.Start < 0 || p.Count < 0) return false;
                 result.Pages.Add(p);
             }

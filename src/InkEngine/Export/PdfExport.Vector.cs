@@ -38,7 +38,8 @@ public partial class InkEngine
         {
             float kScale = (kx + ky) * 0.5f;
             foreach (var s in plan.VectorStrokes)
-                BuildVectorShapes(s, plan.CanvasRect, kx, ky, kScale, shapes);
+                BuildVectorShapes(s, plan.CanvasRect, kx, ky, kScale,
+                                  plan.DrawOffsetX, plan.DrawOffsetY, shapes);
             foreach (var sh in shapes)
             {
                 if (sh.Pen != null) gfx.DrawPath(sh.Pen, sh.Path);
@@ -60,6 +61,7 @@ public partial class InkEngine
 
     private static void BuildVectorShapes(Stroke s, in RectF rect,
                                           float kx, float ky, float kScale,
+                                          float offsetX, float offsetY,
                                           List<PdfVectorShape> shapes)
     {
         var pts = s.Points;
@@ -78,7 +80,8 @@ public partial class InkEngine
         for (int i = 0; i < pts.Count; i++)
         {
             var w = Vector2.Transform(new Vector2(pts[i].X, pts[i].Y), s.Transform);
-            pagePts[i] = new Vector2((w.X - rect.MinX) * kx, (w.Y - rect.MinY) * ky);
+            pagePts[i] = new Vector2((w.X - rect.MinX) * kx + offsetX,
+                                     (w.Y - rect.MinY) * ky + offsetY);
         }
 
         float m11 = s.Transform.M11, m12 = s.Transform.M12;

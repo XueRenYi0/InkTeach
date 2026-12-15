@@ -138,6 +138,7 @@ public partial class InkEngine
             if (plans == null) return false;
 
             AssignStrokesToPages(plans, allStrokes);
+            foreach (var p in plans) ComputeInkBleed(p);
 
             int noteCount = 0;
             if (flatten)
@@ -203,9 +204,20 @@ public partial class InkEngine
                                   out int noteCount, out byte[] notesBlob, out byte[] manifestBlob)
     {
         var noteStrokes = new List<Stroke>();
+        // 只有真的扩展了页面才升到 v3：没页外墨迹的普通导出继续写 v2，
+        // 旧版客户端还能正常回编；有扩展时旧客户端会整包让位给主 PDF（墨迹仍可见）。
+        int manifestVersion = PdfNotePackage.CleanBaseVersion;
+        foreach (var p in plans)
+        {
+            if (p.BleedL + p.BleedR + p.BleedT + p.BleedB >= 0.5f)
+            {
+                manifestVersion = PdfNotePackage.Version;
+                break;
+            }
+        }
         var manifest = new PdfNotePackage.Manifest
         {
-            Version = PdfNotePackage.Version,
+            Version = manifestVersion,
             SourceName = Path.GetFileName(sourcePath),
             SourcePages = _pdfDoc.PageCount,
             Dpi = dpi,
@@ -222,6 +234,8 @@ public partial class InkEngine
                 X = p.CanvasRect.MinX, Y = p.CanvasRect.MinY,
                 W = RW(p.CanvasRect), H = RH(p.CanvasRect),
                 PageW = p.PageW, PageH = p.PageH,
+                FinalW = p.FinalPageW, FinalH = p.FinalPageH,
+                BleedL = p.BleedL, BleedR = p.BleedR, BleedT = p.BleedT, BleedB = p.BleedB,
                 Start = start, Count = p.Strokes.Count,
             });
         }
@@ -246,6 +260,15 @@ public partial class InkEngine
         public readonly List<Stroke> RasterStrokes = new();
         public RectF InkBounds = RectF.Empty;          // 本页全部墨迹外接框
         public RectF RasterInkBounds = RectF.Empty;    // 只有 RasterStrokes 的外接框
+
+        // 页外墨迹扩展出的 PDF 点边距；主 PDF 与干净底页必须一致。
+        public float BleedL, BleedR, BleedT, BleedB;
+        public float FinalPageW => PageW + BleedL + BleedR;
+        public float FinalPageH => PageH + BleedT + BleedB;
+
+        // 源页 MediaBox 左下角在 PDF 坐标里的原点。XGraphics 的 (0,0) 固定在 PDF (0,H)，
+        // 源页带偏移（例如回编后再导出：MediaBox 左下角是负数）时，落笔坐标要补这个偏移。
+        public float DrawOffsetX, DrawOffsetY;
     }
 
     /// <summary>
@@ -405,9 +428,15 @@ public partial class InkEngine
                 if (baseOutput != null)
                 {
                     var bpage = OpenPdfPage(baseOutput, input, plan);
-                    using var bgfx = XGraphics.FromPdfPage(bpage, XGraphicsPdfPageOptions.Append);
-                    bgfx.SmoothingMode = XSmoothingMode.HighQuality;
-                    DrawRasterPageBase(bgfx, plan, dpi, baseKeepAlive);
+                    using (var bgfx = XGraphics.FromPdfPage(bpage, XGraphicsPdfPageOptions.Append))
+                    {
+                        bgfx.SmoothingMode = XSmoothingMode.HighQuality;
+                        DrawRasterPageBase(bgfx, plan, dpi, baseKeepAlive);
+                    }
+                    // 干净底页也要扩成与主 PDF 相同的 MediaBox；否则回编时会把
+                    // “底页尺寸不一致”当成损坏附件，进而不恢复可擦除笔记。
+                    // ⚠ XGraphics 必须先 Dispose，再改 MediaBox。
+                    ApplyInkBleed(bpage, plan);
                 }
 
                 PdfPage page = OpenPdfPage(output, input, plan);
@@ -462,6 +491,8 @@ public partial class InkEngine
     private static PdfPage OpenPdfPage(PdfDocument output, PdfDocument input, PdfPagePlan plan)
     {
         PdfPage page = null;
+        plan.DrawOffsetX = 0f;
+        plan.DrawOffsetY = 0f;
         if (input != null)
         {
             try
@@ -479,6 +510,16 @@ public partial class InkEngine
                     page = output.AddPage(srcPage);
                     plan.PageW = (float)page.Width.Point;
                     plan.PageH = (float)page.Height.Point;
+
+                    // 源页 MediaBox 左下角不是 (0,0) 时（回编后再导出、或裁剪过的原 PDF），
+                    // 克隆会原样保留这个原点；XGraphics 的坐标系却按 (0,H) 起算，
+                    // 不补偏移的话新画的墨迹会整体平移（实测回编导出一页偏 20pt）。
+                    if (page.HasMediaBox)
+                    {
+                        var mb = page.MediaBoxReadOnly;
+                        plan.DrawOffsetX = (float)mb.X1;
+                        plan.DrawOffsetY = (float)-mb.Y1;
+                    }
 
                     bool sizeOk = Math.Abs(plan.PageW - plan.PdfiumW) <= 1.5f
                                && Math.Abs(plan.PageH - plan.PdfiumH) <= 1.5f;
@@ -500,6 +541,8 @@ public partial class InkEngine
             plan.PageW = plan.PdfiumW;
             plan.PageH = plan.PdfiumH;
             plan.RasterFallback = true;
+            plan.DrawOffsetX = 0f;
+            plan.DrawOffsetY = 0f;
         }
         return page;
     }
@@ -526,7 +569,7 @@ public partial class InkEngine
         keepAlive.Add(ms);
         var img = XImage.FromStream(ms);
         keepAlive.Add(img);
-        gfx.DrawImage(img, 0, 0, plan.PageW, plan.PageH);
+        gfx.DrawImage(img, plan.DrawOffsetX, plan.DrawOffsetY, plan.PageW, plan.PageH);
     }
 
     /// <summary>
@@ -558,8 +601,8 @@ public partial class InkEngine
         keepAlive.Add(ms);
         var img = XImage.FromStream(ms);
         keepAlive.Add(img);
-        double x = (rasterBounds.MinX - plan.CanvasRect.MinX) * kx;
-        double y = (rasterBounds.MinY - plan.CanvasRect.MinY) * ky;
+        double x = plan.DrawOffsetX + (rasterBounds.MinX - plan.CanvasRect.MinX) * kx;
+        double y = plan.DrawOffsetY + (rasterBounds.MinY - plan.CanvasRect.MinY) * ky;
         double w = RW(rasterBounds) * kx;
         double h = RH(rasterBounds) * ky;
         // 不在这里裁页边：页外墨迹也要保留，最终由 ApplyInkBleed 扩 MediaBox 兜住。
@@ -635,12 +678,27 @@ public partial class InkEngine
             var cur = DocView.At(p.ExportIndex);
             if (cur == null || cur.Spec == null) return Fail("当前页规格为空");
             var (cw, ch) = _pdfDoc.Size(cur.Spec.SourceIndex);
-            if (Math.Abs(cw - p.PageW) > 2.0f || Math.Abs(ch - p.PageH) > 2.0f)
-                return Fail($"页尺寸对不上：当前 {cw:F2}x{ch:F2} / manifest {p.PageW:F2}x{p.PageH:F2}");
+            float expectedW = p.FinalW > 0f ? p.FinalW : p.PageW;
+            float expectedH = p.FinalH > 0f ? p.FinalH : p.PageH;
+            if (Math.Abs(cw - expectedW) > 2.0f || Math.Abs(ch - expectedH) > 2.0f)
+                return Fail($"页尺寸对不上：当前 {cw:F2}x{ch:F2} / manifest {expectedW:F2}x{expectedH:F2}");
 
-            var nr = cur.Rect;
-            if (RW(nr) <= 0f || RH(nr) <= 0f || p.W <= 0f || p.H <= 0f)
-                return Fail($"页矩形为空：当前 {RW(nr):F0}x{RH(nr):F0} / manifest {p.W:F0}x{p.H:F0}");
+            var fullRect = cur.Rect;
+            if (RW(fullRect) <= 0f || RH(fullRect) <= 0f || p.W <= 0f || p.H <= 0f)
+                return Fail($"页矩形为空：当前 {RW(fullRect):F0}x{RH(fullRect):F0} / manifest {p.W:F0}x{p.H:F0}");
+
+            // 页外墨迹会扩大 MediaBox。当前 DocView 的矩形是“扩展后的整页”，
+            // 而笔记坐标仍属于原始页；必须先按 Bleed 边距反推出原始页在当前画布中的位置，
+            // 否则恢复后的批注会整体偏移，橡皮擦命中也会错位。
+            float fullW = RW(fullRect), fullH = RH(fullRect);
+            var nr = new RectF
+            {
+                MinX = fullRect.MinX + fullW * p.BleedL / cw,
+                MinY = fullRect.MinY + fullH * p.BleedT / ch,
+                MaxX = fullRect.MinX + fullW * (p.BleedL + p.PageW) / cw,
+                MaxY = fullRect.MinY + fullH * (p.BleedT + p.PageH) / ch,
+            };
+
             float kx = RW(nr) / p.W, ky = RH(nr) / p.H;
             if (Math.Abs(kx - ky) > 0.02f * Math.Max(kx, ky))
                 return Fail($"页面纵横比变了：kx={kx:F4} ky={ky:F4}");
