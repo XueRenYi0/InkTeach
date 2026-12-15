@@ -423,10 +423,12 @@ public partial class InkEngine
             }
 
             // 4) B 层：把可编辑对象和映射一起塞进同一个 PDF。
-            using (var ms = new MemoryStream(manifestBlob))
-                output.AddEmbeddedFile(PdfNotePackage.ManifestName, ms);
+            // **一条墨迹都没有就不塞任何东西**：只塞 manifest 而没有底页/notes，
+            // 回开会被当成"有内嵌笔记但没恢复"弹提示（其实只是没批注）。
             if (notesBlob.Length > 0)
             {
+                using (var ms = new MemoryStream(manifestBlob))
+                    output.AddEmbeddedFile(PdfNotePackage.ManifestName, ms);
                 using var ns = new MemoryStream(notesBlob);
                 output.AddEmbeddedFile(PdfNotePackage.NotesName, ns);
 
@@ -464,13 +466,24 @@ public partial class InkEngine
         {
             try
             {
-                page = output.AddPage(input.Pages[plan.SourceIndex]);
-                plan.PageW = (float)page.Width.Point;
-                plan.PageH = (float)page.Height.Point;
+                var srcPage = input.Pages[plan.SourceIndex];
+                // **旋转页不能克隆**：克隆会把 /Rotate 带过去，而 PDFium 渲出来的整页图
+                // 已经是旋转后的方向——再套一次 /Rotate 就转两遍、长宽比还不对。
+                // 统一新建 0° 的页面，方向交给 PDFium 的整页栅格（`DrawRasterPageBase`）。
+                if (srcPage.Rotate != 0)
+                {
+                    plan.RasterFallback = true;
+                }
+                else
+                {
+                    page = output.AddPage(srcPage);
+                    plan.PageW = (float)page.Width.Point;
+                    plan.PageH = (float)page.Height.Point;
 
-                bool sizeOk = Math.Abs(plan.PageW - plan.PdfiumW) <= 1.5f
-                           && Math.Abs(plan.PageH - plan.PdfiumH) <= 1.5f;
-                if (!sizeOk || page.Rotate != 0) plan.RasterFallback = true;
+                    bool sizeOk = Math.Abs(plan.PageW - plan.PdfiumW) <= 1.5f
+                               && Math.Abs(plan.PageH - plan.PdfiumH) <= 1.5f;
+                    if (!sizeOk) plan.RasterFallback = true;
+                }
             }
             catch (Exception ex)
             {
@@ -553,142 +566,14 @@ public partial class InkEngine
         gfx.DrawImage(img, x, y, w, h);
     }
 
-    private sealed class PdfVectorShape
-    {
-        public XGraphicsPath Path;
-        public XSolidBrush Brush;
-    }
-
-    /// <summary>
-    /// 把一页里的自由笔迹写成 PDF 矢量路径：按逐点半宽生成左右轮廓，
-    /// 压感/收笔笔锋/荧光笔透明都保留。返回 false = 画不了（调用方整页退高清层，
-    /// 不会出现“一半矢量一半位图”的半成品）。
-    /// </summary>
-    private static bool DrawVectorStrokes(XGraphics gfx, PdfPagePlan plan, float kx, float ky)
-    {
-        var shapes = new List<PdfVectorShape>();
-        try
-        {
-            float kScale = (kx + ky) * 0.5f;
-            foreach (var s in plan.VectorStrokes)
-            {
-                var shape = BuildVectorShape(s, plan.CanvasRect, kx, ky, kScale);
-                if (shape != null) shapes.Add(shape);
-            }
-            foreach (var sh in shapes) gfx.DrawPath(sh.Brush, sh.Path);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("[PDF 导出] 矢量笔迹失败，整页墨迹退高清层：" + ex.Message);
-            return false;
-        }
-        finally
-        {
-            shapes.Clear();     // XGraphicsPath / XSolidBrush 是纯托管对象，不需要 Dispose
-        }
-    }
-
-    private static PdfVectorShape BuildVectorShape(Stroke s, in RectF rect,
-                                                   float kx, float ky, float kScale)
-    {
-        var pts = s.Points;
-        if (pts.Count == 0) return null;
-
-        // 荧光笔等半透明颜色：PDF 的 alpha 与 D2D 的直通 alpha 同口径。
-        int a = Math.Clamp((int)MathF.Round(s.Color.A * 255f), 0, 255);
-        int cr = Math.Clamp((int)MathF.Round(s.Color.R * 255f), 0, 255);
-        int cg = Math.Clamp((int)MathF.Round(s.Color.G * 255f), 0, 255);
-        int cb = Math.Clamp((int)MathF.Round(s.Color.B * 255f), 0, 255);
-        var brush = new XSolidBrush(XColor.FromArgb(a, cr, cg, cb));
-
-        var path = new XGraphicsPath { FillMode = XFillMode.Winding };
-        var shape = new PdfVectorShape { Path = path, Brush = brush };
-
-        // 每个点先过 s.Transform（移动/缩放/旋转过的笔迹），再换到 PDF 页坐标。
-        var pagePts = new Vector2[pts.Count];
-        for (int i = 0; i < pts.Count; i++)
-        {
-            var w = Vector2.Transform(new Vector2(pts[i].X, pts[i].Y), s.Transform);
-            pagePts[i] = new Vector2((w.X - rect.MinX) * kx, (w.Y - rect.MinY) * ky);
-        }
-
-        float m11 = s.Transform.M11, m12 = s.Transform.M12;
-        float m21 = s.Transform.M21, m22 = s.Transform.M22;
-        float sx = MathF.Sqrt(m11 * m11 + m12 * m12);
-        float sy = MathF.Sqrt(m21 * m21 + m22 * m22);
-        float localScale = MathF.Max(0.01f, (sx + sy) * 0.5f);
-        float halfScale = localScale * kScale;
-
-        float[] taper = StrokeTaper.Factors(s);
-        float HalfAt(int i)
-        {
-            float k = taper != null && i < taper.Length ? taper[i] : 1f;
-            return MathF.Max(0.35f, s.HalfWidthAt(i) * k * halfScale);
-        }
-
-        if (s.RendersAsDot)
-        {
-            float r = MathF.Max(0.35f, s.DotRadius() * halfScale);
-            path.AddEllipse(pagePts[0].X - r, pagePts[0].Y - r, r * 2f, r * 2f);
-            return shape;
-        }
-
-        var runs = PdfInkRuns.Visible(s);
-        if (runs.Count == 0) return null;
-
-        foreach (var (start, end) in runs)
-        {
-            int n = end - start + 1;
-            if (n <= 1)
-            {
-                float r = HalfAt(start);
-                path.AddEllipse(pagePts[start].X - r, pagePts[start].Y - r, r * 2f, r * 2f);
-                continue;
-            }
-
-            var left = new XPoint[n];
-            var right = new XPoint[n];
-            for (int i = 0; i < n; i++)
-            {
-                int idx = start + i;
-                int ia = i > 0 ? idx - 1 : idx;
-                int ib = i < n - 1 ? idx + 1 : idx;
-                float dx = pagePts[ib].X - pagePts[ia].X;
-                float dy = pagePts[ib].Y - pagePts[ia].Y;
-                float len = MathF.Sqrt(dx * dx + dy * dy);
-                if (len < 1e-4f) { dx = 1f; dy = 0f; len = 1f; }
-                dx /= len; dy /= len;
-                float nx = -dy, ny = dx;
-                float hw = HalfAt(idx);
-                left[i] = new XPoint(pagePts[idx].X + nx * hw, pagePts[idx].Y + ny * hw);
-                right[i] = new XPoint(pagePts[idx].X - nx * hw, pagePts[idx].Y - ny * hw);
-            }
-
-            path.StartFigure();
-            path.AddLine(left[0], left[1]);                 // AddLines 在空 figure 上的起点语义各家不同，显式给第一段
-            for (int i = 2; i < n; i++) path.AddLine(left[i - 1], left[i]);
-            path.AddLine(left[n - 1], right[n - 1]);
-            for (int i = n - 2; i >= 0; i--) path.AddLine(right[i + 1], right[i]);
-            path.CloseFigure();
-
-            // 两端圆帽：只补半圆即可，补整圆会盖住笔迹内部（对半透明荧光笔更明显）。
-            float r0 = HalfAt(start);
-            float r1 = HalfAt(end);
-            path.AddEllipse(pagePts[start].X - r0, pagePts[start].Y - r0, r0 * 2f, r0 * 2f);
-            path.AddEllipse(pagePts[end].X - r1, pagePts[end].Y - r1, r1 * 2f, r1 * 2f);
-        }
-        return shape;
-    }
+    /// <summary>上一次内嵌笔记回读失败的原因（仅“有附件但校验不过”时非空，给界面提示用）。</summary>
+    internal string PdfNoteLoadReason { get; private set; }
 
     /// <summary>
     /// B 方案回读：从当前 PDF 的附件里恢复笔记对象。
     /// **只在页数、页尺寸、切片都对得上时恢复**；任何一项不对就返回 false，
     /// 调用方按普通 PDF 打开（旧墨迹已经压进页面，仍然看得见）。
     /// </summary>
-    /// <summary>上一次内嵌笔记回读失败的原因（仅“有附件但校验不过”时非空，给界面提示用）。</summary>
-    internal string PdfNoteLoadReason { get; private set; }
-
     internal bool TryLoadPdfNotesFromAttachment(int slot, out int restoredCount)
     {
         restoredCount = 0;

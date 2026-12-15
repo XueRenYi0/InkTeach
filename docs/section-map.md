@@ -513,13 +513,12 @@
 | 904 | 墨迹文件（.inkb）的保存 / 打开（墨迹 A，2026-10-01） |
 | 1236 | "打开文档…"（图片批量 / PDF；2026-10-07，图片与 PDF 导入第一步） |
 
-## src/InkEngine/Export/PdfExport.cs（786 行）
+## src/InkEngine/Export/PdfExport.cs（671 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 17 | `public partial class InkEngine` |
 | 234 | `private sealed class PdfPagePlan` |
-| 556 | `private sealed class PdfVectorShape` |
 
 ## src/InkEngine/Input/Engine.Capture.cs（739 行）
 
@@ -1657,7 +1656,7 @@
 | 6077 | ⑭ 真键盘 + 穿透：开着穿透按 Ctrl+Alt+Shift+Q 也能调出笔来 |
 | 6099 | ⑮ 真键盘：西南清屏，松手即清（2026-11-16：不再要按住 0.8 秒） |
 
-## src/InkTeach/SelfTests/E2E/PdfExportTest.cs（788 行）
+## src/InkTeach/SelfTests/E2E/PdfExportTest.cs（792 行）
 
 | 行 | 顶层类型 |
 | --- | --- |

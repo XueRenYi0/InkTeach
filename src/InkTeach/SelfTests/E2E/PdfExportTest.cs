@@ -483,6 +483,8 @@ internal sealed partial class App
             PdfTestPhaseRange(src, page3Pdf, page2Pdf, Check);
             PdfTestPhaseSidecar(src, allPdf, Check);
             PdfTestPhaseOverflow(dir, Check);
+            PdfTestPhaseHighlighter(src, dir, Check);
+            PdfTestPhaseRotated(dir, Check);
         }
         catch (Exception ex)
         {
@@ -695,8 +697,10 @@ internal sealed partial class App
 
         err = OpenPdfDocument(page2Pdf);
         bool empty = err == null && DocView.Count == 1 && Doc.Strokes.Count == 0;
-        check("⑫ 无墨迹页：回读 0 对象", empty,
-              err ?? $"页={DocView.Count} 对象={Doc.Strokes.Count}");
+        bool noWarn = string.IsNullOrEmpty(PdfNoteLoadReason);
+        check("⑫ 无墨迹页：回读 0 对象", empty && noWarn,
+              err ?? $"页={DocView.Count} 对象={Doc.Strokes.Count}"
+                   + (noWarn ? "" : $"（误报：{PdfNoteLoadReason}）"));
 
         if (Pdfium.Open(page2Pdf, out var p2doc, out var p2err) && p2doc.PageCount == 1)
         {
