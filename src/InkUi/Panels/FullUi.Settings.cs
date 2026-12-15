@@ -1677,7 +1677,7 @@ public sealed partial class FullUi
     private static readonly Row[] SettingsInkRows =
         { Row.RestoreInk, Row.PptAutoSave, Row.HistoryDays };
     private static readonly Row[] SettingsAiRows = { Row.AiApi };
-    // 2026-12-16：原「关于」只有匿名设备统计一行，并入「数据与隐私」；
+    // 2026-12-15：原「关于」只有匿名设备统计一行，并入「数据与隐私」；
     // 原「备份」的两行动作 + 隐私开关共一段（少一个只有一行的分类）。
     private static readonly Row[] SettingsBackupRows = { Row.BackupAll, Row.RestoreAll, Row.Privacy };
 

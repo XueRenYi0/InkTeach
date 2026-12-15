@@ -748,7 +748,7 @@ internal sealed partial class OverlayWindow : IDisposable
 
     /// <summary>
     /// 是否启用委托墨迹轨迹（笔/鼠标/触摸都喂点）。开关策略在 `Engine`：
-    /// 2026-12-16 起产品默认 1（不进设置）；`--wetmode 0` 可关，`--inktrail` / `--noinktrail` 可强制。
+    /// 2026-12-15 起产品默认 1（不进设置）；`--wetmode 0` 可关，`--inktrail` / `--noinktrail` 可强制。
     ///
     /// ✅ **2026-10-16 起只在 Win11 24H2+ 启用**（build &gt;= 26100）。依据：21H2~23H2
     /// 这条通道有系统已知缺陷（顶三分之一屏闪烁等），Chromium 也是从 24H2 才启用。
