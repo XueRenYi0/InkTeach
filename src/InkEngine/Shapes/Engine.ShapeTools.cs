@@ -1445,7 +1445,7 @@ public partial class InkEngine
     /// </summary>
     internal void BeginCaptureMode(bool freeze = true)
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         if (CaptureActive) return;
         if (Tool != Tool.Capture) SwitchTool(Tool.Capture);   // 记录 _toolBeforeCapture 在里面
         CaptureActive = true;

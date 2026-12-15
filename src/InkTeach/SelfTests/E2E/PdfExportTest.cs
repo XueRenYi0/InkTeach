@@ -482,6 +482,7 @@ internal sealed partial class App
             PdfTestPhaseB(allPdf, dir, Check);
             PdfTestPhaseRange(src, page3Pdf, page2Pdf, Check);
             PdfTestPhaseSidecar(src, allPdf, Check);
+            PdfTestPhaseOverflow(dir, Check);
         }
         catch (Exception ex)
         {
@@ -729,6 +730,59 @@ internal sealed partial class App
         bool refused = !ExportPdfToFile(src, 1, 1, 200, out string overwriteErr)
                     && (overwriteErr ?? "").Contains("覆盖", StringComparison.Ordinal);
         check("⑮ 拒绝覆盖正在打开的源 PDF", refused, overwriteErr ?? "(没有报错)");
+    }
+
+    /// <summary>
+    /// ⑲ 页外墨迹：导出 PDF 必须**扩页面**保住页边批注，不能裁掉
+    /// （2026-12-15 用户实测：页边的圈画/批注在导出文件里少了一点）。
+    /// </summary>
+    private void PdfTestPhaseOverflow(string dir, Action<string, bool, string> check)
+    {
+        string src = Path.Combine(dir, "overflow-src.pdf");
+        string outPdf = Path.Combine(dir, "overflow-out.pdf");
+        MakePdfExportSampleN(src, 1);
+        if (DocView.IsOpen) CloseDocument();
+        if (BoardOn) SetBoardFromUi(false);
+        if (PassThrough) SetPassThroughFromUi(false);
+        Doc.ResetToSinglePage();
+        Doc.ClearHistory();
+
+        string err = OpenPdfDocument(src);
+        if (err != null) { check("⑲ 页外墨迹：打开样张", false, err); return; }
+        var p = DocView.At(0).Rect;
+        // 从页面左边外 80px 起笔、横跨到页内 80px：导出后左侧那一段也必须保留。
+        Doc.AddStroke(PdfTestPen(p.MinX - 80f, p.MinY + 300f, new Color4(1f, 0f, 0f, 1f)));
+        bool ok = ExportPdfToFile(outPdf, 1, 1, 200, out err);
+        check("⑲ 页外墨迹：导出成功", ok && File.Exists(outPdf), err ?? outPdf);
+
+        if (ok)
+        {
+            using (var exp = PdfSharp.Pdf.IO.PdfReader.Open(outPdf,
+                       PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import))
+            {
+                var mb = exp.Pages[0].MediaBoxReadOnly;
+                bool expanded = !mb.IsZero && mb.X1 < -1.0;
+                check("⑲ 页外墨迹：页面向左扩了白边", expanded,
+                      $"MediaBox=({mb.X1:F1},{mb.Y1:F1})..({mb.X2:F1},{mb.Y2:F1})");
+            }
+
+            if (Pdfium.Open(outPdf, out var doc, out var openErr) && doc.PageCount == 1)
+            {
+                const int rw = 1200, rh = 1600;
+                var px = doc.RenderPage(0, rw, rh);
+                int redLeft = 0;
+                for (int y = 0; y < rh; y++)
+                    for (int x = 0; x < rw / 10; x++)
+                    {
+                        int o = (y * rw + x) * 4;
+                        if (px[o + 2] > 170 && px[o + 1] < 120 && px[o] < 120) redLeft++;
+                    }
+                check("⑲ 页外墨迹：左侧白边里渲染出红笔", redLeft > 20, $"redLeft={redLeft}px");
+                doc.Dispose();
+            }
+            else check("⑲ 页外墨迹：左侧白边里渲染出红笔", false, openErr ?? "页数不对");
+        }
+        if (DocView.IsOpen) CloseDocument();
     }
 
 }

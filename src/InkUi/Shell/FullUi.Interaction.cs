@@ -1280,6 +1280,7 @@ public sealed partial class FullUi
     {
         if (!EffectiveAutoHide)
         {
+            _peekIgnoreHoverUntilMs = 0;
             if (!(_peek.Running && _peek.Target >= 0.99f)) _peek.To(1f, 0);
             _peekPendingCollapse = false;
             return;
@@ -1400,6 +1401,7 @@ public sealed partial class FullUi
         // `UpdatePeek` 一直以为"指针还在面板上" → 把藏好的露头重新拽出来。
         _hoverInside = HoverInsideForPeek(e.X, e.Y);
         _peekArmed = true;                 // 碰过了 → 之后允许"离开就收"
+        _peekIgnoreHoverUntilMs = 0; // 用户又主动碰它了：恢复正常悬停判定
         _leftAtMs = _host.NowMs;
         _pressPos = p;
         // 取色板先判：卡片开着时，取色板是从卡片里长出来的浮层，压在卡片上方。
@@ -1731,9 +1733,12 @@ public sealed partial class FullUi
         if ((_tipHoldStart > double.NegativeInfinity || _tipHoldFired)
             && e.PointerId != _pressId)
             return true;
-        _hoverInside = HoverInsideForPeek(e.X, e.Y);
+        bool insidePeek = HoverInsideForPeek(e.X, e.Y);
+        bool ignoreHover = _host.NowMs < _peekIgnoreHoverUntilMs;
+        if (ignoreHover && insidePeek) insidePeek = false;   // 松手后补来的假悬停
+        _hoverInside = insidePeek;
         if (_hoverInside) _peekArmed = true;   // 指针进过面板 → 之后允许"离开就收"
-        _leftAtMs = _host.NowMs;
+        if (!ignoreHover) _leftAtMs = _host.NowMs;
         var p = Local(e);
         // 属性卡片（2026-12-09）：拖动标题栏 / 拖滑条 / 更新悬停。
         // 排在取色板之前——卡片开着时，取色板是从卡片里长出来的，两者会同时存在；
@@ -1962,6 +1967,7 @@ public sealed partial class FullUi
         }
         if (!_hoverInside) return;
         _hoverInside = false;
+        _peekIgnoreHoverUntilMs = 0;
         _railHover = false;              // 指针离开面板 = 焦点不在了，设置条该收（走 ExitDelay）
         _leftAtMs = _host?.NowMs ?? 0;
         Invalidate();
@@ -2199,7 +2205,18 @@ public sealed partial class FullUi
             // 这种的不用了"）：拖到哪儿就停在哪儿。
             // 拖动过程本身已经把它夹在屏幕内（每次读 `Anchor()` 都过 `Clamp`），
             // 所以"拖出去找不回来"这条底线仍然在；只是不再自动贴边。
-            // 贴边**隐藏**是另一回事：只认底边、离底边够近才触发（见 Shift）。
+            // 拖到底边松手 = 用户明确要"收起来"（2026-12-15 学校实测：
+            // 红外触摸框没有 hover，松手后系统光标还留在条上，`_hoverInside`
+            // 一直是真，面板永远不收）。鼠标 / 笔 / 触摸走同一条：拖到底就是收。
+            if (EffectiveAutoHide && DockNearBottom)
+            {
+                _hoverInside = false;
+                _peekIgnoreHoverUntilMs = _host.NowMs + 400;
+                _peekHoldUntilMs = _host.NowMs - 1;
+                _leftAtMs = _host.NowMs - 700;      // 不再等"离开 700ms"
+                _peek.To(0f, Tokens.SnapMs);
+                Invalidate();
+            }
             return true;
         }
 
@@ -2475,6 +2492,7 @@ public sealed partial class FullUi
     public void OnStateChanged(in UiState state)
     {
         // [10.2.1 修复] 缓存展台开关，避免渲染路径反复重建整份 UiState（见 IsDocCamMode 的注释）。
+        bool wasSuppressed = _bandSuppressed;
         _docCamMode = state.DocCamActive;
         _bandSuppressed = state.BarSuppressed;
         _aiPrompt = state.AiPrompt ?? _aiPrompt;
@@ -2619,7 +2637,11 @@ public sealed partial class FullUi
             _anchor = null;                       // 回默认位置（工作区底边居中）
             _peek.Jump(1f);                       // 贴边隐藏开着的话，也先完整露出来
             _leftAtMs = _host.NowMs;              // 这次"露面"重新计离开时间
-            if (_expand.Value < 0.5f) _expand.To(1f, Tokens.ExpandMs);
+            // 从「仅 PPT 显示」的托盘隐藏态进来：工具栏是**凭空出现**的，
+            // 不能再播开合/归位动画——2026-12-15 学校实测"进放映瞬间工具栏上下跳"。
+            // 直接落到终态，只画一帧。
+            if (wasSuppressed) _expand.Jump(1f);
+            else if (_expand.Value < 0.5f) _expand.To(1f, Tokens.ExpandMs);
             else _expand.Jump(1f);
         }
         else if (state.DocCamActive && !_lastDocCamActive)

@@ -277,6 +277,14 @@ public partial class InkEngine
     private PptSnapshot _pptSeen;
     private string _pptKey = "";
 
+    /// <summary>
+    /// 这一次放映里已经**从盘上读过**的页键。懒加载用：
+    /// 进放映只读当前页（2026-12-15：避免一次读几十页把进放映那一下卡住），
+    /// 翻到哪页再读哪页；空页也记进来，避免每次经过都做一次 File.Exists。
+    /// `ClearPptPageSlots` 会清空它。
+    /// </summary>
+    private readonly HashSet<int> _pptLoadedPages = new();
+
     /// <summary>每页记住"滚到哪"（相机偏移）。零成本——相机本来就是我们自己的一个数，
     /// 不像 InkClass 那样要"按页存偏移 + 改坐标"（那正是它注释里记着的坑）。</summary>
     private readonly Dictionary<int, float> _pageScroll = new();
@@ -380,7 +388,7 @@ public partial class InkEngine
 
     private void EnterFocus()
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         if (FocusActive || _drawing || ActiveStroke != null) return;
         // 截图 / 吸管 / 图库落点这些整屏模态期间不进聚焦（它们的取景/落点还在跑）。
         if (CaptureActive || ColorPickActive || LibraryPlacementMode) return;
@@ -661,7 +669,7 @@ public partial class InkEngine
     /// </summary>
     internal string LaunchPptShow(string file)
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         string msg;
         BorrowFocusForDialog();
         try { msg = PptLaunch.Run(file); }
@@ -804,7 +812,7 @@ public partial class InkEngine
         PptSlide = s.Slide;
         PptTotal = s.Total;
         bool identityChanged = PptStore.Prepare(_pptKey, s.FullName);
-        LoadPptPages();                 // 内部先清旧页槽，再读新 Key 的页
+        PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页；其它页翻到再读
         if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
         if (BoardOn) _boardReturnKey = PageKeyOf(s);
         else GotoPage(PageKeyOf(s));
@@ -821,11 +829,14 @@ public partial class InkEngine
     {
         // 当前就停在某个 PPT 页上：选区里挂着的是这些页里的对象，页要整页换掉，先收选区。
         if (InkDocument.IsPptPageKey(Doc.PageKey)) ClearSelectionForNewContext();
+        // **整页删掉**而不是装成空页：懒加载后没读过的页不在内存里，
+        // 如果只清空槽，它们仍会被 `SaveAllPptPages` 当"已加载的空页"写盘/删除。
         foreach (int key in Doc.PageKeys())
         {
             if (!InkDocument.IsPptPageKey(key)) continue;
-            Doc.LoadPageContent(key, new List<Stroke>(), 0);
+            Doc.DropPage(key);
         }
+        _pptLoadedPages.Clear();
         Doc.InvalidateAll();
         _dirty = true;
     }
@@ -926,7 +937,7 @@ public partial class InkEngine
         PptAutoSaveOn = GetUiPref(PptAutoSavePref) != "0";
         PptClearConfirm = false;
         bool identityChanged = PptStore.Prepare(_pptKey, s.FullName);
-        LoadPptPages();
+        PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页（懒加载，见方法注释）
         if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
         // 位置：进放映时读一次（老师上次拖到哪儿，这次还在那儿——用户 2026-09-26 要的）。
         LoadPptBarPos();
@@ -1014,7 +1025,7 @@ public partial class InkEngine
     /// </summary>
     private bool GotoPage(int key)
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         // 聚焦放大里换页：先把相机还回去（否则放大用的 offset 会被存成这一页的滚动位置）。
         ExitFocus("换页");
         // 文本编辑中换页（遥控器 / 放映翻页 / 页号面板）：先提交文本框，
@@ -1025,6 +1036,7 @@ public partial class InkEngine
         ExitReplayForEdit("翻页");
         int from = Doc.PageKey;
         if (key != from) SaveDocIfOnOwnPage();   // 离开 PDF 页槽前先保存这份文档
+        if (PptMode && InkDocument.IsPptPageKey(key)) LoadPptPage(key);   // 懒加载：翻到哪页读哪页
         if (!Doc.SwitchPage(key)) return false;
         if (BoardOn) BoardOn = false;   // 切去非白板页：白板自动让位（白板槽内容原样留着）
 
@@ -1040,39 +1052,43 @@ public partial class InkEngine
 
     // ---- 存取（参考 ICC：进入读回、退出写盘；我们多一条"翻页就先存上一页"）--------
 
-    private void LoadPptPages()
+    /// <summary>
+    /// 进放映 / 换稿时**只读当前页**，其它页翻到再读（2026-12-15 懒加载）。
+    ///
+    /// 为什么改：旧版 `LoadPptPages` 会枚举并读完这份演示文稿的**所有**页文件，
+    /// 几十页有批注的课件在进放映那一瞬间同步读几十个文件——正好撞上工具栏从
+    /// 托盘隐藏态恢复，用户看到的就是"进放映卡一下、工具栏上下跳"。
+    /// </summary>
+    private void PreparePptPagesForEntry(int currentKey)
     {
-        if (_pptKey.Length == 0) return;
-        // 每次进稿 / 换稿都要把**上一份演示文稿的 PPT 页槽**清干净：
-        // 不能再跟 `DocView.IsOpen` 挂钩——PDF 开着时正好是这个条件让旧稿残留。
-        // 只清 `IsPptPageKey`，文档页 / 白板 / 展台原样不动。
         ClearPptPageSlots();
         if (!PptAutoSaveOn)
         {
             Console.WriteLine("[PPT] 自动保存关着：这次不读盘上的墨迹（盘上原样留着）");
             return;
         }
-        int loaded = 0;
+        LoadPptPage(currentKey);
+    }
+
+    /// <summary>读一页（同一页只读一次；没有文件也记住，避免反复 IO）。</summary>
+    private void LoadPptPage(int key)
+    {
+        if (_pptKey.Length == 0 || !InkDocument.IsPptPageKey(key)) return;
+        if (!PptAutoSaveOn) return;
+        if (!_pptLoadedPages.Add(key)) return;
+
         try
         {
-            foreach (int key in PptStore.ListPageKeys(_pptKey))
-            {
-                // 旧版本曾把文档槽 / 白板槽写进演示文稿目录；读回时也拒绝，
-                // 避免“历史上已经污染的文件”继续扩散。
-                if (!InkDocument.IsPptPageKey(key)) continue;
-                var blob = PptStore.LoadPage(_pptKey, key);
-                if (blob == null) continue;
-                var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
-                Doc.LoadPageContent(key, strokes, maxId);
-                loaded++;
-            }
+            var blob = PptStore.LoadPage(_pptKey, key);
+            if (blob == null) return;
+            var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
+            Doc.LoadPageContent(key, strokes, maxId);
         }
         catch (Exception ex)
         {
             // 读坏了只提示、照常进放映（批注读不回来比"功能不可用"轻得多）。
             Console.WriteLine("读 PPT 批注失败（当作没有）：" + ex.Message);
         }
-        if (loaded > 0) Console.WriteLine($"[PPT] 读回 {loaded} 页批注");
     }
 
     /// <summary>把当前这一页写盘（键 0 是桌面页，不归它管）。
@@ -2663,6 +2679,9 @@ public partial class InkEngine
     private void ClearAllPptMarks()
     {
         if (_pptKey.Length == 0) return;
+        // 懒加载后内存里可能只有当前页：**清空前先把所有页读回来**，
+        // 否则 `ClearAllSlides` 只能撤销已加载的那几页，盘上其它页被删就救不回来。
+        foreach (int key in PptStore.ListPageKeys(_pptKey)) LoadPptPage(key);
         // 2026-10-14：改成**一步撤销**的跨页清空（见 ClearSlidesAction）——
         // 用户定的口径是"清除全部墨迹在哪儿点都得能撤销"。
         var (pages, strokes) = Doc.ClearAllSlides();

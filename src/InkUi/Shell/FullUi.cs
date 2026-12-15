@@ -505,6 +505,14 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private bool _peekArmed;
 
+    /// <summary>
+    /// 拖到底边松手后的短暂"忽略悬停"窗口（ms 时刻）。
+    /// 红外触摸框没有 hover，松手时系统会补一个鼠标位置 / move；如果照常把
+    /// `_hoverInside` 置真，面板就永远不收——用户 2026-12-15 实测"拖到底了也不隐藏"。
+    /// 只忽略这一小段（400ms），鼠标用户之后照常悬停唤出，不会被永久锁死。
+    /// </summary>
+    private double _peekIgnoreHoverUntilMs;
+
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
     private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, FileOpenWith, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, Freeze }
@@ -532,10 +540,10 @@ public sealed partial class FullUi : IOverlayUi
         (Row.WindowOpacity, "整体透明度", false, false,
          "整个批注窗口（笔迹和工具栏）的透明度；点一下换一档（100%～40%）"),
         // 左右边缘翻页条（2026-11-25，**默认关**）：PPT 放映 / 白板时在屏幕左右中部
-        // 各出一条三格小控件（上翻 / 页码 / 下翻）。平时几乎不可见、指针靠近才显形。
+        // 各出一条三格小控件（上翻 / 页码 / 下翻）。始终可见，透明度和工具栏一致。
         // ⚠ 文档（PDF / 图片）**没有**它：底部已经有翻页条，再来一套就是三套入口。
         (Row.PageEdge, "PPT 左右翻页条", false, false,
-         "PPT 放映及白板模式下在屏幕左右两侧显示翻页键；平时几乎看不见，指针靠近才显形（默认关）"),
+         "PPT 放映及白板模式下在屏幕左右两侧显示翻页键；透明度和工具栏一致，始终可见（默认关）"),
         // 退出 PPT 后工具栏行为（沿用 "barOnlyPpt" 落盘键，默认 Off）：
         // Off=保持显示 / StowEdge=退放映或关文档后收球贴边 / PptOnlyTray=隐藏到托盘，桌面零痕迹并常驻托盘。
         (Row.BarOnlyPpt, "退出 PPT 后", false, false,

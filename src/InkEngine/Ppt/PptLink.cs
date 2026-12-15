@@ -80,12 +80,17 @@ internal interface IPptSource
 /// 让同一条后台线程包办"读状态"和"发命令"，就不存在跨线程 marshalling 的问题。
 ///
 /// 状态一变就 `PostThreadMessage` 唤醒主循环（消息泵本来就在主线程队列上），
-/// 主循环 `StepPpt()` 读快照、切页。**轮询间隔 200ms**：翻页的延迟上限就是它。
+/// 主循环 `StepPpt()` 读快照、切页。**放映中间隔 80ms、非放映 200ms**：
+/// 旧版固定 200ms，用户 2026-12-15 实测"换页后旧笔迹滞留约 200ms"——正好是轮询上限。
+/// 放映时只多读几次离页状态（6 次左右的 COM 读），空闲时仍按 200ms 省 CPU。
 /// </summary>
 internal sealed class PptWatcher
 {
     /// <summary>自定义线程消息：PPT 状态变了（主循环在 DrainMessages 里认它）。</summary>
     public const uint WakeMessage = 0x8000 + 0x51;     // WM_APP + 0x51
+
+    /// <summary>放映中的轮询间隔（ms）。翻页检测延迟的上限就是它。</summary>
+    private const int ShowingIntervalMs = 80;
 
     private readonly IPptSource _src;
     private readonly uint _wakeThreadId;
@@ -148,6 +153,7 @@ internal sealed class PptWatcher
             if (paged && !_stop) _wake.WaitOne(150);
 
             // ② 读一次状态；变了就存快照 + 唤醒主循环
+            bool showing = false;
             try
             {
                 var s = _src.Poll();
@@ -159,6 +165,7 @@ internal sealed class PptWatcher
                     _snap = s;
                     if (changed) _dirty = true;
                 }
+                showing = s.Showing;
                 if (changed && PptComSource.Debug)
                     Console.WriteLine($"[PptWatch] connected={s.Connected} showing={s.Showing} "
                                       + $"slide={s.Slide}/{s.Total} id={s.SlideId} key={s.Key}");
@@ -167,7 +174,7 @@ internal sealed class PptWatcher
             }
             catch { /* 读失败当"没连上"处理：下一次轮询再试 */ }
 
-            _wake.WaitOne(_intervalMs);
+            _wake.WaitOne(showing ? ShowingIntervalMs : _intervalMs);
         }
     }
 }

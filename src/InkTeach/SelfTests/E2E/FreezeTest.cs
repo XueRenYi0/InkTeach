@@ -1,4 +1,4 @@
-// [职责] 定格自检：桌面/文档/白板都能冻结、墨迹保留、切回选择、翻页/穿透自动退出。
+// [职责] 定格自检：桌面/文档/白板都能冻结、墨迹保留、工具保持不变、翻页/穿透自动退出。
 // [测试] --freezetest
 
 using System;
@@ -43,7 +43,7 @@ internal sealed partial class App
         }
         finally
         {
-            if (FreezeOn) ExitFreeze(toSelect: false);
+            if (FreezeOn) ExitFreeze();
             if (DocView.IsOpen) CloseDocument();
             if (BoardOn) SetBoardFromUi(false);
             if (PassThrough) SetPassThroughFromUi(false);
@@ -74,7 +74,7 @@ internal sealed partial class App
         ToggleFreezeFromUi();
         check("④ 取消定格并释放整屏图", !FreezeOn && FreezeBgra == null, $"FreezeOn={FreezeOn}");
         check("⑤ 墨迹保留", Doc.Strokes.Count == before + 1, $"{Doc.Strokes.Count} 个对象");
-        check("⑥ 取消后切回选择", Tool == Tool.Marquee, Tool.ToString());
+        check("⑥ 取消后保持当前工具（Inkeys 同款）", Tool == Tool.Pen, Tool.ToString());
     }
 
     private void FreezeModeChecks(Action<string, bool, string> check, string dir)

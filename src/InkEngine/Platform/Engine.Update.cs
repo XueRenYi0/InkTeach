@@ -360,7 +360,7 @@ public partial class InkEngine
     internal void SetPassThroughFromUi(bool on, bool toPen = false, bool force = false)
     {
         // 定格中用户点“穿透”：先退出定格，再进穿透——否则点的是静态图，下面的程序看不到反应。
-        if (on && FreezeOn) ExitFreeze(toSelect: false);
+        if (on && FreezeOn) ExitFreeze();
         // 文档模式 = 像放映（2026-11-15 用户定）：**用户不开放穿透**。
         // 文档页在穿透下是整层让开的，老师看到的会是"PDF 突然没了"；
         // 要穿透就先退出文档（页条菜单「退出文档」）。
@@ -576,7 +576,7 @@ public partial class InkEngine
     internal void ToggleBarFromTray()
     {
         BarTempShown = !BarTempShown;
-        if (!BarTempShown && FreezeOn) ExitFreeze(toSelect: false);
+        if (!BarTempShown && FreezeOn) ExitFreeze();
         NotifyUiStateChanged();
         if (BarTempShown)
         {
@@ -657,7 +657,7 @@ public partial class InkEngine
     /// </summary>
     internal void SetBoardFromUi(bool on)
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         // 聚焦放大是"临时看这一页"的状态：开/关白板都先退出（白板是另一张纸）。
         ExitFocus("白板");
         // 已经是目标状态就没有事做（"开且人就在白板槽" / "关且人不在白板槽"）。
@@ -804,7 +804,7 @@ public partial class InkEngine
     /// <summary>界面上的"上一屏 / 下一屏"（整屏翻页）。</summary>
     internal void FlipPageFromUi(bool down)
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         ExitReplayForEdit("翻页");
         if (!FlipPage(down)) return;
         NotifyUiStateChanged();

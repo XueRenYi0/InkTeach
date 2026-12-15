@@ -1,6 +1,6 @@
 // [职责] 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
 // [入口] 引擎 PageEdge* 系列（DocImport.Pan.cs）；绘制在 Overlay.Ui.cs 的 DrawPageEdges。
-// [读写状态] 无自己的状态——显隐读 PptMode/BoardOn/DocView，页码读 BarPageNow/BarTotal。
+// [读写状态] 无自己的状态——可见性读 PptMode/BoardOn/DocView，页码读 BarPageNow/BarTotal。
 // [落盘 Key] ui.pageEdge（"1" = 开；默认关，老用户无感）。
 // [测试] --ppttest（几何 + 上/下翻各点一次看命令计数 + 默认关）
 
@@ -21,8 +21,9 @@ namespace InkEngine;
 ///
 /// 形态：每边三个 48×48 圆角方格竖排、整体垂直居中——
 ///   · 上格 ∧ = 上一页；中格 = 当前页 / 总页数（**只读**）；下格 ∨ = 下一页。
-/// 平时**几乎不可见**（只有极淡的轮廓），指针靠近 / 按下才显形——它正压在画布
-/// 左右中部，常驻不透明面板会被掌根误触，也挡内容（用户 2026-11-25 的顾虑）。
+/// 常驻可见，透明度和工具栏一致（窗口整体透明度统一缩放）——用户 2026-12-15
+/// 实测后否定了"平时几乎不可见"：触屏上没有 hover，几乎透明的条会被当成没有。
+/// 指针靠近 / 按下只用来加深悬停格，不再改变整组 alpha。
 ///
 /// 穿透下照样能点：引擎给它开了一块 1/255 透明的**接输入小窗**
 /// （见 DocImport.Pan.cs 的 SyncPageEdgeInputWindow）——这是 PR 那个实现最大的坑
@@ -43,17 +44,10 @@ internal static class PageEdge
     public const float GroupH = Cell * 3f + Gap * 2f;
 
     /// <summary>
-    /// 显形判定：指针离整组多远以内算"靠近"（逻辑像素）。
-    /// 比方格本身外扩一圈——手指/笔往那儿移动时先浮出来，等真按上时已经看得见。
+    /// 悬停判定：指针离整组多远以内算"靠近"（逻辑像素）。只用于格子高亮，
+    /// **不再影响整组透明度**（用户 2026-12-15：翻页条要和工具栏一样一直可见）。
     /// </summary>
     public const float RevealPad = 28f;
-
-    /// <summary>指针没靠近时的不透明度（几乎只剩一点轮廓，知道那儿有东西但不挡内容）。</summary>
-    public const float IdleAlpha = 0.10f;
-    /// <summary>靠近时的目标不透明度。</summary>
-    public const float HoverAlpha = 1f;
-    /// <summary>淡入 / 淡出时长（毫秒）。</summary>
-    public const float RevealMs = 120f;
 
     /// <summary>第 <paramref name="index"/> 格（0 = 上翻、1 = 页码、2 = 下翻）。</summary>
     public static RectF CellRect(in RectF screen, bool left, int index, float dpi)
@@ -95,7 +89,7 @@ internal static class PageEdge
         => GroupRect(screen, true, dpi).Contains(x, y)
         || GroupRect(screen, false, dpi).Contains(x, y);
 
-    /// <summary>点在"靠近就会显形"的那一圈里吗（外扩 RevealPad，只用于显隐，不用于命中）。</summary>
+    /// <summary>点在"悬停判定区"那一圈里吗（外扩 RevealPad，只用于格子高亮，不用于命中）。</summary>
     public static bool Near(float x, float y, in RectF screen, float dpi)
     {
         float pad = RevealPad * dpi;

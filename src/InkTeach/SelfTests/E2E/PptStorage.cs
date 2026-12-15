@@ -1589,11 +1589,10 @@ internal sealed partial class App
                   (rRect.MinX - lRect.MaxX) > scrEdge.MaxX * 0.5f - scrEdge.MinX,
                   $"间隙 {rRect.MinX - lRect.MaxX:F0}（应 > 半屏）");
 
-            // 平时几乎不可见（alpha = IdleAlpha），靠近才淡到 1。
-            // 判据读的是**系统光标**；先按到 0，免得上一段测试把光标留在边缘。
-            _pageEdge.ForceRevealForTest(0);
-            Check("边缘翻页条：平时几乎不可见（10%）",
-                  MathF.Abs(_pageEdge.Alpha - PageEdge.IdleAlpha) < 0.02f,
+            // 常显（2026-12-15 用户实测后改）：透明度和工具栏一致，不再有 10% 待机档。
+            // 判据直接读 Alpha（恒 1）；窗口整体透明度另由 DComp 统一缩放。
+            Check("边缘翻页条：始终和工具栏同透明度（不再 10% 隐身）",
+                  MathF.Abs(_pageEdge.Alpha - 1f) < 0.02f,
                   $"alpha={_pageEdge.Alpha:F3}");
 
             // 穿透 + 放映：两块接输入小窗铺上（这是"穿透下点得到"的硬件前提），

@@ -651,7 +651,7 @@ public partial class InkEngine
     /// <summary>工具栏“定格”格 / Ctrl+Q 的同一条路。</summary>
     internal void ToggleFreezeFromUi()
     {
-        if (FreezeOn) ExitFreeze(toSelect: true);
+        if (FreezeOn) ExitFreeze();
         else EnterFreeze();
     }
 
@@ -715,21 +715,21 @@ public partial class InkEngine
         if (Ui != null) Ui.Activate();
         NotifyUiStateChanged();
         SetInkStatus("已定格当前画面；再点一次取消");
-        ShowToast("已定格；取消后会切回选择，墨迹保留", 3000);
+        ShowToast("已定格；再点一次取消，墨迹保留", 3000);
         Console.WriteLine($"[定格] 已冻结 {w}x{h} @ ({x},{y})（文档={DocView.IsOpen} 白板={BoardOn} 放映={PptMode}）");
     }
 
     /// <summary>
-    /// 退出定格。<paramref name="toSelect"/>：用户主动取消 → 切回选择（Inkeys 同款）；
-    /// 因为打开文档/白板/穿透而被动退出 → 不动工具，让目标场景自己决定。
+    /// 退出定格。**保持当前工具不变**（参考 Inkeys：定格只是把背景换成静止帧，
+    /// 取消不替用户换工具——2026-12-15 用户反馈"定格不好用，尽量照 Inkeys 来"）。
+    /// 打开文档/白板/穿透而被动退出也走这里。
     /// </summary>
-    internal void ExitFreeze(bool toSelect = true)
+    internal void ExitFreeze()
     {
         if (!FreezeOn) return;
         FreezeOn = false;
         FreezeBgra = null;
         FreezeX = FreezeY = FreezeW = FreezeH = 0;
-        if (toSelect) SwitchTool(Tool.Marquee);
         _dirty = true;
         Doc.InvalidateAll();
         NotifyUiStateChanged();

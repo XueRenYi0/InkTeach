@@ -1581,8 +1581,8 @@ internal sealed partial class OverlayWindow
     /// 视觉上刻意**比底部 PPT 条更轻**：
     ///   · 三格是**独立的圆角小方块**，不是一条长条——它压在画布左右中部，
     ///     一条实心长条会像"一个面板"横在那儿；三个小方块更像"边缘上的控件"；
-    ///   · 平时 alpha 只有 <see cref="PageEdge.IdleAlpha"/>（10%），指针靠近 / 按下
-    ///     才淡到不透明（用户 2026-11-25：常驻会挡内容、会被掌根误触）；
+    ///   · 透明度**和工具栏同一档**：整组 alpha 恒为 1，跟着窗口整体透明度统一缩
+    ///     （用户 2026-12-15 实测："不能平时几乎透明，触屏上等于没有"）；
     ///   · 不画投影（投影是"浮在上面的面板"的语汇，这条要的是"贴边的窄控件"）。
     ///
     /// ⚠ 画在**屏幕坐标浮层组**里（`Overlay.Frame.cs` 那段整体平移之下），
@@ -1614,7 +1614,7 @@ internal sealed partial class OverlayWindow
                 var box = new Vortice.RawRectF(cell.MinX, cell.MinY, cell.MaxX, cell.MaxY);
 
                 var panel = theme.Panel;
-                _scratch.Color = new Color4(panel.R, panel.G, panel.B, MathF.Max(panel.A, 0.88f) * alpha);
+                _scratch.Color = new Color4(panel.R, panel.G, panel.B, panel.A * alpha);
                 _ctx.FillRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch);
 
                 if (hot)
@@ -1626,8 +1626,7 @@ internal sealed partial class OverlayWindow
                 }
 
                 var border = theme.PanelBorder;
-                _scratch.Color = new Color4(border.R, border.G, border.B,
-                                            MathF.Max(border.A, 0.55f) * alpha);
+                _scratch.Color = new Color4(border.R, border.G, border.B, border.A * alpha);
                 _ctx.DrawRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch, 1f * dpi);
 
                 if (isPage)

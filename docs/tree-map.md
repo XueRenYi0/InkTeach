@@ -1,6 +1,6 @@
 # 目录树（自动生成，勿手改）
 
-> 生成：2026-12-14 ／ 脚本：`tools/gen-tree-map.ps1`
+> 生成：2026-12-15 ／ 脚本：`tools/gen-tree-map.ps1`
 > 用途：目录 = 功能域、文件名 = 功能块；先看树定位目录，再看行数决定读哪一段。
 > 语义导航（“某个需求该看哪 1–2 个文件”）看 `docs/module-map.md`；段落行号看 `docs/section-map.md`。
 
@@ -23,7 +23,7 @@
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 170 行
       - `Engine.cs` 3,154 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 2,869 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.Host.cs` 2,868 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
       - `Engine.Selection.Gesture.cs` 1,504 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -34,7 +34,7 @@
       - `InkHistory.cs` 97 行
       - `InkSerializer.cs` 943 行 — .inkb 序列化：笔画/图像/块格式。
       - `Model.EditActions.cs` 920 行 — 撤销/重做动作（Add/Remove/Erase/Transform/SetProp 等）。
-      - `Model.InkDocument.cs` 2,139 行 — 文档/页/槽/撤销栈/空间索引。
+      - `Model.InkDocument.cs` 2,162 行 — 文档/页/槽/撤销栈/空间索引。
       - `Model.LaserTrail.cs` 185 行 — 激光笔轨迹（淡出、采样）。
       - `Model.Stroke.cs` 1,139 行 — Stroke 核心：点、颜色、粗细、变换、几何入口（含 InkPiece 嵌套类）。
       - `Model.Stroke.Curves.cs` 1,140 行 — 坐标系/数轴/四种曲线的几何构建。
@@ -82,7 +82,8 @@
       - `ImageData.cs` 264 行
       - `ImageFile.cs` 263 行
       - `PdfCleanBase.cs` 82 行 — 导出 PDF 的“干净底页”回读：解到临时文件，供回编时渲染（避免压平层与可编辑层叠加）。
-      - `PdfExport.cs` 772 行 — 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
+      - `PdfExport.Bleed.cs` 54 行 — PDF 导出页外墨迹：把页面 MediaBox / CropBox 扩到能装下页边的圈画与批注。
+      - `PdfExport.cs` 786 行 — 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
       - `PdfExport.Flatten.cs` 118 行 — 图片模式（压平只读）PDF 导出：每页原页 + 墨迹合成 JPEG。
       - `PdfExportRangeDialog.cs` 390 行 — 「导出批注 PDF」的范围/清晰度小对话框（原生模态框，不占主界面图标位）。
       - `PdfInkRuns.cs` 45 行 — PDF 矢量笔迹的“可见点段”：按像素橡皮擦区间切段（参数 = 点序号）。
@@ -152,14 +153,14 @@
       - `PluginVersioning.cs` 153 行 — 插件版本归一化、更新判断与宿主兼容校验（旧 pdfium 的 migrated 清单也在这里兜底）。
 
     **InkEngine/Ppt/**
-      - `PageEdge.cs` 121 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
-      - `PageEdgeBar.cs` 370 行 — 边缘翻页条的运行期状态：显隐动画 + 穿透下的"接输入小窗"（左右各一块）+ 悬停。
-      - `Ppt.cs` 2,737 行 — PPT 批注：放映联动、按页落盘、翻页。
+      - `PageEdge.cs` 115 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
+      - `PageEdgeBar.cs` 318 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
+      - `Ppt.cs` 2,756 行 — PPT 批注：放映联动、按页落盘、翻页。
       - `PptBar.cs` 426 行
       - `PptComLate.cs` 375 行
       - `PptComSource.cs` 823 行 — PPT 放映联动：真实 COM 源（ROT / GetActiveObject / ViewType + 放映窗交叉验证）。
       - `PptLaunch.cs` 273 行
-      - `PptLink.cs` 216 行
+      - `PptLink.cs` 223 行
 
     **InkEngine/Prediction/**
       - `InkPredictorLinear.cs` 452 行
@@ -180,7 +181,7 @@
       - `Overlay.PptBar.BoardBg.cs` 115 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
       - `Overlay.PptBar.cs` 798 行 — PPT 条/回放条/滚动条绘制。
       - `Overlay.Radial.cs` 652 行 — 呼出盘绘制。
-      - `Overlay.Readout.cs` 1,693 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
+      - `Overlay.Readout.cs` 1,692 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
       - `Overlay.SelectionBar.cs` 1,064 行 — 选中操作条/色板/字体/图层/菜单的绘制。
       - `Overlay.Toast.cs` 343 行
       - `Overlay.Ui.cs` 1,612 行 — 界面层合成与界面位图上传。
@@ -301,7 +302,7 @@
         - `Documents.cs` 1,587 行 — 文档导入 E2E。
         - `Erasers.cs` 1,003 行 — 橡皮擦 E2E（整笔/像素/动态）。
         - `FacesProbe.cs` 282 行
-        - `FreezeTest.cs` 137 行 — 定格自检：桌面/文档/白板都能冻结、墨迹保留、切回选择、翻页/穿透自动退出。
+        - `FreezeTest.cs` 137 行 — 定格自检：桌面/文档/白板都能冻结、墨迹保留、工具保持不变、翻页/穿透自动退出。
         - `GlyphEraseTest.cs` 59 行
         - `GlyphInkTest.cs` 213 行
         - `GlyphLineTest.cs` 88 行
@@ -325,12 +326,12 @@
         - `OverlayAudit.cs` 218 行
         - `PageAudit.cs` 153 行
         - `PanelAndKeys.cs` 6,141 行 — 产品界面/键位/穿透 E2E。
-        - `PdfExportTest.cs` 734 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
+        - `PdfExportTest.cs` 788 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
         - `PdfExportTest.Flat.cs` 89 行 — 图片模式导出探针（--pdfflat）：真实文件或现造 N 页，打印用时/大小。
         - `PhotoBeautifyShow.cs` 80 行
         - `PlotFromCard.cs` 174 行
         - `PlotSuiteTest.cs` 205 行
-        - `PptStorage.cs` 2,375 行 — PPT 批注落盘 E2E。
+        - `PptStorage.cs` 2,374 行 — PPT 批注落盘 E2E。
         - `PredictLinear.cs` 167 行
         - `Qr.cs` 94 行
         - `SelAiShow.cs` 126 行
@@ -420,8 +421,8 @@
 
     **InkUi/Shell/**
       - `Anim.cs` 89 行
-      - `FullUi.cs` 1,962 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 2,683 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.cs` 1,970 行 — 工具条/球/上带/色带的主体布局与绘制。
+      - `FullUi.Interaction.cs` 2,705 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Ai/**
       - `AiFormulaRenderer.cs` 49 行 — 独立插件内的 LaTeX 公式高清渲染器（基于 CSharpMath.SkiaSharp）。

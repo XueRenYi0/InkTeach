@@ -313,8 +313,19 @@ public partial class InkEngine
             float x1 = Math.Min(rb.MaxX, Math.Max(b.MinX, b.MaxX) + pad);
             float y1 = Math.Min(rb.MaxY, Math.Max(b.MinY, b.MaxY) + pad);
             if (x1 <= x0 || y1 <= y0) continue;
-            var piece = new RectF { MinX = x0, MinY = y0, MaxX = x1, MaxY = y1 };
-            plan.InkBounds = Union(plan.InkBounds, piece);
+
+            // **墨迹范围保留页外部分**（2026-12-15 用户实测：导出的 PDF 把页边的
+            // 圈画/批注裁掉了）。页外最多留半页，防止一条飞出去的线把页面撑得离谱。
+            var ink = s.PaddedBounds;
+            if (ink.IsEmpty) ink = b;
+            float bleedX = RW(rb) * 0.5f, bleedY = RH(rb) * 0.5f;
+            ink = Intersect(ink, new RectF
+            {
+                MinX = rb.MinX - bleedX, MinY = rb.MinY - bleedY,
+                MaxX = rb.MaxX + bleedX, MaxY = rb.MaxY + bleedY,
+            });
+            if (ink.IsEmpty) continue;
+            plan.InkBounds = Union(plan.InkBounds, ink);
             if (CanVectorStroke(s))
             {
                 plan.VectorStrokes.Add(s);
@@ -322,7 +333,7 @@ public partial class InkEngine
             else
             {
                 plan.RasterStrokes.Add(s);
-                plan.RasterInkBounds = Union(plan.RasterInkBounds, piece);
+                plan.RasterInkBounds = Union(plan.RasterInkBounds, ink);
             }
         }
     }
@@ -400,10 +411,15 @@ public partial class InkEngine
                 }
 
                 PdfPage page = OpenPdfPage(output, input, plan);
-                using var gfx = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Append);
-                gfx.SmoothingMode = XSmoothingMode.HighQuality;
-                DrawRasterPageBase(gfx, plan, dpi, keepAlive);
-                DrawInkLayer(gfx, plan, dpi, keepAlive);
+                using (var gfx = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Append))
+                {
+                    gfx.SmoothingMode = XSmoothingMode.HighQuality;
+                    DrawRasterPageBase(gfx, plan, dpi, keepAlive);
+                    DrawInkLayer(gfx, plan, dpi, keepAlive);
+                }
+                // **把页外墨迹纳入页面**：只扩 MediaBox / CropBox，不改页面内容坐标，
+                // 所以原页矢量内容一个像素都不动，只是多出一圈白边（见 ApplyInkBleed）。
+                ApplyInkBleed(page, plan);
             }
 
             // 4) B 层：把可编辑对象和映射一起塞进同一个 PDF。
@@ -533,10 +549,8 @@ public partial class InkEngine
         double y = (rasterBounds.MinY - plan.CanvasRect.MinY) * ky;
         double w = RW(rasterBounds) * kx;
         double h = RH(rasterBounds) * ky;
-        gfx.Save();
-        gfx.IntersectClip(new XRect(0, 0, plan.PageW, plan.PageH));
+        // 不在这里裁页边：页外墨迹也要保留，最终由 ApplyInkBleed 扩 MediaBox 兜住。
         gfx.DrawImage(img, x, y, w, h);
-        gfx.Restore();
     }
 
     private sealed class PdfVectorShape

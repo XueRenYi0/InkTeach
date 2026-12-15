@@ -200,6 +200,29 @@ internal sealed class InkDocument
         return keys;
     }
 
+    /// <summary>
+    /// 丢掉一页（PPT 换稿 / 重新进放映时用）。**对象要逐个 Release**——
+    /// 它们缓存着 Direct2D 几何，直接从字典删会漏 GPU 侧内存（同 ResetToSinglePage）。
+    /// 如果删的正好是当前页，先退回 0 号桌面页；调用方随后会自己切到目标页。
+    /// </summary>
+    internal void DropPage(int key)
+    {
+        if (!_pages.ContainsKey(key)) return;
+        if (key == _pageKey)
+        {
+            _pageKey = 0;
+            _cur = GetOrCreateSlot(0);
+            Selected.Clear();
+            AppendedSinceRender.Clear();
+            Dirty.MarkFull();
+            StructureChangedSinceRender = true;
+            Version++;
+        }
+        var slot = _pages[key];
+        foreach (var s in slot.Strokes) s.Release();
+        _pages.Remove(key);
+    }
+
     /// <summary>某一页的对象表（写盘用；调用方只读，不要改）。没有这一页就是 null。</summary>
     internal List<Stroke> StrokesOf(int key)
         => _pages.TryGetValue(key, out var s) ? s.Strokes : null;

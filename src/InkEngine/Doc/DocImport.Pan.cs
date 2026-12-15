@@ -40,7 +40,7 @@ public partial class InkEngine
     /// </summary>
     internal void ToggleDocPanFromUi()
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         if (!DocView.IsOpen) return;
         SetDocPan(!DocPanMode);
     }
@@ -581,7 +581,7 @@ public partial class InkEngine
     //    3. 平时几乎不可见，指针靠近 / 按下才显形（它压在画布左右中部，会挡内容）。
     // ======================================================================
 
-    /// <summary>边缘翻页条的运行期状态（显隐 / 悬停 / 两块接输入小窗）。</summary>
+    /// <summary>边缘翻页条的运行期状态（悬停 / 两块接输入小窗）。</summary>
     internal readonly PageEdgeBar _pageEdge = new();
 
     /// <summary>设置页那个开关（"ui.pageEdge"；**默认关**，所以默认值不落盘）。</summary>
@@ -687,7 +687,7 @@ public partial class InkEngine
     }
 
     /// <summary>
-    /// 每帧推进：显隐动画 + 穿透下的两块接输入小窗。
+    /// 每帧推进：悬停格 + 穿透下的两块接输入小窗。
     /// **两处都调**（主循环 Loop + RenderAll），和 StepPptBar 同一个理由：
     /// 自检是"抽消息＋渲染"驱动的，挂主循环里那条路永远验不到。
     /// </summary>
@@ -696,14 +696,14 @@ public partial class InkEngine
         var screen = PageEdgeScreenRect();
         bool vis = PageEdgeVisible;
         int hoverBefore = _pageEdge.HoverCell;
-        _pageEdge.Step(NowMs, vis, screen, UiUnit);
+        _pageEdge.Step(vis, screen, UiUnit);
 
         // 穿透 + 放映：覆盖层收不到指针消息，靠这两块 1/255 的小窗接。
         // 不穿透时覆盖层自己就收得到，小窗一律收掉（别多一层吃点击）。
         _pageEdge.SyncInputWindows(_hInstance, _className, screen, UiUnit, needed: vis && PassThrough);
 
         if (!vis) return;
-        if (_pageEdge.HoverCell != hoverBefore || _pageEdge.Animating) { _dirty = true; ApplyCursor(); }
+        if (_pageEdge.HoverCell != hoverBefore) { _dirty = true; ApplyCursor(); }
     }
 
     /// <summary>
@@ -789,7 +789,7 @@ public partial class InkEngine
     }
 
     /// <summary>自检用：条此刻的显形进度（0 = 几乎不可见，1 = 完全显形）。</summary>
-    internal float PageEdgeRevealForTest => _pageEdge.Reveal;
+    internal float PageEdgeRevealForTest => _pageEdge.Alpha;
 
     /// <summary>自检用：指针落在哪一格（100＋格号 左 / 200＋格号 右 / -1）。</summary>
     internal int PageEdgeHoverForTest => _pageEdge.HoverCell;

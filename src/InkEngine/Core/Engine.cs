@@ -826,7 +826,7 @@ public partial class InkEngine
 
     internal void SetBarIdleModeFromUi(BarIdleMode mode)
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         if (BarIdleMode == mode) return;
         BarIdleMode = mode;
         BarTempShown = false;
@@ -1986,7 +1986,7 @@ public partial class InkEngine
     /// </summary>
     internal void SetDocZoomFromUi(float zoom)
     {
-        if (FreezeOn) ExitFreeze(toSelect: false);
+        if (FreezeOn) ExitFreeze();
         SetDocZoomCore(zoom, DocZoomMin,
             _virtualX + _virtualW * 0.5f, _virtualY + _virtualH * 0.5f);
     }
