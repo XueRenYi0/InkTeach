@@ -1,28 +1,28 @@
 {
-    "version":  "10.6.3",
+    "version":  "10.6.4",
     "date":  "2026-12-15",
     "setup":  {
                   "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe",
-                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.3/InkTeach-Setup.exe",
+                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.4/InkTeach-Setup.exe",
                   "mb":  14
               },
     "zip":  {
                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-win-x64.zip",
-                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.3/InkTeach-win-x64.zip",
+                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v10.6.4/InkTeach-win-x64.zip",
                 "mb":  16.8
             },
     "highlights":  [
                        {
-                           "title":  "设置页精简：数据与隐私",
-                           "body":  "备份与关于合并为一个分类，设置分类 7 → 6；移除“定格当前画面”这个动作行（Ctrl+Q 和工具条定格格照常，老用户可在工具栏自定义里自行添加）。"
+                           "title":  "导出 PDF：页边批注可回编",
+                           "body":  "修复页外圈画 / 批注导出后干净底页尺寸不一致、重开提示“底页尺寸不对”且无法继续编辑的问题；回编后批注位置与橡皮命中都准确。"
                        },
                        {
-                           "title":  "系统湿墨默认开启，自动降级",
-                           "body":  "Win11 24H2+ 默认启用系统委托湿墨轨迹（笔尖更跟手），低于 24H2、接口不可用或运行时异常时自动退回软件自绘；不进设置，--wetmode 0 可关。"
+                           "title":  "回编后再导出：墨迹不偏移",
+                           "body":  "带页外墨迹的 PDF 重新打开、继续批注后再次导出，墨迹不再整体平移一个白边宽度；再次扩展会保留已有白边。"
                        },
                        {
-                           "title":  "隐私入口与多语言同步",
-                           "body":  "匿名设备统计开关移到 设置 → 数据与隐私；帮助、官网与 9 种界面语言的说明已同步更新。"
+                           "title":  "兼容旧版回编",
+                           "body":  "没有页外墨迹的普通导出继续使用旧格式，10.6.x 可正常回编；有扩展时旧版自动按只读主 PDF 打开，压平墨迹仍完整可见。"
                        }
                    ]
 }
