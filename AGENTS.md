@@ -1,6 +1,6 @@
 # InkTeach · 功能入口与空间预算（硬性规则）
 
-> **找东西先看 `docs/README.md`**（文档地图：`docs/` 活文档 / `调研/` 历史档案 / `reports/` 产出物的边界，
+> **找东西先看 `docs/README.md`**（文档地图：`docs/` 活文档 / `记录归档/` 历史档案 / `reports/` 产出物的边界，
 > 以及 `docs/` 里哪些是**不能移动的官网源码**）。
 >
 > **改代码前先看 `docs/tree-map.md`**（目录 / 文件 / 行数 / 文件头职责，自动生成），
@@ -20,8 +20,8 @@
 > | 原则 | 在本项目的具体执行 |
 > | --- | --- |
 > | 1. 自检范围（改东西只跑相关，发版才全量） | 分级见下方 0.1.0；专项命令见 `tools/run-selftest.ps1` |
-> | 2. 先找成熟参考再照搬 | 设计说明写进 `调研/`，格式见全局版 2 |
-> | 3. 发布前性能测试 | **`powershell -File tools/perf-gate.ps1 -Exe <包>\InkTeach.exe -Baseline <上版记录均值>`**，存档 `reports/perf/` |
+> | 2. 先找成熟参考再照搬 | 设计说明写进 `记录归档/`，格式见全局版 2 |
+> | 3. 发布前性能测试 | **`powershell -File tools/perf-gate.ps1 -Exe <包>\InkTeach.exe -Baseline <上版记录均值>`**，存档 `记录归档/发版与性能/perf/` |
 > | 3b. 书写延迟（末笔） | **`powershell -File tools/latency-gate.ps1 -Exe <包>\InkTeach.exe`**——`publish.ps1` 已自动跑（约 26 秒）；本机基准中位 0.92ms |
 >
 > ⚠ **性能门禁必须用 AOT 产物**（`publish.ps1` 打的包）。`dotnet build` 出来的

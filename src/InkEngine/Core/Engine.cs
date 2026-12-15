@@ -1620,8 +1620,8 @@ public partial class InkEngine
     // InkPredictorLinear 内建把关；开关：设置「墨迹预测」行 / `--predict2`（**默认关**，2026-10-16 用户定）。
     // 2026-10-15 用户拍板：**取消毫秒调节**（「预测时长」行与 `--predlatency` 撤除）、
     // **替换 v6**（用户在 Win10 机器实测 v6 甩尾明显）——只剩这个线性预测 + 一个开关。
-    // v6 备份 `.revert/2026-10-15-预测线性接入/`、说明 `调研/已停用-预测算法收口.md`、
-    // 对照与 60Hz 结论见 `调研/调研-线性预测-Chromium.md`。
+    // v6 备份 `.revert/2026-10-15-预测线性接入/`、说明 `记录归档/已停用-预测算法收口.md`、
+    // 对照与 60Hz 结论见 `记录归档/调研-线性预测-Chromium.md`。
     internal static bool PredictTailEnabled;
 
     /// <summary>
@@ -2740,7 +2740,7 @@ public partial class InkEngine
     // [删除 2026-10-05] 老预测系统整条链（`_predictor`/`_predBuf`/`_trailPred`/`_tailScratch`、
     // `PredictEnabled`/`_predictArg`/`PredictPrefKey`、渲染尾与预测尾统计等）：用户决定不接预测。
     // [2026-10-15 收口] 预测三档（经典 B4 / Google / DL）退役、不进编译；唯一实现 = v6
-    // （备份 `.revert/2026-10-15-预测收口/`，说明 `调研/已停用-预测算法收口.md`）。
+    // （备份 `.revert/2026-10-15-预测收口/`，说明 `记录归档/已停用-预测算法收口.md`）。
 
     // ---- 书写期间的分配 / GC 仪表（低配机排查用）--------------------------
     //

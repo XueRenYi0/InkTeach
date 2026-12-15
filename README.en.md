@@ -455,7 +455,7 @@ and select (rectangle/lasso) subtypes are picked from the panel band. During a s
 keys are temporarily promoted to global hotkeys; `←→` pages and `↑↓` scroll the canvas
 (the wheel keeps scrolling within the current slide). Continuous nudging / scaling merges into a
 single undo step.
-Full table, change log and measured conflicts: [快捷键总表.md](快捷键总表.md) (Chinese).
+Full table, change log and measured conflicts: [快捷键总表.md](记录归档/快捷键总表.md) (Chinese).
 
 ## Build & self-test
 
@@ -477,7 +477,7 @@ pwsh -File tools/bench/Run-PerfSuite.ps1
 The self-tests don't rely on eyeballs: synthetic input plus pixel counting, covering the input
 path, erasers, selection, capture, PowerPoint, timer/picker, export and auto-update across 60+
 switches. **Every number has an assertion** and a failing run exits with code 1.
-Full list in [开发笔记.md](开发笔记.md) (Chinese).
+Full list in [开发笔记.md](记录归档/开发笔记.md) (Chinese).
 
 ## Architecture
 
@@ -502,13 +502,13 @@ InkTeach   host: CLI / self-test / benchmarks (double-click InkTeach.exe when pu
 
 | Document | Contents |
 |---|---|
-| [快捷键总表.md](快捷键总表.md) | **Single source of truth for shortcuts**: every binding, its scope, the change log, measured registration conflicts (Chinese) |
-| [开发笔记.md](开发笔记.md) | Pitfalls, measured data, self-test inventory, release and auto-update details (Chinese) |
-| [架构-分层与规则.md](架构-分层与规则.md) | Layering, single-source discipline, self-test rules (Chinese) |
-| [延时-实测与优化.md](延时-实测与优化.md) | Per-scenario end-to-end latency measurements (Chinese) |
-| [性能-内存与卡顿实测.md](性能-内存与卡顿实测.md) | Memory accounting and hitch attribution (Chinese) |
-| [调研-启动内存与WPF对比.md](调研/调研-启动内存与WPF对比.md) | Startup memory baseline and the Native AOT evaluation (Chinese) |
-| [对标-微软墨迹栈与我们的架构.md](对标-微软墨迹栈与我们的架构.md) | Capability comparison against WPF / UWP Ink (Chinese) |
+| [快捷键总表.md](记录归档/快捷键总表.md) | **Single source of truth for shortcuts**: every binding, its scope, the change log, measured registration conflicts (Chinese) |
+| [开发笔记.md](记录归档/开发笔记.md) | Pitfalls, measured data, self-test inventory, release and auto-update details (Chinese) |
+| [架构-分层与规则.md](记录归档/架构-分层与规则.md) | Layering, single-source discipline, self-test rules (Chinese) |
+| [延时-实测与优化.md](记录归档/延时-实测与优化.md) | Per-scenario end-to-end latency measurements (Chinese) |
+| [性能-内存与卡顿实测.md](记录归档/性能-内存与卡顿实测.md) | Memory accounting and hitch attribution (Chinese) |
+| [调研-启动内存与WPF对比.md](记录归档/调研-启动内存与WPF对比.md) | Startup memory baseline and the Native AOT evaluation (Chinese) |
+| [对标-微软墨迹栈与我们的架构.md](记录归档/对标-微软墨迹栈与我们的架构.md) | Capability comparison against WPF / UWP Ink (Chinese) |
 
 ## Licence
 

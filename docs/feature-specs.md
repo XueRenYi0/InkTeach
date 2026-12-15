@@ -105,44 +105,44 @@
   **不能放普通文本框**——普通框不解析 Markdown/公式，`\frac{1}{2}` 会原样露出。
 - 看图模型自动挑：当前服务商能看图就用它，否则按 `ocr > omni > vl > Qwen3.5–3.8 通用多模态` 选一条有 Key 的；
   写 JSON 优先当前选中，但跳过 `*-ocr`。两边都走既有 `ai.json`。
-- 模型选型有实测记录：`reports/ai-image-test/model-ocr/`（9 个百炼模型 × 6 张中文卷面，
+- 模型选型有实测记录：`记录归档/探索/ai-image-test/model-ocr/`（9 个百炼模型 × 6 张中文卷面，
   原始输出全部留档）。结论：`qwen3.5-ocr` 最快最准；`qwen3.8-flash` 排版好但 7–26s；
   `qwen3.5-omni-flash` 会被红笔批改带偏（`m>16` 读成 `m<16`）——**不能只看速度**。
-- 提示词/模型实测与踩坑见 `调研/AI-图片识别成题卡-2026-11-10.md`。
+- 提示词/模型实测与踩坑见 `记录归档/AI-图片识别成题卡-2026-11-10.md`。
 - 参考：Mathpix Snip（图片→LaTeX、看不清不编）、Microsoft Lens / CamScanner（先美白再 OCR、原图保留）、
   Google Lens 复制文本（结果可编辑不覆盖原图）、小猿搜题（答案解析折叠、可核对）。
 - **AI 去手写 / AI 纠正：测过，但没接入**（2026-11-11）。所有出图模型都是“重新画一张”，
   实测会把 `-3` 改成 `-8`、把“则”画成“刬”；单价 0.10–0.30 元/张，是主链（≈0.01 元/张）的
-  10–100 倍。记录见 `reports/ai-image-test/image-edit/`。真要做，只能进 `⋯` 当实验功能，
+  10–100 倍。记录见 `记录归档/探索/ai-image-test/image-edit/`。真要做，只能进 `⋯` 当实验功能，
   出图后必须自动 OCR diff + 保留原图。
 - **2026-11-11 用户拍板：页面矫正 / 去手写先不做**（“代价太大”）。
   不要加任何入口，也不要再做“AI 清理副本”；保留本地美白（`PhotoBeautify`，免费、不改字）。
 - 百度「文档去手写V2」（0.13 元/次，2s）是**擦笔画、不编内容**，比生成式安全；但手写压住
   印刷体时会把字一起擦掉，之后 OCR 会脑补数字——同样必须 diff。百度通用 OCR 无 LaTeX、
-  抄手写、怕拍歪，**不做图片→题卡的认字**。记录见 `reports/ai-image-test/baidu-ocr/`。
+  抄手写、怕拍歪，**不做图片→题卡的认字**。记录见 `记录归档/探索/ai-image-test/baidu-ocr/`。
 - 通用图像编辑模型第二轮（不用教育专用）：`seedream-5.0-flash` 12.8–15.6s、0.12 元，
   红笔样本数字/符号全对，是生成式里唯一可试的；`seedream-5.0-pro` 61s/0.30 元也对但太慢；
   `qwen-image-2.1-turbo` 把 `-3` 改成 `-8`，Wan2.7 把公式画坏，Gemini/GPT 图像编辑
-  **403 地区受限**。全部是“重画一张”，只能做实验副本，记录见 `reports/ai-image-test/image-edit2/`。
+  **403 地区受限**。全部是“重画一张”，只能做实验副本，记录见 `记录归档/探索/ai-image-test/image-edit2/`。
 - 合合 TextIn xParse：公式 LaTeX 最规范，但不区分手写、0.35 元/页（约 qwen 的 250 倍），
-  **不做默认/备选**，只适合干净印刷页/PDF。记录见 `reports/ai-image-test/textin/`。
+  **不做默认/备选**，只适合干净印刷页/PDF。记录见 `记录归档/探索/ai-image-test/textin/`。
 - PaddleOCR-VL-1.6（讯飞 `xoppaddleocrv16`）：1.8–2.8s、`m > 16` 这类符号读得比 omni 准，
   但**把红笔批注当正文**（img21 5697 字/15s），提示词让它忽略手写无效；
-  **不做默认**，只适合干净印刷页。记录见 `reports/ai-image-test/paddle-16/`。
+  **不做默认**，只适合干净印刷页。记录见 `记录归档/探索/ai-image-test/paddle-16/`。
 - 千帆 OCR：`qianfan-ocr` 1.5–57s 不稳定、`paddleocr-vl-0.9b`/`pp-structurev3` 240s 超时、
-  `deepseek-ocr` 乱码、`qwen3-vl-30b` 无权限 → **不用**。记录见 `reports/ai-image-test/qianfan/`。
+  `deepseek-ocr` 乱码、`qwen3-vl-30b` 无权限 → **不用**。记录见 `记录归档/探索/ai-image-test/qianfan/`。
 - OpenRouter：163 个视觉模型；`gemini-3.6-flash` 是唯一在红笔样本上全对的备选
   （3.4–4.9s、≈0.012 元/张），可考虑做“高质量识别”开关；主链仍 qwen3.5-ocr。
-  记录见 `reports/ai-image-test/openrouter/`。
+  记录见 `记录归档/探索/ai-image-test/openrouter/`。
 - 千问 3.8（没有 4.0；最新是 3.8）：`qwen3.8-flash` 关思考 + **原图** 2.8–4.4s、
   ≈2 元/千张、红笔样本全对，是唯一值得留的升级候选；`max` 要 30 元/千张且默认思考
-  104–162s；`omni` 仍读错负号。记录见 `reports/ai-image-test/qwen38/`。
+  104–162s；`omni` 仍读错负号。记录见 `记录归档/探索/ai-image-test/qwen38/`。
 - 深挖后修正：Gemini 3.x **关不掉思考**（400 `Reasoning is mandatory`），随后全部
   **403 地区受限**（`not available in your region`），不能当产品备选；
   “符号读错”其实是**缩到 1500px 把负号缩没了**——原图 2048 下 `qwen3-vl-235b`
   能读对 `(-3,-4)`（7–17s、≈0.0065 元/张）。App 本来就走原图，所以 App 没这个问题。
   可用的高质量备选 = `qwen3-vl-235b` + 原图分辨率。
-- **全平台功能/价格/推荐度一页表**：`reports/ai-image-test/功能选型总账-2026-11-11.md`
+- **全平台功能/价格/推荐度一页表**：`记录归档/探索/ai-image-test/功能选型总账-2026-11-11.md`
   （OCR / 去手写 / 纠偏 / 试卷切题，按 1000 张成本折算）。
 - **「画圆」必须正圆**（2026-11-11 用户反馈）：模型给 `a≠b` 时，按方程 `x^2+y^2=…`
   或请求里的“圆”（且不是“椭圆”）强制 `a=b`；图例写 `圆 x^2+y^2=4`，不写椭圆标准式。

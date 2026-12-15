@@ -329,11 +329,11 @@ internal sealed partial class App
             LongRunTest(secs);
             return null;
         }),
-        new("--mathcorpus", "[文件] 批量跑公式语料（默认 调研/公式语料/高中数学-公式语料.txt），列出失败项", args =>
+        new("--mathcorpus", "[文件] 批量跑公式语料（默认 记录归档/公式语料/高中数学-公式语料.txt），列出失败项", args =>
         {
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;
-            string file = args.Length > 1 ? args[1] : "调研/公式语料/高中数学-公式语料.txt";
+            string file = args.Length > 1 ? args[1] : "记录归档/公式语料/高中数学-公式语料.txt";
             int ok = MathRenderer.RenderCorpus(file, out int total);
             ExitCode = ok == total && total > 0 ? 0 : 1;
             _quit = true;

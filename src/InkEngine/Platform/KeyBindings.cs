@@ -482,7 +482,7 @@ internal sealed class KeyMap
         m.Add(G, KeyAction.RadialPalette, "Ctrl+Alt+Shift+Q",
               "呼出盘：按住 → 划向扇区 → 松手（笔/黑/红/蓝/荧光笔/橡皮/框选/激光）");
         // （预测算法切换 `Ctrl+Alt+Shift+P`：2026-10-14 加、2026-10-15 随预测收口撤除——
-        //   只留 v6 一份，没有可切的了。详见 `调研/已停用-预测算法收口.md`。）
+        //   只留 v6 一份，没有可切的了。详见 `记录归档/已停用-预测算法收口.md`。）
 
         // ---- 应用内：原有那一批（编辑类 + 翻页 + 微调）----
         m.Add(A, KeyAction.Undo, "Ctrl+Z", "撤销一步");

@@ -39,24 +39,24 @@ $other = @($changed | Where-Object { $code -notcontains $_ -and $docs -notcontai
 
 # ---- 代码模块 → 建议核对的文档（前缀匹配，最具体的排前面）-----------------------------
 $map = @(
-    @{ P = 'src/InkEngine/Prediction'; D = '调研/优化记录/预测-DL集成方案.md；调研/调研-压感数据与墨迹预测.md' },
-    @{ P = 'src/InkEngine/Input';      D = '调研/调研-压感数据与墨迹预测.md；调研/调研-输入栈与RTS可行性.md' },
-    @{ P = 'src/InkEngine/Rendering';  D = '调研/调研-系统墨迹两条路线-委托轨迹与桌面宿主.md；调研/实测-委托墨迹轨迹-2026-10-11.md' },
-    @{ P = 'src/InkEngine/Shapes';     D = '调研/计划-图形工具.md；调研/优化记录/发版历史.md' },
-    @{ P = 'src/InkEngine/Text';       D = '调研/AI-图片识别成题卡-2026-11-10.md；调研/优化记录/发版历史.md' },
-    @{ P = 'src/InkEngine/Ai';         D = '调研/AI-图片识别成题卡-2026-11-10.md；调研/优化记录/发版历史.md' },
-    @{ P = 'src/InkEngine';            D = '调研/延时-实测与优化.md；调研/对标-微软墨迹栈与我们的架构.md；调研/优化记录/发版历史.md' },
-    @{ P = 'src/InkTeach';             D = 'README.md（使用说明 / 快捷键 / 数据目录）；调研/开发笔记.md' },
-    @{ P = 'src/InkUi';                D = 'README.md（界面 / 设置页）；调研/开发笔记.md' },
+    @{ P = 'src/InkEngine/Prediction'; D = '记录归档/优化记录/预测-DL集成方案.md；记录归档/调研-压感数据与墨迹预测.md' },
+    @{ P = 'src/InkEngine/Input';      D = '记录归档/调研-压感数据与墨迹预测.md；记录归档/调研-输入栈与RTS可行性.md' },
+    @{ P = 'src/InkEngine/Rendering';  D = '记录归档/调研-系统墨迹两条路线-委托轨迹与桌面宿主.md；记录归档/实测-委托墨迹轨迹-2026-10-11.md' },
+    @{ P = 'src/InkEngine/Shapes';     D = '记录归档/计划-图形工具.md；记录归档/优化记录/发版历史.md' },
+    @{ P = 'src/InkEngine/Text';       D = '记录归档/AI-图片识别成题卡-2026-11-10.md；记录归档/优化记录/发版历史.md' },
+    @{ P = 'src/InkEngine/Ai';         D = '记录归档/AI-图片识别成题卡-2026-11-10.md；记录归档/优化记录/发版历史.md' },
+    @{ P = 'src/InkEngine';            D = '记录归档/延时-实测与优化.md；记录归档/对标-微软墨迹栈与我们的架构.md；记录归档/优化记录/发版历史.md' },
+    @{ P = 'src/InkTeach';             D = 'README.md（使用说明 / 快捷键 / 数据目录）；记录归档/开发笔记.md' },
+    @{ P = 'src/InkUi';                D = 'README.md（界面 / 设置页）；记录归档/开发笔记.md' },
     @{ P = 'installer';                D = 'README.md（安装）；installer/InkTeach.iss 头部注释' },
-    @{ P = 'publish.ps1';              D = '调研/开发笔记.md（发布细节）；调研/优化记录/发版历史.md' },
-    @{ P = 'tools/';                   D = '调研/开发笔记.md；tools/ 下对应工具的 README/注释' }
+    @{ P = 'publish.ps1';              D = '记录归档/开发笔记.md（发布细节）；记录归档/优化记录/发版历史.md' },
+    @{ P = 'tools/';                   D = '记录归档/开发笔记.md；tools/ 下对应工具的 README/注释' }
 )
 
 $L = New-Object System.Collections.Generic.List[string]
 $L.Add("# 发版对账清单（$Since → $head，$headDate）")
 $L.Add("")
-$L.Add("> 规矩：**发新版前逐项核对**——代码行为变了的，对应 MD 文档必须先同步（见 调研\优化记录\发版历史.md 顶部），对完再打包。")
+$L.Add("> 规矩：**发新版前逐项核对**——代码行为变了的，对应 MD 文档必须先同步（见 记录归档\优化记录\发版历史.md 顶部），对完再打包。")
 $L.Add("")
 $L.Add("## 区间提交（$($commits.Count) 条）")
 $L.Add("")

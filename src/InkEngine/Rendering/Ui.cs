@@ -672,7 +672,7 @@ public interface IEngineCommands
 
     /// <summary>
     /// 「设置 → 上传日志…」（2026-10-17 用户定）：把运行日志（zip）**一键传到云端**
-    /// （日志收集仓；链路与建仓步骤见 `调研\日志上传-方案.md`）——老师机器卡了，
+    /// （日志收集仓；链路与建仓步骤见 `记录归档\日志上传-方案.md`）——老师机器卡了，
     /// 点一下我们就能拿到数据分析。未配置 / 失败时只提示，改用导出。
     /// </summary>
     void UploadLogs(string note, bool includeOlder);

@@ -156,7 +156,7 @@ Write-Host "发布 $name（版本分支：$Edition）" -ForegroundColor Cyan
 
 # ---- 发版前置检查（2026-10-12 新规矩）：代码 vs 文档对账 ---------------------------------
 #  "上一版 tag → 现在"改了什么代码、动了哪些文档；清单落 dist\doc-audit-v<ver>.md。
-#  发布前**打开清单逐项核对**（规矩全文见 调研\优化记录\发版历史.md 顶部）。
+#  发布前**打开清单逐项核对**（规矩全文见 记录归档\优化记录\发版历史.md 顶部）。
 #  -StrictDocs：区间内"代码有改动但文档零更新"时直接停（防漏更）。
 $audit = Join-Path $root "tools\doc-audit.ps1"
 if (Test-Path $audit) {
@@ -749,7 +749,7 @@ if ($SkipChecks) {
     #   绝对阈值只挡得住"卡成幻灯片"，挡不住"每版慢 20%"这种温水煮青蛙——
     #   而"相对劣化 > 1.5 倍"才是最高原则 0.3 里**唯一跨机器可比**的主判据。
     $baselineVal = 0
-    $perfDir = Join-Path $root 'reports\perf'
+    $perfDir = Join-Path $root '记录归档\发版与性能\perf'
     if (Test-Path $perfDir) {
         # 排除**当前版本**自己的记录：发版当天往往已经先跑过一次 perf-gate 并存档，
         # 拿它当基线等于自己跟自己比（10.3.0 发版前实测到）。取上一版/更早的记录。

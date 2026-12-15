@@ -8,7 +8,7 @@ W, H, FPS = 1080, 1920, 30
 DUR = 39.0
 ROOT = "C:/Users/LHL-XZX/Desktop/codeink/InkTeach"
 ASSET = ROOT + "/design/readme"
-OUTDIR = ROOT + "/调研/宣传视频"
+OUTDIR = ROOT + "/记录归档/宣传视频"
 os.makedirs(OUTDIR, exist_ok=True)
 
 FONT_B = "C:/Windows/Fonts/msyhbd.ttc"

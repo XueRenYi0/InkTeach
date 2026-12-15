@@ -552,7 +552,7 @@ internal static class DiagLog
     /// 上传专用令牌（2026-10-17 用户建：仅"项目"组，其余全禁止）——
     /// **异或 + Base64 掩码存储**，不再明文（防 grep / 防一眼看穿）。
     /// ⚠ 老实说：客户端必须能自己解开，所以这不是"真加密"——真正的防线是
-    ///   "专用令牌 + 出事就换"（见 调研\日志上传-方案.md）。
+    ///   "专用令牌 + 出事就换"（见 记录归档\日志上传-方案.md）。
     /// </summary>
     internal const string LogUploadTokenMasked = "Li0YJzEHASZMNj4hVUMCBFUkFzljHRJb";
     internal static string LogUploadToken => Unmask(LogUploadTokenMasked);
@@ -1048,7 +1048,7 @@ public partial class InkEngine
     //   ① 这个令牌**只给日志收集仓用**（绝不复用发版令牌）；
     //   ② 泄漏的最坏后果 = 有人往那个仓写垃圾（读不到别的东西、也删不掉我们的仓库）——
     //      发现异常换个令牌发个小版本即可。取日志见 `tools\fetch-logs.ps1`，
-    //      完整方案与建仓步骤见 `调研\日志上传-方案.md`。
+    //      完整方案与建仓步骤见 `记录归档\日志上传-方案.md`。
 
     /// <summary>「日志」入口（2026-10-17 用户定，**合并成一个**）：先试上传（后台线程）；
     /// 没网 / 没配令牌 / 接口错 → **自动转成「导出日志」**（弹另存为），老师总能把 zip 拿出来。
@@ -1238,7 +1238,7 @@ public partial class InkEngine
     /// 把 zip 传成日志收集仓里的一个**文件**（`logs/<名字>`，contents 接口）。
     ///
     /// ⚠ 为什么不用"发行版附件"（发版脚本那条路）：**私有仓的附件下载会 403**
-    /// （各种鉴权姿势都试过，见 调研\日志上传-方案.md 的"踩坑记录"）——而仓库
+    /// （各种鉴权姿势都试过，见 记录归档\日志上传-方案.md 的"踩坑记录"）——而仓库
     /// 文件这条链（api.gitcode.com + access_token）一路都通：读、写、列表全过。
     /// 新建用 **POST**（PUT 是"更新已存在的文件"，会向你要 sha）。
     /// </summary>

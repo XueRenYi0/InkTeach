@@ -17,7 +17,7 @@ namespace InkEngine;
 /// <summary>
 /// 板书识别（BYOK）：OpenAI 兼容的 `/chat/completions`，只负责“图片 → 逐行文字”。
 ///
-/// 设计口径照 `调研/AI-板书识别-基准-2026-11-05.md`：
+/// 设计口径照 `记录归档/AI-板书识别-基准-2026-11-05.md`：
 ///   · 统一走 OpenAI 兼容协议，baseUrl / key / model 都可配；
 ///   · 关思考参数按厂商分支（DeepSeek / 智谱 / 火山用 thinking:{type:disabled}，
 ///     百炼 qwen3-vl-plus 本身不思考，不发额外字段）；
