@@ -1940,7 +1940,10 @@ public sealed partial class FullUi
     {
         // 触摸长按：手指还按着的时候，"离开"多半是小窗/主窗切换的假动作——
         // 按住计时 / 已经弹出的提示**不在这里收**（松手或停留到期自会收）。
-        if (_tipHoldStart == double.NegativeInfinity && !_tipHoldFired)
+        // 松手后处于 TipLingerMs 停留窗口时同理：触摸抬起常紧跟着一个 pointer-leave，
+        // 不能让 2.5 秒停留提示在这里被立刻抹掉（2026-12-15 自检暴露）。
+        bool tipLingering = _tipShown && _tipLingerUntil > 0 && _host.NowMs < _tipLingerUntil;
+        if (!tipLingering && _tipHoldStart == double.NegativeInfinity && !_tipHoldFired)
         {
             HideTip();
             CancelTipHold();

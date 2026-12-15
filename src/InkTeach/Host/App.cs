@@ -336,7 +336,7 @@ internal sealed partial class App : InkEngine.InkEngine
 
         Loop();
         Shutdown();
-        return 0;
+        return ExitCode;
     }
 #endif
 

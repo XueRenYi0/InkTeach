@@ -325,7 +325,7 @@
         - `NoteIsolation.cs` 406 行 — 笔记隔离专项 E2E：PDF / 白板 / PPT / 展台互不串槽（--notetest）。
         - `OverlayAudit.cs` 218 行
         - `PageAudit.cs` 153 行
-        - `PanelAndKeys.cs` 6,141 行 — 产品界面/键位/穿透 E2E。
+        - `PanelAndKeys.cs` 6,146 行 — 产品界面/键位/穿透 E2E。
         - `PdfExportTest.cs` 788 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
         - `PdfExportTest.Flat.cs` 89 行 — 图片模式导出探针（--pdfflat）：真实文件或现造 N 页，打印用时/大小。
         - `PhotoBeautifyShow.cs` 80 行
@@ -422,7 +422,7 @@
     **InkUi/Shell/**
       - `Anim.cs` 89 行
       - `FullUi.cs` 1,970 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 2,705 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.Interaction.cs` 2,708 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Ai/**
       - `AiFormulaRenderer.cs` 49 行 — 独立插件内的 LaTeX 公式高清渲染器（基于 CSharpMath.SkiaSharp）。

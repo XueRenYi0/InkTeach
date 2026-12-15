@@ -84,6 +84,7 @@ powershell -ExecutionPolicy Bypass -File tools/compare-baseline.ps1 `
 
 判定口径：
 - `PASS` / `FAIL` / `TIMEOUT` / `SKIP` / `DATA`（跑完但没判据，视为要修）。
+- **进程退出码要能单独当判据**：测试自己数出失败时置 1（2026-12-15 起 `App.RunModeDispatch` 会把 `ExitCode` 带回进程；以前统一返回 0，`--paneltest` 有 10 条红也会显示绿灯）。
 - `compare-baseline.ps1` 只看**新增 FAIL/TIMEOUT、PASS 数减少、用例消失**；
   耗时明显变慢只提示，不判失败。
 - 2026-11-15 基线：46 条 **46 PASS**（`reports/baseline-pre/summary.json`）。

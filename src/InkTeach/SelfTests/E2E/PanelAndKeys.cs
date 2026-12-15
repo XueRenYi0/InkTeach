@@ -364,11 +364,11 @@ internal sealed partial class App
         ui.SetExpandForTest(0f);
         SettleFrames(250);
 
-        // ---- ①b 收起态：球真的在屏幕上，而且是个 48 的方（圆） ----
+        // ---- ①b 收起态：球真的在屏幕上，而且是个 Tokens.Ball 的方（圆） ----
         var ball = ui.QueryBounds();
         float ballW = ball.MaxX - ball.MinX, ballH = ball.MaxY - ball.MinY;
-        Check("收起态是一个 48 的球",
-              MathF.Abs(ballW - 48f) < 1f && MathF.Abs(ballH - 48f) < 1f,
+        Check("收起态是一个 Ball 的球",
+              MathF.Abs(ballW - InkUi.Tokens.Ball) < 1f && MathF.Abs(ballH - InkUi.Tokens.Ball) < 1f,
               $"占用 {ballW:F0}×{ballH:F0}，位置 ({ball.MinX:F0},{ball.MinY:F0})");
 
         // ---- 收起球里那两个比例：**笔图标不许碰到色圈** ----
@@ -434,10 +434,10 @@ internal sealed partial class App
         var bar = ui.QueryBounds();
         float barW = bar.MaxX - bar.MinX, barH = bar.MaxY - bar.MinY;
         var barOnly = ui.BarRectForTest;
-        // 总高：2026-12-10 起普通工具没有上带，展开就是一条 48px 的药丸。
-        Check("展开成一条带子（主条高 48、宽 > 600）",
-              MathF.Abs((barOnly.MaxY - barOnly.MinY) - 48f) < 1f
-              && barH >= 47f && barH <= 56f
+        // 总高：2026-12-10 起普通工具没有上带，展开就是一条 Tokens.BarHeight 的药丸。
+        Check("展开成一条带子（主条高 BarHeight、宽 > 600）",
+              MathF.Abs((barOnly.MaxY - barOnly.MinY) - InkUi.Tokens.BarHeight) < 1f
+              && MathF.Abs(barH - InkUi.Tokens.BarHeight) < 1f
               && barW > 600f,
               $"占用 {barW:F0}×{barH:F0}（主条高 {barOnly.MaxY - barOnly.MinY:F0}）");
 
@@ -802,6 +802,7 @@ internal sealed partial class App
             DocView.Generator = sp => FakeDocPageBgra(sp.OutW, sp.OutH, 60, 180, 220);
             var docSpecsG = new List<DocPages.Spec> { DocSpec(600, 900, "UI假页.png") };
             DocView.Open(docSpecsG, "UI 假文档", 1200f, 0f, 24f);
+            InvalidateUi();      // 直接走 DocView：手动失效 UiState 缓存（等价于打开文档后的状态通知）
             SettleFrames(400);
             Check("（准备）假文档开着：页在、白板格**不亮**（纸≠板）",
                   Host.State.DocOpen && !Host.State.Board && DocView.ResidentPages >= 1
@@ -1139,6 +1140,7 @@ internal sealed partial class App
         {
             Doc.Clear();
             Doc.ClearHistory();
+            InvalidateUi();
             SettleFrames(250);
             Check("栈空：撤销和重做都压暗",
                   ui.CellUnavailableForTest(12) && ui.CellUnavailableForTest(13),
@@ -1152,6 +1154,7 @@ internal sealed partial class App
             s1.AddPoint(_virtualX + 400, _virtualY + 400, 1f, 0);
             s1.AddPoint(_virtualX + 500, _virtualY + 420, 1f, 1);
             Doc.AddStroke(s1);
+            InvalidateUi();
             SettleFrames(250);
             Check("画一笔之后：撤销亮、重做仍暗",
                   !ui.CellUnavailableForTest(12) && ui.CellUnavailableForTest(13),
@@ -1164,6 +1167,7 @@ internal sealed partial class App
                   $"撤销压暗 = {ui.CellUnavailableForTest(12)}，重做压暗 = {ui.CellUnavailableForTest(13)}");
             Doc.Clear();
             Doc.ClearHistory();
+            InvalidateUi();
             SettleFrames(150);
         }
 
@@ -2444,7 +2448,7 @@ internal sealed partial class App
                       (chip.MinY + chip.MaxY) * 0.5f * DpiScale);
         SettleFrames(250);
         Check("取消钉住→进自定义档、主条少一格",
-              ui.ProfileForTest == 1 && !ui.PinnedForTest(10) && ui.VisibleCountForTest == 15,
+              ui.ProfileForTest == 1 && !ui.PinnedForTest(10) && ui.VisibleCountForTest == 16,
               $"档位 = {ui.ProfileForTest}，钉着 = {ui.PinnedForTest(10)}，显示 {ui.VisibleCountForTest} 格");
 
         // 画笔现在也开放：点一下应当从主条移除。
@@ -2466,6 +2470,7 @@ internal sealed partial class App
             ui.CloseMoreForTest();                 // 设置面板会挡住主条，先关掉再验色带
             for (int c = 2; c <= 13; c++) ui.SetPinForTest(c, false);
             ui.SetPinForTest(15, false);           // 垃圾桶也取消钉住，才能压到 3 格
+            ui.SetPinForTest(16, false);           // 定格也取消钉住（CellsVersion 7 新增格）
             // 先验 4 格：球 + 鼠标 + 橡皮 + 更多（画笔已隐藏）
             ui.SetPinForTest(6, true);
             ui.OpenRailForTest();
@@ -2722,8 +2727,8 @@ internal sealed partial class App
         var home = ui.QueryBounds();
         float hx = (home.MinX + home.MaxX) * 0.5f * DpiScale;
         float hy = (home.MinY + home.MaxY) * 0.5f * DpiScale;
-        // 球宽 48：中心放在"离左边 20 + 24"处，球左就落在离边 20 的位置。
-        int targetX = _virtualX + (int)((20f + 24f) * DpiScale);
+        // 球宽 Tokens.Ball：中心放在"离左边 20 + Ball/2"处，球左就落在离边 20 的位置。
+        int targetX = _virtualX + (int)((20f + InkUi.Tokens.Ball * 0.5f) * DpiScale);
         SendMouse((int)hx, (int)hy, 0);                          SettleFrames(60);
         SendMouse((int)hx, (int)hy, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
         for (int i = 1; i <= 10; i++)
@@ -3016,8 +3021,8 @@ internal sealed partial class App
               $"图形={ui?.PinnedForTest(10)} 撤销={ui?.PinnedForTest(12)} "
               + $"文本={ui?.PinnedForTest(7)} 收藏={ui?.PinnedForTest(11)} "
               + $"更多={ui?.PinnedForTest(14)}");
-        Check("迁移后落盘用稳定 key（shapes,text,undo）",
-              GetUiPref("unpinned") == "text,shapes,undo" && GetUiPref("cellsVersion") == "6",
+        Check("迁移后落盘用稳定 key（text,shapes,undo,freeze）",
+              GetUiPref("unpinned") == "text,shapes,undo,freeze" && GetUiPref("cellsVersion") == "7",
               $"unpinned={GetUiPref("unpinned")}，cellsVersion={GetUiPref("cellsVersion")}");
         Check("迁移没有把白板偏好写成默认值",
               Host.State.BoardPattern == 1 && MathF.Abs(Host.State.BoardPatternStep - 64f) < 0.5f
