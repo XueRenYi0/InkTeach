@@ -106,12 +106,20 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Files]
+; 递归包含 payload
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Tasks]
+Name: "extraicons"; Description: "在桌面创建「白板」和「视频展台」独立快捷图标"; GroupDescription: "桌面快捷方式："
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Comment: "{#AppName}"
 ; 桌面图标：**无条件建**（原来挂在 Tasks 上，为了让"零点击安装"成立，任务页整个不要了）
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Comment: "{#AppName}"
+Name: "{autodesktop}\{#AppName} 白板"; Filename: "{app}\{#AppExeName}"; Parameters: "--board"; WorkingDir: "{app}"; IconFilename: "{app}\assets\InkTeach-Board.ico"; Comment: "直接打开 {#AppName} 白板"; Tasks: extraicons
+Name: "{autodesktop}\{#AppName} 视频展台"; Filename: "{app}\{#AppExeName}"; Parameters: "--doccam"; WorkingDir: "{app}"; IconFilename: "{app}\assets\InkTeach-DocCam.ico"; Comment: "直接打开 {#AppName} 视频展台"; Tasks: extraicons
+Name: "{autoprograms}\{#AppName} 白板"; Filename: "{app}\{#AppExeName}"; Parameters: "--board"; WorkingDir: "{app}"; IconFilename: "{app}\assets\InkTeach-Board.ico"; Comment: "直接打开 {#AppName} 白板"
+Name: "{autoprograms}\{#AppName} 视频展台"; Filename: "{app}\{#AppExeName}"; Parameters: "--doccam"; WorkingDir: "{app}"; IconFilename: "{app}\assets\InkTeach-DocCam.ico"; Comment: "直接打开 {#AppName} 视频展台"
 
 [Registry]
 ; 只注册“打开方式/右键”，**不写 .pdf/.pptx 的默认关联**。

@@ -110,7 +110,7 @@ internal static class TrayTest
         StepFrames(5);
         var midPhase1 = ui.QueryBounds();
         check("退出 PPT 阶段 1：先原地收成球、不直接下沉",
-              ui.IsAnimating && midPhase1.MaxY < screen.MaxY - 10f,
+              ui.IsAnimating && midPhase1.MaxY < screen.MaxY - 8f,
               $"anim={ui.IsAnimating} maxY={midPhase1.MaxY:F1}");
 
         StepFrames(15);
@@ -179,7 +179,7 @@ internal static class TrayTest
         stepFrames(150, 16);
         var expanded = ui.QueryBounds();
         check("手动点击悬浮球展开：退出收球贴边态且不再自动沉回",
-              expanded.MaxX - expanded.MinX > 200f && expanded.MaxY < screen.MaxY - 10f && !ui.IsAnimating,
+              expanded.MaxX - expanded.MinX > 200f && expanded.MaxY < screen.MaxY - 8f && !ui.IsAnimating,
               $"w={expanded.MaxX - expanded.MinX:F0} maxY={expanded.MaxY:F1} anim={ui.IsAnimating}");
     }
 
@@ -238,9 +238,12 @@ internal static class TrayTest
               settingsOpenOk,
               $"vis={ui.Visible} page={ui.MorePageIdForTest} chromeEmpty={ui.ChromeBounds.IsEmpty}");
 
-        // 点设置卡片外关闭：关闭动画期间点击底栏区域不得误触隐藏按钮
-        ui.PointerDown(new UiPointerEvent(10f, 10f, 0f, false, false, false, 1));
-        ui.PointerUp(new UiPointerEvent(10f, 10f, 0f, false, false, false, 1));
+        // 点设置卡片外不关闭；点右上角 ✕ 才主动关闭：关闭动画期间点击底栏区域不得误触隐藏按钮
+        var closeRect = ui.MoreCloseRectForTest;
+        float cx = (closeRect.MinX + closeRect.MaxX) * 0.5f;
+        float cy = (closeRect.MinY + closeRect.MaxY) * 0.5f;
+        ui.PointerDown(new UiPointerEvent(cx, cy, 0f, false, false, false, 1));
+        ui.PointerUp(new UiPointerEvent(cx, cy, 0f, false, false, false, 1));
         host.NowMs += 16;
         ui.PrepareFrame();
         bool closingBlocked = !ui.MoreOpenForTest && ui.IsAnimating
@@ -269,13 +272,27 @@ internal static class TrayTest
         ui.Attach(host);
         ui.PrepareFrame();
 
-        // 在默认底边位置碰一下面板再移开：新规则允许默认底边直接贴边隐藏。
+        // 默认底边离屏幕底 10px（> DockHideDistance 4），不该自动隐藏；
+        // 只有用户主动拖到紧贴屏幕底边（≤4px）才触发自动隐藏。
         var b = ui.QueryBounds();
         ui.PointerMove(new UiPointerEvent((b.MinX + b.MaxX) * 0.5f, (b.MinY + b.MaxY) * 0.5f, 0f, false, false, false, 1));
         ui.PointerMove(new UiPointerEvent(screen.MaxX * 0.5f, 100f, 0f, false, false, false, 1));
         for (int i = 0; i < 80; i++) { host.NowMs += 20; ui.PrepareFrame(); }
+        var defaultBounds = ui.QueryBounds();
+        check("贴边隐藏·默认底边位置（未拖走）：不自动隐藏",
+              (defaultBounds.MaxY - defaultBounds.MinY) > 40f && defaultBounds.MaxY < screen.MaxY - 4f,
+              $"h={defaultBounds.MaxY - defaultBounds.MinY:F1} maxY={defaultBounds.MaxY:F1}");
+
+        // 拖到紧贴屏幕底边附近：允许自动藏到底边。
+        float bh = defaultBounds.MaxY - defaultBounds.MinY;
+        ui.SetAnchorForTest(new System.Numerics.Vector2(20f, screen.MaxY - bh));
+        ui.PrepareFrame();
+        var nearBottom = ui.QueryBounds();
+        ui.PointerMove(new UiPointerEvent((nearBottom.MinX + nearBottom.MaxX) * 0.5f, (nearBottom.MinY + nearBottom.MaxY) * 0.5f, 0f, false, false, false, 1));
+        ui.PointerMove(new UiPointerEvent(screen.MaxX * 0.5f, 100f, 0f, false, false, false, 1));
+        for (int i = 0; i < 80; i++) { host.NowMs += 20; ui.PrepareFrame(); }
         var hidden = ui.QueryBounds();
-        check("贴边隐藏·默认底边位置（未拖走）：允许自动藏到底边",
+        check("贴边隐藏·拖到屏幕底边附近：允许自动藏到底边",
               (hidden.MaxY - hidden.MinY) <= 12f && hidden.MaxY >= screen.MaxY - 1f,
               $"h={hidden.MaxY - hidden.MinY:F1} maxY={hidden.MaxY:F1}");
 
@@ -300,7 +317,7 @@ internal static class TrayTest
         }
 
         public IEngineCommands Commands { get; } = DispatchProxy.Create<IEngineCommands, NoopCommands>();
-        public UiState State { get; set; } = new() { WindowOpacity = 1f };
+        public UiState State { get; set; } = new() { WindowOpacity = 1f, PageBarEnabled = true };
         public RectF Screen => _screen;
         public RectF WorkArea => _work;
         public float DpiScale => 1f;

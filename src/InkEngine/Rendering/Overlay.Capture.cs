@@ -856,6 +856,8 @@ internal sealed partial class OverlayWindow
         _scratch?.Dispose();
         _readoutFormat?.Dispose();
         _readoutFormatSmall?.Dispose();
+        _radialHubFmt?.Dispose(); _radialHubFmt = null;
+        _radialSectorFmt?.Dispose(); _radialSectorFmt = null;
         _pageEdgeFmt?.Dispose(); _pageEdgeFmt = null;
         _hudFormat?.Dispose();
         _hudSource?.Dispose();

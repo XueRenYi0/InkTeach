@@ -77,6 +77,9 @@ public interface IOverlayUi
     /// <summary>主条**那一条**（不含上带/弹层）的占用矩形；收藏弹窗默认位置用它算上沿。</summary>
     RectF BarBounds => ChromeBounds;
 
+    /// <summary>主栏 + 退出尾键 + 展开态二级栏（不含临时属性卡片）；旧实现回退 <see cref="ChromeBounds"/>。</summary>
+    RectF BarAnchorBounds => ChromeBounds;
+
     /// <summary>
     /// **主条本身**的占用矩形（不含分类下拉、动作菜单这类临时弹层），逻辑屏幕坐标。
     ///
@@ -179,10 +182,19 @@ public interface IOverlayUi
     void Activate() { }
 
     /// <summary>
+    /// 可选：当前界面能否切换到指定 Profile（产品 FullUi 按 profiles 目录校验）。
+    /// 默认 false = 不支持运行时 Profile 切换（自检/无界面宿主保持原样）。
+    /// </summary>
+    bool CanActivateProfile(string id) => false;
+
+    /// <summary>
     /// **托盘兜底入口**：打开「更多 → 设置（常规页）」。
     /// 默认空实现（无界面 / 自检宿主不需要）。
     /// </summary>
     void ShowSettings() { }
+
+    /// <summary>导入配置后热刷新工具栏布局/主题/偏好（默认空实现，避免破坏自检/无界面宿主）。</summary>
+    void ReloadFromConfig() { }
 }
 
 /// <summary>引擎提供给界面的能力。</summary>
@@ -212,6 +224,12 @@ public interface IUiHost
     /// 注意：界面自己的坐标仍然是"界面逻辑像素"，引擎在换算物理像素时会把这个乘数一起带上。
     /// </summary>
     float UiScale { get; }
+
+    /// <summary>
+    /// 本进程的界面缩放是否由命令行 `--uiscale` 覆盖（只覆盖本次运行、不落盘）。
+    /// 界面启动 Profile 时据此跳运行期推送，避免把 CLI 值写进持久偏好或覆盖 CLI 显示；默认 false。
+    /// </summary>
+    bool UiScaleFromArg => false;
 
     /// <summary>
     /// true 表示这是"换回同一个界面"，不是首次接入。界面据此决定要不要重新
@@ -294,6 +312,18 @@ bool FocusActive => false;
     /// **引擎只当仓库**：它不认识这些键的含义，界面说存什么就存什么。
     /// </summary>
     string GetPref(string key);
+
+    /// <summary>
+    /// 当前设置文件的完整路径（界面只用来定位同目录的 profiles\，不要直接改它）。
+    /// 自检宿主可返回空：界面就跳过 Profile 持久化。默认空。
+    /// </summary>
+    string SettingsPath => "";
+
+    /// <summary>启动/切换请求指定的 Profile id（`--profile` 或单实例交接）；空 = 按 active.txt/legacy 解析。</summary>
+    string RequestedProfileId => "";
+
+    /// <summary>当前是否处于自检/离屏出图模式（仅 Attach 启动时读一次，不进每帧）。</summary>
+    bool IsSelfCheck => true;
 
     /// <summary>读剪贴板纯文本（色值输入框 Ctrl+V 用）。默认没有。</summary>
     string GetClipboardText() => null;
@@ -572,6 +602,11 @@ public interface IEngineCommands
     void SetFileOpenWith(bool on);
     /// <summary>重读一次打开方式注册状态（安装器/注册表可能在运行期间改过）。</summary>
     void RefreshFileOpenWith();
+
+    /// <summary>在桌面创建/移除「InkTeach / 白板 / 视频展台」三个快捷方式（绿色便携版可用）。</summary>
+    void SetDesktopShortcuts(bool on);
+    /// <summary>重读一次桌面快捷方式状态（用户可能在运行期间手动增删过）。</summary>
+    void RefreshDesktopShortcuts();
     /// <summary>
     /// 白板开关。开=给画布铺一层不透明底色（遮住桌面，像一块白板）；
     /// 关=透明批注，直接写在别的程序上面。
@@ -638,6 +673,23 @@ public interface IEngineCommands
     /// 文档（PDF / 图片）不加：底部已经有翻页条，不再来第二套入口。
     /// </summary>
     void SetPageEdge(bool on);
+
+    /// <summary>白板 / PDF / 展台窗口是否强制置顶（默认关：普通窗口层礼让会议/录屏置顶窗）。</summary>
+    void SetCanvasTopmost(bool on);
+    /// <summary>翻页/缩放条待机半透明开关（默认开；立即生效并落盘 pageBarIdleFade）。</summary>
+    void SetPageBarIdleFade(bool on);
+    /// <summary>翻页与缩放条总开关（设置 → 课件与白板 / 工具栏预设；立即生效并落盘）。</summary>
+    void SetPageBarEnabled(bool on);
+    /// <summary>合并翻页+缩放条 9 档位置（设置 → 工具栏；立即生效并落盘）。</summary>
+    void SetPageBarPosition(PageZoomBarPosition pos);
+    /// <summary>悬浮呼出圆点（小白点）开关（设置 → 工具栏）。</summary>
+    void SetAssistiveDot(bool on);
+    /// <summary>呼出盘扇区显示文字开关（设置 → 快捷呼出，默认关＝简洁纯图标）。</summary>
+    void SetRadialLabels(bool on);
+    /// <summary>设置 8 扇区中第 index 个槽的动作 ID（设置 → 工具栏）。</summary>
+    void SetRadialSector(int index, string actionId);
+    /// <summary>恢复 8 扇区出厂默认（设置 → 工具栏）。</summary>
+    void ResetRadialSectors();
 
     /// <summary>
     /// **非课件时工具栏**（沿用 "barOnlyPpt" 落盘键，默认 Off）：
@@ -749,6 +801,21 @@ public interface IEngineCommands
     /// </summary>
     void SetTouchGestures(bool on);
 
+    /// <summary>
+    /// 应用当前 Profile 的触摸手势偏好（FullUi 加载 / 切换 Profile 时调一次）。
+    /// 参数为 Profile Preferences 的原始值（缺省传 null）：`gestures.mode` / `gestures.threeFingerErase` /
+    /// `gestures.palmErase`；引擎映射到 TouchGestures，缺省回退旧 `touch.mode` / `touch.palmLevel`。
+    /// 只在启动 / Profile 切换时调用，不进每帧路径。
+    /// </summary>
+    void ApplyGesturePrefs(string mode, string threeFingerErase, string palmErase);
+
+    /// <summary>
+    /// 应用当前 Profile 的浮动条布局契约（翻页条/缩放条/边缘条；启动 / 切换 Profile 时调一次）。
+    /// 只传中性数据（锚点/偏移/items），引擎缓存在值类型里，不进每帧路径；字段 null = 走旧默认几何。
+    /// 默认空实现 = 不支持 Profile 浮动条布局（自检/无界面宿主保持旧几何）。
+    /// </summary>
+    void ApplyBarLayout(UiBarLayoutProfile layout) { }
+
     /// <summary>设备与性能统计开关（关闭会停止后续上传并尝试删除旧设备卡）。</summary>
     void SetPrivacyConsent(bool on);
 
@@ -761,8 +828,27 @@ public interface IEngineCommands
     /// <summary>「设置 → 墨迹 → 从备份恢复…」：校验备份包后换入；提示重启。</summary>
     void RestoreFromBackup();
 
+    /// <summary>「设置 → 数据与隐私 → 导出配置…」：仅导出工具栏布局/呼出盘/快捷键/偏好（.inkconfig.json）。</summary>
+    void ExportConfig();
+
+    /// <summary>「设置 → 数据与隐私 → 导入配置…」：导入 .inkconfig.json 并热生效。</summary>
+    void ImportConfig();
+
+    /// <summary>
+    /// 「设置 → 通用 → 界面配置编辑器…」：打开独立 Avalonia 编辑器（与 InkTeach.exe 同目录的
+    /// InkTeachProfileEditor.exe），并传入产品 settings 同目录下的 profiles 根目录。
+    /// 找不到 / 启动失败只写日志，不抛异常、不影响批注。
+    /// </summary>
+    void OpenProfileEditor() { }
+
     /// <summary>界面全屏层（更多 / 说明）开合：收藏弹窗只藏不销毁，关掉恢复。</summary>
     void SetUiOverlay(bool open);
+
+    /// <summary>设置页实时预览：翻页/缩放合并条（含左右对称对侧条）。</summary>
+    void SetPageBarPreview(bool on);
+
+    /// <summary>设置页实时预览：快捷呼出圆盘（on + 选中扇区；-1 = 中央当前工具）。</summary>
+    void SetRadialPreview(bool on, int sector = -1);
 
     // [删除 2026-10-05] `SetPredict(bool)`：墨迹预测开关随老预测系统移除。
     // 恢复见 `已停用-渲染实验.md`。
@@ -1631,6 +1717,11 @@ public readonly struct UiState
     /// 设置页开关读它；写它只走 <see cref="IEngineCommands.SetFileOpenWith"/>。
     /// </summary>
     public bool FileOpenWithOn { get; init; }
+    /// <summary>
+    /// 桌面上是否已有「InkTeach / 白板 / 视频展台」3 个快捷方式。
+    /// 设置页开关读它；写它只走 <see cref="IEngineCommands.SetDesktopShortcuts"/>。
+    /// </summary>
+    public bool DesktopShortcutsOn { get; init; }
     /// <summary>桌面定格中（冻结当前屏幕作为静态背景；工具栏高亮读它）。</summary>
     public bool FreezeOn { get; init; }
     /// <summary>是否处于白板模式（画布有不透明底色）。</summary>
@@ -1661,6 +1752,20 @@ public readonly struct UiState
     /// 只有 PPT 放映和白板会画它（文档底部本来就有翻页条，不再加第二套）。
     /// </summary>
     public bool PageEdgeOn { get; init; }
+    /// <summary>「白板 / PDF 窗口置顶」开关状态（默认关：白板/PDF/展台礼让会议与录屏置顶窗）。</summary>
+    public bool CanvasTopmostOn { get; init; }
+    /// <summary>翻页/缩放条待机半透明开关（默认开：未操作自动 42%，移入或点击立刻变实）。</summary>
+    public bool PageBarIdleFadeOn { get; init; }
+    /// <summary>翻页与缩放条总开关（设置 → 课件与白板 / 工具栏预设用）。</summary>
+    public bool PageBarEnabled { get; init; }
+    /// <summary>合并翻页+缩放条当前 9 档位置（设置 → 工具栏高亮用）。</summary>
+    public PageZoomBarPosition PageBarPosition { get; init; }
+    /// <summary>悬浮呼出圆点（小白点）开关状态（设置 → 工具栏）。</summary>
+    public bool AssistiveDotOn { get; init; }
+    /// <summary>呼出盘扇区显示文字开关状态（设置 → 快捷呼出，默认关）。</summary>
+    public bool RadialLabelsOn { get; init; }
+    /// <summary>自定义 8 扇区动作 ID（逗号拼接；null = 出厂默认），直接缓存字符串引用，零分配 O(1)。</summary>
+    public string RadialSectorsRaw { get; init; }
     /// <summary>截图模式：true = 隐藏批注截取（只有下层内容），false = 直接截取（连板书一起拍）。</summary>
     public bool CaptureHideInk { get; init; }
     /// <summary>下一次截图直接套满整个虚拟桌面（「全屏截图」那一格）。</summary>
@@ -1938,17 +2043,19 @@ public readonly record struct UiShadowLayer(float Inflate, float Dy, Color4 Colo
 
 /// <summary>
 /// 引擎给界面/浮层用的配色。界面应当只用这些颜色，保证多套界面观感一致。
-/// 产品的两套（浅色/深色）由界面推上来见 <see cref="IUiHost.SetFloatingTheme"/>。
+/// 浅色/深色两套），由界面推上来见 <see cref="IUiHost.SetFloatingTheme"/>。
 /// </summary>
 public readonly struct UiTheme
 {
     public UiTheme(Color4 panel, Color4 panelBorder, Color4 text, Color4 textMuted,
                    Color4 hover, Color4 activeBg, Color4 activeText, float cornerRadius,
-                   Color4 edgeBottom = default, UiShadowLayer[] shadow = null)
+                   Color4 edgeBottom = default, UiShadowLayer[] shadow = null,
+                   Color4 topSheen = default)
     {
         Panel = panel; PanelBorder = panelBorder; Text = text; TextMuted = textMuted;
         Hover = hover; ActiveBg = activeBg; ActiveText = activeText; CornerRadius = cornerRadius;
         EdgeBottom = edgeBottom;
+        TopSheen = topSheen;
         Shadow = shadow ?? Array.Empty<UiShadowLayer>();
     }
 
@@ -1961,8 +2068,11 @@ public readonly struct UiTheme
     public Color4 ActiveText { get; }
     public float CornerRadius { get; }
 
-    /// <summary>底沿那道 1 像素内阴影（"卷边"）。**默认全透明 = 不画**（深色主题就不画）。</summary>
+    /// <summary>底沿那道内阴影（"卷边"，方案 A 浅色暗线 / 深色暗线）。默认全透明 = 不画。</summary>
     public Color4 EdgeBottom { get; }
+
+    /// <summary>顶沿那道内高光（方案 A 实体浮雕：浅色白 80% / 深色白 14%）。默认全透明 = 不画。</summary>
+    public Color4 TopSheen { get; }
 
     /// <summary>投影层，逐层往外胀；**空数组 = 不画投影**。</summary>
     public UiShadowLayer[] Shadow { get; }

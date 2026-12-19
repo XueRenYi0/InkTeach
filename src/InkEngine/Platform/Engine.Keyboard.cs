@@ -29,6 +29,28 @@ public partial class InkEngine
     ///
     /// 取舍说清楚：开着的时候，放映中的 PPT 收不到键盘。
     /// </summary>
+    /// <summary>简洁可靠地把前台/键盘焦点还给指定窗口（走 AttachThreadInput 借前台输入队列，绕开前台锁）。</summary>
+    private static void ForceForeground(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        if (Native.GetForegroundWindow() == hwnd) return;
+        IntPtr fg = Native.GetForegroundWindow();
+        uint fgTid = Native.GetWindowThreadProcessId(fg, out _);
+        uint myTid = Native.GetCurrentThreadId();
+        if (fgTid != 0 && fgTid != myTid)
+        {
+            Native.AttachThreadInput(myTid, fgTid, true);
+            Native.SetForegroundWindow(hwnd);
+            Native.SetFocus(hwnd);
+            Native.AttachThreadInput(myTid, fgTid, false);
+        }
+        else
+        {
+            Native.SetForegroundWindow(hwnd);
+            Native.SetFocus(hwnd);
+        }
+    }
+
     internal void SetKeyboardMode(bool on)
     {
         KeyboardMode = on;
@@ -45,26 +67,8 @@ public partial class InkEngine
             // （真机症状：动画第一帧被卡住/直接跳页）。放映期的工具键与方向键由
             // `RegisterPptHotkeys` 的临时全局热键接管，不需要键盘焦点；这里只落样式。
             // 退出放映时 `ExitPptMode` 已先把 `PptMode` 置 false 再调本方法，正常要回焦点。
-            if (on && !PptMode)
-            {
-                // 覆盖层平时是 WS_EX_NOACTIVATE，直接 SetForegroundWindow 可能被系统拒绝；
-                // 借前台线程的输入队列（和分类改名输入框同一套）才能保证键盘焦点真的过来。
-                IntPtr fg = Native.GetForegroundWindow();
-                uint fgTid = Native.GetWindowThreadProcessId(fg, out _);
-                uint myTid = Native.GetCurrentThreadId();
-                if (fgTid != 0 && fgTid != myTid)
-                {
-                    Native.AttachThreadInput(myTid, fgTid, true);
-                    Native.SetForegroundWindow(w.Hwnd);
-                    Native.SetFocus(w.Hwnd);
-                    Native.AttachThreadInput(myTid, fgTid, false);
-                }
-                else
-                {
-                    Native.SetForegroundWindow(w.Hwnd);
-                    Native.SetFocus(w.Hwnd);
-                }
-            }
+            if (on && (!PptMode || BoardOn))
+                ForceForeground(w.Hwnd);
         }
         Console.WriteLine($"批注键盘模式 = {on}"
             + (on ? "（键盘归批注层；此时下层程序收不到键盘）" : "（键盘还给下层程序）"));
@@ -90,13 +94,19 @@ public partial class InkEngine
     private void RegainKeyboardFocus()
     {
         // 放映期间前台必须留给 PPT/WPS（抢一次就打断翻页动画，见 SetKeyboardMode）。
-        if (PptMode) return;
+        if (PptMode && !BoardOn) return;
         if (!KeyboardMode || _windows.Count == 0) return;
-        foreach (var w in _windows)
-        {
-            Native.SetForegroundWindow(w.Hwnd);
-            Native.SetFocus(w.Hwnd);
-        }
+        ForceForeground(_windows[0].Hwnd);
+    }
+
+    /// <summary>轻量自愈：落笔/点界面后若前台丢了（微信/任务栏/弹窗），立刻把键盘焦点还给批注层。</summary>
+    internal void EnsureAnnotationFocus()
+    {
+        if (SelfCheckMode || PassThrough || !KeyboardMode || _textBoxEditing) return;
+        if (PptMode && !BoardOn) return;
+        if (_windows.Count == 0) return;
+        if (Native.GetForegroundWindow() != _windows[0].Hwnd)
+            ForceForeground(_windows[0].Hwnd);
     }
 
     /// <summary>
@@ -510,7 +520,7 @@ public partial class InkEngine
     /// 只挡**键盘**这两条路（应用内键 + 放映临时全局键，都汇到这里）；
     /// 面板上那一格不在此列——点它仍然"顺手关穿透 + 换工具"（没键盘的教室靠它）。
     /// </summary>
-    private void ToolKeyPress(KeyAction a)
+    internal void ToolKeyPress(KeyAction a)
     {
         if (PassThrough)
         {

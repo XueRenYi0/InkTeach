@@ -48,9 +48,10 @@ internal static class UnitTestsArgs
             "--himetric", "--nohimetric", "--notouch", "--syswet", "--ownwet",
             "--hud", "--nohud", "--fullpresent", "--warp",
             "--recink", "--recinkp", "--reclive",
-            "--doc", "--startup",
+            "--doc", "--startup", "--board", "--doccam",
             "--nosmooth", "--printersafe",
             "--predict2", "--nopredict2", "--syscursor", "--nosyscursor",
+            "--profile", "--data-dir",
         };
         foreach (string s in switches)
             Check.Equal(string.Empty, StartupArgs.ResolveMode(new[] { s }),
@@ -63,6 +64,17 @@ internal static class UnitTestsArgs
         // 开关后面跟参数（`--doc a.pdf`）也仍然是正常模式
         Check.Equal(string.Empty, StartupArgs.ResolveMode(new[] { "--doc", "a.pdf" }));
         Check.Equal(string.Empty, StartupArgs.ResolveMode(new[] { "--startup", "--hud" }));
+        Check.Equal(string.Empty, StartupArgs.ResolveMode(new[] { "--profile", "math" }));
+    }
+
+    [UnitTest]
+    internal static void Args_DataDir_IsNotSelfCheckMode()
+    {
+        var a = new[] { "--data-dir", "C:\\tmp\\try" };
+        Check.Equal(string.Empty, StartupArgs.ResolveMode(a), "--data-dir 不该被当成自检 mode");
+        Check.Equal("C:\\tmp\\try", StartupArgs.GetDataDirArg(a));
+        Check.Equal(null, StartupArgs.GetDataDirArg(new[] { "--data-dir" }));
+        Check.Equal(null, StartupArgs.GetDataDirArg(new[] { "--data-dir", "--hud" }));
     }
 
     [UnitTest]
@@ -106,6 +118,33 @@ internal static class UnitTestsArgs
         Check.Equal(null, StartupArgs.GetLangArg(new[] { "--hud", "--lang" }));
         Check.Equal(null, StartupArgs.GetLangArg(Array.Empty<string>()));
         Check.Equal(null, StartupArgs.GetLangArg(null));
+    }
+
+    // ---- GetProfileArg ----------------------------------------------------
+
+    [UnitTest]
+    internal static void Args_GetProfileArg_BasicAndFirstWins()
+    {
+        Check.Equal("math", StartupArgs.GetProfileArg(new[] { "--profile", "math" }));
+        Check.Equal("chinese", StartupArgs.GetProfileArg(new[] { "--hud", "--profile", "chinese", "--doc" }));
+        // 取第一个（和 GetLangArg 一致）
+        Check.Equal("math", StartupArgs.GetProfileArg(new[] { "--profile", "math", "--profile", "chinese" }));
+        // 首尾空白裁掉
+        Check.Equal("math", StartupArgs.GetProfileArg(new[] { "--profile", "  math  " }));
+        // 大小写敏感：--Profile 不认
+        Check.Equal(null, StartupArgs.GetProfileArg(new[] { "--Profile", "math" }));
+    }
+
+    [UnitTest]
+    internal static void Args_GetProfileArg_MissingOrBlankValueIsSafe()
+    {
+        Check.Equal(null, StartupArgs.GetProfileArg(new[] { "--profile" }));
+        Check.Equal(null, StartupArgs.GetProfileArg(new[] { "--hud", "--profile" }));
+        Check.Equal(null, StartupArgs.GetProfileArg(new[] { "--profile", "   " }));
+        Check.Equal(null, StartupArgs.GetProfileArg(new[] { "--profile", "" }));
+        Check.Equal(null, StartupArgs.GetProfileArg(new[] { "--profile", "--hud" }));
+        Check.Equal(null, StartupArgs.GetProfileArg(Array.Empty<string>()));
+        Check.Equal(null, StartupArgs.GetProfileArg(null));
     }
 
     // ---- HasFlag ----------------------------------------------------------
@@ -157,5 +196,93 @@ internal static class UnitTestsArgs
         Check.Equal("ja", StartupArgs.PickLang("", "ja", "ko"));
         Check.Equal("ko", StartupArgs.PickLang("   ", null, "ko"));
         Check.Equal(null, StartupArgs.PickLang("", "  ", ""));
+    }
+
+    // ---- ShouldStartInPassThrough：双击主图标 / 各入口启动态 -----------------
+
+    [UnitTest]
+    internal static void Args_ShouldStartInPassThrough_ByEntryScenario()
+    {
+        // 普通双击主图标交互启动 → 箭头穿透
+        Check.True(StartupArgs.ShouldStartInPassThrough(false, false, false, false, false, false),
+            "普通双击应默认箭头穿透");
+        // 开机自启 --startup → 穿透
+        Check.True(StartupArgs.ShouldStartInPassThrough(false, true, false, false, false, false),
+            "开机自启应穿透");
+        // 白板入口 → 直接画笔
+        Check.True(!StartupArgs.ShouldStartInPassThrough(false, false, true, false, false, false),
+            "白板入口不穿透");
+        // 视频展台入口 → 不穿透
+        Check.True(!StartupArgs.ShouldStartInPassThrough(false, false, false, false, true, false),
+            "视频展台入口不穿透");
+        // PDF 文档入口 → 直接画笔
+        Check.True(!StartupArgs.ShouldStartInPassThrough(false, false, false, true, false, false),
+            "文档入口不穿透");
+        // PPT 放映入口 → 不穿透
+        Check.True(!StartupArgs.ShouldStartInPassThrough(false, false, false, false, false, true),
+            "PPT 入口不穿透");
+        // 自检模式 → 保持原默认
+        Check.True(!StartupArgs.ShouldStartInPassThrough(true, false, false, false, false, false),
+            "自检模式不穿透");
+    }
+
+    // ---- --doccam / 单实例动作交接 / 桌面快捷方式 ---------------------------
+
+    [UnitTest]
+    internal static void Args_DocCamSwitchAndActionHandoff()
+    {
+        Check.Equal(string.Empty, StartupArgs.ResolveMode(new[] { "--doccam" }),
+            "--doccam 不该被当成自检 mode");
+        Check.True(StartupArgs.IsSwitchNotMode("--doccam"), "--doccam 在开关白名单");
+        Check.True(StartupArgs.HasFlag(new[] { "--hud", "--doccam" }, "--doccam"), "混排也认");
+
+        Check.True(ProfileHandoff.TryDecodeAction(ProfileHandoff.ActionMagic, "board", out string a1));
+        Check.Equal("board", a1);
+        Check.True(ProfileHandoff.TryDecodeAction(ProfileHandoff.ActionMagic, "  DOCCAM  ", out string a2));
+        Check.Equal("doccam", a2, "负载裁空白并转小写");
+        Check.True(!ProfileHandoff.TryDecodeAction(ProfileHandoff.ActionMagic, "bogus", out _),
+            "非法动作不接");
+        Check.True(!ProfileHandoff.TryDecodeAction(ProfileHandoff.ActionMagic, "   ", out _),
+            "空白不接");
+        Check.True(!ProfileHandoff.TryDecodeAction(ProfileHandoff.ActionMagic, null, out _),
+            "null 不接");
+        Check.True(!ProfileHandoff.TryDecodeAction(ProfileHandoff.FileMagic, "board", out _),
+            "magic 不匹配不接");
+        Check.True(!ProfileHandoff.TryDecodeAction(ProfileHandoff.ProfileMagic, "doccam", out _),
+            "Profile magic 不接动作");
+    }
+
+    [UnitTest]
+    internal static void Args_DesktopShortcuts_ShellShortcut_RoundTrip()
+    {
+        string exe = Environment.ProcessPath;
+        Check.True(!string.IsNullOrEmpty(exe) && File.Exists(exe), "当前进程 exe 必须存在");
+        string desktop = TempRoot.Combine("inkteach-shortcut-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(desktop);
+        try
+        {
+            Check.True(!DesktopShortcuts.AreAllPresent(desktop), "空目录初始应为 false");
+            Check.True(DesktopShortcuts.CreateAll(exe, out string err, desktop),
+                "CreateAll 失败：" + err);
+            Check.True(DesktopShortcuts.AreAllPresent(desktop), "3 个 .lnk 应全部存在且非空");
+            foreach (string name in new[]
+                     {
+                         DesktopShortcuts.MainShortcutName,
+                         DesktopShortcuts.BoardShortcutName,
+                         DesktopShortcuts.DocCamShortcutName,
+                     })
+            {
+                string p = Path.Combine(desktop, name);
+                Check.True(File.Exists(p) && new FileInfo(p).Length > 0, "缺少或为空：" + name);
+            }
+            Check.True(DesktopShortcuts.RemoveAll(out string err2, desktop),
+                "RemoveAll 失败：" + err2);
+            Check.True(!DesktopShortcuts.AreAllPresent(desktop), "移除后应为 false");
+        }
+        finally
+        {
+            try { if (Directory.Exists(desktop)) Directory.Delete(desktop, true); }
+            catch { /* 清理失败不影响判据 */ }
+        }
     }
 }

@@ -185,55 +185,43 @@ public partial class InkEngine
         SolidMaxSides = Stroke.MaxPrismSides,
         // 图形面板里那两格"再点一次换一档"的当前档（界面拿它画图标 + 档位点）：
         // 双曲线的渐近线（有 / 无）、椭圆（带焦点）的焦点三角形（有 / 无）。
-        HyperbolaAsymptotes = HyperbolaAsymptotes,
-        EllipseFocusTriangle = EllipseFocusTriangle,
+        HyperbolaAsymptotes = HyperbolaAsymptotes, EllipseFocusTriangle = EllipseFocusTriangle,
         Color = Tool == Tool.Highlighter ? HighlighterCurrent
               : Tool == Tool.Text ? TextToolColor : CurrentColor,
         PaletteBase = Tool == Tool.Highlighter
             ? new Color4(HighlighterCurrent.R, HighlighterCurrent.G, HighlighterCurrent.B, 1f)
             : Tool == Tool.Text ? TextToolColor : CurrentColor,
-        CustomPenColor = CustomPenColor,
-        CustomPenSelected = CustomPenSelected,
-        PenSwatchColors = (Color4[])PenSwatchColors.Clone(),
-        PenSwatchSelected = PenSwatchSelected,
+        CustomPenColor = CustomPenColor, CustomPenSelected = CustomPenSelected,
+        PenSwatchColors = (Color4[])PenSwatchColors.Clone(), PenSwatchSelected = PenSwatchSelected,
         RecentPenColors = _recentPenColors.ToArray(),
         Width = CurrentToolWidthLogical,
         // 按工具分开给：只给一个 Width 的话，滑块在切工具时会跳（三个工具各记各的宽度）。
-        PenWidth = PenWidthLogical,
-        HighlighterWidth = HighlighterWidthLogical,
+        PenWidth = PenWidthLogical, HighlighterWidth = HighlighterWidthLogical,
         HighlighterColor = HighlighterCurrent,
         HighlighterSwatchColors = (Color4[])HighlighterSwatchColors.Clone(),
         HighlighterSwatchOpacity = (int[])HighlighterSwatchOpacity.Clone(),
         HighlighterSwatchSelected = HighlighterSwatchSelected,
         RecentHighlighterColors = _recentHighlighterColors.ToArray(),
-        LaserWidth = LaserWidthLogical,
-        LaserColor = LaserColor,
+        LaserWidth = LaserWidthLogical, LaserColor = LaserColor,
         LaserSwatchColors = (Color4[])LaserSwatchColors.Clone(),
         LaserSwatchSelected = LaserSwatchSelected,
-        TextFontSize = TextToolFontSize,
-        TextColor = TextToolColor,
+        TextFontSize = TextToolFontSize, TextColor = TextToolColor,
         TextSwatchColors = (Color4[])TextSwatchColors.Clone(),
         TextBoxEditing = _textBoxEditing,
         Dash = PenDash,
         PassThrough = PassThrough,
         KeyboardMode = KeyboardMode,
         ColorPickActive = ColorPickActive,
-        AutoStartOn = AutoStartOn,
-        FileOpenWithOn = FileOpenWithOn,
-        FreezeOn = FreezeOn,
-        Board = BoardOn,
-        BoardColor = BoardColor,
-        BoardPattern = BoardPattern,
-        BoardPatternStep = BoardPatternStepLogical,
-        BoardOpacity = BoardOpacity,
-        WindowOpacity = WindowOpacity,
-        PageEdgeOn = _pageEdge.Enabled,
-        BarIdleMode = BarIdleMode,
-        BarSuppressed = BarSuppressedNow,
-        CaptureHideInk = CaptureHideInk,
-        CaptureFullScreen = CaptureFullScreen,
-        SelectMode = SelMode,
-        CoordGridDefault = CoordGridDefault,
+        AutoStartOn = AutoStartOn, FileOpenWithOn = FileOpenWithOn, DesktopShortcutsOn = DesktopShortcutsOn, FreezeOn = FreezeOn,
+        Board = BoardOn, BoardColor = BoardColor,
+        BoardPattern = BoardPattern, BoardPatternStep = BoardPatternStepLogical,
+        BoardOpacity = BoardOpacity, WindowOpacity = WindowOpacity,
+        PageEdgeOn = _pageEdge.Enabled, PageBarEnabled = PageBarEnabled, PageBarPosition = PageBarPosition,
+        AssistiveDotOn = AssistiveDot.Enabled, RadialSectorsRaw = AssistiveDot.SectorsRaw,
+        RadialLabelsOn = AssistiveDot.ShowRadialLabels,
+        BarIdleMode = BarIdleMode, BarSuppressed = BarSuppressedNow,
+        CaptureHideInk = CaptureHideInk, CaptureFullScreen = CaptureFullScreen,
+        SelectMode = SelMode, CoordGridDefault = CoordGridDefault,
         DwellShapeOn = DwellShapeEnabled,
         PressureOn = PressureWidth.Enabled,      // 界面拿它显示「设置 → 书写 → 压感粗细」那个开关
         TaperOn = StrokeTaper.Enabled,           // 界面拿它显示「设置 → 书写 → 收笔笔锋」那个开关
@@ -248,27 +236,20 @@ public partial class InkEngine
         TouchGesturesOn = _touch.Enabled,        // 触摸模式：true=手势；false=单指书写（默认手势）
         PrivacyConsentOn = PrivacyConsentGranted, // 设备与性能统计的同意状态
         // [删除 2026-10-05] PredictOn（墨迹预测）：随老预测系统移除。
-        ScreenIndex = ScreenIndex,
-        CanFlipPageUp = CanFlipPageUp,
-        IsDrawing = _drawing,
-        UndoDepth = Doc.UndoDepth,
-        RedoDepth = Doc.RedoDepth,
-        StrokeCount = Doc.Strokes.Count,
-        SelectionCount = Doc.Selected.Count,
+        ScreenIndex = ScreenIndex, CanFlipPageUp = CanFlipPageUp, IsDrawing = _drawing,
+        UndoDepth = Doc.UndoDepth, RedoDepth = Doc.RedoDepth,
+        StrokeCount = Doc.Strokes.Count, SelectionCount = Doc.Selected.Count,
         UpdateStage = UpdateState,
         UpdateText = UpdateText,
         InkStatus = InkStatus,                  // 界面「墨迹」页的状态行
-        DocOpen = DocView.IsOpen,
-        DocPanMode = DocPanMode,                // 文档开着时主条那格画手 / 亮不亮（2026-11-15）
+        DocOpen = DocView.IsOpen, DocPanMode = DocPanMode, // 文档开着时主条那格画手 / 亮不亮（2026-11-15）
         DocZoom = DocZoom,                      // 文档缩放档（1 = 100%；v1 只缩文档）
         DocResumeVisible = DocResumeVisible,    // 「上次看到第 N 页」卡（跨会话；没文档恒 false）
         DocInfo = DocView.IsOpen ? $"{DocView.Title} · {DocView.Count} 页" : "",
-        BoardOn = BoardOn,
-        ClearOnArrow = ClearOnArrow,
+        BoardOn = BoardOn, ClearOnArrow = ClearOnArrow,
         ClearOnArrowActive = ClearOnArrowActiveNow,
         ReplayActive = ReplayActive,
-        ReplayPlaying = ReplayPlaying,
-        ReplaySpeed = ReplaySpeed,
+        ReplayPlaying = ReplayPlaying, ReplaySpeed = ReplaySpeed,
         // 「课堂」页：计时器状态 + 点名名单（点名全在界面层做，引擎只读盘/推状态）
         TimerActive = TimerActive, TimerPaused = TimerPaused, TimerFinished = TimerFinished,
         TimerMode = TimerKind, TimerValueMs = TimerValueMs, TimerCardOpen = TimerCardOpen,
@@ -276,8 +257,7 @@ public partial class InkEngine
         RollCardOpen = RollCardOpen, RollSettingsOpen = RollSettingsOpen,
         IsFirstRun = !InkSettings.ExistedAtLoad,
         LibraryOpen = LibraryPanelOpen,
-        LibraryShapesTab = LibraryPanelOpen && LibraryTab == LibraryTab.Shapes,
-        LibraryCategoryId = LibraryCategoryId,
+        LibraryShapesTab = LibraryPanelOpen && LibraryTab == LibraryTab.Shapes, LibraryCategoryId = LibraryCategoryId,
         LibraryCategories = _libraryCategoryInfos,
         LibrarySelectionCount = LibrarySelected.Count,
         Names = Names,
@@ -290,6 +270,8 @@ public partial class InkEngine
         DocCamPluginInstalled = PluginHost.Shared.IsInstalled("doccam"),
         PdfPluginInstalled = Pdfium.IsLibraryPresent(),
         DocCamActive = DocCam.Active, DocCamHandMode = DocCam.HandMode,
+        CanvasTopmostOn = CanvasTopmostOn,
+        PageBarIdleFadeOn = PageBarIdleFadeOn,
     };
 
     private void NotifyUiStateChanged()
@@ -1010,6 +992,9 @@ public partial class InkEngine
 
     // ---- 界面偏好的存取（引擎只当仓库，不解释内容）----------------------
 
+    /// <summary>设置自动写盘的排期 / 失败状态（组合对象，2026-12-16）。</summary>
+    internal readonly SettingsSaveGate SettingsGate = new();
+
     /// <summary>界面来问一条偏好。没有就返回 null（界面自己知道默认值）。</summary>
     internal string GetUiPref(string key)
         => key != null && UiPrefs.TryGetValue(key, out var v) ? v : null;
@@ -1017,30 +1002,57 @@ public partial class InkEngine
     /// <summary>
     /// 界面记一条偏好。传 null 表示"回到默认"，那就把这一项**删掉**——
     /// 配置文件里只留和默认不一样的项，以后默认值改了，老配置不会把新默认顶掉。
+    /// 2026-12-16：改完排一次自动写盘（Delay 150ms；WM_TIMER 到点落盘），不再只等正常退出。
     /// </summary>
     internal void SetUiPref(string key, string value)
     {
         if (string.IsNullOrEmpty(key)) return;
         if (value == null)
         {
-            if (UiPrefs.Remove(key)) _uiPrefsDirty = true;
+            if (!UiPrefs.Remove(key)) return;
+            _uiPrefsDirty = true;
+            SettingsGate.Schedule(NowMs);
             return;
         }
         if (UiPrefs.TryGetValue(key, out var old) && old == value) return;
         UiPrefs[key] = value;
         _uiPrefsDirty = true;
+        SettingsGate.Schedule(NowMs);
     }
 
-    /// <summary>把键位与界面偏好写盘（只在真的改过时才写）。自检模式一律不写。</summary>
-    internal void FlushSettings()
+    /// <summary>
+    /// 把键位与界面偏好写盘（只在真的改过时才写）。自检模式一律不写（除非自检显式放行）。
+    /// 返回 false = 写盘失败（原因在 <see cref="SettingsSaveGate.LastError"/>，已提示用户并保留重试）。
+    /// </summary>
+    internal bool FlushSettings()
     {
-        if (SelfCheckMode) return;
+        if (SelfCheckMode && !SettingsGate.AllowInSelfCheckForTest)
+        {
+            SettingsGate.ClearDue();
+            return true;
+        }
         // 从备份恢复之后：内存里还是旧设置，这一轮**不许再写盘**，
         // 否则老师随手改一个开关就会把刚恢复的整份设置覆盖回去。重启后新设置才生效。
-        if (_settingsRestored) return;
-        if (!Keys.Dirty && !_uiPrefsDirty) return;
-        InkSettings.Save(Keys, UiPrefs, UpdateFeed.Url);
-        _uiPrefsDirty = false;
+        if (_settingsRestored) { SettingsGate.ClearDue(); return true; }
+        if (!Keys.Dirty && !_uiPrefsDirty) { SettingsGate.ClearDue(); return true; }
+        if (InkSettings.TrySave(Keys, UiPrefs, UpdateFeed.Url, out string err))
+        {
+            _uiPrefsDirty = false;
+            SettingsGate.OnSaved();
+            return true;
+        }
+        bool toast = SettingsGate.OnFailed(NowMs, err);
+        if (toast && !SelfCheckMode)
+            ShowToast($"设置保存失败：{err}", 5000);
+        return false;
+    }
+
+    /// <summary>WM_TIMER 每 250ms 叫一次：到点就把排期的设置写盘（失败会自己排 1s 后重试）。</summary>
+    internal void MaybeFlushPendingSettings()
+    {
+        if (!SettingsGate.IsDue(NowMs)) return;
+        if (!Keys.Dirty && !_uiPrefsDirty) { SettingsGate.ClearDue(); return; }
+        FlushSettings();
     }
 
     /// <summary>自检用：**无视自检模式的禁令**，立刻把设置写盘（用来验证"记得住"这条链子）。</summary>
@@ -1060,11 +1072,6 @@ public partial class InkEngine
     internal void OpenDocCamFromUi()
     {
         if (FreezeOn) ExitFreeze();
-        if (!PluginHost.Shared.IsInstalled("doccam"))
-        {
-            ShowToast("请先在「更多 → 插件」中安装视频展台插件");
-            return;
-        }
         DocCam.Open(this);
         NotifyUiStateChanged();
     }

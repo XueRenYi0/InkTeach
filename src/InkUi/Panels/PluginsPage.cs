@@ -106,7 +106,7 @@ internal sealed class PluginsPage : IPage
         }
         else if (item.Status == 1)
         {
-            DrawButton(ctx, pRect, "已预装", -1, primary: false, enabled: false);
+            DrawButton(ctx, pRect, item.KindLabel == "内置" ? "已内置" : "已预装", -1, primary: false, enabled: false);
         }
         else if (item.Status == 3 || item.Status == 4)
         {

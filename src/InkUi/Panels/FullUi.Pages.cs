@@ -120,50 +120,29 @@ public sealed partial class FullUi
 
         public override void Render(ID2D1DeviceContext ctx, in PageFrame frame)
         {
-            string[] heads = { "课堂", "墨迹" };
-            for (int s = 0; s < 2; s++)
+            // 方案 B：小标题「快捷工具」＋ 4×2 规整图标 8 格 ＋ 底部轻量系统栏。
+            Ui.DrawMoreGroupHead(ctx, Ui.HubHeadRect(), "快捷工具");
+            var codes = Ui.HomeGridCodes;
+            for (int i = 0; i < codes.Length; i++)
             {
-                Ui.DrawMoreGroupHead(ctx, Ui.HubHeadRect(s), heads[s]);
-                for (int i = 0; i < Ui.HubCount(s); i++)
-                {
-                    int code = Ui.HubTileCode(s, i);
-                    var info = Ui.HubTileInfo(code);
-                    Ui.DrawHubTile(ctx, Ui.HubTileRect(s, i), info.Label, info.Enabled, info.Danger,
-                                   MoreHitTile + code);
-                }
+                int code = codes[i];
+                var info = Ui.HubTileInfo(code);
+                Ui.DrawHubTile(ctx, Ui.HubGridTileRect(i), info.Label, info.Enabled, info.Danger,
+                               MoreHitTile + code);
             }
-
-            // 状态行：命令反馈（保存/打开/更新）——产品里不弹窗，结果都落在这儿。
-            // 没有要说的就显示**版本号**（用户 2026-10-08："软件里最好能看到版本号"）。
-            var st = Ui._host.State;
-            string status = !string.IsNullOrEmpty(Ui._hubHint) ? Ui._hubHint
-                          : !string.IsNullOrEmpty(st.InkStatus) ? st.InkStatus
-                          : st.UpdateStage != UpdateStage.Idle && !string.IsNullOrEmpty(st.UpdateText) ? st.UpdateText
-                          : $"v{ProductInfo.Version}";
-            var sr = Ui.HubStatusRect();
-            if (status.Length != 0)
-                Ui._widgets.Text(ctx, status, sr, 11.5f, Ui.Brush(ctx, Ui.MutedCol), center: false);
-
-            // 底栏固定五格（表在上面，绘制/命中/提示共用）
-            for (int i = 0; i < MoreBottomTiles.Length; i++)
-                Ui.DrawHubTile(ctx, Ui.HubBottomRect(i), MoreBottomTiles[i].Label, true, MoreBottomTiles[i].Danger,
-                               MoreHitBottom + i);
-
-            // 新版本红点：面板已经打开时落在「检查更新」这一格上（主条那颗此时被遮住）。
-            if (Ui.UpdateAvailable)
-            {
-                var tr = Ui.HubBottomRect(2);
-                Ui.DrawUpdateDot(ctx, new Vector2(tr.MaxX - 8f, tr.MinY + 8f), 4.5f, 1f);
-            }
+            Ui.DrawHubSystemBar(ctx);
         }
 
         protected override int HitCode(float x, float y)
         {
-            for (int s = 0; s < 2; s++)
-                for (int i = 0; i < Ui.HubCount(s); i++)
-                    if (Ui.HubTileRect(s, i).Contains(x, y))
-                        return MoreHitTile + Ui.HubTileCode(s, i);
-            for (int i = 0; i < MoreBottomTiles.Length; i++)
+            var codes = Ui.HomeGridCodes;
+            for (int i = 0; i < codes.Length; i++)
+                if (Ui.HubGridTileRect(i).Contains(x, y))
+                    return MoreHitTile + codes[i];
+            if (Ui.HubPrimarySysRect(0).Contains(x, y)) return MoreHitBottom + 0;
+            if (Ui.HubPrimarySysRect(1).Contains(x, y)) return MoreHitTile + PluginsTileCode;
+            if (Ui.HubPrimarySysRect(2).Contains(x, y)) return MoreHitTile + HelpTileCode;
+            for (int i = 1; i < MoreBottomTiles.Length; i++)
                 if (Ui.HubBottomRect(i).Contains(x, y))
                     return MoreHitBottom + i;
             return MoreHitInside;
@@ -196,73 +175,19 @@ public sealed partial class FullUi
                     MaxY = headY + MoreGroupHeadH,
                 };
                 Ui.DrawMoreGroupHead(ctx, head, SettingsCatNames[c]);
-                if (cat == SettingsCategory.Toolbar) Ui.DrawResetOrderLink(ctx);
-
                 if (cat == SettingsCategory.Toolbar)
                 {
-                    for (int i = 0; i < 3; i++)
-                    {
-                        var s = Ui.MoreProfileRect(i);
-                        bool active = Ui.ProfileIndex() == i;
-                        var rr = new RoundedRectangle(new Vortice.RawRectF(s.MinX, s.MinY, s.MaxX, s.MaxY), 8f, 8f);
-                        if (active) ctx.FillRoundedRectangle(rr, Ui.Brush(ctx, Tokens.Accent));
-                        else if (Ui._moreHover == MoreHitProfile + i) ctx.FillRoundedRectangle(rr, Ui.Brush(ctx, Ui.HoverCol));
-                        ctx.DrawRoundedRectangle(rr, Ui.Brush(ctx, active ? Tokens.Accent : Ui.BorderCol), 1f);
-                        Ui._widgets.Text(ctx, FullUi.ProfileName(i), s, 12.5f,
-                                      Ui.Brush(ctx, active ? Tokens.AccentInk : Ui.InkCol));
-                    }
-                    // 宫格：所有档位都显示。完整/极简只排序（不画钉住），自定义才画钉住/取消钉。
-                    for (int oi = 1; oi < Ui._order.Order.Length; oi++)
-                    {
-                        int cell = Ui._order.Order[oi];
-                        var cr = Ui.MoreChipRect(cell);
-                        bool orderOnly = !Ui.PinControlsShown;
-                        bool pinned = Ui._pinned[cell];
-                        bool visibleHere = Ui.ChipVisibleInProfile(cell);
-                        bool dim = orderOnly ? !visibleHere : !pinned;
-                        bool locked = !FullUi.CanUnpin(cell);
-                        bool highlight = orderOnly
-                            ? (Ui._profile == FullUi.Profile.Mini && visibleHere)
-                            : pinned;
-                        var rr = new RoundedRectangle(new Vortice.RawRectF(cr.MinX, cr.MinY, cr.MaxX, cr.MaxY), 8f, 8f);
-                        if (Ui.CanDragChip(cell) && Ui._moreHover == MoreHitChip + cell)
-                            ctx.FillRoundedRectangle(rr, Ui.Brush(ctx, Ui.HoverCol));
-                        ctx.DrawRoundedRectangle(rr, Ui.Brush(ctx, highlight ? Tokens.Accent : Ui.BorderCol), 1f);
-                        Ui.DrawCellIcon(ctx, cell, cr, Tokens.Icon,
-                                     new Color4(Ui.InkCol.R, Ui.InkCol.G, Ui.InkCol.B, dim ? 0.28f : 1f),
-                                     highlight, Ui._host.State);
-                        if (!orderOnly && !pinned && FullUi.CanUnpin(cell))
-                            Ui._widgets.Text(ctx, "+", new RectF { MinX = cr.MaxX - 18f, MinY = cr.MinY + 2f, MaxX = cr.MaxX - 3f, MaxY = cr.MinY + 18f },
-                                          12f, Ui.Brush(ctx, Ui.MutedCol));
-                        if (!orderOnly && locked) Ui.DrawLockBadge(ctx, cr);
-                    }
-                    // 拖动换顺序：目标槽高亮 + 跟着指针的虚影（2026-12-01）
-                    if (Ui._order.Dragging && Ui._order.PressCell > 0)
-                    {
-                        if (Ui._order.Drop >= 1 && Ui._order.Drop < Ui._order.Order.Length)
-                        {
-                            var tr0 = Ui.MoreChipRect(Ui._order.Order[Ui._order.Drop]);
-                            ctx.DrawRoundedRectangle(
-                                new RoundedRectangle(
-                                    new Vortice.RawRectF(tr0.MinX, tr0.MinY, tr0.MaxX, tr0.MaxY),
-                                    8f, 8f),
-                                Ui.Brush(ctx, Tokens.Accent), 2f);
-                        }
-                        float side = MoreChipH;
-                        var pr = new RectF
-                        {
-                            MinX = Ui._order.Pointer.X - side * 0.5f,
-                            MinY = Ui._order.Pointer.Y - side * 0.5f,
-                            MaxX = Ui._order.Pointer.X + side * 0.5f,
-                            MaxY = Ui._order.Pointer.Y + side * 0.5f,
-                        };
-                        Ui.DrawCellIcon(ctx, Ui._order.PressCell, pr, Tokens.Icon,
-                            new Color4(Ui.InkCol.R, Ui.InkCol.G, Ui.InkCol.B, 0.75f),
-                            false, Ui._host.State);
-                    }
+                    Ui.DrawResetOrderLink(ctx);
+                    Ui.DrawToolbarSettingsSection(ctx);
+                }
+                else if (cat == SettingsCategory.QuickRadial)
+                {
+                    Ui.DrawQuickRadialSettingsSection(ctx);
                 }
                 else
                 {
+                    if (cat == SettingsCategory.Courseware)
+                        Ui.DrawCoursewarePageBarSection(ctx);
                     foreach (var kind in SettingsRows(cat))
                         for (int i = 0; i < Rows.Length; i++)
                             if (Rows[i].Kind == kind) { Ui.DrawMoreRow(ctx, i); break; }
@@ -290,13 +215,10 @@ public sealed partial class FullUi
 
             for (int i = 0; i < 3; i++)
                 if (Ui.MoreProfileRect(i).Contains(x, y)) return MoreHitProfile + i;
-            if (Ui.OrderGridShown)
-                for (int oi = 1; oi < Ui._order.Order.Length; oi++)
-                {
-                    int cell = Ui._order.Order[oi];
-                    if (FullUi.CanMoveChip(cell) && Ui.MoreChipRect(cell).Contains(x, y))
-                        return MoreHitChip + cell;
-                }
+            int toolbarHit = Ui.ToolbarControlHitAt(x, y);
+            if (toolbarHit != MoreHitNone) return toolbarHit;
+            int chip = Ui.ToolbarChipAt(x, y);
+            if (chip > 0) return MoreHitChip + chip;
 
             for (int i = 0; i < Rows.Length; i++)
             {

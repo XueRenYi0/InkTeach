@@ -88,7 +88,9 @@ public partial class InkEngine
     ///   · PPT 模式：穿透时条**保留**（它管的是下层放映的东西，还有用 ✓，有接输入小窗撑着）。
     /// 白板现在有自己的页数，**不再**因为盖住文档就把条收掉。
     /// </summary>
-    internal bool PageBarVisible => PageBarActive && (PptMode || !PassThrough);
+    internal bool PageBarVisible => BarLayout.PageBarEnabled
+        && ((PageBarActive && (PptMode || !PassThrough))
+            || (BarLayout.PreviewActive && UiOverlayOpen));
 
     /// <summary>条上的"第几页"（1 起）。白板 = 白板自己的屏页；文档 = 视口中心所在页。</summary>
     internal int BarPageNow
@@ -104,6 +106,7 @@ public partial class InkEngine
                 if (i >= DocView.Count) i = DocView.Count - 1;
                 return 1 + Math.Max(0, i);
             }
+            if (!BoardOn && !PptMode && !DocView.IsOpen && BarLayout.PreviewActive) return 3;
             return PptSlide;
         }
     }
@@ -111,6 +114,7 @@ public partial class InkEngine
     /// <summary>条上的"共几页"。白板 = 白板自己的内容页数。</summary>
     internal int BarTotal => BoardOn ? BoardPageCount
                            : !PptMode && DocView.IsOpen ? DocView.Count
+                           : !PptMode && !DocView.IsOpen && BarLayout.PreviewActive ? 12
                            : PptTotal;
 
     /// <summary>翻上/下一页（箭头）。白板 = 白板自己的屏页；文档 = 跳页顶。</summary>
@@ -185,6 +189,7 @@ public partial class InkEngine
             Console.WriteLine($"[文档] 跳到第 {idx + 1} 页");
             return;
         }
+        if (PptMode) ExitFocus("翻页");
         PostPptCommand(3, page);                    // 3 = 跳到第 n 页
         Console.WriteLine($"[PPT] 跳到第 {page} 页");
     }
@@ -818,6 +823,7 @@ public partial class InkEngine
         // 每次打开文档都判断一次——不是只有第一次（用户 2026-11-16 定）。
         MaybeAutoShowTimerOnDocEntry();
         _docSavedVersion = Doc.Version;
+        SyncOverlayZOrder();
         SetInkStatus($"文档：{title}（{DocView.Count} 页）"
                    + (DocEmbeddedRestoredCount > 0 ? $"，内嵌可回编 {DocEmbeddedRestoredCount} 笔" : "")
                    + (identityChanged ? "；同名文件已更换，旧笔记未加载" : ""));
@@ -957,12 +963,15 @@ public partial class InkEngine
         {
             if ((_timerCardOpen || _rollCardOpen) && !PassThrough) ClassroomWantPassThrough(true);
             if (!PassThrough) SetPassThrough(true);
+            // 真关文档（不是换文档）= 退出重模式：1.5s 后延迟归还内存。
+            RequestPostModeMemoryReclaim("关文档");
         }
 
         // **纸随文档一起收**：文档的"纸"是按 DocView.IsOpen 现判的，关文档自然就收了。
         // 白板是**另一张纸**：文档的开关不动它——打开时替你把它收过一次（好让你看见文档），
         // 这里不回补（想要白板再点一下那一格就行）。
         DocStoreKey = "";
+        SyncOverlayZOrder();
         T("Done");
 
         SetInkStatus($"已关闭文档：{title}");

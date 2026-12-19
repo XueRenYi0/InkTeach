@@ -1593,7 +1593,7 @@ internal sealed partial class OverlayWindow
         if (!app.PageEdgeVisible) return;
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
-        float alpha = app._pageEdge.Alpha;
+        float alpha = app._pageEdge.Alpha * app.PageBarRenderAlpha;
         if (alpha <= 0.004f) return;
 
         int hover = app._pageEdge.HoverCell;
@@ -1601,6 +1601,7 @@ internal sealed partial class OverlayWindow
         for (int side = 0; side < 2; side++)
         {
             bool left = side == 0;
+            if ((app._pageEdge.ActiveSideMask & (left ? 1 : 2)) == 0) continue;
             for (int i = 0; i < 3; i++)
             {
                 var cell = app.PageEdgeCellRect(left, i);
@@ -1672,6 +1673,38 @@ internal sealed partial class OverlayWindow
                 }
             }
         }
+    }
+
+    /// <summary>拆分对称模式下的独立缩放条：横排 [−][%][+] / 竖排上到下 [+][%][−]；可拖动与悬停。</summary>
+    private void DrawDocZoomBar(InkEngine app)
+    {
+        if (!app.DocZoomBar) return;
+        float dpi = app.UiUnit;
+        var theme = app.FloatingTheme;
+        bool vert = app.DocZoomBarVertical;
+        var bar = app.DocZoomBarRect();
+        if (bar.IsEmpty) return;
+        float alpha = app.PageBarRenderAlpha;
+        float radius = MathF.Min(14f * dpi,
+            MathF.Min(bar.MaxX - bar.MinX, bar.MaxY - bar.MinY) * 0.5f);
+        DrawPanelCard(app, bar, radius, opacity: alpha);
+        if (app.DocZoomBarDragging)
+        {
+            _scratch.Color = MulAlpha(theme.ActiveBg, alpha);
+            _ctx.DrawRoundedRectangle(
+                new RoundedRectangle(new Vortice.RawRectF(bar.MinX, bar.MinY, bar.MaxX, bar.MaxY),
+                                     radius, radius), _scratch, 2f * dpi);
+        }
+        DrawPptZoomButton(app, PptBar.ZoomOutCell(bar, dpi, vert), plus: false,
+                          hot: app.PptBarHover == (int)PptBarZone.ZoomOut,
+                          enabled: app.BarZoomOutEnabled, alpha: alpha);
+        DrawPptZoomPercent(app, PptBar.ZoomPctCell(bar, dpi, vert),
+                           hot: app.PptBarHover == (int)PptBarZone.ZoomPct,
+                           open: app.PptZoomMenuOpen, vertical: vert, alpha: alpha);
+        DrawPptZoomButton(app, PptBar.ZoomInCell(bar, dpi, vert), plus: true,
+                          hot: app.PptBarHover == (int)PptBarZone.ZoomIn,
+                          enabled: app.BarZoomInEnabled, alpha: alpha);
+        if (app.PptZoomMenuOpen) DrawPptZoomMenu(app);
     }
 
     /// <summary>页码格的小号文字格式（按 DPI 生成 + 缓存；量盒子与画字必须同一份）。</summary>

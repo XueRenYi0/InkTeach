@@ -12,6 +12,8 @@ internal static class Native
     public const int WM_SIZE = 0x0005;
     public const int WM_PAINT = 0x000F;
     public const int WM_CLOSE = 0x0010;
+    public const int WM_QUERYENDSESSION = 0x0011;
+    public const int WM_ENDSESSION = 0x0016;
     public const int WM_ERASEBKGND = 0x0014;
     public const int WM_CTLCOLOREDIT = 0x0133;
     public const int EM_SETRECT = 0x00B3;
@@ -114,11 +116,13 @@ internal static class Native
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_SHOWWINDOW = 0x0040;
+    public const uint GW_HWNDNEXT = 2;
 
     public const int SW_SHOWNOACTIVATE = 4;
     public const int SW_SHOW = 5;
     public const int SW_HIDE = 0;
 
+    public static readonly IntPtr HWND_TOP = IntPtr.Zero;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public static readonly IntPtr HWND_NOTOPMOST = new(-2);
 
@@ -941,6 +945,12 @@ internal static class Native
     [DllImport("psapi.dll")]
     public static extern bool EmptyWorkingSet(IntPtr hProcess);
 
+    /// <summary>把进程工作集收回到给定上下限（-1/-1 = 只保留当前需要的最小工作集，
+    /// 冷页归还给 Win10/Win11 的内存管理器，后续用页故障按需带回）。</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetProcessWorkingSetSize(IntPtr hProcess, nint dwMinimumWorkingSetSize, nint dwMaximumWorkingSetSize);
+
     /// <summary>
     /// 内存计数器的**扩展版 2**（Windows 11 / SDK 22000 起）。
     ///
@@ -980,6 +990,10 @@ internal static class Native
     // ---- keyboard/mouse state (used for modifier checks) -----------------
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
+
+    /// <summary>同步消息态键盘状态（WM_KEYDOWN 产生那一刻的修饰键，手写板 SendInput 突发可用）。</summary>
+    [DllImport("user32.dll")]
+    public static extern short GetKeyState(int vKey);
 
     /// <summary>
     /// 第二个进程唤醒已有实例的自定义消息（WM_APP + 0x51）。
@@ -1081,6 +1095,10 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+    /// <summary>虚拟键 → 扫描码（PPT 窗口消息兜底要拼 WM_KEYDOWN/WM_KEYUP 的 lParam）。</summary>
+    [DllImport("user32.dll")]
+    public static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
+
     /// <summary>同步发一条窗口消息（第二个实例叫醒已有实例用，确保不会因为队列忙而丢）。</summary>
     [DllImport("user32.dll", SetLastError = true)]
     public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
@@ -1126,6 +1144,12 @@ internal static class Native
 
     [DllImport("user32.dll")]
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetTopWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
 
     public delegate bool EnumChildProc(IntPtr hWnd, IntPtr lParam);
 

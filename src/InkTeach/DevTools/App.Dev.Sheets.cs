@@ -360,7 +360,12 @@ internal sealed partial class App
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
-            File.WriteAllBytes(path, outBytes);
+            if (path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                using var bmp = BgraToBitmap(bytes, w, h);
+                bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            else File.WriteAllBytes(path, outBytes);
             Console.WriteLine($"已离屏出图 {path}（{w}×{h}）");
             ExitCode = 0;
             _quit = true;

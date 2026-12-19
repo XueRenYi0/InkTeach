@@ -82,4 +82,115 @@ internal static class UnitTestsPpt
         // 图不在原点也要按它自己的边算：imgMin=100、尺寸 1000、2× → 下限 1920−2200=−280。
         Check.Near(-280f, InkEngine.InkEngine.ClampFocusAxis(-9999f, 100f, 1000f, 0f, 1920f, 2f));
     }
+
+    /// <summary>
+    /// 2026-12-16：PPT 命令链的纯逻辑——窗口消息兜底按键映射、Office“忙”HRESULT 判定。
+    /// </summary>
+    [UnitTest]
+    internal static void PptComSource_FallbackVk_And_BusyHr()
+    {
+        Check.Equal(0x22, PptComSource.NativeFallbackVk("Next"));
+        Check.Equal(0x21, PptComSource.NativeFallbackVk("Previous"));
+        Check.Equal(0x1B, PptComSource.NativeFallbackVk("Exit"));
+        Check.Equal(0, PptComSource.NativeFallbackVk("Goto"));
+        Check.True(PptComSource.IsPptBusyHr(unchecked((int)0x80010001)), "CALL_REJECTED 应算忙");
+        Check.True(PptComSource.IsPptBusyHr(unchecked((int)0x8001010A)), "RETRYLATER 应算忙");
+        Check.True(!PptComSource.IsPptBusyHr(unchecked((int)0x8001010E)), "WRONG_THREAD 不是忙，要重绑");
+        Check.True(!PptComSource.IsPptBusyHr(0), "S_OK 不是忙");
+    }
+
+    /// <summary>
+    /// 2026-12-18：放映临时全局热键纯逻辑——含动态 Undo/Redo(Ctrl+Y &amp; Ctrl+Shift+Z)/ToggleBoard(Ctrl+B)
+    /// 与 6 个翻页键；改键后同步更新；Undo/Redo 不带 MOD_NOREPEAT，工具键带。
+    /// </summary>
+    [UnitTest]
+    internal static void BuildPptHotkeys_IncludesRedoBoardAndRespectsCustomKeyMap()
+    {
+        var keys = KeyMap.Default();
+        var table = InkEngine.InkEngine.BuildPptHotkeys(keys);
+
+        bool Has(uint mod, uint vk, KeyAction act, bool? noRepeat = null)
+            => table.Any(e => e.Mod == mod && e.Vk == vk && e.Act == act
+                              && (noRepeat == null || e.NoRepeat == noRepeat.Value));
+
+        const uint Ctrl = InkEngine.Native.MOD_CONTROL;
+        const uint Shift = InkEngine.Native.MOD_SHIFT;
+        Check.True(Has(Ctrl, 0x50, KeyAction.ToolPen, true), "缺 ToolPen Ctrl+P 或缺少 MOD_NOREPEAT");
+        Check.True(Has(Ctrl, 0x49, KeyAction.ToolHighlighter, true), "缺 ToolHighlighter Ctrl+I");
+        Check.True(Has(Ctrl, 0x4C, KeyAction.ToolLaser, true), "缺 ToolLaser Ctrl+L");
+        Check.True(Has(Ctrl, 0x45, KeyAction.ToolEraser, true), "缺 ToolEraser Ctrl+E");
+        Check.True(Has(Ctrl, 0x5A, KeyAction.Undo, false), "缺 Undo Ctrl+Z 或误加 MOD_NOREPEAT");
+        Check.True(Has(Ctrl, 0x59, KeyAction.Redo, false), "缺 Redo Ctrl+Y 或误加 MOD_NOREPEAT");
+        Check.True(Has(Ctrl | Shift, 0x5A, KeyAction.Redo, false), "缺 Redo Ctrl+Shift+Z");
+        Check.True(Has(Ctrl, 0x42, KeyAction.ToggleBoard, true), "缺 ToggleBoard Ctrl+B");
+
+        Check.True(Has(0, 0x21, KeyAction.FlipPageUp, true), "缺 PageUp 翻页键");
+        Check.True(Has(0, 0x22, KeyAction.FlipPageDown, true), "缺 PageDown 翻页键");
+        Check.True(Has(0, 0x25, KeyAction.PptPrev, true), "缺 ← 翻页键");
+        Check.True(Has(0, 0x26, KeyAction.PptPrev, true), "缺 ↑ 翻页键");
+        Check.True(Has(0, 0x27, KeyAction.PptNext, true), "缺 → 翻页键");
+        Check.True(Has(0, 0x28, KeyAction.PptNext, true), "缺 ↓ 翻页键");
+
+        // 自定义改键：ToolPen 从 Ctrl+P 改到 Ctrl+Shift+P，动态表要同步且旧键消失。
+        var custom = new KeyChord(KeyChord.ModCtrl | KeyChord.ModShift, 0x50);
+        Check.True(keys.TrySet(KeyScope.Annotation, KeyAction.ToolPen, custom, out string err),
+            $"改键失败：{err}");
+        var customTable = InkEngine.InkEngine.BuildPptHotkeys(keys);
+        Check.True(customTable.Any(e => e.Mod == (Ctrl | Shift) && e.Vk == 0x50
+                                        && e.Act == KeyAction.ToolPen && e.NoRepeat),
+            "自定义 ToolPen Ctrl+Shift+P 没进动态表");
+        Check.True(!customTable.Any(e => e.Mod == Ctrl && e.Vk == 0x50 && e.Act == KeyAction.ToolPen),
+            "改键后旧 Ctrl+P 仍留在动态表");
+    }
+
+    /// <summary>
+    /// 2026-12-18：动态 PPT 热键跳过无修饰单字母（防抢打字）并自动去重。
+    /// </summary>
+    [UnitTest]
+    internal static void BuildPptHotkeys_SkipsUnmodifiedLetterAndDedupes()
+    {
+        var keys = KeyMap.Default();
+        Check.True(keys.TrySet(KeyScope.Annotation, KeyAction.ToolPen,
+            new KeyChord(0, 0x50 /*P*/), out string err), $"改键失败：{err}");
+        keys.Bindings.Add(new KeyMap.Binding
+        {
+            Scope = KeyScope.Annotation,
+            Action = KeyAction.Undo,
+            Chord = new KeyChord(KeyChord.ModCtrl, 0x5A),
+            DefaultChord = new KeyChord(KeyChord.ModCtrl, 0x5A),
+            Note = "重复绑定",
+        });
+        var table = InkEngine.InkEngine.BuildPptHotkeys(keys);
+        Check.True(!table.Any(e => e.Act == KeyAction.ToolPen),
+            "无修饰单字母 P 不应注册成放映全局键");
+        var pairs = new HashSet<(uint Mod, uint Vk)>();
+        foreach (var e in table)
+            Check.True(pairs.Add((e.Mod, e.Vk)), $"动态热键表有重复组合：{e.Mod}/{e.Vk:X2}");
+        Check.Equal(1, table.Count(e => e.Act == KeyAction.Undo
+                                        && e.Mod == InkEngine.Native.MOD_CONTROL && e.Vk == 0x5A));
+    }
+
+    /// <summary>
+    /// 2026-12-16：结束放映首次返回失败（模拟 COM 静默打空）时，watcher 到点复核并重试，
+    /// 直到真的退出；不再“发出去就算、按钮点了没反应”。
+    /// </summary>
+    [UnitTest]
+    internal static void PptWatcher_ExitFails_RetriesUntilDelivered()
+    {
+        var fake = new PptFakeSource { Showing = true, Slide = 1, Total = 3, ExitFailsRemaining = 1 };
+        var watcher = new PptWatcher(fake, 0, intervalMs: 20);
+        watcher.Start();
+        try
+        {
+            watcher.Post(2);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 2500 && !(fake.ExitCalls >= 2 && !fake.Showing))
+                System.Threading.Thread.Sleep(20);
+            Check.True(!fake.Showing && fake.ExitCalls >= 2,
+                $"首次 ExitShow 失败后应复核重试：ExitCalls={fake.ExitCalls} Showing={fake.Showing}");
+            Check.True(watcher.ExitRetryTotal >= 1,
+                $"退出重试计数应≥1，实得 {watcher.ExitRetryTotal}");
+        }
+        finally { watcher.Stop(); }
+    }
 }

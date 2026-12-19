@@ -1,6 +1,7 @@
 // [职责] 工具条/球/上带/色带的主体布局与绘制。
 // [测试] --paneltest
 
+using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -32,6 +33,8 @@ public sealed partial class FullUi : IOverlayUi
     internal static bool PerfSkipChrome;        // 凹槽 ＋ 顶部内高光
     internal static bool PerfSkipSwatchDetail;  // 色片的内高光与选中环
     internal static bool PerfSkipIcons;
+    /// <summary>仅供自检与 --panelshow --fresh-user 使用：强制走全新用户黄金默认（默认 false）。</summary>
+    internal static bool ForceFreshDefaultForTest;
 
     // ---- 按钮表 -------------------------------------------------------------
     //
@@ -83,48 +86,41 @@ public sealed partial class FullUi : IOverlayUi
         ("freeze",    "freezeActive",    "定格（冻结画面）"),
     };
 
-    /// <summary>
-    /// 主条显示顺序（**唯一一份**）。所有用户都按这一份顺序；
-    /// 以后用户自定义排序只改这份数据，不改上面的 Cell 身份。
-    /// </summary>
-    private static readonly int[] CellOrder =
-    {
-        (int)Cell.Ball, (int)Cell.Cursor, (int)Cell.Board, (int)Cell.Freeze,
-        (int)Cell.Pen, (int)Cell.Highlighter, (int)Cell.Laser,
-        (int)Cell.Text, (int)Cell.Eraser, (int)Cell.Trash,
-        (int)Cell.Select, (int)Cell.Capture, (int)Cell.Shapes, (int)Cell.Star,
-        (int)Cell.Undo, (int)Cell.Redo, (int)Cell.More,
-    };
+    /// <summary>Cell 身份→稳定 key（来自 UiCatalog 唯一数据源；永久身份，排序看 LegacyMainBarOrder）。</summary>
+    private static string[] CellKeys => UiCatalog.LegacyCellKeysByIdentity;
 
-    /// <summary>每一格属于哪一组（组之间画分隔线）。按身份查，和显示顺序无关。</summary>
-    private static readonly int[] CellGroupOf =
-    {
-        0,              // Ball
-        1, 1,           // Cursor, Board
-        2, 2, 2, 2, 2, 3, 3, 3, 3, // Pen, Highlighter, Laser, Eraser, Text, Select, Capture, Shapes, Star
-        4, 4,           // Undo, Redo
-        5,              // More
-        2,              // Trash（身份在末尾，视觉上排在橡皮后）
-        1,              // Freeze（身份在末尾；显示顺序由 CellOrder 放白板后）
-    };
+    /// <summary>主条显示顺序（由 UiCatalog.LegacyMainBarOrder 派生，旧配置迁移共用一份数据）。</summary>
+    private static readonly int[] CellOrder = CreateCellIndices(UiCatalog.LegacyMainBarOrder, skipBall: false);
 
-    /// <summary>
-    /// 格子的**稳定身份**（下标会因排序变化，身份不会）。
-    /// 持久化"取消了哪几格"只存这些 key；老配置里的数字按下标顺序翻译。
-    /// </summary>
-    private static readonly string[] CellKeys =
-    {
-        "ball", "cursor", "board", "pen", "highlighter", "laser", "eraser",
-        "text", "select", "capture", "shapes", "star", "undo", "redo", "more",
-        "trash", "freeze",
-    };
+    /// <summary>极简固定格（不含收起球；由 UiCatalog.LegacyMiniOrder 派生）。</summary>
+    private static readonly int[] MiniCells = CreateCellIndices(UiCatalog.LegacyMiniOrder, skipBall: true);
 
-    /// <summary>v2 落盘顺序（收藏追加在最右）。老配置的数字只在这个顺序里解释。</summary>
-    private static readonly string[] LegacyCellKeysV2 =
+    private static int[] CreateCellIndices(string[] keys, bool skipBall)
     {
-        "ball", "cursor", "board", "pen", "highlighter", "laser", "eraser",
-        "select", "shapes", "capture", "undo", "redo", "more", "star",
-    };
+        var list = new List<int>(keys.Length);
+        foreach (var key in keys)
+        {
+            int idx = Array.IndexOf(CellKeys, key);
+            if (idx < 0 || (skipBall && idx == (int)Cell.Ball)) continue;
+            list.Add(idx);
+        }
+        return list.ToArray();
+    }
+
+    /// <summary>每一格属于哪一组（组之间画分隔线）。由 UiCatalog 的分组表一次派生（O(1) 查表，不重复硬编码）。</summary>
+    private static readonly int[] CellGroups = CreateCellGroups();
+
+    private static int[] CreateCellGroups()
+    {
+        var a = new int[CellKeys.Length];
+        for (int i = 0; i < a.Length; i++)
+        {
+            string id = UiCatalog.MapLegacyKey(CellKeys[i]);
+            int g = id != null ? UiCatalog.GroupOf(id) : -1;
+            a[i] = g >= 0 ? g : 5;
+        }
+        return a;
+    }
 
     // ---- 界面档位 -----------------------------------------------------------
     //
@@ -151,13 +147,7 @@ public sealed partial class FullUi : IOverlayUi
         0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 6, 7,
     };
 
-    // 极简固定 5 格：球 + 鼠标 + 画笔 + 橡皮 + 更多。
-    // 白板 / 文本 / 垃圾桶仍在完整档和自定义里，只是不在极简主栏显示
-    // （2026-11-15 用户定：极简不加垃圾桶，需要的人自己去自定义里钉）。
-    private static readonly int[] MiniCells =
-    {
-        (int)Cell.Cursor, (int)Cell.Pen, (int)Cell.Eraser, (int)Cell.More,
-    };
+    // 极简固定格派生自上表 MiniCells（P4b-2b：不再单独硬编码）。
 
     /// 视频展台模式：**不再显示浮动工具条**（2026-12-06）。
     ///
@@ -189,6 +179,80 @@ public sealed partial class FullUi : IOverlayUi
         public Vector2 Pointer;           // 拖动中的指针（画跟手的虚影用）
     }
     private readonly ToolbarOrderState _order = new();
+
+    /// <summary>P2.3b：主条几何缓存（仅输入变化时重建；帧内查询为 O(1)/O(n) 无分配）。</summary>
+    private sealed class BarPlanCache
+    {
+        public int Signature;
+        public bool Valid;
+        public bool HasExpand;
+        public int Count;
+        public float ExpandedWidth;
+        public bool IsVertical;
+        public bool ShowLabels;
+        public bool ExplicitDividers;
+        public float CellMainStep;
+        public float BarCrossSize;
+        public float ExpandedLength;
+        public UiPlacement ActivePlacement;
+        public bool DesiredVertical;
+        public bool DesiredShowLabels;
+        public readonly int[] Cells = new int[32];
+        public readonly float[] MainSteps = new float[32];
+        public readonly UiBarEntry[] Entries = new UiBarEntry[32];
+        public readonly float[] Offsets = new float[32];
+    }
+
+    private readonly BarPlanCache _barPlan = new();
+    private static readonly UiBarMetrics BarMetrics = new()
+    {
+        BarPad = Tokens.BarPad,
+        ItemWidth = Tokens.Button,
+        BarHeight = Tokens.BarHeight,
+        VerticalBarWidth = Tokens.BarHeight,
+        GapInGroup = Tokens.GapInGroup,
+        GroupDivider = Tokens.GroupDivider,
+    };
+    private static readonly UiPlacement DefaultBarPlacement = new()
+    {
+        Anchor = "bottomCenter",
+        OffsetY = Tokens.BottomScreenMargin,
+        WorkArea = true,
+    };
+
+    /// <summary>P2.2：Profile v2 存储（主条快照双写）；为空 = 自检宿主/路径不可用时跳过。</summary>
+    private UiProfileStore _profileStore;
+    private UiProfile _profileSnapshot;
+    private string[] _activeMainBarItems;
+    private bool _explicitDividers;
+
+    // ---- P3.4c-part2：三区运行时 override 缓存 --------------------------------
+    //
+    // mode 只由引擎状态变化（OnStateChanged）/ 启动 / 测试钩子推进，渲染/命中只读已解析好的字段。
+    // 每个 mode 的 ResolveSurface 结果按 Profile 快照缓存，只在 mode 或 Profile 内容变化时重建。
+    private string _runtimeMode = UiRuntimeMode.Base;
+    private string _appliedRuntimeMode = UiRuntimeMode.Base;
+    private UiProfile _modeCacheProfile;
+    private bool _modeApplied;
+    private readonly Dictionary<string, ResolvedModeSurfaces> _modeSurfaceCache =
+        new(StringComparer.Ordinal);
+
+    private sealed class ResolvedModeSurfaces
+    {
+        public string Mode = UiRuntimeMode.Base;
+        public UiSurfaceConfig MainBar;
+        public UiSurfaceConfig SecondaryBar;
+        public UiSurfaceConfig QuickDisc;
+        public bool HasMainBarOverride;
+    }
+
+    /// <summary>主条 mode override 生效时暂存基础旧界面状态（钉住/顺序/档位），退出时原样还原。</summary>
+    private bool _mainBarOverrideApplied;
+    private bool _baseBarSaved;
+    private bool[] _basePinned;
+    private int[] _baseBarOrder;
+    private Profile _baseBarProfile;
+    private bool MainBarOverrideActive => _mainBarOverrideApplied && _baseBarSaved;
 
     /// <summary>
     /// 默认顺序 = <see cref="CellOrder"/> 的一份副本。
@@ -234,12 +298,13 @@ public sealed partial class FullUi : IOverlayUi
     }
 
     /// <summary>当前顺序是不是默认顺序（设置页「重置顺序」的亮/灰判据）。</summary>
-    private bool OrderIsDefault()
+    private bool OrderIsDefault() => OrderIsDefault(_order.Order);
+
+    private static bool OrderIsDefault(int[] order)
     {
-        var def = DefaultCellOrder();
-        if (_order.Order.Length != def.Length) return false;
-        for (int i = 0; i < def.Length; i++)
-            if (_order.Order[i] != def[i]) return false;
+        if (order == null || order.Length != CellOrder.Length) return false;
+        for (int i = 0; i < CellOrder.Length; i++)
+            if (order[i] != CellOrder[i]) return false;
         return true;
     }
 
@@ -515,7 +580,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
-    private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, FileOpenWith, AiApi, WindowOpacity, PageEdge, BarOnlyPpt }
+    private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost }
 
     /// <summary>
     /// 行表：**绘制 / 命中 / 执行 / 自检都读这一份**（本仓"同一份名单写两处必漏一处"的老毛病）。
@@ -539,15 +604,17 @@ public sealed partial class FullUi : IOverlayUi
         // 落盘在引擎（"windowOpacity"，默认档不写项），界面只负责点。
         (Row.WindowOpacity, "整体透明度", false, false,
          "整个批注窗口（笔迹和工具栏）的透明度；点一下换一档（100%～40%）"),
-        // 左右边缘翻页条（2026-11-25，**默认关**）：PPT 放映 / 白板时在屏幕左右中部
+        // 左右边缘翻页条（2026-12-16 起**默认开**）：PPT 放映 / 白板时在屏幕左右中部
         // 各出一条三格小控件（上翻 / 页码 / 下翻）。始终可见，透明度和工具栏一致。
-        // ⚠ 文档（PDF / 图片）**没有**它：底部已经有翻页条，再来一套就是三套入口。
-        (Row.PageEdge, "PPT 左右翻页条", false, false,
-         "PPT 放映及白板模式下在屏幕左右两侧显示翻页键；透明度和工具栏一致，始终可见（默认关）"),
+        // 2026-12-17 P3-B2：入口并入「设置 → 工具栏」统一 6 档位置，不再在「常规」保留旧开关行。
         // 退出 PPT 后工具栏行为（沿用 "barOnlyPpt" 落盘键，默认 Off）：
         // Off=保持显示 / StowEdge=退放映或关文档后收球贴边 / PptOnlyTray=隐藏到托盘，桌面零痕迹并常驻托盘。
         (Row.BarOnlyPpt, "退出 PPT 后", false, false,
          "退出 PPT 放映或关闭 PDF 文档后：收球贴边在底边留 8px 把手，隐藏到托盘则在桌面零痕迹并常驻托盘"),
+        (Row.PageBarIdleFade, "翻页条待机半透明", false, false,
+         "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页"),
+        (Row.CanvasTopmost, "白板 / PDF 窗口置顶", false, false,
+         "关闭时礼让腾讯会议头像框、录屏条与截图工具；开启后强制置顶"),
         (Row.Language, "语言", false, false, "界面语言；切换后重启软件生效"),
         // 停顿成型（2026-09-23 第二十批，见 计划-图形工具.md §四十二）：
         // 手写一笔停住 400ms → 把它变成规整图形。**默认开**（用户定的：
@@ -589,18 +656,24 @@ public sealed partial class FullUi : IOverlayUi
         //   自动保存 / 装载也走它（DocImport 三处判 PptAutoSaveOn）。叫"课件"最贴：
         //   PPT 和文档都是老师的课件（"文档"在我们界面语汇里专指 PDF/图片那类）。
         (Row.PptAutoSave, "课件墨迹自动保存", false, false, "PPT 放映 / 文档打开时，批注按页自动保存、下次自动装载"),
-        (Row.HistoryDays, "历史清理", false, false, "过期 PPT 缓存 / 打开前备份 / 历史板书，启动时清掉"),
+        (Row.HistoryDays, "历史清理", false, false, "自动清理过期 PPT/PDF 缓存、历史板书与临时备份（默认 1 年），不动当前板书与收藏"),
         // 全局备份（2026-10-25）：只放这里，不在「更多」首页重复。
         // 备份 = 收藏 / 历史板书 / 设置 / 课件批注；不含 PDF / PPT 原文件。
         (Row.BackupAll, "备份全部数据…", false, false,
          "收藏 / 历史板书 / 设置 / 课件批注打包成 .zip；不含 PDF / PPT 原文件"),
         (Row.RestoreAll, "从备份恢复…", false, false,
          "选备份包；恢复后重启软件生效，旧数据留在 .before-restore"),
+        (Row.ExportConfig, "导出配置…", false, false,
+         "仅导出工具栏布局、分割线、呼出盘、快捷键与偏好（不含板书与密钥）"),
+        (Row.ImportConfig, "导入配置…", false, false,
+         "导入 .inkconfig.json 并立即生效，不影响现有板书、收藏与课件批注"),
         // 开机自启：放在「外观」列最后一格（MoreRowRect 里按列排，不按 Rows 顺序画）。
         // 默认关；打开后只写 HKCU Run，不需要管理员，也不碰任务计划/服务。
         (Row.AutoStart, "开机自动启动", false, false, "登录 Windows 后在后台待命：点小球再开始批注"),
         (Row.FileOpenWith, "右键打开方式", false, false,
          "加入 PDF/PPT 右键菜单；Win11 在右键“显示更多选项”里；不改变默认打开程序"),
+        (Row.DesktopShortcuts, "桌面快捷图标", false, false,
+         "在桌面创建或移除「InkTeach / 白板 / 视频展台」3 个快捷方式（绿色便携版可用）"),
         // 板书历史本身没有开关（默认留、默认不显示）；上限是"总量 1 GB、份数不限"，
         // 见 BoardHistory。老师想清空就删 `%LOCALAPPDATA%\InkTeach\History`，或把这一行设成 7 天。
         // ⚠ 「精细笔迹」开关 2026-10-09 晚撤掉（默认开）；「触摸模式」2026-10-24
@@ -664,7 +737,8 @@ public sealed partial class FullUi : IOverlayUi
     private bool _docCamMode;
 
     /// <summary>自动贴边隐藏是否生效（手动开启贴边隐藏，或退放映/关文档触发的自动收球贴边；展台模式下禁用）。</summary>
-    private bool EffectiveAutoHide => !IsDocCamMode && (_hideEnabled || _autoStowed);
+    private bool EffectiveAutoHide => !IsDocCamMode && !_secondaryOpen && !QuickDiscAvailable
+                                     && (_hideEnabled || _autoStowed);
 
     public bool IsAnimating
     {
@@ -712,6 +786,8 @@ public sealed partial class FullUi : IOverlayUi
         // 展台底栏用**同一套**图标（2026-12-06）：把主图标表注入引擎层，
         // 否则展台会用它自己那套手绘图标，和主界面线条粗细对不上。
         DocCamIconHook.Painter = IconAtlas.Draw;
+        // 呼出盘与主栏 100% 同源（2026-12-19）：统一走 IconAtlas，杜绝白板/激光/截屏等图标分裂。
+        RadialIconHook.Painter = IconAtlas.DrawRadialAction;
         _expand.Bind(host);        // 时钟必须接真的那个（见 Anim.Bind 的注释）
         _peek.Bind(host);
         _rail.Bind(host);
@@ -734,6 +810,7 @@ public sealed partial class FullUi : IOverlayUi
         _lastPpt = host.State.PptMode;
         _lastDocOpen = host.State.DocOpen;
         _lastBoardOn = host.State.Board;
+        _runtimeMode = UiRuntimeMode.FromState(_lastPpt, _lastDocOpen, _lastBoardOn);
         _lastDocCamActive = host.State.DocCamActive;
         _docCamMode = _lastDocCamActive;          // [10.2.1] 渲染路径读的缓存
         _bandSuppressed = host.State.BarSuppressed;
@@ -743,6 +820,17 @@ public sealed partial class FullUi : IOverlayUi
         EnsurePenShelf(host.State);
         Layout(host.Screen, host.DpiScale);
         PushFloatingTheme();       // 浮层（操作条/小面板/旋转读数）跟着走同一套令牌
+    }
+
+    /// <summary>导入配置后热刷新界面：重读偏好/Profile、主题/贴边/工具栏/设置页。</summary>
+    public void ReloadFromConfig()
+    {
+        if (_host == null) return;
+        LoadPrefs();
+        _anchor = null;
+        _barPlan.Valid = false;
+        _toolbarUi.Invalidate();
+        Invalidate();
     }
 
     /// <summary>
@@ -786,7 +874,8 @@ public sealed partial class FullUi : IOverlayUi
             activeText: Tokens.AccentInk,
             cornerRadius: Tokens.FloatingCorner,
             // 底沿那道"卷边"只有浅色用：深色靠"提亮表面"读层次，给它一条暗边只会显脏
-            edgeBottom: _dark ? new Color4(0f, 0f, 0f, 0f) : Tokens.EdgeLightBottom,
+            edgeBottom: _dark ? Tokens.EdgeDarkBottom : Tokens.EdgeLightBottom,
+            topSheen: _dark ? Tokens.TopSheenDark : Tokens.TopSheenLight,
             shadow: ramp));
     }
 
@@ -799,10 +888,32 @@ public sealed partial class FullUi : IOverlayUi
 
     private void LoadPrefs()
     {
-        _dark = _host.GetPref("dark") == "1";
-        _hideEnabled = _host.GetPref("hide") == "1";
-        // 悬停提示：**常开**（原「功能提示」设置 2026-10-16 撤除，用户定）。
+        var legacyUi = UiProfilePreferences.ReadLegacy(_host.GetPref);
+        _dark = legacyUi.Dark;
+        _hideEnabled = legacyUi.Hide;
+        LoadLegacyLayoutPrefs(out int savedVersion);
 
+        // P4a：先解析 active Profile，再解析界面偏好（Profile 显式 ui.* 键优先，缺键回退旧 prefs/默认）。
+        var startup = ResolveProfileSnapshot(legacyUi);
+        bool useProfilePrefs = startup != null && startup.UseProfilePreferences;
+        var uiPrefs = UiProfilePreferences.Resolve(_profileSnapshot, _host.GetPref, useProfilePrefs);
+        _dark = uiPrefs.Dark;
+        _hideEnabled = uiPrefs.Hide;
+        SyncProfileLegacyPrefs(uiPrefs, useProfilePrefs);
+        ApplyUiPrefsToEngine(uiPrefs);
+
+        // 迁移/首启后写一次偏好。**必须放在上面这些"偏好 → 引擎状态"之后**：
+        // SavePrefs 读的是 _host.State，早写会把还没推给引擎的白板底纹/间距/透明度/
+        // 坐标系网格/停顿成型当成默认值覆盖掉（v5→v6 每个老用户都会踩一次）。
+        // 此时 active Profile 的主条尚未接管旧 UI 状态，只写旧 settings、不把临时旧状态回写覆盖 Profile。
+        if (savedVersion < CellsVersion) SavePrefs(persistProfile: false);
+
+        FinishProfileSnapshot(startup);
+    }
+
+    /// <summary>旧 settings 的界面档位/钉住/顺序解析（未含 UI 主题与引擎状态）。</summary>
+    private void LoadLegacyLayoutPrefs(out int savedVersion)
+    {
         string prof = _host.GetPref("profile");
         _profile = prof == "mini" ? Profile.Mini
                  : prof == "custom" ? Profile.Custom
@@ -815,8 +926,8 @@ public sealed partial class FullUi : IOverlayUi
         {
             string key = null;
             if (int.TryParse(token, out int legacyCell)
-                && legacyCell > 0 && legacyCell < LegacyCellKeysV2.Length)
-                key = LegacyCellKeysV2[legacyCell];
+                && legacyCell > 0 && legacyCell < UiCatalog.LegacyCellKeysV2.Length)
+                key = UiCatalog.LegacyCellKeysV2[legacyCell];
             else
                 key = token.Trim();
             int cell = Array.IndexOf(CellKeys, key);
@@ -828,7 +939,7 @@ public sealed partial class FullUi : IOverlayUi
         // 旧格全钉、新格不钉）。**垃圾桶是唯一例外**（2026-11-15 用户定）：
         // 它是清屏的正式入口，所有用户都默认钉住；否则老用户会找不到。
         // 用 `CellSinceVersion` 按身份判断，不再假设"新格一定在最后"。
-        int savedVersion = int.TryParse(_host.GetPref("cellsVersion"), out int cellsVer) ? cellsVer : 1;
+        savedVersion = int.TryParse(_host.GetPref("cellsVersion"), out int cellsVer) ? cellsVer : 1;
         if (savedVersion < CellsVersion)
         {
             for (int i = 1; i < Cells.Length; i++)
@@ -854,36 +965,777 @@ public sealed partial class FullUi : IOverlayUi
         // 自定义顺序（2026-12-01）：`cellOrder` 存稳定 key；未知/重复/放映专用格一律忽略，
         // 缺的格子按默认顺序补到末尾——保证 15 个常驻格一个不少。老配置没有这一项 = 默认顺序。
         _order.Order = LoadCellOrder(_host.GetPref("cellOrder"));
+    }
 
-        // 白板底纹是**引擎状态**（画进分块缓存的），界面这边只是它的"存储器"：
-        // 启动时把上次的档位推给引擎一次。数值不合法就当默认。
-        // ⚠ 间距要**吸附到最近的档位**：档位表 2026-09-27 换过（原 24/40/64 → 现 20/30/40/64/96），
-        //   老配置里存的 24 不在新表里，不吸附的话档位点会指错一格。
-        int pat = int.TryParse(_host.GetPref("boardPattern"), out int p) ? p : 0;
-        float step = float.TryParse(_host.GetPref("boardStep"), out float stepPref) ? stepPref : 40f;
-        _host.Commands.SetBoardPattern(pat, SnapPatternStep(step));
-        float op = float.TryParse(_host.GetPref("boardOpacity"), out float opPref) ? opPref : 1f;
-        _host.Commands.SetBoardOpacity(op);
+    /// <summary>
+    /// P4b-2a：Profile 显式 ui.uiscale / ui.lang 在启动/挂载时同步回旧 settings 同名键。
+    /// 仅当 Profile 胜过旧 preigua的建设（legacy mtime 守卫为真）时执行：
+    ///   · uiscale：只写持久偏好，运行期是否推给引擎由 ApplyUi Radial... 的 --uiscale 保护判断；
+    ///   · lang： depressive：当前进程不热语境热切换，只把 Profile 值写成待生效旧 prefs，
+    ///     界面沿用“重启以应用”，新进程由引擎按既有优先级 --lang &gt; ui.lang &gt; 安装器 &gt; 系统 读取。
+    /// 只在 LoadPrefs 调一次，不新增每帧路径或磁盘 IO 热路径。
+    /// </summary>
+    private void SyncProfileLegacyPrefs(UiPreferenceValues ui, bool useProfilePreferences)
+    {
+        if (!useProfilePreferences || _profileSnapshot?.Preferences == null) return;
+        if (UiProfilePreferences.HasKey(_profileSnapshot, UiProfilePreferences.KeyUiScale))
+            _host.SetPref("uiscale", UiScalePresets.StoreValue(ui.UiScale));
+        if (UiProfilePreferences.HasKey(_profileSnapshot, UiProfilePreferences.KeyLang))
+            _host.SetPref("lang", NormalizeLangPref(ui.Lang));
+    }
 
-        // 坐标系网格也是**引擎状态**（它决定新画的坐标系带不带格），同一套做法：
-        // 启动时推一次。默认**关**（见 Engine.CoordGridDefault 的注释）。
-        _host.Commands.SetCoordGridDefault(_host.GetPref("coordGrid") == "1");
+    private static string NormalizeLangPref(string raw)
+        => string.IsNullOrWhiteSpace(raw) ? null : raw;
 
-        // 停顿成型同样是引擎状态，而且**默认开**（用户 2026-09-23 定）。
-        // 所以这里读的是"关过的"那一份：只有明确写着 "0" 才关，没有这一项就是开。
-        _host.Commands.SetDwellShape(_host.GetPref("dwellShape") != "0");
+    /// <summary>P4a：把解析后的界面偏好字段与引擎状态推下去（启动/切换 Profile 时一次）。</summary>
+    private void ApplyUiPrefsToEngine(UiPreferenceValues ui)
+    {
+        _host.Commands.SetBoardPattern(ui.BoardPattern, SnapPatternStep(ui.BoardStep));
+        _host.Commands.SetBoardOpacity(ui.BoardOpacity);
+        _host.Commands.SetCoordGridDefault(ui.CoordGrid);
+        _host.Commands.SetDwellShape(ui.DwellShape);
 
-        // 迁移/首启后写一次偏好。**必须放在上面这些"偏好 → 引擎状态"之后**：
-        // SavePrefs 读的是 _host.State，早写会把还没推给引擎的白板底纹/间距/透明度/
-        // 坐标系网格/停顿成型当成默认值覆盖掉（v5→v6 每个老用户都会踩一次）。
-        if (savedVersion < CellsVersion) SavePrefs();
+        // 下面四项引擎启动时自己读过旧 prefs；只有 Profile 显式键或旧 prefs 存在时才推，
+        // 保持旧行为/命令行对照参数（--nopressure/--notaper/--predict2）不被默认值覆盖。
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageEdge, "pageEdge"))
+            _host.Commands.SetPageEdge(ui.PageEdge);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPressure, "pressure"))
+            _host.Commands.SetPressure(ui.Pressure);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyTaper, "taper"))
+            _host.Commands.SetTaper(ui.Taper);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPredict2, "predict2"))
+            _host.Commands.SetPredict(ui.Predict2);
+        ApplyProfileBehaviorPrefs(ui);
+    }
 
-        // **默认档位 = 完整**（用户 2026-10-05 定："刚开始的新软件要完整的图标那种"）。
-        // 以前这里在没有"profile"偏好时按逻辑屏宽自动落极简（<1300 → 极简）——在 200% 缩放的
-        // 高分屏上第一眼就少一半图标（"像缺了图"）。现在**第一眼永远是完整档**；
-        // 想要极简的老师在「更多 → 档位」切一次（SavePrefs 会写 "profile"），以后永远听他的。
-        // （上面读 "profile" 那一段已经把 mini / custom 读回来了；没有这一项就是完整。）
-        // 课堂工具（计时/点名的预设与偏好）在引擎侧，界面不再存副本——见 Classroom.cs。
+    /// <summary>P4b-2a：行为偏好看 Profile 显式键或旧 prefs 是否存在才推；uiscale 受 --uiscale 保护。</summary>
+    private void ApplyProfileBehaviorPrefs(UiPreferenceValues ui)
+    {
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarEnabled, "pageBarEnabled"))
+            _host?.Commands.SetPageBarEnabled(ui.PageBarEnabled);
+        if (!_host.UiScaleFromArg
+            && ShouldPushEngineUiPref(UiProfilePreferences.KeyUiScale, "uiscale"))
+            _host.Commands.SetUiScale(ui.UiScale);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyWindowOpacity, "windowOpacity"))
+            _host.Commands.SetWindowOpacity(ui.WindowOpacity);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyBarOnlyPpt, "barOnlyPpt"))
+            _host.Commands.SetBarIdleMode(ParseBarOnlyPptPref(ui.BarOnlyPpt));
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyCanvasTopmost, "canvasTopmost"))
+            _host.Commands.SetCanvasTopmost(ui.CanvasTopmost);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyEraserProtectShapes, "eraserProtectShapes"))
+            _host.Commands.SetEraserProtectShapes(ui.EraserProtectShapes);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyClearOnArrow, "clearOnArrow"))
+            _host.Commands.SetClearOnArrow(ui.ClearOnArrow);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarPos, "pageBarPos"))
+            _host?.Commands.SetPageBarPosition(ParsePageBarPosPref(ui.PageBarPos));
+        _host.Commands.SetAssistiveDot(ui.AssistiveDot);
+        if (string.IsNullOrEmpty(ui.RadialSectors))
+        {
+            _host.Commands.ResetRadialSectors();
+        }
+        else
+        {
+            var secs = RadialCatalog.ParseSectors(ui.RadialSectors);
+            for (int i = 0; i < RadialCatalog.SectorCount; i++)
+                _host.Commands.SetRadialSector(i, secs[i]);
+        }
+        _host.Commands.SetRadialLabels(ui.RadialLabels);
+    }
+
+    private static PageZoomBarPosition ParsePageBarPosPref(string raw)
+        => UiBarLayout.TryParsePageBarPosition(raw, out var pos) ? pos : PageZoomBarPosition.BottomLeft;
+
+    private static BarIdleMode ParseBarOnlyPptPref(string raw)
+        => raw == "1" ? BarIdleMode.PptOnlyTray
+         : raw == "stow" ? BarIdleMode.StowEdge : BarIdleMode.Off;
+
+    private static string StoreBarOnlyPptPref(BarIdleMode mode)
+        => mode == BarIdleMode.PptOnlyTray ? "1"
+         : mode == BarIdleMode.StowEdge ? "stow" : null;
+
+    private bool ShouldPushEngineUiPref(string profileKey, string legacyKey)
+        => UiProfilePreferences.HasKey(_profileSnapshot, profileKey)
+           || _host?.GetPref(legacyKey) != null;
+
+    private sealed class ProfileStartupContext
+    {
+        public string RequestedId = "";
+        public string ActiveRaw = "";
+        public string ChosenId = "";
+        public UiProfileResolutionSource Source;
+        public bool Created;
+        public bool ApplyMainBar = true;
+        public bool UseProfilePreferences = true;
+    }
+
+    /// <summary>
+    /// P4a：启动 Profile 解析（与 Finish 分离，供 LoadPrefs 在应用 UI 偏好前确定 active Profile）。
+    /// `--profile` 参数有效 &gt; active.txt 有效 &gt; legacy 回退 &gt; 新建 legacy。
+    /// legacy 沿用 settings/Profile mtime 兼容规则：旧 prefs 较新时旧 prefs 同时优先于 Profile 偏好。
+    /// </summary>
+    private ProfileStartupContext ResolveProfileSnapshot(UiPreferenceValues legacyUi)
+    {
+        ResetRuntimeModeOverrideState();
+        InvalidateRuntimeModeCache();
+        string settingsPath = _host?.SettingsPath;
+        if (string.IsNullOrEmpty(settingsPath)) return null;
+        try
+        {
+            string dir = Path.GetDirectoryName(settingsPath);
+            if (string.IsNullOrEmpty(dir)) return null;
+            _profileStore = new UiProfileStore(Path.Combine(dir, "profiles"));
+            string requestedRaw = _host?.RequestedProfileId;
+            string requestedId = string.IsNullOrWhiteSpace(requestedRaw)
+                ? "" : UiProfileStore.SanitizeId(requestedRaw);
+            string activeRaw = _profileStore.ReadActiveId();
+            string activeId = string.IsNullOrWhiteSpace(activeRaw)
+                ? "" : UiProfileStore.SanitizeId(activeRaw);
+
+            UiProfile requested = null;
+            bool requestedValid = requestedId.Length > 0
+                                  && _profileStore.TryLoad(requestedId, out requested, out _);
+            if (requestedId.Length > 0 && !requestedValid)
+                Console.WriteLine($"[界面配置] 找不到 --profile {requestedRaw}，按当前生效 Profile 启动");
+            UiProfile active = null;
+            bool activeValid = activeId.Length > 0
+                               && _profileStore.TryLoad(activeId, out active, out _);
+            UiProfile legacy = null;
+            bool legacyValid = _profileStore.TryLoad(UiProfileStartup.LegacyId, out legacy, out _);
+
+            string chosenId = UiProfileStartup.PickId(requestedId, requestedValid, activeId, activeValid,
+                                                     legacyValid, out var source);
+            var ctx = new ProfileStartupContext
+            {
+                RequestedId = requestedId, ActiveRaw = activeRaw, ChosenId = chosenId, Source = source,
+            };
+            UiProfile snapshot;
+            if (source == UiProfileResolutionSource.RequestedArgument) snapshot = requested;
+            else if (source == UiProfileResolutionSource.ActiveFile) snapshot = active;
+            else if (source == UiProfileResolutionSource.Legacy) snapshot = legacy;
+            else
+            {
+                bool hasExistingSettings = !string.IsNullOrEmpty(settingsPath) && File.Exists(settingsPath);
+                bool wantFresh = !hasExistingSettings
+                                 && ((_host != null && !_host.IsSelfCheck) || ForceFreshDefaultForTest);
+                if (wantFresh)
+                {
+                    chosenId = "default";
+                    ctx.ChosenId = chosenId;
+                    snapshot = UiProfileTemplates.CreateFreshUserDefault();
+                    if (!_profileStore.TrySave(snapshot, out _)) { _profileStore = null; return null; }
+                    ctx.Created = true;
+                    ctx.ApplyMainBar = true;
+                    ctx.UseProfilePreferences = true;
+                }
+                else
+                {
+                    // 首次建立 legacy：先按规格备份 settings（备份失败就放弃，不冒险写 Profile）。
+                    if (!UiProfileStore.TryBackupSettings(settingsPath, out _, out _))
+                    {
+                        _profileStore = null;
+                        return null;
+                    }
+                    chosenId = UiProfileStartup.LegacyId;
+                    ctx.ChosenId = chosenId;
+                    snapshot = BuildProfileSnapshot(null, legacyUi);
+                    if (!_profileStore.TrySave(snapshot, out _)) { _profileStore = null; return null; }
+                    ctx.Created = true;
+                    ctx.ApplyMainBar = false;
+                    ctx.UseProfilePreferences = false;
+                }
+            }
+            snapshot.Id = chosenId;
+            _profileSnapshot = snapshot;
+            InvalidateRuntimeModeCache();
+            if (!ctx.Created)
+            {
+                bool apply = true;
+                try
+                {
+                    string profilePath = _profileStore.ProfilePath(chosenId);
+                    DateTime settingsTime = File.Exists(settingsPath) ? File.GetLastWriteTimeUtc(settingsPath) : DateTime.MinValue;
+                    DateTime profileTime = File.Exists(profilePath) ? File.GetLastWriteTimeUtc(profilePath) : DateTime.MinValue;
+                    apply = UiProfileStartup.ShouldApplyMainBar(chosenId, source, settingsTime, profileTime);
+                }
+                catch { apply = false; }
+                ctx.ApplyMainBar = apply;
+                ctx.UseProfilePreferences = apply;
+            }
+            return ctx;
+        }
+        catch
+        {
+            FailProfileStartup();
+            return null;
+        }
+    }
+
+    private void FailProfileStartup()
+    {
+        _profileStore = null;
+        _profileSnapshot = null;
+        _activeMainBarItems = null;
+        _explicitDividers = false;
+        ResetRuntimeModeOverrideState();
+        InvalidateRuntimeModeCache();
+        ApplyProfileBarLayout(null);
+    }
+
+    /// <summary>P4a 启动收尾：手势/浮动条/active/旧主条同步与运行时 mode 应用（保持原时序）。</summary>
+    private void FinishProfileSnapshot(ProfileStartupContext ctx)
+    {
+        if (ctx == null)
+        {
+            ApplyProfileBarLayout(null);
+            return;
+        }
+        try
+        {
+            var snapshot = _profileSnapshot;
+            ApplyProfileGesturePrefs(snapshot);
+            ApplyProfileBarLayout(snapshot);
+
+            if (ctx.Source == UiProfileResolutionSource.RequestedArgument
+                || ctx.Source == UiProfileResolutionSource.Legacy || ctx.Created
+                || !string.Equals(ctx.ActiveRaw, ctx.ChosenId, StringComparison.Ordinal))
+                _profileStore.TrySetActive(ctx.ChosenId, out _);
+            if (!string.IsNullOrEmpty(ctx.RequestedId) || ctx.Created
+                || ctx.Source == UiProfileResolutionSource.Legacy)
+                Console.WriteLine($"[界面配置] 当前 Profile：{ctx.ChosenId}（{ctx.Source}）");
+
+            if (ctx.Created)
+            {
+                if (!UiProfileStartup.IsLegacy(ctx.ChosenId))
+                {
+                    ApplyProfileItemsToLegacyState(snapshot);
+                    SavePrefs();
+                }
+                else
+                {
+                    PersistProfileSnapshot();
+                }
+                ApplyRuntimeMode(_runtimeMode, force: true);
+                return;
+            }
+
+            if (ctx.ApplyMainBar && ApplyProfileItemsToLegacyState(snapshot))
+                SavePrefs();          // 同步旧 prefs + Profile 快照，保持回退版本可读
+            else if (!ctx.ApplyMainBar)
+                PersistProfileSnapshot(); // 旧 prefs 较新：以旧 prefs 为准，避免 Profile 覆盖迁移
+            ApplyRuntimeMode(_runtimeMode, force: true);
+        }
+        catch
+        {
+            FailProfileStartup();
+        }
+    }
+
+    /// <summary>
+    /// 单实例交接前校验：当前设置目录的 profiles 子树里能读出该 id 的 .inkprofile.json 才允许切换。
+    /// 无 settings 路径（自检/假宿主）一律拒绝。
+    /// </summary>
+    public bool CanActivateProfile(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return false;
+        string settingsPath = _host?.SettingsPath;
+        if (string.IsNullOrEmpty(settingsPath)) return false;
+        try
+        {
+            string dir = Path.GetDirectoryName(settingsPath);
+            if (string.IsNullOrEmpty(dir)) return false;
+            var store = new UiProfileStore(Path.Combine(dir, "profiles"));
+            return store.TryLoad(UiProfileStore.SanitizeId(id), out _, out _);
+        }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// 把 Profile.mainBar.items 映射回旧 Cell 身份，只改可见集合（`_pinned`）与档位；
+    /// 不改几何/动画。极简模板（BaseTemplate=minimal）只切 Mini 档，保留旧 prefs 隐藏格钉住池。
+    /// </summary>
+    private bool ApplyProfileItemsToLegacyState(UiProfile p)
+    {
+        if (p == null || !p.Surfaces.TryGetValue("mainBar", out var main) || !main.Enabled) return false;
+        if (string.Equals(p.BaseTemplate, "minimal", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_profile == Profile.Mini) return false;
+            _profile = Profile.Mini;
+            return true;
+        }
+
+        var desired = new HashSet<int>();
+        foreach (var id in main.Items ?? new List<string>())
+        {
+            // 统一走唯一的 ActionId→旧 Cell 映射（副栏/圆盘/主条共用，避免两份映射漂移）。
+            if (TryMapActionToCell(id, out int cell) && cell > 0) desired.Add(cell);
+        }
+        // 旧 UI 的安全项：鼠标与更多永远在；球是布局锚点。Profile 缺失时补回，不崩。
+        desired.Add((int)Cell.Cursor);
+        desired.Add((int)Cell.More);
+        if (desired.Count == 0) return false;
+
+        bool changed = false;
+        for (int i = 1; i < Cells.Length; i++)
+        {
+            bool want = desired.Contains(i) || !CanUnpin(i);
+            if (_pinned[i] == want) continue;
+            _pinned[i] = want;
+            changed = true;
+        }
+
+        bool all = true;
+        for (int i = 1; i < Cells.Length; i++)
+            if (!desired.Contains(i)) { all = false; break; }
+        if (ProfileOrderChanged(p, out var profileOrder))
+        {
+            _order.Order = profileOrder;
+            _order.PressCell = -1;
+            _order.PressId = 0;
+            _order.Dragging = false;
+            _order.Drop = -1;
+            changed = true;
+        }
+        Profile next = all ? Profile.Full : Profile.Custom;
+        if (_profile != next)
+        {
+            _profile = next;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private bool ProfileOrderChanged(UiProfile p, out int[] order)
+    {
+        order = null;
+        if (p.Preferences == null || !p.Preferences.TryGetValue("mainBar.order", out var csv) || string.IsNullOrWhiteSpace(csv))
+            return false;
+        var loaded = LoadCellOrder(csv);
+        if (loaded.Length != _order.Order.Length) return false;
+        for (int i = 0; i < loaded.Length; i++)
+            if (loaded[i] != _order.Order[i]) { order = loaded; return true; }
+        return false;
+    }
+
+    // ---- P3.4c-part2：三区运行时 override 解析/缓存/应用 --------------------
+
+    /// <summary>自检钩子（--profiletest）：直接模拟引擎进入某个 mode；未知值回退 base。</summary>
+    internal void ApplyModeForTest(string mode) => ApplyRuntimeMode(mode, force: true);
+
+    internal string RuntimeModeForTest => _runtimeMode;
+
+    private void ResetRuntimeModeOverrideState()
+    {
+        _mainBarOverrideApplied = false;
+        _baseBarSaved = false;
+        _basePinned = null;
+        _baseBarOrder = null;
+        _baseBarProfile = Profile.Full;
+    }
+
+    private void InvalidateRuntimeModeCache()
+    {
+        _modeSurfaceCache.Clear();
+        _modeCacheProfile = null;
+        _modeApplied = false;
+        _appliedRuntimeMode = UiRuntimeMode.Base;
+    }
+
+    /// <summary>
+    /// mode 变化（或 Profile 内容变化后）才解析/应用三区 Surface；同一 mode 的后续状态变化只走 O(1) 比较，
+    /// 不会调用 ResolveSurface 或分配对象。渲染/命中路径只读解析后的字段。
+    /// </summary>
+    private void ApplyRuntimeMode(string mode, bool force = false)
+    {
+        string normalized = UiRuntimeMode.Normalize(mode);
+        _runtimeMode = normalized;
+        if (_profileSnapshot == null)
+        {
+            _modeApplied = false;
+            return;
+        }
+        if (!force && _modeApplied && _appliedRuntimeMode == normalized
+            && ReferenceEquals(_modeCacheProfile, _profileSnapshot))
+            return;
+        var resolved = ResolveModeSurfaces(normalized);
+        ApplyResolvedModeSurfaces(resolved);
+        _appliedRuntimeMode = normalized;
+        _modeApplied = true;
+    }
+
+    /// <summary>按 mode 解析三区（含 override 合并）；每个 mode 每个 Profile 版本只解析一次并缓存。</summary>
+    private ResolvedModeSurfaces ResolveModeSurfaces(string mode)
+    {
+        if (_profileSnapshot == null) return null;
+        if (!ReferenceEquals(_modeCacheProfile, _profileSnapshot))
+        {
+            _modeSurfaceCache.Clear();
+            _modeCacheProfile = _profileSnapshot;
+        }
+        if (_modeSurfaceCache.TryGetValue(mode, out var cached)) return cached;
+        var p = _profileSnapshot;
+        var resolved = new ResolvedModeSurfaces
+        {
+            Mode = mode,
+            MainBar = p.ResolveSurface(mode, "mainBar"),
+            SecondaryBar = p.ResolveSurface(mode, "secondaryBar"),
+            QuickDisc = p.ResolveSurface(mode, "quickDisc"),
+            HasMainBarOverride = p.TryGetOverride(mode, "mainBar", out _),
+        };
+        _modeSurfaceCache[mode] = resolved;
+        return resolved;
+    }
+
+    private void ApplyResolvedModeSurfaces(ResolvedModeSurfaces resolved)
+    {
+        ApplyMainBarForMode(resolved);
+        // 自检/出图钩子显式摆出的副栏/圆盘不受 Profile mode 重解析覆盖（只有测试入口会置位）。
+        if (!_secondaryTestOverride) LoadSecondaryFromConfig(resolved?.SecondaryBar);
+        if (!_quickDiscTestOverride) LoadQuickDiscFromConfig(resolved?.QuickDisc);
+        // 配置变更后几何/主条计划立即失效；下一帧只重算一次，不在 Render/QueryBounds/CellRect 解析 Profile。
+        _barPlan.Valid = false;
+        _secondaryCache.Valid = false;
+        _quickDiscCache.Valid = false;
+    }
+
+    /// <summary>
+    /// 只有当前 mode 明确带 mainBar override 时才改旧主条；基础状态（钉住/顺序/档位）首次生效前保存，
+    /// 离开 override 时原样还原。无 override 的 legacy Profile 永远不进入这里，外观逐字节不变。
+    /// </summary>
+    private void ApplyMainBarForMode(ResolvedModeSurfaces resolved)
+    {
+        var resolvedMain = resolved?.MainBar;
+        _activeMainBarItems = resolvedMain?.Items != null ? resolvedMain.Items.ToArray() : null;
+        _explicitDividers = UiProfilePreferences.UsesExplicitDividers(_profileSnapshot, resolvedMain?.Items);
+        var nextPlacement = resolvedMain?.Placement?.Clone();
+        if (nextPlacement != null
+            && nextPlacement.Anchor == "bottomCenter"
+            && nextPlacement.OffsetX == 0f && nextPlacement.OffsetY == 0f)
+            nextPlacement.OffsetY = Tokens.BottomScreenMargin;
+        bool placementChanged = !SameBarPlacement(_barPlan.ActivePlacement, nextPlacement);
+        _barPlan.DesiredVertical = UiLayoutSolver.IsVerticalMainBar(resolvedMain);
+        _barPlan.DesiredShowLabels = resolvedMain != null && resolvedMain.ShowLabels;
+        if (placementChanged) _anchor = null;
+        _barPlan.ActivePlacement = nextPlacement;
+
+        bool useOverride = resolved != null && resolved.HasMainBarOverride
+                           && resolved.MainBar != null && resolved.MainBar.Enabled;
+        if (useOverride)
+        {
+            if (!_baseBarSaved)
+            {
+                _basePinned = (bool[])_pinned.Clone();
+                _baseBarOrder = (int[])_order.Order.Clone();
+                _baseBarProfile = _profile;
+                _baseBarSaved = true;
+            }
+            ApplyMainBarSurface(resolved.MainBar, _baseBarOrder);
+            _mainBarOverrideApplied = true;
+            return;
+        }
+        if (_mainBarOverrideApplied && _baseBarSaved) RestoreBaseMainBar();
+    }
+
+    private static bool SameBarPlacement(UiPlacement a, UiPlacement b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a == null || b == null) return false;
+        return string.Equals(a.Anchor, b.Anchor, StringComparison.Ordinal)
+            && a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY && a.WorkArea == b.WorkArea
+            && string.Equals(a.AttachTo ?? "", b.AttachTo ?? "", StringComparison.Ordinal)
+            && string.Equals(a.Side ?? "auto", b.Side ?? "auto", StringComparison.Ordinal)
+            && a.Follow == b.Follow && a.Gap == b.Gap;
+    }
+
+    private void RestoreBaseMainBar()
+    {
+        bool orderChanged = !SameCellOrder(_order.Order, _baseBarOrder);
+        Array.Copy(_basePinned, _pinned, _pinned.Length);
+        _order.Order = _baseBarOrder;
+        if (orderChanged) ClearOrderDragState();
+        _profile = _baseBarProfile;
+        ResetRuntimeModeOverrideState();
+    }
+
+    private void ApplyMainBarSurface(UiSurfaceConfig main, int[] fallbackOrder)
+    {
+        var desired = new HashSet<int>();
+        if (main?.Items != null)
+        {
+            foreach (var id in main.Items)
+            {
+                if (!UiCatalog.TryGet(id, out var action) || string.IsNullOrEmpty(action.LegacyKey)) continue;
+                int cell = Array.IndexOf(CellKeys, action.LegacyKey);
+                if (cell > 0 && cell < Cells.Length) desired.Add(cell);
+            }
+        }
+        desired.Add((int)Cell.Cursor);
+        desired.Add((int)Cell.More);
+        for (int i = 1; i < Cells.Length; i++)
+            _pinned[i] = desired.Contains(i) || !CanUnpin(i);
+        var nextOrder = BuildOrderFromMainItems(main?.Items, fallbackOrder);
+        bool orderChanged = !SameCellOrder(_order.Order, nextOrder);
+        _order.Order = nextOrder;
+        if (orderChanged) ClearOrderDragState();
+        bool all = true;
+        for (int i = 1; i < Cells.Length; i++)
+            if (!desired.Contains(i)) { all = false; break; }
+        _profile = all ? Profile.Full : Profile.Custom;
+    }
+
+    private void ClearOrderDragState()
+    {
+        _order.PressCell = -1;
+        _order.PressId = 0;
+        _order.Dragging = false;
+        _order.Drop = -1;
+    }
+
+    private static bool SameCellOrder(int[] a, int[] b)
+    {
+        if (a == null || b == null) return false;
+        if (a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++)
+            if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    /// <summary>按 override 的有效 items 顺序排前，未提及的格子按基础顺序补齐，球固定最先、更多固定最后。</summary>
+    private static int[] BuildOrderFromMainItems(List<string> items, int[] fallbackOrder)
+    {
+        var result = new List<int>(Cells.Length);
+        var used = new HashSet<int>();
+        result.Add((int)Cell.Ball);
+        used.Add((int)Cell.Ball);
+        if (items != null)
+        {
+            foreach (var id in items)
+            {
+                if (!UiCatalog.TryGet(id, out var action) || string.IsNullOrEmpty(action.LegacyKey)) continue;
+                int cell = Array.IndexOf(CellKeys, action.LegacyKey);
+                if (cell <= 0 || cell >= Cells.Length || cell == (int)Cell.More || !used.Add(cell)) continue;
+                result.Add(cell);
+            }
+        }
+        AppendOrderTail(result, used, fallbackOrder);
+        AppendOrderTail(result, used, CellOrder);
+        result.Add((int)Cell.More);
+        return result.ToArray();
+    }
+
+    private static void AppendOrderTail(List<int> result, HashSet<int> used, int[] tail)
+    {
+        if (tail == null) return;
+        foreach (int cell in tail)
+        {
+            if (cell <= 0 || cell >= Cells.Length || cell == (int)Cell.More || !used.Add(cell)) continue;
+            result.Add(cell);
+        }
+    }
+
+    /// <summary>
+    /// 由当前旧 UI 状态构造主条 Profile 快照；覆盖 build 基础 mainBar 与 UI 偏好，保留其他表面/未知偏好。
+    /// basis == null 时用 legacyUi（启动新建 legacy 用旧 settings 偏好，避免读尚未推送的引擎默认态）。
+    /// </summary>
+    private UiProfile BuildProfileSnapshot(UiProfile basis, UiPreferenceValues legacyUi = null)
+    {
+        UiProfile p;
+        if (basis == null)
+        {
+            p = UiProfileTemplates.CreateDefault("legacy", "默认（已迁移）");
+            p.BaseTemplate = "legacy";
+            // 老界面保持纯图标外观：显式关闭主栏文字。
+            if (p.Surfaces.TryGetValue("mainBar", out var legacyMain))
+            {
+                legacyMain.Template = "bar.horizontal";
+                legacyMain.ShowLabels = false;
+            }
+            // legacy 快照代表“老界面”：二级展开/圆盘尚未启用。
+            if (p.Surfaces.TryGetValue("secondaryBar", out var sec))
+            {
+                sec.Enabled = false;
+                sec.Items.Clear();
+            }
+            if (p.Surfaces.TryGetValue("quickDisc", out var disc))
+            {
+                disc.Enabled = false;
+                disc.Items.Clear();
+            }
+            // 旧用户新建 legacy 快照：手势档位跟旧 touch.mode 对齐，别让模板默认把手势重新打开。
+            if (_host?.GetPref("touch.mode") == "single" && p.Preferences != null)
+                p.Preferences["gestures.mode"] = "single";
+        }
+        else p = basis;
+
+        if (p.Surfaces == null) p.Surfaces = new Dictionary<string, UiSurfaceConfig>(StringComparer.Ordinal);
+        AddDisabledSurfaceIfMissing(p, "secondaryBar", "grid");
+        AddDisabledSurfaceIfMissing(p, "quickDisc", "radial");
+        // P3.4c-part2：mode mainBar override 生效时旧界面读的是临时覆盖态；SavePrefs 的副写必须保留
+        // 基础 mainBar / mainBar.order / BaseTemplate，不能把 override 的可见集合写回基础 Profile。
+        bool preserveBaseBar = basis != null && MainBarOverrideActive;
+        if (!preserveBaseBar)
+        {
+            var main = p.Surfaces.TryGetValue("mainBar", out var old) ? old.Clone() : new UiSurfaceConfig
+            {
+                Id = "mainBar",
+                Template = "bar.horizontal",
+                Placement = new UiPlacement { Anchor = "bottomCenter", WorkArea = true },
+            };
+            bool keepExpand = old?.Items != null && old.Items.Contains(UiActionIds.BarExpand);
+            main.Id = "mainBar";
+            var visibleToolIds = new List<string>();
+            foreach (int cell in VisibleCells())
+            {
+                if (cell < 0 || cell >= CellKeys.Length) continue;
+                string id = UiCatalog.MapLegacyKey(CellKeys[cell]);
+                if (id != null) visibleToolIds.Add(id);
+            }
+            bool explicitDividers = UiProfilePreferences.UsesExplicitDividers(p, old?.Items) || _explicitDividers;
+            main.Items = SyncMainItemsWithLegacyTools(old, visibleToolIds, explicitDividers);
+            bool secOn = p.Surfaces.TryGetValue("secondaryBar", out var secCfg)
+                         && secCfg.Enabled && (secCfg.Items?.Count ?? 0) > 0;
+            if ((keepExpand || secOn) && !main.Items.Contains(UiActionIds.BarExpand))
+                main.Items.Add(UiActionIds.BarExpand);
+            p.Surfaces["mainBar"] = main;
+            if (p.Preferences == null) p.Preferences = new Dictionary<string, string>(StringComparer.Ordinal);
+            p.Preferences["mainBar.order"] = string.Join(",", _order.Order.Select(c => CellKeys[c]));
+            // 只给新建/legacy 快照同步“老界面档位”；用户 Profile（editor 建的 default/math 等）
+            // 保留自己的 BaseTemplate / Name / Icon / Overrides / 其它表面与偏好。
+            if (basis == null || UiProfileStartup.IsLegacy(p.Id))
+                p.BaseTemplate = _profile == Profile.Mini ? "minimal" : "legacy";
+        }
+        else if (p.Preferences == null)
+            p.Preferences = new Dictionary<string, string>(StringComparer.Ordinal);
+        // P4a：当前界面偏好回写 Profile.Preferences（11 个 ui.* 键；未知键/手势/mainBar.order 保留）。
+        UiProfilePreferences.WriteToProfile(p, basis == null && legacyUi != null ? legacyUi : ReadCurrentUiPrefs());
+        return p;
+    }
+
+    /// <summary>把旧主条可见工具列表与显式分割线合并：工具与顺序未变时原样保留全部分割线。</summary>
+    private List<string> SyncMainItemsWithLegacyTools(UiSurfaceConfig oldMain, List<string> visibleToolIds,
+                                                       bool explicitDividers)
+    {
+        if (!explicitDividers || oldMain?.Items == null || _profile == Profile.Mini)
+            return new List<string>(visibleToolIds);
+        var oldNonDiv = new List<string>(oldMain.Items.Count);
+        foreach (var id in oldMain.Items)
+            if (!UiCatalog.IsDivider(id) && id != UiActionIds.BarExpand) oldNonDiv.Add(id);
+        if (oldNonDiv.Count == visibleToolIds.Count)
+        {
+            bool same = true;
+            for (int i = 0; i < oldNonDiv.Count; i++)
+                if (!string.Equals(oldNonDiv[i], visibleToolIds[i], StringComparison.Ordinal))
+                {
+                    same = false;
+                    break;
+                }
+            if (same)
+            {
+                var kept = new List<string>(oldMain.Items.Count);
+                foreach (var id in oldMain.Items)
+                    if (id != UiActionIds.BarExpand) kept.Add(id);
+                return kept;
+            }
+        }
+        return new List<string>(visibleToolIds);
+    }
+
+    private static void AddDisabledSurfaceIfMissing(UiProfile p, string id, string template)
+    {
+        if (p.Surfaces.ContainsKey(id)) return;
+        p.Surfaces[id] = new UiSurfaceConfig
+        {
+            Id = id,
+            Enabled = false,
+            Template = template,
+            Placement = new UiPlacement { Anchor = "bottomCenter", WorkArea = true },
+        };
+    }
+
+    /// <summary>SavePrefs 的副写：Profile 快照与旧 prefs 同步；失败静默不影响旧界面。</summary>
+    private void PersistProfileSnapshot()
+    {
+        if (_profileStore == null) return;
+        try
+        {
+            var p = BuildProfileSnapshot(_profileSnapshot);
+            if (_profileStore.TrySave(p, out _))
+            {
+                _profileSnapshot = p;
+                if (!MainBarOverrideActive && p.Surfaces.TryGetValue("mainBar", out var savedMain))
+                {
+                    _activeMainBarItems = savedMain?.Items != null ? savedMain.Items.ToArray() : null;
+                    _explicitDividers = UiProfilePreferences.UsesExplicitDividers(p, savedMain?.Items);
+                    _barPlan.Valid = false;
+                }
+                InvalidateRuntimeModeCache(); // Profile 基础表面/偏好变了：下一次 mode 解析/状态变化重新取
+            }
+        }
+        catch { /* Profile 副写失败不影响旧 UI（有意忽略） */ }
+    }
+
+    /// <summary>把当前 Profile 的手势偏好推给引擎（启动 / 切 Profile 时一次；缺省键由引擎回退旧偏好）。</summary>
+    private void ApplyProfileGesturePrefs(UiProfile p)
+    {
+        _host?.Commands.ApplyGesturePrefs(
+            ProfilePreference(p, "gestures.mode"),
+            ProfilePreference(p, "gestures.threeFingerErase"),
+            ProfilePreference(p, "gestures.palmErase"));
+    }
+
+    private static string ProfilePreference(UiProfile p, string key)
+        => p?.Preferences != null && p.Preferences.TryGetValue(key, out var value) ? value : null;
+
+    /// <summary>
+    /// P3.4c：把 Profile 的浮面条（pptdoc/board 翻页条、文档缩放条、边缘条）解析成中性契约推给引擎。
+    /// 未提供的 Surface 保持 null = 引擎沿用旧几何；步骤只发生在启动 / 切 Profile，不进每帧。
+    /// 兼容：legacy 模板的默认锚点/偏移与旧默认逐值相同；未知 items 忽略，缺失核心 items 由引擎回退旧全集。
+    /// </summary>
+    private void ApplyProfileBarLayout(UiProfile p)
+    {
+        var contract = new UiBarLayoutProfile();
+        if (p != null)
+        {
+            contract.PptPageBar = MapBarSurface(p, "ppt", "pptPageBar");
+            contract.DocPageBar = MapBarSurface(p, "pdf", "docPageBar");
+            contract.BoardPageBar = MapBarSurface(p, "whiteboard", "boardPageBar");
+            contract.DocZoomBar = MapBarSurface(p, "pdf", "docZoomBar");
+            contract.PageEdge = MapBarSurface(p, "", "pageEdge");
+            contract.PageEdgePpt = MapBarSurface(p, "ppt", "pageEdge") ?? contract.PageEdge;
+            contract.PageEdgeBoard = MapBarSurface(p, "whiteboard", "pageEdge") ?? contract.PageEdge;
+        }
+        _host?.Commands.ApplyBarLayout(contract);
+    }
+
+    private static UiBarSurfaceLayout MapBarSurface(UiProfile p, string mode, string id)
+    {
+        var cfg = p?.ResolveSurface(mode, id);
+        if (cfg == null) return null;
+        var pl = cfg.Placement;
+        if (!UiBarLayout.TryParseAnchor(pl?.Anchor, out var anchor)) return null;
+        var items = UiBarItem.None;
+        if (cfg.Items != null)
+            foreach (var action in cfg.Items)
+                if (UiBarLayout.TryMapActionId(action, out var item)) items |= item;
+        bool followMain = string.Equals(pl?.AttachTo, "mainBar", StringComparison.Ordinal) && (pl?.Follow ?? false);
+        return new UiBarSurfaceLayout
+        {
+            Enabled = cfg.Enabled,
+            Anchor = anchor,
+            OffsetX = pl?.OffsetX ?? 0f,
+            OffsetY = pl?.OffsetY ?? 0f,
+            Items = items,
+            FollowMainBar = followMain,
+            FollowSide = followMain ? (string.IsNullOrEmpty(pl?.Side) ? "auto" : pl.Side) : "auto",
+            FollowGap = followMain && pl != null && pl.Gap > 0f ? pl.Gap : 8f,
+        };
+    }
+
+    /// <summary>设置页切换触摸模式时同步回 Profile，避免下次启动被旧 gestures.mode 覆盖。</summary>
+    private void SaveProfileGesturePreference(string key, string value)
+    {
+        if (_profileSnapshot?.Preferences == null) return;
+        _profileSnapshot.Preferences[key] = value;
+        PersistProfileSnapshot();
     }
 
     /// <summary>
@@ -917,41 +1769,72 @@ public sealed partial class FullUi : IOverlayUi
         return result.ToArray();
     }
 
-    private void SavePrefs()
+    /// <summary>当前界面偏好（深色/贴边来自界面字段，其余来自引擎状态）；只在启动/设置变更时调用。</summary>
+    private UiPreferenceValues ReadCurrentUiPrefs()
     {
-        _host.SetPref("dark", _dark ? "1" : null);
-        _host.SetPref("hide", _hideEnabled ? "1" : null);
-        _host.SetPref("profile", _profile == Profile.Full ? null
-                               : _profile == Profile.Mini ? "mini" : "custom");
-        // 白板底纹：默认（无 / 40）不写，只写改过的
+        if (_host == null)
+            return new UiPreferenceValues { Dark = _dark, Hide = _hideEnabled };
         var st = _host.State;
-        _host.SetPref("boardPattern", st.BoardPattern == 0 ? null : st.BoardPattern.ToString());
-        _host.SetPref("boardStep", MathF.Abs(st.BoardPatternStep - 40f) < 0.5f
-                                   ? null : st.BoardPatternStep.ToString("F0"));
-        _host.SetPref("boardOpacity", st.BoardOpacity >= 0.995f
-                                      ? null : st.BoardOpacity.ToString("F2"));
-        // 坐标系网格：默认关，只写"开了"这一种情况。
-        _host.SetPref("coordGrid", st.CoordGridDefault ? "1" : null);
-        // 停顿成型：**默认开**，所以只写"关了"这一种情况（写成 "0"）。
-        _host.SetPref("dwellShape", st.DwellShapeOn ? null : "0");
-        // 压感粗细：**默认开**，同样只写"关了"这一种情况（引擎启动时自己读它）。
-        _host.SetPref("pressure", st.PressureOn ? null : "0");
-        // 笔锋：**默认开**，同样只写"关了"这一种情况（引擎启动时自己读它）。
-        _host.SetPref("taper", st.TaperOn ? null : "0");
-        // （精细笔迹 / 触摸手势的偏好写入 2026-10-09 晚随开关一起撤——两项都常开，没有可写的状态。）
-        // 墨迹预测：**默认关**（2026-10-16 用户定："以后的软件默认不开预测"），
-        // 只写"开过"的那一种情况（写 "1"）。
-        _host.SetPref("predict2", st.PredictTailOn ? "1" : null);
-        // 悬停提示：**常开**（2026-10-16 起；原来的"关过才写 0"随开关撤除）。
+        return new UiPreferenceValues
+        {
+            Dark = _dark,
+            Hide = _hideEnabled,
+            BoardPattern = st.BoardPattern,
+            BoardStep = st.BoardPatternStep,
+            BoardOpacity = st.BoardOpacity,
+            CoordGrid = st.CoordGridDefault,
+            DwellShape = st.DwellShapeOn,
+            Pressure = st.PressureOn,
+            Taper = st.TaperOn,
+            Predict2 = st.PredictTailOn,
+            PageEdge = st.PageEdgeOn,
+            PageBarEnabled = st.PageBarEnabled,
+            PageBarPos = st.PageBarPosition == PageZoomBarPosition.BottomLeft ? null : UiBarLayout.PageBarPositionKey(st.PageBarPosition),
+            UiScale = ReadPersistedUiScalePref(),
+            WindowOpacity = st.WindowOpacity,
+            Lang = NormalizeLangPref(_host.GetPref("lang")),
+            BarOnlyPpt = StoreBarOnlyPptPref(st.BarIdleMode),
+            CanvasTopmost = st.CanvasTopmostOn,
+            EraserProtectShapes = st.EraserProtectShapes,
+            ClearOnArrow = st.ClearOnArrow,
+            AssistiveDot = st.AssistiveDotOn,
+            RadialSectors = st.RadialSectorsRaw,
+            RadialLabels = st.RadialLabelsOn,
+        };
+    }
+
+    private float ReadPersistedUiScalePref()
+    {
+        string raw = _host?.GetPref("uiscale");
+        return float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float v)
+            ? UiScalePresets.Snap(v) : 1f;
+    }
+
+    private void SavePrefs(bool persistProfile = true)
+    {
+        // P3.4c-part2：mode mainBar override 生效时，旧 prefs 也只写基础态，避免把临时三区布局
+        // 落成老配置/回退版本的默认外观。
+        bool baseOverride = MainBarOverrideActive;
+        Profile saveProfile = baseOverride ? _baseBarProfile : _profile;
+        bool[] savePinned = baseOverride ? _basePinned : _pinned;
+        int[] saveOrder = baseOverride ? _baseBarOrder : _order.Order;
+
+        // P4a：界面偏好同时双写旧 settings 键（兼容回退版本 / legacy mtime 守卫）与 active Profile。
+        UiProfilePreferences.WriteLegacy(_host.SetPref, ReadCurrentUiPrefs());
+        _host.SetPref("profile", saveProfile == Profile.Full ? null
+                               : saveProfile == Profile.Mini ? "mini" : "custom");
 
         var off = new List<string>();
-        for (int i = 1; i < _pinned.Length; i++) if (!_pinned[i]) off.Add(CellKeys[i]);
+        for (int i = 1; i < savePinned.Length; i++) if (!savePinned[i]) off.Add(CellKeys[i]);
         _host.SetPref("unpinned", off.Count == 0 ? null : string.Join(",", off));
         // 图标顺序：默认顺序不写（和 unpinned 一样只存差异）；改了才按稳定 key 落盘。
-        _host.SetPref("cellOrder", !OrderIsDefault()
-            ? string.Join(",", _order.Order.Select(c => CellKeys[c])) : null);
+        _host.SetPref("cellOrder", !OrderIsDefault(saveOrder)
+            ? string.Join(",", saveOrder.Select(c => CellKeys[c])) : null);
         // 主条格表版本：每次加新格都要写，老用户的迁移靠它只跑一次。
         _host.SetPref("cellsVersion", CellsVersion.ToString());
+
+        // P2.2：旧 prefs 是唯一显示源；Profile 快照只做副写，保持下一步可接管。
+        if (persistProfile) PersistProfileSnapshot();
     }
 
     /// <summary>设置页「重置顺序」：只重置图标顺序，不动档位 / 钉住 / 其他设置。</summary>
@@ -962,6 +1845,7 @@ public sealed partial class FullUi : IOverlayUi
         _order.PressId = 0;
         _order.Dragging = false;
         _order.Drop = -1;
+        _toolbarUi.Invalidate();
         SavePrefs();                 // OrderIsDefault() 为真，会清掉 cellOrder
         Invalidate();
     }
@@ -997,6 +1881,8 @@ public sealed partial class FullUi : IOverlayUi
         // 全屏层（更多 / 说明）开合：收藏弹窗先藏，关掉自动回来。
         // 色带 / 取色器只是底部临时展开，**不影响收藏弹窗**。
         _host.Commands.SetUiOverlay(_moreOpen || _aiOpen || _more.Running || _ai.Running);
+        SyncPageBarPreview();
+        SyncRadialPreview();
         StepSettingsFling();             // 设置页双指纵滑的惯性（和白板同一套衰减）
         StepApiFetch();                  // AI 服务页：模型列表异步返回后回到 UI 线程
         FinishMoreCloseIfDone();         // 关闭动画结束后再清 PageHost（避免闪回 Home）
@@ -1048,6 +1934,13 @@ public sealed partial class FullUi : IOverlayUi
             }
             _cardCtx = savedCtx;
         }
+        if (SecondaryPanelVisible()) u = Union(u, SecondaryPanelRect());
+        if (QuickDiscVisible())
+        {
+            EnsureQuickDiscLayout();
+            u = Union(u, _quickDiscCache.Button);
+            if (_quickDiscOpen) u = Union(u, _quickDiscCache.Panel);
+        }
         return FinishBounds(u);
     }
 
@@ -1058,6 +1951,10 @@ public sealed partial class FullUi : IOverlayUi
     public RectF ChromeBounds => BandSuppressed ? RectF.Empty : FinishBounds(BaseBoundsLocal());
 
     public RectF BarBounds => BandSuppressed ? RectF.Empty : FinishBounds(BarRect());
+
+    public RectF BarAnchorBounds => BandSuppressed
+        ? RectF.Empty
+        : FinishBounds(SecondaryPanelVisible() ? Union(BaseBoundsLocal(), SecondaryPanelRect()) : BaseBoundsLocal());
 
     private RectF BaseBoundsLocal() => UnionRect();
 
@@ -1112,10 +2009,53 @@ public sealed partial class FullUi : IOverlayUi
     /// **左/右边缘**（那里 `Shift` 恒为 0、根本藏不动）时，球会被画成那条"露头把手"
     /// ——一个**纯笔色的实心圆**，而且永远"吸不进去"（用户报的正是这个）。
     /// </summary>
-    private bool DockNearBottom =>
-        _anchor == null || (_screen.MaxY - UnionRect().MaxY) <= Tokens.DockHideDistance;
+    /// <summary>
+    /// 四边贴边隐藏：面板贴到屏幕任一边（距离 ≤ <see cref="Tokens.DockHideDistance"/>）时可收。
+    /// 角落同时贴近两条边时按主栏方向优先选垂直于主栏的边（横条上下优先，竖条左右优先）。
+    /// </summary>
+    private enum DockEdge { None = 0, Bottom = 1, Top = 2, Left = 3, Right = 4 }
 
-    private bool DockHideEngaged => EffectiveAutoHide && DockNearBottom;
+    private DockEdge ResolveDockEdge()
+    {
+        var u = UnionRect();
+        float dBottom = _screen.MaxY - u.MaxY;
+        float dTop = u.MinY - _screen.MinY;
+        float dLeft = u.MinX - _screen.MinX;
+        float dRight = _screen.MaxX - u.MaxX;
+        bool nearB = dBottom <= Tokens.DockHideDistance;
+        bool nearT = dTop <= Tokens.DockHideDistance;
+        bool nearL = dLeft <= Tokens.DockHideDistance;
+        bool nearR = dRight <= Tokens.DockHideDistance;
+        if (!nearB && !nearT && !nearL && !nearR)
+        {
+            if (!_autoStowed) return DockEdge.None;
+            float minD = MathF.Min(MathF.Min(dBottom, dTop), MathF.Min(dLeft, dRight));
+            if (minD == dBottom) return DockEdge.Bottom;
+            if (minD == dTop) return DockEdge.Top;
+            return dLeft <= dRight ? DockEdge.Left : DockEdge.Right;
+        }
+
+        EnsureBarPlan();
+        if (_barPlan.IsVertical)
+        {
+            if (nearL) return DockEdge.Left;
+            if (nearR) return DockEdge.Right;
+            if (nearB) return DockEdge.Bottom;
+            if (nearT) return DockEdge.Top;
+        }
+        else
+        {
+            if (nearB) return DockEdge.Bottom;
+            if (nearT) return DockEdge.Top;
+            if (nearL) return DockEdge.Left;
+            if (nearR) return DockEdge.Right;
+        }
+        return DockEdge.None;
+    }
+
+    private bool DockNearAnyEdge => ResolveDockEdge() != DockEdge.None;
+
+    private bool DockHideEngaged => EffectiveAutoHide && DockNearAnyEdge;
 
     private bool PeekTabShown =>
         DockHideEngaged && Tokens.DockPeek + (Tokens.Ball - Tokens.DockPeek) * _peek.Value <= 12f;
@@ -1142,25 +2082,63 @@ public sealed partial class FullUi : IOverlayUi
     private RectF BarRect()
     {
         var a = Anchor();
-        return new RectF { MinX = a.X, MinY = a.Y, MaxX = a.X + MainBarWidthNow(), MaxY = a.Y + Tokens.BarHeight };
+        return new RectF
+        {
+            MinX = a.X, MinY = a.Y,
+            MaxX = a.X + MainBarWidthNow(), MaxY = a.Y + MainBarHeightNow(),
+        };
     }
 
-    // ---- 主条外面的「结束放映」独立尾按钮 -------------------------------
-    // 只在 PPT 放映时出现；不参与 _order / 钉住 / 密度，画在卡片外面。
+    // ---- 主条外面的统一退出尾按钮（白板 / PPT / PDF 共用）------------------
+    // 不参与 _order / 钉住 / 密度，画在卡片外面。
     private const float TailGap = 10f;
-    private static float TailW => Tokens.BarHeight;
 
-    private bool TailPresent => _host != null && _host.State.PptMode && !IsDocCamMode;
+    /// <summary>退出模式种类（引擎层级：白板 &gt; PPT &gt; PDF）：0 无 / 1 退出白板 / 2 结束放映 / 3 关闭文档。</summary>
+    private int ActiveTailExitKind()
+    {
+        if (_host == null || IsDocCamMode) return 0;
+        if (_host.State.Board) return 1;
+        if (_host.State.PptMode) return 2;
+        if (_host.State.DocOpen) return 3;
+        return 0;
+    }
+
+    private bool TailPresent => ActiveTailExitKind() != 0;
     private bool TailShown => TailPresent && _expand.Value > 0.95f && _peek.Value > 0.5f;
+
+    private float TailHorizontalWidth()
+    {
+        EnsureBarPlan();
+        return _barPlan.ShowLabels
+            ? MathF.Max(Tokens.BarHeight, _barPlan.CellMainStep + 6f)
+            : Tokens.BarHeight;
+    }
+
+    private float TailVerticalHeight()
+    {
+        EnsureBarPlan();
+        return MathF.Max(Tokens.BarHeight, _barPlan.CellMainStep + 4f);
+    }
 
     private RectF TailRect()
     {
         if (!TailShown) return RectF.Empty;
         var bar = BarRect();
+        EnsureBarPlan();
+        if (_barPlan.IsVertical)
+        {
+            float h = TailVerticalHeight();
+            return new RectF
+            {
+                MinX = bar.MinX, MinY = bar.MaxY + TailGap,
+                MaxX = bar.MaxX, MaxY = bar.MaxY + TailGap + h,
+            };
+        }
+        float w = TailHorizontalWidth();
         return new RectF
         {
             MinX = bar.MaxX + TailGap, MinY = bar.MinY,
-            MaxX = bar.MaxX + TailGap + TailW, MaxY = bar.MaxY,
+            MaxX = bar.MaxX + TailGap + w, MaxY = bar.MaxY,
         };
     }
 
@@ -1197,30 +2175,22 @@ public sealed partial class FullUi : IOverlayUi
     private float BandProgress() => _expand.Value;
 
     /// <summary>
-    /// 上带这一刻的高度。2026-12-10 起普通工具不再有“收起的 10px 色线”：
-    /// 工具条本身就是干净的 56px 药丸，当前色改成**底边 2px 细线**（画在条内，不占布局）。
-    /// 只有图形那一格（10）仍用旧展开带，按滑出的进度长到 34。
+    /// 上带这一刻的高度。图形已迁移到独立面板（ToggleShapesPanel），主条不再有上带高度占位。
     /// </summary>
-    private float BandHeightFull() => _bandCell == ShapeCell
-        ? BandHeightLogical() * _rail.Value
-        : 0f;
+    private float BandHeightFull() => 0f;
 
     /// <summary>
-    /// 这一格的上带**完全张开**时有多高（逻辑像素）。
-    ///
-    /// 2026-11-02：图形改成独立面板后，所有上带统一 34，不再有“图形那一格三行”的特例。
-    /// 带子仍朝屏幕中心那一侧长（见 <see cref="BandRect"/>），不会把主条顶走。
+    /// 这一格的上带**完全张开**时有多高（逻辑像素；已无上带使用）。
     /// </summary>
     private float BandHeightLogical() => Tokens.BandHeight;
 
     /// <summary>
-    /// 上带**完全张开**时那一整块占多高（含它与主条之间的缝）——
-    /// 夹取屏幕、判定区都问它（见 <see cref="BandHeightLogical"/> 那条注释）。
+    /// 上带**完全张开**时那一整块占多高——图形迁移后恒为 0，不留多余上带高度占位。
     /// </summary>
-    private float BandBlockFull() => BandGap + (_bandCell == ShapeCell ? BandHeightLogical() : 0f);
+    private float BandBlockFull() => 0f;
 
     /// <summary>上带**这一刻**占多高（跟着"展开"那一档动画长/收）。</summary>
-    private float BandBlockNow() => BandBlockFull() * BandProgress();
+    private float BandBlockNow() => _barPlan.IsVertical ? 0f : BandBlockFull() * BandProgress();
 
     /// <summary>色线 / 设置条：数值够大了才按"设置条"那套画与命中（中间态归短的这边）。</summary>
     private bool RailOpen => _rail.Value >= 0.5f;
@@ -1240,38 +2210,183 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>这一格属于第几组（分隔线画在"组变了"的两个相邻格之间）。</summary>
     private static int GroupOf(int cell)
-        => (uint)cell < (uint)CellGroupOf.Length ? CellGroupOf[cell] : CellGroupOf.Length - 1;
+        => (uint)cell < (uint)CellGroups.Length ? CellGroups[cell] : 5;
 
-    /// <summary>带子完全展开时的宽。**按这一刻显示的格子算**，改档位/格数都不用动数字。</summary>
-    private float ExpandedWidth()
+    private int BarPlanSignature()
     {
-        var vis = VisibleCells();
-        float w = Tokens.BarPad * 2f;
-        for (int k = 0; k < vis.Length; k++)
+        unchecked
         {
-            w += Tokens.Button;
-            if (k + 1 < vis.Length)
-                w += GroupOf(vis[k]) == GroupOf(vis[k + 1])
-                    ? Tokens.GapInGroup : Tokens.GroupDivider;
+            int h = 17;
+            h = h * 31 + (int)_profile;
+            h = h * 31 + (_docCamMode ? 1 : 0);
+            var order = _order.Order;
+            h = h * 31 + order.Length;
+            for (int i = 0; i < order.Length; i++) h = h * 31 + order[i];
+            for (int i = 0; i < _pinned.Length; i++) h = h * 31 + (_pinned[i] ? 1 : 0);
+            h = h * 31 + (SecondaryAvailable ? 1 : 0);
+            h = h * 31 + (_barPlan.DesiredVertical ? 1 : 0);
+            h = h * 31 + (_barPlan.DesiredShowLabels ? 1 : 0);
+            h = h * 31 + (_explicitDividers ? 1 : 0);
+            if (_explicitDividers && _activeMainBarItems != null)
+            {
+                h = h * 31 + _activeMainBarItems.Length;
+                for (int i = 0; i < _activeMainBarItems.Length; i++)
+                    h = h * 31 + (_activeMainBarItems[i]?.GetHashCode() ?? 0);
+            }
+            return h;
         }
-        return w;
     }
 
-    private float Height() => Tokens.BarHeight;
+    /// <summary>输入变化（档位/钉住/顺序/展台/重排）才重建；正常帧只比较签名，无分配。</summary>
+    private void EnsureBarPlan()
+    {
+        int sig = BarPlanSignature();
+        var p = _barPlan;
+        if (p.Valid && p.Signature == sig) return;
+        bool vertical = p.DesiredVertical;
+        bool labels = p.DesiredShowLabels;
+        float step = vertical
+            ? (labels ? BarMetrics.VerticalLabelItemHeight : BarMetrics.VerticalItemHeight)
+            : (labels ? BarMetrics.LabelItemWidth : BarMetrics.ItemWidth);
+        int n = 0;
+        bool showExpand;
+        if (!_explicitDividers || _activeMainBarItems == null
+            || _profile == Profile.Mini || IsDocCamMode)
+        {
+            var vis = VisibleCells();
+            n = Math.Min(vis.Length, p.Cells.Length);
+            for (int i = 0; i < n; i++)
+            {
+                p.Cells[i] = vis[i];
+                p.MainSteps[i] = step;
+                p.Entries[i] = new UiBarEntry(step, GroupOf(vis[i]));
+            }
+            showExpand = SecondaryAvailable && n < p.Cells.Length;
+            if (showExpand)
+            {
+                p.Cells[n] = ExpandSlot;
+                p.MainSteps[n] = step;
+                p.Entries[n] = new UiBarEntry(step, 5);
+                n++;
+            }
+            p.ExplicitDividers = false;
+        }
+        else
+        {
+            float divSpan = UiLayoutSolver.DividerSlotSpan(BarMetrics);
+            var normalized = UiLayoutSolver.NormalizeExplicitDividerItems(_activeMainBarItems);
+            for (int i = 0; i < normalized.Count && n < p.Cells.Length; i++)
+            {
+                string id = normalized[i];
+                if (id == UiActionIds.BarExpand) continue;
+                if (!ToolbarSettingsLayout.TryCellFromAction(id, out int cell)) continue;
+                if (cell == 0)
+                {
+                    p.Cells[n] = 0;
+                    p.MainSteps[n] = step;
+                    p.Entries[n] = new UiBarEntry(step, 0);
+                    n++;
+                }
+                else if (ToolbarSettingsLayout.IsDividerCell(cell))
+                {
+                    p.Cells[n] = cell;
+                    p.MainSteps[n] = divSpan;
+                    p.Entries[n] = new UiBarEntry(divSpan, 1, true);
+                    n++;
+                }
+                else
+                {
+                    p.Cells[n] = cell;
+                    p.MainSteps[n] = step;
+                    p.Entries[n] = new UiBarEntry(step, 1);
+                    n++;
+                }
+            }
+            while (n > 0 && ToolbarSettingsLayout.IsDividerCell(p.Cells[n - 1])) n--;
+            showExpand = SecondaryAvailable && n < p.Cells.Length;
+            if (showExpand)
+            {
+                p.Cells[n] = ExpandSlot;
+                p.MainSteps[n] = step;
+                p.Entries[n] = new UiBarEntry(step, 1);
+                n++;
+            }
+            p.ExplicitDividers = true;
+        }
+        p.HasExpand = showExpand;
+        float measured = UiLayoutSolver.MeasureBar(p.Entries, n, BarMetrics, p.Offsets);
+        p.CellMainStep = step;
+        if (vertical)
+        {
+            p.BarCrossSize = labels ? BarMetrics.VerticalLabelBarWidth : BarMetrics.VerticalBarWidth;
+            p.ExpandedLength = MathF.Max(p.BarCrossSize, measured);
+        }
+        else
+        {
+            p.BarCrossSize = labels ? BarMetrics.LabelBarHeight : BarMetrics.BarHeight;
+            p.ExpandedLength = MathF.Max(BarMetrics.BarHeight, measured);
+        }
+        p.IsVertical = vertical;
+        p.ShowLabels = labels;
+        p.ExpandedWidth = p.ExpandedLength;
+        p.Count = n;
+        p.Signature = sig;
+        p.Valid = true;
+    }
 
-    /// <summary>整个面板现在有多高（主条 ＋ 上带）。默认位置按它算，所以是往上长。</summary>
-    private float TotalHeight() => Tokens.BarHeight + BandBlockNow();
+    /// <summary>带子完全展开时的宽（水平=总长，垂直=条宽）。</summary>
+    private float ExpandedWidth()
+    {
+        EnsureBarPlan();
+        return _barPlan.IsVertical ? _barPlan.BarCrossSize : _barPlan.ExpandedLength;
+    }
+
+    /// <summary>带子完全展开时的高（水平=条高，垂直=总长）。</summary>
+    private float ExpandedHeight()
+    {
+        EnsureBarPlan();
+        return _barPlan.IsVertical ? _barPlan.ExpandedLength : _barPlan.BarCrossSize;
+    }
+
+    private float Height() => MainBarHeightNow();
+
+    /// <summary>整个面板现在有多高（主条 ＋ 上带 ＋ 垂直尾按钮）；垂直模式上带不叠加在顶部。</summary>
+    private float TotalHeight()
+    {
+        EnsureBarPlan();
+        float h = _barPlan.IsVertical ? MainBarHeightNow() : MainBarHeightNow() + BandBlockNow();
+        if (TailShown && _barPlan.IsVertical) h += TailGap + TailVerticalHeight();
+        return h;
+    }
 
     /// <summary>主条本体（不含尾部独立按钮）这一刻的宽。</summary>
     private float MainBarWidthNow()
     {
+        EnsureBarPlan();
         float e = _expand.Value;
-        return Tokens.Ball + (ExpandedWidth() - Tokens.Ball) * e;
+        return _barPlan.IsVertical
+            ? Tokens.Ball + (_barPlan.BarCrossSize - Tokens.Ball) * e
+            : Tokens.Ball + (ExpandedWidth() - Tokens.Ball) * e;
     }
 
-    /// <summary>主条 + 尾部按钮这一刻的总宽（只给 Anchor/Clamp 用）。</summary>
+    /// <summary>主条本体这一刻的高。</summary>
+    private float MainBarHeightNow()
+    {
+        EnsureBarPlan();
+        float e = _expand.Value;
+        return _barPlan.IsVertical
+            ? Tokens.Ball + (ExpandedHeight() - Tokens.Ball) * e
+            : Tokens.Ball + (_barPlan.BarCrossSize - Tokens.Ball) * e;
+    }
+
+    /// <summary>主条 + 尾部按钮这一刻的总宽（只给 Anchor/Clamp 用）；垂直条尾部在下方不加宽。</summary>
     private float Width()
-        => MainBarWidthNow() + (TailShown ? TailGap + TailW : 0f);
+    {
+        EnsureBarPlan();
+        float w = MainBarWidthNow();
+        if (TailShown && !_barPlan.IsVertical) w += TailGap + TailHorizontalWidth();
+        return w;
+    }
 
     /// <summary>
     /// 左上角。没拖过就贴在**下边居中**（离边 12）；拖过就用拖到的位置。
@@ -1319,12 +2434,28 @@ public sealed partial class FullUi : IOverlayUi
             float docTop = _screen.MaxY - Tokens.BarHeight - MathF.Max(0f, (56f - Tokens.BarHeight) * 0.5f);
             return new Vector2(docX, docTop);
         }
-        float top = _anchor?.Y ?? (_work.MaxY - Tokens.EdgeMargin - Tokens.BarHeight);
-        // 没拖过：按**展开后的宽度**居中（不是当前宽度）——这样收起态和展开态
-        // 左右两端都不会跳，只在"整条带子"这一级对齐。
-        float x = _anchor?.X
-                ?? _work.MinX + (_work.MaxX - _work.MinX - ExpandedWidth()) * 0.5f;
-        return new Vector2(x, top);
+        if (_anchor != null)
+            return _anchor.Value;
+        EnsureBarPlan();
+        var pl = _barPlan.ActivePlacement ?? DefaultBarPlacement;
+        bool bottomAnchor = pl.Anchor is "bottomCenter" or "bottomLeft" or "bottomRight";
+        var areaF = bottomAnchor ? _screen : (pl.WorkArea ? _work : _screen);
+        var area = new UiRect(areaF.MinX, areaF.MinY, areaF.MaxX, areaF.MaxY);
+        float w = ExpandedWidth(), h = ExpandedHeight();
+        if (!UiLayoutSolver.TryPlaceOriginByAnchor(pl, area, w, h, out float x, out float ay))
+        {
+            x = area.MinX + (area.MaxX - area.MinX - w) * 0.5f;
+            ay = area.MaxY - (bottomAnchor ? Tokens.BottomScreenMargin : Tokens.EdgeMargin) - h;
+        }
+        else if (pl.Anchor == "bottomCenter" && pl.OffsetX == 0f && pl.OffsetY == 0f)
+        {
+            ay = area.MaxY - Tokens.BottomScreenMargin - h;
+        }
+        else if (pl.Anchor is "bottomLeft" or "bottomRight" && pl.OffsetY == 0f)
+        {
+            ay = area.MaxY - Tokens.BottomScreenMargin - h;
+        }
+        return new Vector2(x, ay);
     }
 
     /// <summary>
@@ -1334,7 +2465,7 @@ public sealed partial class FullUi : IOverlayUi
     private bool BandAbove()
     {
         var a = RawAnchor();
-        float center = a.Y + Tokens.BarHeight * 0.5f;
+        float center = a.Y + ExpandedHeight() * 0.5f;
         return center >= (_screen.MinY + _screen.MaxY) * 0.5f;
     }
 
@@ -1344,7 +2475,7 @@ public sealed partial class FullUi : IOverlayUi
         // 夹取要按**整个面板**（主条 ＋ 带子）算：a 是主条左上角，
         // 带子在上面时整块的顶边在 a.Y 之上。带子那一块的高度**问 `BandBlockNow`**、
         // 不写字面量：图形那一格是三行，写一行高会让整块被夹进屏幕里一格（见那处的注释）。
-        float bandH = BandBlockNow();
+        float bandH = _barPlan.IsVertical ? 0f : BandBlockNow();
         float top = BandAbove() ? a.Y - bandH : a.Y;
         float bottom = top + h;
 
@@ -1362,26 +2493,32 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private RectF CellRect(int pos)
     {
-        var vis = VisibleCells();
-        if (pos < 0 || pos >= vis.Length) return RectF.Empty;
+        EnsureBarPlan();
+        if (pos < 0 || pos >= _barPlan.Count) return RectF.Empty;
 
         var a = Anchor();
-        float x = a.X + Tokens.BarPad;
-        for (int k = 0; k <= pos; k++)
+        if (_barPlan.IsVertical)
         {
-            if (k == pos)
-                return new RectF { MinX = x, MinY = a.Y, MaxX = x + Tokens.Button, MaxY = a.Y + Height() };
-            x += Tokens.Button;
-            x += GroupOf(vis[k]) == GroupOf(vis[k + 1]) ? Tokens.GapInGroup : Tokens.GroupDivider;
+            float y = a.Y + _barPlan.Offsets[pos];
+            return new RectF
+            {
+                MinX = a.X, MinY = y,
+                MaxX = a.X + _barPlan.BarCrossSize, MaxY = y + _barPlan.MainSteps[pos],
+            };
         }
-        return RectF.Empty;
+        float x = a.X + _barPlan.Offsets[pos];
+        return new RectF
+        {
+            MinX = x, MinY = a.Y,
+            MaxX = x + _barPlan.MainSteps[pos], MaxY = a.Y + _barPlan.BarCrossSize,
+        };
     }
 
     /// <summary>某一格（按完整档的下标）在当前位置里的序号；不在这一档就是 -1。</summary>
     private int PosOf(int cell)
     {
-        var vis = VisibleCells();
-        for (int k = 0; k < vis.Length; k++) if (vis[k] == cell) return k;
+        EnsureBarPlan();
+        for (int k = 0; k < _barPlan.Count; k++) if (_barPlan.Cells[k] == cell) return k;
         return -1;
     }
 

@@ -263,6 +263,10 @@ internal sealed partial class App
         }
 
         float yPenFast = cy - 60f, yPenSlow = cy + 60f;
+        // 合成笔首笔热身：避免 Windows Ink 合成笔首次初始化耗时超过停顿门槛（50ms）干扰第一条快线。
+        PenLine(cy - 120f, 3, 10f, 2);
+        Doc.Clear();
+        SettleFrames(120);
         PenLine(yPenFast, 26, 20f, 2);   // 快
         PenLine(yPenSlow, 65, 8f, 30);   // 慢
 

@@ -1,3 +1,8 @@
+// [职责] 合并翻页与缩放条几何（横/竖排热区、菜单/页号/缩放浮层定位）。
+// [测试] --unittest PageZoomBar / --ppttest / --zoomtest
+
+// [职责] 翻页/缩放合并条纯几何（水平/竖排、热区、浮层、兼容旧版几何）。
+// [入口] Ppt.cs / Overlay.PptBar.cs；单测 --unittest PageZoomBar
 using System.Numerics;
 
 namespace InkEngine;
@@ -57,7 +62,7 @@ internal enum PptBarZone
 internal static class PptBar
 {
     // ---- 尺度（逻辑像素）----
-    public const float BarH = 56f;
+    public const float BarH = 60f;
     public const float ArrowW = 40f;
     public const float PageCellW = BarH * 1.618f;            // ≈ 90.6（黄金矩形）
     public const float MenuBtnW = 40f;                       // 最右 ☰ 的点击格
@@ -124,15 +129,31 @@ internal static class PptBar
         float gap = ZoomMenuGap * dpi;
         float m = MenuMargin * dpi;
 
-        var pct = ZoomPctCell(bar, dpi);
-        float cx = (pct.MinX + pct.MaxX) * 0.5f;
-        float x = cx - w * 0.5f;
         float minX = screen.MinX + m, maxX = screen.MaxX - m - w;
         if (maxX < minX) maxX = minX;
-        x = Math.Clamp(x, minX, maxX);
-
         float minY = screen.MinY + m, maxY = screen.MaxY - m - h;
         if (maxY < minY) maxY = minY;
+
+        if (IsVerticalBar(bar))
+        {
+            // 竖排：贴条内侧展开（左半屏向右开，右半屏向左开），纵向跟随百分比格居中并夹紧。
+            // 独立竖排缩放条高度 = 3 格，锚自己的百分比格；合并是竖条时仍锚合并条内的缩放组。
+            var pctV = (bar.MaxY - bar.MinY) <= (MergedZoomCellH * 3f + 4f) * dpi
+                ? ZoomPctCell(bar, dpi, true)
+                : MergedZoomPctCell(bar, dpi, true);
+            bool barLeftHalf = (bar.MinX + bar.MaxX) * 0.5f <= (screen.MinX + screen.MaxX) * 0.5f;
+            float vx = barLeftHalf ? bar.MaxX + gap : bar.MinX - gap - w;
+            vx = Math.Clamp(vx, minX, maxX);
+            float anchorCy = (pctV.MinY + pctV.MaxY) * 0.5f;
+            float vy = Math.Clamp(anchorCy - h * 0.5f, minY, maxY);
+            return new RectF { MinX = vx, MinY = vy, MaxX = vx + w, MaxY = vy + h };
+        }
+
+        RectF pct = IsLegacyZoomBar(bar, dpi) ? ZoomPctCell(bar, dpi) : MergedZoomPctCell(bar, dpi, false);
+        float cx = (pct.MinX + pct.MaxX) * 0.5f;
+        float x = cx - w * 0.5f;
+        x = Math.Clamp(x, minX, maxX);
+
         float top = bar.MinY - gap - h;
         if (top < minY)
         {
@@ -143,6 +164,13 @@ internal static class PptBar
         top = Math.Clamp(top, minY, maxY);
         return new RectF { MinX = x, MinY = top, MaxX = x + w, MaxY = top + h };
     }
+
+    private static bool IsVerticalBar(in RectF bar)
+        => (bar.MaxY - bar.MinY) > (bar.MaxX - bar.MinX);
+
+    private static bool IsLegacyZoomBar(in RectF bar, float dpi)
+        => !IsVerticalBar(bar)
+        && MathF.Abs((bar.MaxX - bar.MinX) - ZoomBarW * dpi) < 0.5f * dpi;
 
     public static RectF ZoomMenuItemRect(in RectF menu, int index, float dpi)
     {
@@ -227,17 +255,22 @@ internal static class PptBar
         => new(screen.MaxX - EdgeMargin * dpi - ZoomBarW * dpi,
                screen.MaxY - EdgeMargin * dpi - BarH * dpi);
 
+    /// <summary>独立缩放条逻辑尺寸（横向 152×56；竖向 56×108，3 个高 36 的格子）。</summary>
+    public static (float W, float H) ZoomBarSize(bool vertical)
+        => vertical ? (BarH, MergedZoomCellH * 3f) : (ZoomBarW, BarH);
+
     /// <summary>由缩放条的左上角算矩形（物理像素）。</summary>
-    public static RectF ZoomBarRectAt(float x, float y, float dpi) => new()
+    public static RectF ZoomBarRectAt(float x, float y, float dpi, bool vertical = false)
     {
-        MinX = x, MinY = y,
-        MaxX = x + ZoomBarW * dpi, MaxY = y + BarH * dpi,
-    };
+        var (w, h) = ZoomBarSize(vertical);
+        return new RectF { MinX = x, MinY = y, MaxX = x + w * dpi, MaxY = y + h * dpi };
+    }
 
     /// <summary>把缩放条的位置夹进屏幕（同 <see cref="ClampTopLeft"/>，宽度用自己的）。</summary>
-    public static Vector2 ClampZoomBarTopLeft(float x, float y, in RectF screen, float dpi)
+    public static Vector2 ClampZoomBarTopLeft(float x, float y, in RectF screen, float dpi, bool vertical = false)
     {
-        float w = ZoomBarW * dpi, h = BarH * dpi, m = EdgeMargin * dpi;
+        var (sw, sh) = ZoomBarSize(vertical);
+        float w = sw * dpi, h = sh * dpi, m = EdgeMargin * dpi;
         float minX = screen.MinX + m, maxX = screen.MaxX - m - w;
         if (maxX < minX) maxX = minX;
         float minY = screen.MinY + m, maxY = screen.MaxY - m - h;
@@ -269,22 +302,39 @@ internal static class PptBar
         return ClampZoomBarTopLeft(Math.Clamp(zx, minX, Math.Max(minX, maxX)), y, screen, dpi);
     }
 
-    /// <summary>− 格（缩放条最左 40）。</summary>
-    public static RectF ZoomOutCell(in RectF bar, float dpi)
-        => new() { MinX = bar.MinX, MinY = bar.MinY, MaxX = bar.MinX + ZoomBtnW * dpi, MaxY = bar.MaxY };
-
-    /// <summary>百分比格（缩放条中间 72；百分比文字和 ▾ 都在这块里）。</summary>
-    public static RectF ZoomPctCell(in RectF bar, float dpi)
+    /// <summary>− 格（横排最左 40；竖排最下 1/3 高 36）。</summary>
+    public static RectF ZoomOutCell(in RectF bar, float dpi, bool vertical = false)
     {
-        float x = bar.MinX + ZoomBtnW * dpi;
-        return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + ZoomPctW * dpi, MaxY = bar.MaxY };
+        if (!vertical)
+            return new() { MinX = bar.MinX, MinY = bar.MinY, MaxX = bar.MinX + ZoomBtnW * dpi, MaxY = bar.MaxY };
+        float ch = MergedZoomCellH * dpi;
+        float y = bar.MinY + ch * 2f;
+        return new() { MinX = bar.MinX, MinY = y, MaxX = bar.MaxX, MaxY = y + ch };
     }
 
-    /// <summary>＋ 格（缩放条最右 40）。</summary>
-    public static RectF ZoomInCell(in RectF bar, float dpi)
+    /// <summary>百分比格（横排中间 72；竖排中间 1/3 高 36）。</summary>
+    public static RectF ZoomPctCell(in RectF bar, float dpi, bool vertical = false)
     {
-        float x = bar.MinX + (ZoomBtnW + ZoomPctW) * dpi;
-        return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + ZoomBtnW * dpi, MaxY = bar.MaxY };
+        if (!vertical)
+        {
+            float x = bar.MinX + ZoomBtnW * dpi;
+            return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + ZoomPctW * dpi, MaxY = bar.MaxY };
+        }
+        float ch = MergedZoomCellH * dpi;
+        float y = bar.MinY + ch;
+        return new RectF { MinX = bar.MinX, MinY = y, MaxX = bar.MaxX, MaxY = y + ch };
+    }
+
+    /// <summary>＋ 格（横排最右 40；竖排最上 1/3 高 36）。</summary>
+    public static RectF ZoomInCell(in RectF bar, float dpi, bool vertical = false)
+    {
+        if (!vertical)
+        {
+            float x = bar.MinX + (ZoomBtnW + ZoomPctW) * dpi;
+            return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + ZoomBtnW * dpi, MaxY = bar.MaxY };
+        }
+        float ch = MergedZoomCellH * dpi;
+        return new RectF { MinX = bar.MinX, MinY = bar.MinY, MaxX = bar.MaxX, MaxY = bar.MinY + ch };
     }
 
     /// <summary>
@@ -313,13 +363,175 @@ internal static class PptBar
         return PptBarZone.Page;
     }
 
-    /// <summary>缩放条点到了哪一块（三格首尾相接，没有分隔带、没有 ☰）。</summary>
-    public static PptBarZone ZoomBarZoneAt(in RectF bar, float x, float y, float dpi)
+    // ---- 合并翻页 + 缩放条（阶段 3A）：☰ 在翻页组与缩放组正中间，两端各 1px 分隔线 ----
+    public const float MergedZoomBtnW = 36f;
+    public const float MergedZoomPctW = 66f;
+    public const float MergedVertPageH = 44f;
+    public const float MergedZoomCellH = 36f;
+
+    /// <summary>合并条逻辑尺寸（横向：364.6×56 / 218.6×56；竖排：56×288 / 56×172）。</summary>
+    public static (float W, float H) MergedSize(bool hasZoom, bool vertical)
+    {
+        if (!vertical)
+        {
+            float w = ArrowW * 2f + PageCellW + MenuGapW + MenuBtnW;
+            if (hasZoom) w += MenuGapW + MergedZoomBtnW * 2f + MergedZoomPctW;
+            return (w, BarH);
+        }
+        float h = ArrowW + MergedVertPageH + ArrowW + MenuGapW + MenuBtnW;
+        if (hasZoom) h += MenuGapW + MergedZoomCellH * 3f;
+        return (BarH, h);
+    }
+
+    public static RectF MergedRectAt(float x, float y, float dpi, bool hasZoom, bool vertical)
+    {
+        var (w, h) = MergedSize(hasZoom, vertical);
+        return new RectF { MinX = x, MinY = y, MaxX = x + w * dpi, MaxY = y + h * dpi };
+    }
+
+    public static Vector2 ClampMergedTopLeft(float x, float y, in RectF screen, float dpi,
+        bool hasZoom, bool vertical)
+    {
+        var (mw, mh) = MergedSize(hasZoom, vertical);
+        float w = mw * dpi, h = mh * dpi, m = EdgeMargin * dpi;
+        float minX = screen.MinX + m, maxX = screen.MaxX - m - w;
+        if (maxX < minX) maxX = minX;
+        float minY = screen.MinY + m, maxY = screen.MaxY - m - h;
+        if (maxY < minY) maxY = minY;
+        return new Vector2(Math.Clamp(x, minX, maxX), Math.Clamp(y, minY, maxY));
+    }
+
+    public static RectF MergedArrowCell(in RectF bar, bool prev, float dpi, bool vertical)
+    {
+        if (!vertical)
+        {
+            float a = ArrowW * dpi;
+            float x = prev ? bar.MinX : bar.MinX + (ArrowW + PageCellW) * dpi;
+            return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + a, MaxY = bar.MaxY };
+        }
+        float v = ArrowW * dpi;
+        float y = prev ? bar.MinY : bar.MinY + (ArrowW + MergedVertPageH) * dpi;
+        return new RectF { MinX = bar.MinX, MinY = y, MaxX = bar.MaxX, MaxY = y + v };
+    }
+
+    public static RectF MergedPageCell(in RectF bar, float dpi, bool vertical)
+    {
+        if (!vertical)
+        {
+            float x = bar.MinX + ArrowW * dpi;
+            return new RectF
+            {
+                MinX = x, MinY = bar.MinY,
+                MaxX = x + PageCellW * dpi, MaxY = bar.MaxY,
+            };
+        }
+        float y = bar.MinY + ArrowW * dpi;
+        return new RectF
+        {
+            MinX = bar.MinX, MinY = y,
+            MaxX = bar.MaxX, MaxY = y + MergedVertPageH * dpi,
+        };
+    }
+
+    public static RectF MergedMenuCell(in RectF bar, float dpi, bool hasZoom, bool vertical)
+    {
+        _ = hasZoom; // 菜单位置只由翻页组一侧决定；缩放组接在它后面
+        if (!vertical)
+        {
+            float x = bar.MinX + (ArrowW * 2f + PageCellW + MenuGapW) * dpi;
+            return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + MenuBtnW * dpi, MaxY = bar.MaxY };
+        }
+        float y = bar.MinY + (ArrowW + MergedVertPageH + ArrowW + MenuGapW) * dpi;
+        return new RectF { MinX = bar.MinX, MinY = y, MaxX = bar.MaxX, MaxY = y + MenuBtnW * dpi };
+    }
+
+    private static float HorizontalZoomStart(bool vertical, bool hasZoom)
+        => ArrowW * 2f + PageCellW + MenuGapW + MenuBtnW + MenuGapW;
+
+    private static float VerticalZoomStart()
+        => ArrowW + MergedVertPageH + ArrowW + MenuGapW + MenuBtnW + MenuGapW;
+
+    public static RectF MergedZoomOutCell(in RectF bar, float dpi, bool vertical)
+    {
+        if (!vertical)
+        {
+            float x = bar.MinX + HorizontalZoomStart(false, true) * dpi;
+            return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + MergedZoomBtnW * dpi, MaxY = bar.MaxY };
+        }
+        float y = bar.MinY + (VerticalZoomStart() + MergedZoomCellH * 2f) * dpi;
+        return new RectF { MinX = bar.MinX, MinY = y, MaxX = bar.MaxX, MaxY = y + MergedZoomCellH * dpi };
+    }
+
+    public static RectF MergedZoomPctCell(in RectF bar, float dpi, bool vertical)
+    {
+        if (!vertical)
+        {
+            float x = bar.MinX + (HorizontalZoomStart(false, true) + MergedZoomBtnW) * dpi;
+            return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + MergedZoomPctW * dpi, MaxY = bar.MaxY };
+        }
+        float y = bar.MinY + (VerticalZoomStart() + MergedZoomCellH) * dpi;
+        return new RectF { MinX = bar.MinX, MinY = y, MaxX = bar.MaxX, MaxY = y + MergedZoomCellH * dpi };
+    }
+
+    public static RectF MergedZoomInCell(in RectF bar, float dpi, bool vertical)
+    {
+        if (!vertical)
+        {
+            float x = bar.MinX + (HorizontalZoomStart(false, true)
+                + MergedZoomBtnW + MergedZoomPctW) * dpi;
+            return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + MergedZoomBtnW * dpi, MaxY = bar.MaxY };
+        }
+        float y = bar.MinY + VerticalZoomStart() * dpi;
+        return new RectF { MinX = bar.MinX, MinY = y, MaxX = bar.MaxX, MaxY = y + MergedZoomCellH * dpi };
+    }
+
+    /// <summary>分隔线 1 中心坐标（翻页组与 ☰ 之间）：横排返回 X，竖排返回 Y。</summary>
+    public static float MergedDivider1Pos(in RectF bar, float dpi, bool vertical)
+    {
+        if (!vertical) return bar.MinX + (ArrowW * 2f + PageCellW + MenuGapW * 0.5f) * dpi;
+        return bar.MinY + (ArrowW + MergedVertPageH + ArrowW + MenuGapW * 0.5f) * dpi;
+    }
+
+    /// <summary>分隔线 2 中心坐标（☰ 与缩放组之间）：横排返回 X，竖排返回 Y。</summary>
+    public static float MergedDivider2Pos(in RectF bar, float dpi, bool vertical)
+    {
+        if (!vertical)
+            return bar.MinX + (ArrowW * 2f + PageCellW + MenuGapW + MenuBtnW + MenuGapW * 0.5f) * dpi;
+        return bar.MinY + (ArrowW + MergedVertPageH + ArrowW + MenuGapW + MenuBtnW + MenuGapW * 0.5f) * dpi;
+    }
+
+    /// <summary>合并条命中（分隔带返回 None，调用方仍吃掉点击）。</summary>
+    public static PptBarZone MergedZoneAt(in RectF bar, float x, float y, float dpi,
+        bool hasZoom, bool vertical)
     {
         if (!bar.Contains(x, y)) return PptBarZone.None;
-        if (x < bar.MinX + ZoomBtnW * dpi) return PptBarZone.ZoomOut;
-        if (x >= bar.MaxX - ZoomBtnW * dpi) return PptBarZone.ZoomIn;
-        return PptBarZone.ZoomPct;
+        if (MergedArrowCell(bar, prev: true, dpi, vertical).Contains(x, y)) return PptBarZone.LeftArrow;
+        if (MergedPageCell(bar, dpi, vertical).Contains(x, y)) return PptBarZone.Page;
+        if (MergedArrowCell(bar, prev: false, dpi, vertical).Contains(x, y)) return PptBarZone.RightArrow;
+        if (MergedMenuCell(bar, dpi, hasZoom, vertical).Contains(x, y)) return PptBarZone.Menu;
+        if (hasZoom)
+        {
+            if (MergedZoomOutCell(bar, dpi, vertical).Contains(x, y)) return PptBarZone.ZoomOut;
+            if (MergedZoomPctCell(bar, dpi, vertical).Contains(x, y)) return PptBarZone.ZoomPct;
+            if (MergedZoomInCell(bar, dpi, vertical).Contains(x, y)) return PptBarZone.ZoomIn;
+        }
+        return PptBarZone.None;
+    }
+
+    /// <summary>缩放条点到了哪一块（三格首尾相接，没有分隔带、没有 ☰；支持横排 [−][%][+] / 竖排上到下 [+][%][−]）。</summary>
+    public static PptBarZone ZoomBarZoneAt(in RectF bar, float x, float y, float dpi, bool vertical = false)
+    {
+        if (!bar.Contains(x, y)) return PptBarZone.None;
+        if (!vertical)
+        {
+            if (x < bar.MinX + ZoomBtnW * dpi) return PptBarZone.ZoomOut;
+            if (x >= bar.MaxX - ZoomBtnW * dpi) return PptBarZone.ZoomIn;
+            return PptBarZone.ZoomPct;
+        }
+        if (ZoomInCell(bar, dpi, true).Contains(x, y)) return PptBarZone.ZoomIn;
+        if (ZoomPctCell(bar, dpi, true).Contains(x, y)) return PptBarZone.ZoomPct;
+        if (ZoomOutCell(bar, dpi, true).Contains(x, y)) return PptBarZone.ZoomOut;
+        return PptBarZone.None;
     }
 
     // ---- 菜单（**点 ☰** 弹出来的那张）----
@@ -342,14 +554,24 @@ internal static class PptBar
 
         float barCx = (bar.MinX + bar.MaxX) * 0.5f;
         float scrCx = (screen.MinX + screen.MaxX) * 0.5f;
-        float x = barCx <= scrCx ? bar.MinX : bar.MaxX - w;      // 外缘对齐
 
         float minX = screen.MinX + m, maxX = screen.MaxX - m - w;
         if (maxX < minX) maxX = minX;                            // 屏幕比菜单还窄：钉在左边
-        x = Math.Clamp(x, minX, maxX);
-
         float minY = screen.MinY + m, maxY = screen.MaxY - m - h;
         if (maxY < minY) maxY = minY;
+
+        if (IsVerticalBar(bar))
+        {
+            bool barLeftHalf = barCx <= scrCx;
+            float vx = barLeftHalf ? bar.MaxX + gap : bar.MinX - gap - w;
+            vx = Math.Clamp(vx, minX, maxX);
+            float vy = Math.Clamp((bar.MinY + bar.MaxY) * 0.5f - h * 0.5f, minY, maxY);
+            return new RectF { MinX = vx, MinY = vy, MaxX = vx + w, MaxY = vy + h };
+        }
+
+        float x = barCx <= scrCx ? bar.MinX : bar.MaxX - w;      // 外缘对齐
+        x = Math.Clamp(x, minX, maxX);
+
         float top = bar.MinY - gap - h;                          // 先试上方
         if (top < minY) top = bar.MaxY + gap;                    // 上方没地方 → 开在下方
         top = Math.Clamp(top, minY, maxY);
@@ -386,9 +608,22 @@ internal static class PptBar
         float h = (rows * GridCell + (rows - 1) * GridGap + PanelPad * 2f) * dpi;
         float gap = PanelGap * dpi;
         float slack = 4f * dpi;
-        float x = Math.Clamp(bar.MinX, screen.MinX + slack, Math.Max(screen.MinX + slack, screen.MaxX - slack - w));
-        float top = bar.MinY - gap - h;
+        float minX = screen.MinX + slack;
+        float maxX = Math.Max(minX, screen.MaxX - slack - w);
         float minTop = screen.MinY + slack;
+        float maxTop = Math.Max(minTop, screen.MaxY - slack - h);
+
+        if (IsVerticalBar(bar))
+        {
+            // 竖排：贴条内侧展开（左半屏向右、右半屏向左），整块夹在屏幕内不裁切。
+            bool barLeftHalf = (bar.MinX + bar.MaxX) * 0.5f <= (screen.MinX + screen.MaxX) * 0.5f;
+            float vx = Math.Clamp(barLeftHalf ? bar.MaxX + gap : bar.MinX - gap - w, minX, maxX);
+            float vy = Math.Clamp((bar.MinY + bar.MaxY) * 0.5f - h * 0.5f, minTop, maxTop);
+            return new RectF { MinX = vx, MinY = vy, MaxX = vx + w, MaxY = vy + h };
+        }
+
+        float x = Math.Clamp(bar.MinX, minX, maxX);
+        float top = bar.MinY - gap - h;
         if (top < minTop) top = minTop;
         return new RectF { MinX = x, MinY = top, MaxX = x + w, MaxY = top + h };
     }

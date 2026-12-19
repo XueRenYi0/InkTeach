@@ -135,6 +135,17 @@ internal static class IconAtlas
         //（Fluent 上游有 Library，但沿用"平行四边形 / 抛物线"那几位的既成做法——
         //  没进生成表的名字在这里自绘，别去手改 `Icons.g.cs`，那份脚本一重跑就没了）。
         if (name == "library") { DrawLibrary(ctx, x, y, size, brush); return; }
+        // 「更多」主页方案 B（2026-12-18）：8 个主格＋系统栏那几张自绘图标。
+        // 同样按 24 网格、1.75 局部线宽（22px 下约 1.6px）、圆端帽/圆角接，和上游图标同一套视觉体量。
+        if (name == "hubTimer") { DrawHubTimerIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubRoll") { DrawHubRollIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubDice") { DrawHubDiceIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubFolder") { DrawHubFolderIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubRecent") { DrawHubRecentIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubReplay") { DrawHubReplayIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubGuide") { DrawHubGuideIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubLog") { DrawHubLogIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubExit") { DrawHubExitIcon(ctx, x, y, size, brush); return; }
 
         var geo = SvgPath.Get(PanelIcons.Get(name));
         if (geo == null) return;
@@ -206,6 +217,7 @@ internal static class IconAtlas
     {
         ["lucideSelectPointer"] = 1.5f,
         ["cursorArrow"] = 1.5f,
+        ["fingerPan"] = 1.5f,
     };
 
     /// <summary>
@@ -244,6 +256,47 @@ internal static class IconAtlas
         float cy = (box.MinY + box.MaxY) * 0.5f;
         Draw(ctx, name, cx - size * 0.5f, cy - size * 0.5f, size, brush);
     }
+
+    /// <summary>供呼出盘复用的主栏同源动作图标绘制器（与 FullUi.DrawCellIcon 100% 一致）。</summary>
+    public static bool DrawRadialAction(ID2D1DeviceContext ctx, string actionId, bool selected,
+                                        float x, float y, float size, ID2D1Brush brush)
+    {
+        var box = new RectF { MinX = x, MinY = y, MaxX = x + size, MaxY = y + size };
+        switch (actionId)
+        {
+            case "mode.board":
+                DrawBoard(ctx, box, size, brush);
+                return true;
+            case "tool.laser":
+                DrawLaserCell(ctx, box, size, brush, selected);
+                return true;
+            default:
+                string name = RadialActionToAtlasName(actionId, selected);
+                if (name == null) return false;
+                DrawCentered(ctx, name, box, size, brush);
+                return true;
+        }
+    }
+
+    /// <summary>呼出盘动作 ID → 主栏 IconAtlas 图标名（未映射返回 null 走引擎兜底）。</summary>
+    public static string RadialActionToAtlasName(string actionId, bool selected) => actionId switch
+    {
+        "tool.pen" or "color.common" or "color.next" or "color.prev" => selected ? "penFilled" : "pen",
+        "tool.highlighter" => selected ? "highlighterFilled" : "highlighter",
+        "tool.eraser" => selected ? "eraserFilled" : "eraser",
+        "tool.marquee" => selected ? "selectFilled" : "select",
+        "tool.shapes" => selected ? "shapesFilled" : "shapes",
+        "tool.text" => "text",
+        "tool.capture" => selected ? "cutFilled" : "cut",
+        "mode.freeze" => selected ? "freezeActive" : "freeze",
+        "mode.passthrough" => selected ? "cursorArrowFilled" : "cursorArrow",
+        "edit.undo" => selected ? "undoFilled" : "undo",
+        "edit.redo" => selected ? "redoFilled" : "redo",
+        "edit.clear" => "delete",
+        "page.prev" => "chevronUp",
+        "page.next" => "chevronDown",
+        _ => null,
+    };
 
     /// <summary>
     /// **开发期出图用**：画一张**不在这张图标表里**的图标（拉上游候选笔时用，见 `--penshow`）。
@@ -318,6 +371,166 @@ internal static class IconAtlas
         ctx.DrawLine(tr, tl, brush, 1.5f, _round);
         ctx.DrawLine(tl, bl, brush, 1.5f, _round);
 
+        ctx.Transform = saved;
+    }
+
+    /// <summary>
+    /// 「更多」主页方案 B 的自绘图标组（24 网格，局部线宽 1.75 ≈ 22px 下的 1.6px，
+    /// 圆端帽圆角接）。全部居中在 24×24 里，和 Fluent 图标并排时体量一致。
+    /// </summary>
+    private static void DrawHubTimerIcon(ID2D1DeviceContext ctx, float x, float y,
+                                         float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        var c = new Vector2(12f, 14f);
+        ctx.DrawEllipse(new Ellipse(c, 7.0f, 7.0f), brush, w, _round);
+        ctx.DrawLine(new Vector2(12f, 3.6f), new Vector2(12f, 6.8f), brush, w, _round);
+        ctx.DrawLine(new Vector2(9.3f, 3.6f), new Vector2(14.7f, 3.6f), brush, w, _round);
+        ctx.DrawLine(new Vector2(16.3f, 6.5f), new Vector2(18.2f, 4.6f), brush, w, _round);
+        ctx.DrawLine(c, new Vector2(12f, 10.2f), brush, w, _round);
+        ctx.DrawLine(c, new Vector2(15.2f, 15.7f), brush, w, _round);
+        ctx.FillEllipse(new Ellipse(c, 1.15f, 1.15f), brush);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubRollIcon(ID2D1DeviceContext ctx, float x, float y,
+                                        float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        ctx.DrawEllipse(new Ellipse(new Vector2(8.6f, 7.9f), 3.0f, 3.0f), brush, w, _round);
+        DrawEllipseArc(ctx, new Vector2(8.6f, 17.1f), 5.2f, 4.4f, 0.5f, 1.0f, brush, w);
+        ctx.DrawLine(new Vector2(15.6f, 8.2f), new Vector2(20.8f, 8.2f), brush, w, _round);
+        ctx.DrawLine(new Vector2(15.6f, 13.6f), new Vector2(20.8f, 13.6f), brush, w, _round);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubDiceIcon(ID2D1DeviceContext ctx, float x, float y,
+                                        float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        var box = new RoundedRectangle(new Vortice.RawRectF(3f, 3f, 21f, 21f), 4.8f, 4.8f);
+        ctx.DrawRoundedRectangle(box, brush, w, _round);
+        ctx.FillEllipse(new Ellipse(new Vector2(8f, 8f), 1.65f, 1.65f), brush);
+        ctx.FillEllipse(new Ellipse(new Vector2(12f, 12f), 1.65f, 1.65f), brush);
+        ctx.FillEllipse(new Ellipse(new Vector2(16f, 16f), 1.65f, 1.65f), brush);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubFolderIcon(ID2D1DeviceContext ctx, float x, float y,
+                                          float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        var pts = new[]
+        {
+            new Vector2(3.2f, 19.2f), new Vector2(3.2f, 5.8f), new Vector2(8.8f, 5.8f),
+            new Vector2(11.2f, 8.4f), new Vector2(20.8f, 8.4f), new Vector2(20.8f, 19.2f),
+            new Vector2(3.2f, 19.2f),
+        };
+        for (int i = 1; i < pts.Length; i++)
+            ctx.DrawLine(pts[i - 1], pts[i], brush, w, _round);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubRecentIcon(ID2D1DeviceContext ctx, float x, float y,
+                                          float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        var c = new Vector2(12f, 12.6f);
+        const float r = 7.6f;
+        DrawEllipseArc(ctx, c, r, r, 0.58f, 1.56f, brush, w);
+        var p0 = EllipseAt(c, r, r, 0.58f);
+        var p1 = EllipseAt(c, r, r, 0.61f);
+        var dir = Vector2.Normalize(p1 - p0);
+        var nrm = new Vector2(-dir.Y, dir.X);
+        ctx.DrawLine(p0, p0 - dir * 3.8f + nrm * 3.2f, brush, w, _round);
+        ctx.DrawLine(p0, p0 - dir * 3.8f - nrm * 3.2f, brush, w, _round);
+        ctx.DrawLine(c, new Vector2(c.X, c.Y - 4.2f), brush, w, _round);
+        ctx.DrawLine(c, new Vector2(c.X + 3.1f, c.Y + 1.8f), brush, w, _round);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubReplayIcon(ID2D1DeviceContext ctx, float x, float y,
+                                          float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        ctx.DrawEllipse(new Ellipse(new Vector2(12f, 12f), 8.2f, 8.2f), brush, 1.75f, _round);
+        var tri = SvgPath.Get(
+            "M 10.1 7.2 L 16.4 11.1 C 17.1 11.5 17.1 12.5 16.4 12.9 "
+            + "L 10.1 16.8 C 9.4 17.2 8.6 16.7 8.6 15.9 L 8.6 8.1 "
+            + "C 8.6 7.3 9.4 6.8 10.1 7.2 Z");
+        if (tri != null) ctx.FillGeometry(tri, brush);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubGuideIcon(ID2D1DeviceContext ctx, float x, float y,
+                                         float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        ctx.DrawEllipse(new Ellipse(new Vector2(12f, 12f), 8.8f, 8.8f), brush, w, _round);
+        var qc = new Vector2(12f, 9.5f);
+        DrawEllipseArc(ctx, qc, 3.0f, 3.0f, 0.56f, 1.06f, brush, w);
+        var bendEnd = EllipseAt(qc, 3.0f, 3.0f, 1.06f);
+        ctx.DrawLine(bendEnd, new Vector2(12f, 12.5f), brush, w, _round);
+        ctx.FillEllipse(new Ellipse(new Vector2(12f, 16.9f), 1.35f, 1.35f), brush);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubLogIcon(ID2D1DeviceContext ctx, float x, float y,
+                                       float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        var box = new RoundedRectangle(new Vortice.RawRectF(4.6f, 3.2f, 19.4f, 20.8f), 2.4f, 2.4f);
+        ctx.DrawRoundedRectangle(box, brush, w, _round);
+        ctx.DrawLine(new Vector2(8.2f, 8.2f), new Vector2(15.8f, 8.2f), brush, 1.6f, _round);
+        ctx.DrawLine(new Vector2(8.2f, 12f), new Vector2(15.8f, 12f), brush, 1.6f, _round);
+        ctx.DrawLine(new Vector2(8.2f, 15.8f), new Vector2(15.8f, 15.8f), brush, 1.6f, _round);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubExitIcon(ID2D1DeviceContext ctx, float x, float y,
+                                        float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        var door = new RoundedRectangle(new Vortice.RawRectF(3.8f, 3.6f, 12.4f, 20.4f), 2.4f, 2.4f);
+        ctx.DrawRoundedRectangle(door, brush, w, _round);
+        ctx.DrawLine(new Vector2(10.4f, 12f), new Vector2(20.4f, 12f), brush, w, _round);
+        ctx.DrawLine(new Vector2(17.6f, 9.4f), new Vector2(20.4f, 12f), brush, w, _round);
+        ctx.DrawLine(new Vector2(17.6f, 14.6f), new Vector2(20.4f, 12f), brush, w, _round);
         ctx.Transform = saved;
     }
 
@@ -1084,14 +1297,14 @@ internal static class IconAtlas
 
     /// <summary>图标里画一段椭圆弧（`u0 → u1`，和画布上那套同一个角度约定）。</summary>
     private static void DrawEllipseArc(ID2D1DeviceContext ctx, Vector2 c, float rx, float ry,
-                                       float u0, float u1, ID2D1Brush brush)
+                                       float u0, float u1, ID2D1Brush brush, float width = 1.5f)
     {
         const int n = 16;
         var prev = EllipseAt(c, rx, ry, u0);
         for (int i = 1; i <= n; i++)
         {
             var q = EllipseAt(c, rx, ry, u0 + (u1 - u0) * i / n);
-            ctx.DrawLine(prev, q, brush, 1.5f, _round);
+            ctx.DrawLine(prev, q, brush, width, _round);
             prev = q;
         }
     }

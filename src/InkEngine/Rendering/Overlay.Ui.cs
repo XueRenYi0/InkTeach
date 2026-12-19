@@ -358,9 +358,10 @@ internal sealed partial class OverlayWindow
     /// 单开这条的理由和界面那条一样：这些家具全在浮动层上，桌面截图截不到干净的一版，
     /// 而它们的排版（字有没有居中、两条线离多远）**只能靠图看**，几何自检看不出来。
     /// </summary>
-    public byte[] RenderFloatingToBgra(InkEngine app, int padPx, in RectF canvasBounds, out int w, out int h)
+    public byte[] RenderFloatingToBgra(InkEngine app, int padPx, in RectF canvasBounds,
+                                      out int w, out int h, Color4? clear = null)
         => RenderToBgra(app, padPx, canvasBounds, dpiScale: Dpi / 96f,
-                        floatingCanvasSpace: true, out w, out h);
+                        floatingCanvasSpace: true, out w, out h, clear: clear);
 
     private byte[] RenderToBgra(InkEngine app, int padPx, in RectF bounds, float dpiScale,
                                 bool floatingCanvasSpace, out int w, out int h,
@@ -440,6 +441,9 @@ internal sealed partial class OverlayWindow
                 DrawCaptureOverlay(app, _ctx.Transform);   // 截图取景（含遮罩/冻结帧）——不在截图态就直接返回
                 // PPT / 白板底栏 + ☰ 菜单：出图路径原本不画它，导致白板菜单截图是空白。
                 if (app.PageBarVisible) DrawPptBar(app);
+                if (app.PageEdgeVisible) DrawPageEdges(app);
+                DrawAssistiveDot(app);
+                DrawRadialPalette(app);
             }
             else
             {
@@ -448,6 +452,8 @@ internal sealed partial class OverlayWindow
                                * Matrix3x2.CreateTranslation(-bounds.MinX * uiK + padPx,
                                                              -bounds.MinY * uiK + padPx);
                 app.UiRenderNow(_ctx, app.FloatingTheme);
+                if (app.UiOverlayOpen && (app.PageBarPreviewActive || app.RadialPreviewActive || app.AssistiveDotVisible))
+                    DrawUiOffscreenPreview(app, bounds, uiK, padPx);
             }
             _ctx.Transform = Matrix3x2.Identity;
             var hr = _ctx.EndDraw();
@@ -472,6 +478,27 @@ internal sealed partial class OverlayWindow
             target?.Dispose();
             cpu?.Dispose();
         }
+    }
+
+    /// <summary>离屏 UI 出图：把设置页实时预览（翻页缩放条 + 小白点）一并画进 UI 图。</summary>
+    private void DrawUiOffscreenPreview(InkEngine app, in RectF bounds, float uiK, int padPx)
+    {
+        if (app.PageBarPreviewActive)
+        {
+            _ctx.Transform = Matrix3x2.CreateTranslation(-bounds.MinX * uiK + padPx, -bounds.MinY * uiK + padPx);
+            DrawPptBar(app);
+            DrawPageEdges(app);
+        }
+        if (app.RadialPreviewActive)
+        {
+            _ctx.Transform = Matrix3x2.CreateScale(ViewScaleSafe)
+                * Matrix3x2.CreateTranslation(ViewOffsetX - bounds.MinX * uiK + padPx, ViewOffsetY - bounds.MinY * uiK + padPx);
+            DrawRadialPreview(app);
+        }
+        if (!app.AssistiveDotVisible || app.RadialPreviewActive) return;
+        _ctx.Transform = Matrix3x2.CreateScale(ViewScaleSafe)
+            * Matrix3x2.CreateTranslation(ViewOffsetX - bounds.MinX * uiK + padPx, ViewOffsetY - bounds.MinY * uiK + padPx);
+        DrawAssistiveDot(app);
     }
 
     /// <summary>供分辨率实测复用同一套"擦掉一块"逻辑。</summary>
@@ -1384,23 +1411,34 @@ internal sealed partial class OverlayWindow
         // PressureWidth.HalfWidth **之外**（Factor 有 0.22 地板，压不住尖端）。
         // 无压感笔迹的基准半径取 s.Width*0.5 等宽（P 不可用），有压感用 PressureWidth.HalfWidth。
         // 回放前缀（clipped）按"前缀末端"重算系数，尖端随书写推进平滑移动；
-        // 建模输出（mean2）与原始点近似 1:1，末段追加点按末点系数（最尖）取。
-        var taperF = clipped ? StrokeTaper.Factors(s, lastIdx, frac) : StrokeTaper.Factors(s);
-        float K(int i)
-        {
-            if (taperF == null) return 1f;
-            int orig = useModel ? Math.Min(i, s.Points.Count - 1) : i;
-            return taperF[Math.Min(orig, taperF.Length - 1)];
-        }
-        float HalfW(float p) => (s.HasPressure && PressureWidth.Enabled)
+        // 建模输出（mean2 含收笔追赶点）沿实际渲染点列按真实弧长重算系数，避免按原始下标
+        // 提前截断/把追赶段整段钳在最尖系数上形成“鼠尾针尖”。
+        var taperF = clipped
+            ? StrokeTaper.Factors(s, lastIdx, frac)
+            : (useModel
+                ? StrokeTaper.FactorsForPath(s, n, Px, Py)
+                : StrokeTaper.Factors(s));
+        float K(int i) => taperF == null ? 1f : taperF[Math.Clamp(i, 0, taperF.Length - 1)];
+        bool hasPressure = s.HasPressure && PressureWidth.Enabled;
+        float HalfW(float p) => hasPressure
             ? PressureWidth.HalfWidth(s.Width, p)
             : s.Width * 0.5f;   // 压感关 / 无压感：中段等宽，只叠末端尖尾
         // 极细笔的 InkMinRadius=0.4 会把笔锋尖端钳住（看不出变细）；笔锋生效时下限收到
         // 系数下限 × 压感地板对应的半径，让尖端仍能视觉变细。只在 taper 时生效；
         // 不生效时保持 InkMinRadius——有压感的旧下限不动（否则压感轻写段会消失，见 PressureWidth.Min）。
-        float minR = taperF != null
-            ? MathF.Max(0.05f, s.Width * 0.5f * PressureWidth.Min * StrokeTaper.MinFactor)
-            : InkMinRadius;
+        // 有真实压感时：压感衰减 × 笔锋收尖双重相乘会把末端跌穿成 0.1px 针尖，按基宽抬到
+        // 至少 0.8×TipFloor 对应的半径（且 ≥0.45 逻辑像素），保留清晰收锋又不成发丝。
+        float minR;
+        if (taperF != null)
+        {
+            minR = hasPressure
+                ? MathF.Max(0.45f, s.Width * 0.5f * StrokeTaper.TipFloorFactor(s.Width) * 0.80f)
+                : MathF.Max(0.05f, s.Width * 0.5f * PressureWidth.Min * StrokeTaper.MinFactor);
+        }
+        else
+        {
+            minR = InkMinRadius;
+        }
 
         startRadius = MathF.Max(minR, HalfW(Pp(0)) * K(0));
         float lastX = Px(0), lastY = Py(0), lastR = startRadius;

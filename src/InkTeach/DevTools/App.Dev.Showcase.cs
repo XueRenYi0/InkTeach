@@ -295,16 +295,80 @@ internal sealed partial class App
         Console.WriteLine("=== 呼出盘摆样（Ctrl+Alt+Shift+Q）===");
 
         // --dark：深色那档也出一张（呼出盘跟着 FloatingTheme 走，这里顺手验观感）。
-        // 自检模式用临时配置（`_selfCheckMode`），不会碰用户的 settings.json。
-        if (Environment.GetCommandLineArgs().Contains("--dark")) SetUiPref("dark", "1");
+        // --dot：右侧常驻小白点 + 局部离屏出图（覆盖小白点 / 夹紧展开的圆盘 / 底部提示胶囊）。
+        PanelShowProfileHelper.ApplyDataDirOverride(this);
+        var argv = Environment.GetCommandLineArgs();
+        bool dark = argv.Contains("--dark");
+        if (dark) SetUiPref("dark", "1");
 
         SetUiFactory(() => new InkUi.FullUi());
+        if (argv.Contains("--labels")) RadialLabelsOn = true;
         PassThrough = false;
         Doc.Clear();
         Doc.ClearHistory();
         Tool = Tool.Pen;
         ShowHud = false;
         RadialTestHold = true;
+
+        // --dot：右侧常驻小白点 + 局部离屏出图（覆盖小白点 / 夹紧展开的圆盘）。
+        if (argv.Contains("--dot"))
+        {
+            AssistiveDotOn = true;
+            if (argv.Contains("--customsectors"))
+            {
+                SetRadialSectorFromUi(1, "tool.laser");
+                SetRadialSectorFromUi(3, "mode.board");
+            }
+            SettleFrames(240);
+            var dotC = AssistiveDot.Center(AssistiveDotScreenRect(), UiUnit);
+            if (argv.Contains("--dotonly"))
+            {
+                SettleFrames(300);
+                float rd0 = _windows[0].Dpi / 96f;
+                float half0 = 80f * rd0;
+                float dxc0 = ScreenToCanvasX(dotC.X), dyc0 = ScreenToCanvasY(dotC.Y);
+                float rightEdge = ScreenToCanvasX(AssistiveDotScreenRect().MaxX);
+                var region0 = new RectF
+                {
+                    MinX = rightEdge - half0 * 2f, MaxX = rightEdge,
+                    MinY = dyc0 - half0, MaxY = dyc0 + half0,
+                };
+                var bytes0 = _windows[0].RenderFloatingToBgra(this, 24, region0, out int w0, out int h0,
+                    dark ? new Color4(0.16f, 0.18f, 0.22f, 1f) : null);
+                SaveBgraAsBmp(path, bytes0, w0, h0);
+                Console.WriteLine($"  [dotonly] dot=({dotC.X:F0},{dotC.Y:F0})");
+                _quit = true;
+                return;
+            }
+            bool pressed = AssistiveDot.PointerDown(this, dotC.X, dotC.Y);
+            AssistiveDot.PointerUp(this, dotC.X, dotC.Y);
+            if (argv.Contains("--customsectors"))
+                RadialMoveForTest(RadialCenterX + 55f * DpiScale, RadialCenterY - 55f * DpiScale);
+            SettleFrames(400);
+            Console.WriteLine($"  [dot] pressed={pressed} dot=({dotC.X:F0},{dotC.Y:F0})"
+                              + $" radial=({RadialCenterX:F0},{RadialCenterY:F0}) sector={RadialPaletteSector}");
+
+            float rd = _windows[0].Dpi / 96f;
+            float rr = RadialRadiusLogical * rd;
+            float shadow = FloatingTheme.ShadowReachLogical * rd;
+            float margin = 20f * rd;
+            float dotR = AssistiveDotBar.Radius * UiUnit / ViewScaleSafe;
+            float dxc = ScreenToCanvasX(dotC.X), dyc = ScreenToCanvasY(dotC.Y);
+            var region = new RectF
+            {
+                MinX = MathF.Min(RadialCenterX - rr - shadow, dxc - dotR) - margin,
+                MaxX = MathF.Max(RadialCenterX + rr + shadow, dxc + dotR) + margin,
+                MinY = MathF.Min(RadialCenterY - rr - shadow, dyc - dotR) - margin,
+                MaxY = MathF.Max(RadialCenterY + rr + shadow, dyc + dotR) + margin,
+            };
+            var bytes = _windows[0].RenderFloatingToBgra(this, 24, region, out int w, out int h,
+                dark ? new Color4(0.16f, 0.18f, 0.22f, 1f) : null);
+            SaveBgraAsBmp(path, bytes, w, h);
+            RadialCancelForTest("摆样结束");
+            RadialTestHold = false;
+            _quit = true;
+            return;
+        }
 
         // --customband：把主条色带改成**非默认**（band[1] 绿、band[2] 橙），
         // 用来验"呼出盘的北格/东西格跟着活色带走"（2026-11-16）。
@@ -345,6 +409,7 @@ internal sealed partial class App
         Console.WriteLine(ok1 && ok2 && ok3 ? $"出图：{path} / {path2} / {path3}" : "抓屏失败（看上一行）");
         _quit = true;
     }
+
     private static byte[] MakeLegacyFile(InkDocument doc, int version, int droppedBytes)
     {
         byte[] cur = InkSerializer.Save(doc);

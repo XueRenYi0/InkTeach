@@ -130,7 +130,11 @@ if (-not ('PerfGate' -as [type])) {
 $script:MouseDown = $false
 $tmpOut = Join-Path $env:TEMP ("perf-gate-{0}.out" -f [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $tmpErr = "$tmpOut.err"
-$proc = Start-Process $Exe -PassThru -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpErr
+if (-not $NoDraw) {
+    $proc = Start-Process $Exe -ArgumentList @('--board') -PassThru -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpErr
+} else {
+    $proc = Start-Process $Exe -PassThru -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpErr
+}
 Write-Host ("  已启动 PID={0}，采集 {1}s ..." -f $proc.Id, $Seconds) -ForegroundColor DarkGray
 
 # 中文输入法 / 无窗口时会抢不到焦点；这里只做"让引擎必须出帧"的最小驱动：

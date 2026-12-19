@@ -13,6 +13,8 @@ internal enum IdleTrimAction
     Light = 1,
     /// <summary>深度：LOH 压缩 + GC + Trim 显存（仅在不处于书写低延迟档时）。</summary>
     Deep = 2,
+    /// <summary>退出重模式后的延迟归还：文件/页图/相册压实 + LOH 压实 + 显存 Trim + 空桌面工作集归还。</summary>
+    PostMode = 3,
 }
 
 /// <summary>
@@ -41,6 +43,15 @@ internal sealed class IdleMemoryTrimmer
     /// <summary>无操作多久触发深度瘦身（必须排在轻度之后）。</summary>
     internal const double DeepIdleMs = 90_000;
 
+    /// <summary>4GB/6GB 省内存档：轻度提前到 15s。</summary>
+    internal const double LowRamLightIdleMs = 15_000;
+
+    /// <summary>4GB/6GB 省内存档：深度提前到 35s。</summary>
+    internal const double LowRamDeepIdleMs = 35_000;
+
+    /// <summary>退出重模式后延迟多久归还内存（停手 1.5s 后，绝不打断书写）。</summary>
+    internal const double PostModeDelayMs = 1_500;
+
     /// <summary>主循环共用的实例（见类头；自检/单测可另外 new 一份）。</summary>
     internal static readonly IdleMemoryTrimmer Host = new();
 
@@ -50,9 +61,24 @@ internal sealed class IdleMemoryTrimmer
     private bool _lightDone;
     private bool _deepDone;
 
+    /// <summary>退出重模式后等待延迟归还的挂起标记与挂起时刻（起始于 RequestPostModeReclaim）。</summary>
+    private bool _postModePending;
+    private double _postModeArmedAtMs;
+
     /// <summary>诊断：累计触发次数。</summary>
     internal int LightCount { get; private set; }
     internal int DeepCount { get; private set; }
+    internal int PostModeCount { get; private set; }
+
+    /// <summary>
+    /// 退出重模式（关文档 / 关展台 / 退白板 / 退 PPT）时登记一次延迟内存归还：
+    /// 1.5s 后（且期间不忙、无新活动）由 <see cref="Step"/> 返回 <see cref="IdleTrimAction.PostMode"/>。
+    /// </summary>
+    internal void RequestPostModeReclaim(double nowMs)
+    {
+        _postModePending = true;
+        _postModeArmedAtMs = nowMs;
+    }
 
     /// <summary>
     /// 推进一拍。纯函数式（除了内部"这一轮已触发过"的两个标记），返回这一拍该做什么。
@@ -61,26 +87,38 @@ internal sealed class IdleMemoryTrimmer
     /// <param name="lastActivityMs">最近一次用户活动时刻（引擎的 <c>_lastActivityMs</c>）。</param>
     /// <param name="busy">书写 / 拖动 / 回放 / 相机动画 / 截图取景期间为 true。</param>
     /// <param name="passThrough">当前是否穿透模式（只影响轻度档的等待时间）。</param>
-    internal IdleTrimAction Step(double nowMs, double lastActivityMs, bool busy, bool passThrough)
+    /// <param name="lowMemory">4GB/6GB 省内存档：轻度 15s / 深度 35s。</param>
+    internal IdleTrimAction Step(double nowMs, double lastActivityMs, bool busy, bool passThrough, bool lowMemory = false)
     {
         // 忙，或活动时刻前进了 = 有新操作：这一轮的额度全部作废。
         if (busy || lastActivityMs > _lastActivitySeen)
         {
-            _lastActivitySeen = lastActivityMs;
+            if (lastActivityMs > _lastActivitySeen) _lastActivitySeen = lastActivityMs;
             _lightDone = false;
             _deepDone = false;
             return IdleTrimAction.None;
         }
 
+        // 退出重模式后的延迟归还：刚退模式又立刻写字 → busy / lastActivity 前进自然顺延到停手 1.5s 后。
+        if (_postModePending && !busy
+            && nowMs - Math.Max(_postModeArmedAtMs, lastActivityMs) >= PostModeDelayMs)
+        {
+            _postModePending = false;
+            PostModeCount++;
+            return IdleTrimAction.PostMode;
+        }
+
         double idle = nowMs - lastActivityMs;
+        double lightMs = lowMemory ? LowRamLightIdleMs : LightIdleMs;
+        double deepMs = lowMemory ? LowRamDeepIdleMs : DeepIdleMs;
         if (!_lightDone
-            && ((passThrough && idle >= PassThroughIdleMs) || idle >= LightIdleMs))
+            && ((passThrough && idle >= PassThroughIdleMs) || idle >= lightMs))
         {
             _lightDone = true;
             LightCount++;
             return IdleTrimAction.Light;
         }
-        if (_lightDone && !_deepDone && idle >= DeepIdleMs)
+        if (_lightDone && !_deepDone && idle >= deepMs)
         {
             _deepDone = true;
             DeepCount++;
@@ -97,17 +135,34 @@ internal sealed class IdleMemoryTrimmer
     /// 不会醒——30 秒的轻度档就永远不会到点。用一次带超时的
     /// <c>MsgWaitForMultipleObjectsEx</c> 醒来即可，**不产生任何帧**（0 FPS 不变）。
     /// </summary>
-    internal int WaitMs(double nowMs, double lastActivityMs, bool busy, bool passThrough)
+    internal int WaitMs(double nowMs, double lastActivityMs, bool busy, bool passThrough, bool lowMemory = false)
     {
-        if (busy || (_lightDone && _deepDone)) return 0;
+        if (busy) return 0;
         if (lastActivityMs > _lastActivitySeen) return 0;
 
-        double idle = nowMs - lastActivityMs;
-        double deadline = !_lightDone
-            ? (passThrough ? PassThroughIdleMs : LightIdleMs)
-            : DeepIdleMs;
-        double remain = deadline - idle;
-        if (remain <= 0) return 1;
-        return (int)Math.Min(60_000, Math.Ceiling(remain));
+        double bestRemain = double.PositiveInfinity;
+        if (_postModePending)
+        {
+            double postDeadline = Math.Max(_postModeArmedAtMs, lastActivityMs) + PostModeDelayMs;
+            double r = postDeadline - nowMs;
+            if (r <= 0) return 1;
+            if (r < bestRemain) bestRemain = r;
+        }
+
+        if (!(_lightDone && _deepDone))
+        {
+            double idle = nowMs - lastActivityMs;
+            double lightMs = lowMemory ? LowRamLightIdleMs : LightIdleMs;
+            double deepMs = lowMemory ? LowRamDeepIdleMs : DeepIdleMs;
+            double deadline = !_lightDone
+                ? (passThrough ? PassThroughIdleMs : lightMs)
+                : deepMs;
+            double remain = deadline - idle;
+            if (remain <= 0) return 1;
+            if (remain < bestRemain) bestRemain = remain;
+        }
+
+        if (double.IsPositiveInfinity(bestRemain)) return 0;
+        return (int)Math.Min(60_000, Math.Ceiling(bestRemain));
     }
 }

@@ -287,6 +287,12 @@ internal static class Program
         // 隔离由 UnitTestRunner.ApplyIsolation 负责（临时 settings/板书/历史）。
         if (args.Length > 0 && args[0] == "--unittest")
             return UnitTestRunner.Run(args);
+        // P2 数据层自检：Profile 存储/旧设置迁移/备份（不建窗口、不碰用户设置）。
+        if (args.Length > 0 && args[0] == "--profiletest")
+            return ProfileTest.Run(args);
+        // P3.3b 独立配置编辑器探针：路径/参数解析 + InkTeachProfileEditor --smoke 拉起验证。
+        if (args.Length > 0 && args[0] == "--profileeditorprobe")
+            return ProfileEditorProbe.Run(args);
         // 视频展台实机探针：枚举 → 打开 → 抓首帧 → 探测相机属性 → 关闭 → 立刻重开。
         // 用来验证"降帧/属性探测"没有把采集路径弄坏（2026-12-05）。
         if (args.Length > 0 && args[0] == "--doccamprobe")
@@ -320,12 +326,15 @@ internal static class Program
         {
 #if INCLUDE_SELFTESTS
             bool isHelper = Array.IndexOf(args, "--clicktarget") >= 0
+                         || Array.IndexOf(args, "--allow-second-instance") >= 0
                          || Array.IndexOf(args, "--help") >= 0;   // --help 随时能打（不抢单实例）
 #else
             bool isHelper = Array.IndexOf(args, "--help") >= 0;   // --help 随时能打（不抢单实例）
 #endif
             string startupDoc = StartupDocFromArgs(args);
-            if (!isHelper && !AcquireSingleInstance(startupDoc)) return 0;
+            string startupProfile = StartupArgs.GetProfileArg(args);
+            string launchAction = args.Contains("--doccam") ? "doccam" : (args.Contains("--board") ? "board" : null);
+            if (!isHelper && !AcquireSingleInstance(startupDoc, startupProfile, launchAction)) return 0;
             return new App().Run(args);
         }
         catch (Exception ex)
@@ -463,7 +472,7 @@ internal static class Program
         return null;
     }
 
-    private static bool AcquireSingleInstance(string startupDoc = null)
+    private static bool AcquireSingleInstance(string startupDoc = null, string startupProfile = null, string launchAction = null)
     {
         System.Threading.Mutex mutex;
         try
@@ -485,11 +494,13 @@ internal static class Program
         // 右键“用 InkTeach 打开/放映”：已有实例的覆盖层窗口在，就不必等那 2 秒
         // （那 2 秒是给“界面里的重启：新进程先起、老进程后腿”留的；带文件打开时
         //  用户就在等，能确认窗口已存在就立刻转交）。
+        // ⚠ `--profile` 不走这条快路径：界面上的重启会把原命令行（含 --profile）带过来，
+        //   新进程若在 2 秒内看到老窗口就转交、自己退出，会变成"重启后软件没了"。
         if (!string.IsNullOrEmpty(startupDoc) && FindOverlayWindow() != IntPtr.Zero)
         {
             mutex.Dispose();
             Console.WriteLine("已经有 InkTeach 在运行：直接把文件转交给它。");
-            BringExistingToFront(startupDoc);
+            BringExistingToFront(startupDoc, startupProfile, launchAction);
             return false;
         }
 
@@ -528,7 +539,7 @@ internal static class Program
 
         mutex.Dispose();
         Console.WriteLine("已经有 InkTeach 在运行了（单实例保护）：把它的窗口提到前面，这一个退出。");
-        BringExistingToFront(startupDoc);
+        BringExistingToFront(startupDoc, startupProfile, launchAction);
         return false;
     }
 
@@ -561,7 +572,7 @@ internal static class Program
     /// 把已有实例的窗口激活。找不到就提示一句
     /// （覆盖层是透明的、还可能被贴边隐藏收成底部一条，用户多半以为"双击没反应"）。
     /// </summary>
-    private static void BringExistingToFront(string openPath = null)
+    private static void BringExistingToFront(string openPath = null, string switchProfile = null, string launchAction = null)
     {
         IntPtr found = FindOverlayWindow();
 
@@ -575,33 +586,50 @@ internal static class Program
             Native.SendMessage(found, InkEngine.Native.WM_INKTEACH_ACTIVATE, IntPtr.Zero, IntPtr.Zero);
             Console.WriteLine($"单实例：已叫醒运行中的窗口（pid {foundPid}）");
             Native.SetForegroundWindow(found);
+            if (!string.IsNullOrEmpty(launchAction))
+            {
+                SendCopyData(found, ProfileHandoff.ActionMagic, launchAction);
+                Console.WriteLine($"单实例：已把动作 {launchAction} 转交给运行中的窗口");
+            }
+            if (!string.IsNullOrWhiteSpace(switchProfile))
+            {
+                SendCopyData(found, ProfileHandoff.ProfileMagic, switchProfile.Trim());
+                Console.WriteLine("单实例：已把要切换的 Profile 转交给运行中的窗口");
+            }
             if (!string.IsNullOrEmpty(openPath) && System.IO.File.Exists(openPath))
             {
-                IntPtr text = Marshal.StringToHGlobalUni(openPath);
-                IntPtr data = Marshal.AllocHGlobal(Marshal.SizeOf<InkEngine.Native.COPYDATASTRUCT>());
-                try
-                {
-                    var cds = new InkEngine.Native.COPYDATASTRUCT
-                    {
-                        dwData = new IntPtr(0x496E6B54),   // 'InkT'：只接我们自己的消息
-                        cbData = (openPath.Length + 1) * 2,
-                        lpData = text,
-                    };
-                    Marshal.StructureToPtr(cds, data, false);
-                    Native.SendMessage(found, InkEngine.Native.WM_COPYDATA, IntPtr.Zero, data);
-                    Console.WriteLine("单实例：已把要打开的文件转交给运行中的窗口");
-                }
-                finally
-                {
-                    Marshal.FreeHGlobal(data);
-                    Marshal.FreeHGlobal(text);
-                }
+                SendCopyData(found, ProfileHandoff.FileMagic, openPath);
+                Console.WriteLine("单实例：已把要打开的文件转交给运行中的窗口");
             }
             return;
         }
         Native.MessageBoxW(IntPtr.Zero,
             "InkTeach 已经在运行了。\n\n它是一层透明的覆盖层，看屏幕底部中间那条工具条。",
             "InkTeach", Native.MB_OK);
+    }
+
+    /// <summary>同步发一条 WM_COPYDATA（magic 区分文件路径 / Profile id），发完立刻释放非托管内存。</summary>
+    private static void SendCopyData(IntPtr target, int magic, string payload)
+    {
+        string textValue = payload ?? "";
+        IntPtr text = Marshal.StringToHGlobalUni(textValue);
+        IntPtr data = Marshal.AllocHGlobal(Marshal.SizeOf<InkEngine.Native.COPYDATASTRUCT>());
+        try
+        {
+            var cds = new InkEngine.Native.COPYDATASTRUCT
+            {
+                dwData = new IntPtr(magic),
+                cbData = (textValue.Length + 1) * 2,
+                lpData = text,
+            };
+            Marshal.StructureToPtr(cds, data, false);
+            Native.SendMessage(target, InkEngine.Native.WM_COPYDATA, IntPtr.Zero, data);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(data);
+            Marshal.FreeHGlobal(text);
+        }
     }
 
     /// <summary>崩溃时把详情写到盘上并弹一句（WinExe 双击启动时没有控制台可看）。</summary>

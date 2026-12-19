@@ -42,7 +42,7 @@ internal static class SettingsAudit
 
         int cats = ui.SettingsCategoryCountForTest;
         int rows = ui.SettingsRowCountForTest;
-        Check("分类数", cats == 6, $"实际 {cats}");
+        Check("分类数", cats == 7, $"实际 {cats}");
         Check("行数", rows > 0, $"实际 {rows}");
         Check("「定格当前画面」动作行已从设置撤除",
               ui.RowRectByLabelForTest("定格当前画面").IsEmpty
@@ -408,7 +408,7 @@ internal static class SettingsAudit
 
         // 8.6 书写列：新增的「压感曲线…」「面积擦保护图形」都在这一列，出图核对。
         {
-            ui.SettingsSetCategoryForTest(2);
+            ui.SettingsSetCategoryForTest(3);
             Check("书写列离屏绘制", RenderSettingsPng(ui, "settings-writing.png"),
                   "reports/settings-writing.png");
             ui.SettingsSetCategoryForTest(0);
@@ -541,7 +541,7 @@ internal static class SettingsAudit
         {
             WindowOpacity = 1f, AiPluginInstalled = true,
             PressureOn = true, TaperOn = true, DwellShapeOn = true,
-            EraserProtectShapes = true,
+            EraserProtectShapes = true, PageBarEnabled = true,
             PressureMin = 0.22f, PressureMax = 2.00f, PressureGamma = 1.00f,
         };
         public RectF Screen => _screen;

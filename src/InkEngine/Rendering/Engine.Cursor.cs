@@ -96,8 +96,8 @@ public partial class InkEngine
         if (PassThrough) return CursorKind.Leave;                 // 谁来接管由系统决定
         if (LastPointerType == Native.PT_TOUCH) return CursorKind.Hidden;
 
-        // 文档「手掌」（2026-11-15）：文档里手掌开着 = 拖页 → 系统手型（排在界面/穿透之后）。
-        if (DocPanMode && DocView.IsOpen) return CursorKind.Hand;
+        // 文档 / 白板「拖动」（2026-11-15）：开着 = 拖画布 → 系统手型（排在界面/穿透之后）。
+        if (DocPanMode && (DocView.IsOpen || BoardOn)) return CursorKind.Hand;
 
         // 聚焦里箭头格 = 拖动平移（2026-12-01）：和文档手掌同一套语言——给手型，
         // 不然鼠标顶着笔尖却拖的是画面（用户原话："切换到选择+聚焦时鼠标还是画笔"）。
@@ -375,9 +375,9 @@ public partial class InkEngine
             bool touchEraserCursor = LastPointerType == Native.PT_TOUCH
                                      && _drawing && _touchMode == TouchMode.Write
                                      && (EffectiveTool == Tool.Eraser || EffectiveTool == Tool.PixelEraser);
-            // 文档「手掌」：拖页时手里没有笔——不给落点反馈（否则橡皮会顶着一个圈在拖页）。
+            // 文档 / 白板「拖动」：拖动时手里没有笔——不给落点反馈（否则橡皮会顶着一个圈在拖页）。
             if (PassThrough || !PointerInside || CaptureFrameHidden
-                || (DocPanMode && DocView.IsOpen)
+                || (DocPanMode && (DocView.IsOpen || BoardOn))
                 || (LastPointerType == Native.PT_TOUCH && !touchEraserCursor))
                 return ToolCursorShape.None;
 
@@ -526,6 +526,12 @@ public partial class InkEngine
     {
         // 画布底（含"视口下方一屏空白"）× ViewScale 才是屏幕位置；100% 时 = 老式子。
         float lowest = _virtualY + _virtualH - CanvasExtent.MaxY * ViewScaleSafe;
+        if (BoardOn)
+        {
+            float topMax = _virtualY - _virtualY * ViewScaleSafe;
+            if (lowest > topMax) return (topMax + lowest) * 0.5f;
+            return Math.Clamp(y, lowest, topMax);
+        }
         if (y > 0f) y = 0f;
         if (y < lowest) y = lowest;
         return y;

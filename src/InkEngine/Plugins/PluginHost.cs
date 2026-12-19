@@ -64,11 +64,15 @@ internal sealed class PluginHost
         _installedIdsFast = set;      // volatile 写：读侧无锁拿到完整快照
     }
 
+    private static bool IsBuiltinNative(string id)
+        => string.Equals(id, "doccam", StringComparison.OrdinalIgnoreCase);
+
     public bool IsInstalled(string pluginId)
     {
         if (string.IsNullOrWhiteSpace(pluginId)) return false;
         var ov = IsInstalledOverride;
         if (ov != null) return ov(pluginId);
+        if (IsBuiltinNative(pluginId)) return true;
 
         // 快路径：已初始化后完全无锁。
         var fast = _installedIdsFast;
@@ -140,12 +144,12 @@ internal sealed class PluginHost
 
             foreach (var item in _catalog)
             {
-                if (item == null || !seen.Add(item.Id)) continue;
+                if (item == null || IsBuiltinNative(item.Id) || !seen.Add(item.Id)) continue;
                 list.Add(BuildUiItemLocked(item));
             }
             foreach (var kv in _installed)
             {
-                if (!seen.Add(kv.Key)) continue;
+                if (IsBuiltinNative(kv.Key) || !seen.Add(kv.Key)) continue;
                 list.Add(BuildUiItemLocked(kv.Value.Manifest));
             }
             _itemsDirty = false;
@@ -618,6 +622,26 @@ internal sealed class PluginHost
 
     private PluginUiItem BuildUiItemLocked(PluginManifestItem item)
     {
+        if (IsBuiltinNative(item.Id))
+        {
+            string builtinVersion = string.IsNullOrWhiteSpace(item.PluginVersion) ? item.Version : item.PluginVersion;
+            return new PluginUiItem
+            {
+                Id = item.Id,
+                Name = item.Name,
+                Version = builtinVersion,
+                InstalledVersion = builtinVersion,
+                KindLabel = "内置",
+                Description = item.Description ?? "",
+                SizeText = "",
+                Status = (int)PluginInstallStatus.Installed,
+                StatusText = "已内置 · 随主程序就绪",
+                IsPortable = false,
+                CanLaunch = false,
+                CanInstall = false,
+            };
+        }
+
         bool hasInstalled = _installed.TryGetValue(item.Id, out var inst);
         bool catalogCompatible = PluginVersioning.IsHostCompatible(item.MinHostVersion, out string current);
         bool installedCompatible = !hasInstalled

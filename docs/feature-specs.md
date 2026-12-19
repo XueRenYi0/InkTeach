@@ -192,9 +192,11 @@
 
 ## 16. 边缘翻页条 / 窗口透明度 / 工具栏只在 PPT 显示（2026-11-25 定稿）
 
-三件事都是**设置里默认关**的选项，老用户升级后完全无感（用户 2026-11-25 明确要求）。
+三项都是设置选项；后两项（窗口透明度 / 工具栏只在 PPT 显示）默认值不变。
+**左右边缘翻页条 2026-12-16 起默认开**（学校还原卡重启清设置，教师反馈要求出厂默认打开；
+无 key = 开、关写 `"0"`，旧 `"1"` 兼容）。
 
-### 16.1 左右边缘翻页条（`ui.pageEdge`，默认关）
+### 16.1 左右边缘翻页条（`ui.pageEdge`，**默认开**，2026-12-16 改）
 
 - **形态**：屏幕左右边缘各一组，每组三个 48×48 圆角小方块竖排——`∧` 上一页 /
   当前页 / 总页数（只读）/ `∨` 下一页。整组垂直居中、离屏幕边缘 8。
@@ -280,3 +282,24 @@ PDF 页面框外，旧版导出被页面框裁掉。现在导出时按墨迹外�
   低于 Win11 24H2（build < 26100）、接口探测/挂载视觉树失败、运行时异常全部自动降级回软件自绘；
   `--wetmode 0` 可显式关闭并记住。自检/合成输入保持原路径 0，保证判据确定；
   清理已撤除的 `Ctrl+Alt+Shift+W` 旧文案。
+
+## 22. PPT 翻页键 / 结束放映 / 设置落盘可靠性（2026-12-16）
+
+- **PPT 翻页键对齐翻页条**：放映且未穿透时，临时全局热键表 `PptHotkeys` 覆盖
+  `PageUp / PageDown / ← / → / ↑ / ↓`（加原有 `Ctrl+P/I/L/E/Z`）；全部落到
+  `PptPrevFromUi / PptNextFromUi`（与点翻页条同一条路）。有选中对象时仍翻页（不再微调选中对象）；
+  批注内方向键微调不受影响。白板开着时先翻白板屏，沿用既有约定。穿透时仍整体让给下层。
+- **PPT 命令链不再静默失败**：`IPptSource.Next/Prev/GotoSlide/ExitShow` 返回 `bool`；
+  `PptComSource` 对 Office 忙 HRESULT 重试 60ms、失败强制重绑（ROT / GetActiveObject / 按进程挂接）
+  再发一次；仍失败用放映窗窗口消息兜底（`PostMessage` WM_KEYDOWN/UP：PageDown / PageUp / Esc，
+  不依赖前台、不反触全局热键）。`PptWatcher` 记录失败并在结束放映后 500ms 复核，仍显示则最多重试 3 次。
+- **设置落盘**：`SetUiPref` 成功后 150ms 排期写盘（`SettingsSaveGate`），`WM_TIMER` 到点自动 `FlushSettings`；
+  `WM_QUERYENDSESSION` / `WM_ENDSESSION` 与正常退出都同步写盘；写失败保留脏标记、1s 后重试、
+  Toast + 日志（5 秒内不重复提示），退出时仍失败弹系统提示框；`FlushSettings` 返回 bool，
+  重启/换语言重启失败时不重启。`InkSettings.Save` → `TrySave(..., out error)`。
+- **左右边缘翻页条默认开**：见 §16.1。`ui.pageEdge` 无 key = 开、关写 `"0"`；旧 `"1"` 兼容。
+- 自检：`--unittest`（兜底键/忙码、watcher 退出重试、SettingsSaveGate、TrySave 失败原因）、
+  `--ppttest`（PageUp/PageDown 全局热键条目、选中时仍翻页、默认开与自动落盘/WM_QUERYENDSESSION）、
+  `--keytest`、`--settingsaudit`；真机 `--pptprobe --pptcmd [--pptfallback|--pptfallexit] [--pptexit]`
+  （Office 16 与 WPS 12.1 均真机反复验证：页码首/末/中/原地/回原页跳转、PageDown/PageUp 窗口兜底、COM/Esc 退场；
+  记录见 `记录归档/测试-PPT联动真机回归-2026-12-16.md`）。

@@ -139,6 +139,18 @@ public partial class InkEngine
             wantsCapture: false,
             blocksInputBelow: false));
 
+        // 常驻小白点（呼出盘入口，默认关）：命中/拖动归它；穿透下靠接输入小窗。
+        m.Register(new LegacyOverlayLayer(
+            "assistivedot", 555,
+            visible: () => AssistiveDotVisible,
+            bounds: () => AssistiveDotVisible ? AssistiveDot.DotRect(ScreenRectPhysical(), UiUnit) : RectF.Empty,
+            hit: (x, y) => AssistiveDotVisible && AssistiveDot.Contains(x, y, ScreenRectPhysical(), UiUnit),
+            down: (x, y, id, type) => AssistiveDotPress(x, y),
+            move: (x, y, id) => AssistiveDotPointerMove(x, y),
+            up: (x, y, id) => AssistiveDotRelease(x, y),
+            wantsCapture: false,
+            blocksInputBelow: false));
+
         // P5.1：截图取景。整屏覆盖，但只接管“取消/确认/调整”这类已被截图吃掉的按下；
         // 没吃掉时 `blocksInputBelow=false`，落回 Tool.Capture 旧分支起新框。
         m.Register(new LegacyOverlayLayer(

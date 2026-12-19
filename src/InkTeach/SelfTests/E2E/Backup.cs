@@ -27,6 +27,7 @@ internal sealed partial class App
         string roaming = Path.Combine(root, "roaming");
         string local = Path.Combine(root, "local");
         Directory.CreateDirectory(Path.Combine(roaming, "Library"));
+        Directory.CreateDirectory(Path.Combine(roaming, "profiles"));
         Directory.CreateDirectory(Path.Combine(local, "History"));
         Directory.CreateDirectory(Path.Combine(local, "Ppt", "demo"));
         Directory.CreateDirectory(Path.Combine(local, "Doc", "abc"));
@@ -35,6 +36,7 @@ internal sealed partial class App
         string libMeta = Path.Combine(roaming, "Library", "a.meta");
         string settings = Path.Combine(roaming, "settings.json");
         string names = Path.Combine(roaming, "Names.txt");
+        string profile = Path.Combine(roaming, "profiles", "legacy.inkprofile.json");
         string history = Path.Combine(local, "History", "板书-20261025-120000.inkb");
         string ppt = Path.Combine(local, "Ppt", "demo", "00000001.inkb");
         string doc = Path.Combine(local, "Doc", "abc", "0.inkb");
@@ -43,6 +45,7 @@ internal sealed partial class App
         File.WriteAllText(libMeta, "meta-a");
         File.WriteAllText(settings, "k=1");
         File.WriteAllText(names, "张三\n李四");
+        File.WriteAllText(profile, "{\"id\":\"legacy\"}");
         File.WriteAllText(history, "history");
         File.WriteAllText(ppt, "ppt-ink");
         File.WriteAllText(doc, "doc-ink");
@@ -72,10 +75,11 @@ internal sealed partial class App
         Check("包里有清单（格式版本）", namesInZip.Contains(AppBackup.ManifestName),
               string.Join(", ", namesInZip.Take(4)) + (namesInZip.Count > 4 ? " …" : ""));
         Check("收藏 / 设置 / 名单 / 历史 / PPT 批注 / 文档批注都进包了",
-              files >= 7
+              files >= 8
               && namesInZip.Contains("roaming/Library/a.ink")
               && namesInZip.Contains("roaming/settings.json")
               && namesInZip.Contains("roaming/Names.txt")
+              && namesInZip.Contains("roaming/profiles/legacy.inkprofile.json")
               && namesInZip.Contains("local/History/板书-20261025-120000.inkb")
               && namesInZip.Contains("local/Ppt/demo/00000001.inkb")
               && namesInZip.Contains("local/Doc/abc/0.inkb"),
@@ -105,6 +109,9 @@ internal sealed partial class App
         Check("收藏目录整个换回（备份之后新加的条目不在）",
               File.Exists(libA) && !File.Exists(added),
               $"a.ink={File.Exists(libA)}，new.ink={File.Exists(added)}");
+        Check("Profile v2 随全局备份恢复",
+              File.Exists(profile) && File.ReadAllText(profile) == "{\"id\":\"legacy\"}",
+              File.Exists(profile) ? "profiles/legacy.inkprofile.json 已恢复" : "（Profile 没恢复）");
         Check("旧数据留在 .before-restore（恢复错了还能捞）",
               File.Exists(Path.Combine(roaming, "Library.before-restore", "new.ink")),
               "Library.before-restore/new.ink");

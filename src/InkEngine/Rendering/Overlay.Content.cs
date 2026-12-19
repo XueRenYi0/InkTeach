@@ -297,6 +297,10 @@ internal sealed partial class OverlayWindow
             _fullFramesLeft = 2;
         }
 
+        // 空透明桌面快速路径：没有白板/文档/展台/冻结/回放且一笔都没有、分块也是 0 时，
+        // 不再分配 60+ 块全透明 256×256 分块纹理（省 15~25MB，--memreclaimtest 分块=0）。
+        if (IsEmptyTransparentCanvas(app, doc) && _tiles.Count == 0) { LastTileCount = 0; return; }
+
         // 分帧时间预算与焦点排序：见 SyncTilesWithBudget（自检走同步光栅，不动）。
         SyncTilesWithBudget(app);
 
@@ -321,6 +325,11 @@ internal sealed partial class OverlayWindow
         LastTileRing = _tiles.RingTiles;
         LastTileRingBytes = _tiles.RingBytesNow;
     }
+
+    private static bool IsEmptyTransparentCanvas(InkEngine app, InkDocument doc) =>
+        !app.BoardOn && !app.DocView.IsOpen && !app.DocCam.Active
+        && !app.BoardFrozenDocActive && !app.FreezeOn
+        && doc.Strokes.Count == 0 && !app.ReplayPlaying;
 
     /// <summary>视口外一圈还有没有欠着的块（引擎据此排空闲预取拍）。</summary>
     public bool PrefetchNeeded() => _tiles.PrefetchNeeded(VisibleCanvasRect);

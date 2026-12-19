@@ -18,7 +18,7 @@
 分层：`InkLocalization ← InkEngine ← InkUi ← InkTeach`。界面只认
 `IOverlayUi / IUiHost / IEngineCommands`（`InkEngine/Ui.cs`），不碰文档模型。
 
-## 2. 跨文件流程（30 条）
+## 2. 跨文件流程（31 条）
 
 | 需求 / 功能 | 首读 | 下一跳 | 测试 |
 | --- | --- | --- | --- |
@@ -42,12 +42,12 @@
 | 板书历史 | `InkEngine/Core/BoardHistory.cs` | `InkEngine/Core/Engine.cs` 板书历史段 | `--recoverytest` |
 | 文档页（PDF/图片） | `InkEngine/Doc/DocImport.cs` | `DocPages.cs`（1× 底图） · `DocPatch.cs`（可见区高清补丁；每帧由 `Engine.Host.cs` 的 `SyncDocPatch` 挑压着页的窗口驱动） · `Pdfium.cs` · `DocStore.cs` · `DocResumeStore.cs`（上次看到第几页） | `--doctest` / `--zoomtest` / `--docmem` |
 | 课堂计时 / 点名 | `InkEngine/Classroom/Classroom.cs` | `Classroom/ClassroomDraw.cs`（绘制） · `Doc/DocImport.cs` 的 `StartDocView`（文档打开后自动挂回「时间」挂钟） | `--timertest` / `--rolltest` |
-| PPT 批注 | `InkEngine/Ppt/Ppt.cs` | `PptLaunch.cs` · `PptLink.cs` · `PptComLate.cs` · `InkEngine/Platform/Engine.Radial.cs` 的 `TryForwardPptKey`（落到覆盖层上的 Esc / PageUp / PageDown / 方向键转给放映程序） · `Core/Engine.Host.cs` 的 WndProc 放映期对 `WM_MOUSEACTIVATE` / `WM_POINTERACTIVATE` 一并答 NOACTIVATE（鼠标、笔 / 手指都不把前台从放映程序手里拿走） | `--ppttest` |
+| PPT 批注 | `InkEngine/Ppt/Ppt.cs` | `PptLaunch.cs` · `PptLink.cs`（`PptWatcher` 命令执行/结束放映复核重试） · `PptComSource.cs`（`InvokeView` COM 忙重试→强制重绑→放映窗按键兜底） · `PptComLate.cs`（`Invoke0Ex` 回传 HRESULT） · `Core/Engine.Host.cs` 的 `PptHotkeys`（放映期临时全局键：工具键 + PageUp/PageDown/方向键统一走翻页条） · `InkEngine/Platform/Engine.Radial.cs` 的 `TryForwardPptKey`（落到覆盖层上的 Esc / PageUp / PageDown / 方向键转给放映程序） · WndProc 放映期对 `WM_MOUSEACTIVATE` / `WM_POINTERACTIVATE` 一并答 NOACTIVATE（鼠标、笔 / 手指都不把前台从放映程序手里拿走） | `--ppttest` |
 | 聚焦放大（放映时冻结整屏、滚轮/双指缩放批注） | `InkEngine/Ppt/Ppt.cs` 的 `ToggleFocus` / `EnterFocus`（状态机 + 相机夹取 `ClampFocusAxis`） | 入口 = PPT 翻页条 `PptBar.FocusCell` / `ZoneAt`，绘制见 `Rendering/Overlay.Ui.cs` 的 `DrawPptFocusButton` · 冻结图画在内容层：`InkEngine/Rendering/Overlay.Ui.cs` 的 `DrawFocusImage` · 滚轮：`InkEngine/Platform/Engine.Hotkey.cs` 的 `FocusWheelFromUi` · 空格拖动 / 抬手：`InkEngine/Input/Engine.Input.cs` 的 `BeginFocusPan` / `FocusPanMove` · 双指缩放平移：`InkEngine/Doc/DocImport.Pan.cs` 的 `DocPinchPanEligible` · 聚焦里触摸单指先喂 `InkEngine/Input/Engine.TouchGestures.cs` 的 `TouchDownDispatch`，两指 / 擦 / 漫游接管时 `CancelFocusPan` 让位 · 聚焦里箭头格 = 拖动平移开关：`Ppt.cs` 的 `ToggleFocusPan`（换工具自动退出，见 `InkEngine/Platform/Engine.Hotkey.cs` 的 `SwitchTool`）· 主条外面的「结束放映」独立尾按钮：`InkUi/Shell/FullUi.cs` 的 `TailRect` / `DrawTailEndShow`（不参与 `_order` / 钉住 / 密度） | `--unittest PptFocus` / `--ppttest` |
 | 工具栏格子的顺序 / 钉住（所有档位都可排序） | `InkUi/Shell/FullUi.cs` 的 `ToolbarOrderState`（顺序表 `_order.Order`）与 `LoadCellOrder` | 设置页宫格拖动换顺序：`InkUi/Shell/FullUi.Interaction.cs` 的 `MoveChipTo` / `ChipSlotAt` · 拖动虚影画在 `InkUi/Panels/FullUi.Pages.cs` · 顺序落 `cellOrder`（稳定 key，默认顺序不写）、取消钉住落 `unpinned` · 完整/极简只排序（极简只拖可见 5 格），自定义才画钉住 · 「更多」固定最后；「重置顺序」只清 `cellOrder`，不动档位/钉住 | `--paneltest` |
 | 回放 | `InkEngine/Replay/Replay.cs` | `Rendering/Overlay.Readout.cs` 回放段 | `--replaytest` |
 | AI 题卡 | `InkEngine/Ai/AiCard.cs` | `AiQuestionClient.cs` · `Shapes/FigureRenderer.cs` | `--imgcardtest` |
-| 左右边缘翻页条 | `InkEngine/Ppt/PageEdge.cs`（几何，绘制 / 命中 / 脏区共用一份） | `InkEngine/Ppt/PageEdgeBar.cs`（悬停高亮 + 穿透下的两块接输入小窗） · `Doc/DocImport.Pan.cs` 的 `PageEdgeVisible` / `PageEdgePress` · 绘制在 `Rendering/Overlay.Readout.cs` 的 `DrawPageEdges` · 脏区在 `Rendering/Overlay.Frame.cs` · 每条形状的开关落 `ui.pageEdge`（默认关） | `--ppttest` |
+| 左右边缘翻页条 | `InkEngine/Ppt/PageEdge.cs`（几何，绘制 / 命中 / 脏区共用一份） | `InkEngine/Ppt/PageEdgeBar.cs`（悬停高亮 + 穿透下的两块接输入小窗） · `Doc/DocImport.Pan.cs` 的 `PageEdgeVisible` / `PageEdgePress` · 绘制在 `Rendering/Overlay.Readout.cs` 的 `DrawPageEdges` · 脏区在 `Rendering/Overlay.Frame.cs` · 每条形状的开关落 `ui.pageEdge`（2026-12-16 起默认开；关写 `"0"`） | `--ppttest` |
 | 窗口整体透明度 | `InkEngine/Platform/WindowOpacityPresets.cs`（五档表，唯一来源） | `InkEngine/Rendering/WindowOpacityFx.cs`（DirectComposition 效果组） · `Rendering/Overlay.Frame.cs` 的 `_opacityFx.Apply` · 落 `windowOpacity`（默认档不写项） | `--settingsaudit` |
 | 非课件时工具栏（收球贴边 / 仅 PPT 显示+托盘） | `InkEngine/Core/Engine.cs` 的 `BarIdleMode` | `InkEngine/Platform/TrayIcon.cs`（系统托盘） · `InkUi/Shell/FullUi.cs` / `FullUi.Interaction.cs`（两阶段收球贴边 + `BarSuppressed` 桌面零痕迹） · 落 `barOnlyPpt` | `--traytest` |
 | **窗口置顶 / 让位给会议小窗** | `InkEngine/Core/Engine.Host.cs` 的 `ReassertTopmost`（每 250ms 强制 `HWND_TOPMOST` = 抢层） | 策略见 **`docs/architecture.md` ADR-007**（默认单次置顶、不与置顶窗口抢；白板/PDF 必须改，展台先不动） · 临时让位 `EnterSystemDialogMode(ms)` · 样式在 `Rendering/Overlay.cs` 的 `Create`（`WS_EX_TOOLWINDOW` 决定有没有任务栏条目） | 手动：开一个置顶窗口 + 一个普通窗口对照 |
@@ -56,12 +56,13 @@
 | 图形识别 | `InkEngine/Shapes/ShapeRecognize.cs` | `PointCloudRecognizer.cs` | `--inktest` |
 | 图形卡 / 图形库 | `InkEngine/Shapes/ShapeCatalog.cs` | `ShapePreview.cs` | `--shapepaneltest` |
 | 图形面积擦除（熔墨零变形） | `InkEngine/Core/Model.Stroke.cs`（`InkPieces` / `MeltToInkParts`） | `Model.Stroke.Tangent.cs`（`ShapeOutlineCore`）· `Model.Stroke.Solids.cs`（`BuildCenterlineCore`）· `Model.InkDocument.cs`（`ApplyErase`） | `--shapemelttest` / `--pixelerasetest` |
-| 设置页 | `InkUi/Panels/FullUi.Settings.cs` | `InkEngine/Core/Settings.cs` | `--settingsaudit` |
+| 设置页 | `InkUi/Panels/FullUi.Settings.cs` | `InkEngine/Core/Settings.cs`（`TrySave` 成败 + 原因） · `InkEngine/Rendering/Engine.UiBridge.cs`（`SettingsGate` 排期自动写盘 / 失败提示 / 关机与 `WM_QUERYENDSESSION` 兜底） | `--settingsaudit` |
 | 更多面板 / 日志页 | `InkUi/Panels/FullUi.MorePanel.cs` | `InkUi/Shell/FullUi.Interaction.cs` | `--paneltest` |
 | 最近文档（更多 → 最近文档） | `InkUi/Panels/FullUi.Pages.cs`（那一小条） | `InkEngine/Doc/DocImport.cs` 打开成功时记一条 · `Doc/DocStore.cs` 的 `RecentDocs` 线格式 | `--paneltest` / `--doctest` |
 | 键位 / 热键 | `InkEngine/Platform/KeyBindings.cs` | `InkEngine/Platform/Engine.Hotkey.cs` · 文档 `H` / 按住 `空格`（不在键位表）在 `InkEngine/Doc/DocImport.Pan.cs` | `--keytest` |
 | 自动更新 | `InkEngine/Platform/Update.cs` | `InkEngine/Platform/Engine.Update.cs` | `--updatetest` |
 | 启动 / 模式分发 | `InkTeach/Host/App.cs` | `InkEngine/Core/Engine.Host.cs` | `--startupcheck` |
+| 界面 Profile（`--profile` / active.txt / 单实例切换） | `InkEngine/Core/StartupArgs.cs` · `InkEngine/Core/ProfileSwitch.cs` | `InkUi/Shell/FullUi.cs`（`EnsureProfileSnapshot` / `CanActivateProfile`）· `InkTeach/Host/Program.cs`（WM_COPYDATA 交接）· `InkEngine/Platform/Engine.Update.cs`（`PumpProfileSwitch`） | `--unittest UiProfile` / `--profiletest` |
 | 本地化 | `InkLocalization/Loc.cs` | `Locales/*/core.json` | `--langaudit` |
 
 ## 3. 容易走错的同名/近名文件

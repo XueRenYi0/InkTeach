@@ -283,6 +283,11 @@
     "锁定 / 解锁": "Lock / unlock",
     "颜色": "Color",
     "美化": "Enhance",
-    "参数：{0}": "Parameters: {0}"
+    "参数：{0}": "Parameters: {0}",
+    "界面配置编辑器…": "Interface profile editor…",
+    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Open the standalone interface profile editor to edit the main bar / secondary bar / radial menu and preferences; changes are saved in the app's profiles folder"
+,
+    "翻页条待机半透明": "Page bar idle translucency",
+    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Page and zoom bars fade to translucent when idle so underlying text stays readable; hover or click makes them solid instantly, and the first click flips pages"
   }
 }

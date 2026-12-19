@@ -52,6 +52,8 @@ internal sealed class TouchGestures
     /// 「设置 → 书写 → 触摸模式」，默认开；命令行后门 `--notouch`。
     /// 每条判定都各自读它——见 <see cref="Down"/> / <see cref="Tick"/> 等。</summary>
     public bool Enabled = true;
+    /// <summary>命令行 `--notouch` 本次运行强制关闭（不落盘；Profile 应用时也不得重新打开）。</summary>
+    public bool DisabledByArg;
     /// <summary>单指拖动档（手指只用来移动画布；给只报一个触点的屏用）。</summary>
     public bool SingleFingerRoam = false;
     /// <summary>长按 = 框选 / 点选（默认开，不提供关）。</summary>
@@ -73,6 +75,8 @@ internal sealed class TouchGestures
     public float PalmFactor = 3f;
     /// <summary>三指及以上擦（默认开；单指书写模式下由 Enabled 总闸关掉）。</summary>
     public bool ThreeFingerErase = true;
+    /// <summary>手掌大面积擦（默认开；关闭后手掌按普通手指处理，不再触发擦除）。</summary>
+    public bool PalmErase = true;
 
     // ---- 常量 ----
     public const double CleanMs = 150;          // 三指"一起落下"的时间窗（两指另有放宽规则）
@@ -264,7 +268,7 @@ internal sealed class TouchGestures
         if (_c.Count >= 3)
         {
             bool clean = inWindow && !_c[0].Moved;
-            return clean && Enabled ? TouchVerdict.Erase : TouchVerdict.Ignore;
+            return clean && Enabled && ThreeFingerErase ? TouchVerdict.Erase : TouchVerdict.Ignore;
         }
 
         if (_c.Count == 2)

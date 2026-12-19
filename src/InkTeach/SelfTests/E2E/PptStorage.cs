@@ -519,6 +519,16 @@ internal sealed partial class App
         {
             Check("放映中：临时全局键已挂", PptHotkeysOnForTest,
                   $"挂着 = {PptHotkeysOnForTest}");
+            var hkPu = PptHotkeyEntryForTest(KeyAction.FlipPageUp);
+            var hkPd = PptHotkeyEntryForTest(KeyAction.FlipPageDown);
+            var hkLeft = PptHotkeyEntryForTest(KeyAction.PptPrev);
+            var hkRight = PptHotkeyEntryForTest(KeyAction.PptNext);
+            Check("放映临时全局键含 PPT 翻页键：PageUp/PageDown/←→↑↓",
+                  hkPu.HasValue && hkPu.Value.Mod == 0u && hkPu.Value.Vk == 0x21
+                  && hkPd.HasValue && hkPd.Value.Mod == 0u && hkPd.Value.Vk == 0x22
+                  && hkLeft.HasValue && hkLeft.Value.Mod == 0u && hkLeft.Value.Vk == 0x25
+                  && hkRight.HasValue && hkRight.Value.Mod == 0u && hkRight.Value.Vk == 0x27,
+                  $"PageUp={hkPu} PageDown={hkPd} ←={hkLeft} →={hkRight}");
             SetPassThroughFromUi(true);
             SettleFrames(150);
             Check("放映中开穿透：临时全局键让给下层（PPT 的 Ctrl+P/E 等恢复可用）",
@@ -535,7 +545,7 @@ internal sealed partial class App
         {
             var bar = PptBarRect();
             float dpi = DpiScale;
-            var page = PptBar.MidCell(bar, dpi);
+            var page = PptBar.MergedPageCell(bar, dpi, PptBarVertical);
             PptBarPointerMove((page.MinX + page.MaxX) * 0.5f, (page.MinY + page.MaxY) * 0.5f);
             UpdateEngineTooltip();
             SettleFrames(1700);                   // > 1.5s 首次延迟 + 淡入（2026-10-16 起延迟两档）
@@ -545,7 +555,7 @@ internal sealed partial class App
                   $"亮={TooltipShown}，标题={TooltipTitle}，说明={TooltipNote}");
 
             // ◀ ▶ 按收窄后的清单**不配提示**（箭头一看就懂、按下即翻页）：悬停也不该冒卡
-            var left = PptBar.ArrowCell(bar, left: true, dpi);
+            var left = PptBar.MergedArrowCell(bar, prev: true, dpi, PptBarVertical);
             PptBarPointerMove((left.MinX + left.MaxX) * 0.5f, (left.MinY + left.MaxY) * 0.5f);
             UpdateEngineTooltip();
             SettleFrames(650);
@@ -555,7 +565,7 @@ internal sealed partial class App
                   $"亮={TooltipShown}，标题={TooltipTitle ?? "（空）"}");
 
             // ☰ 有提示（它是新入口，不点不知道里面是什么）
-            var mcell = PptBar.MenuCell(bar, dpi);
+            var mcell = PptBar.MergedMenuCell(bar, dpi, BarHasZoom, PptBarVertical);
             PptBarPointerMove((mcell.MinX + mcell.MaxX) * 0.5f, (mcell.MinY + mcell.MaxY) * 0.5f);
             UpdateEngineTooltip();
             Check("悬停 ☰：有提示（标题 = 菜单）",
@@ -738,6 +748,36 @@ internal sealed partial class App
             Step();
             Check("放映中 →：翻下一页（PPT Next）", fake.NextCalls == next0 + 2,
                   $"NextCalls={fake.NextCalls}（应 {next0 + 2}）");
+
+            // PageUp/PageDown 与翻页条同一条路（2026-12-16）；有选中对象时方向热键也仍翻页。
+            int prev1 = fake.PrevCalls, next1 = fake.NextCalls;
+            RunActionForTest(KeyAction.FlipPageUp);
+            Step();
+            Check("放映中 PageUp：翻上一页（PPT Prev）", fake.PrevCalls == prev1 + 1,
+                  $"PrevCalls={fake.PrevCalls}（应 {prev1 + 1}）");
+            RunActionForTest(KeyAction.FlipPageDown);
+            Step();
+            Check("放映中 PageDown：翻下一页（PPT Next）", fake.NextCalls == next1 + 1,
+                  $"NextCalls={fake.NextCalls}（应 {next1 + 1}）");
+
+            if (Doc.Strokes.Count > 0)
+            {
+                var selProbe = Doc.Strokes[0];
+                float selX0 = selProbe.Bounds.MinX;
+                Doc.Selected.Add(selProbe);
+                int prev2 = fake.PrevCalls, next2 = fake.NextCalls;
+                RunActionForTest(KeyAction.PptPrev);
+                Step();
+                Check("放映中有选中对象：← 仍翻上一页、不微调对象",
+                      fake.PrevCalls == prev2 + 1 && Math.Abs(selProbe.Bounds.MinX - selX0) < 0.01f,
+                      $"PrevCalls={fake.PrevCalls}（应 {prev2 + 1}） X={selProbe.Bounds.MinX:F2}（应 {selX0:F2}）");
+                RunActionForTest(KeyAction.PptNext);
+                Step();
+                Check("放映中有选中对象：→ 仍翻下一页、不微调对象",
+                      fake.NextCalls == next2 + 1 && Math.Abs(selProbe.Bounds.MinX - selX0) < 0.01f,
+                      $"NextCalls={fake.NextCalls}（应 {next2 + 1}） X={selProbe.Bounds.MinX:F2}（应 {selX0:F2}）");
+                Doc.Selected.Clear();
+            }
         }
 
         // ---- ⑧.5 PPT 控件条（PptBar）：2026-09-26 定形态，2026-11-15 拆出 ☰ ----
@@ -763,15 +803,21 @@ internal sealed partial class App
             Check("菜单宽固定 180、**不跟条同宽**",
                   Math.Abs(PptBar.MenuW - 180f) < 0.01f && PptBar.BarW > PptBar.MenuW + 20f,
                   $"MenuW={PptBar.MenuW:F0}，BarW={PptBar.BarW:F0}");
-            // PPT 专用放大镜：BarW 不变（普通条仍 206），聚焦时在 ☰ 左边多一格。
+            // 合并条（阶段 3A）：翻页 + 菜单 + 缩放组（PPT / PDF 带缩放，白板无）——不再有独立 Focus 格。
             {
-                var fb = PptBar.RectAt(0, 0, DpiScale, true);
-                var fc = PptBar.FocusCell(fb, DpiScale);
-                float fx = (fc.MinX + fc.MaxX) * 0.5f;
-                Check("PPT 聚焦：条宽 + 一格放大镜，☰ 左边命中 Focus",
-                      Math.Abs(PptBar.BarWFor(true) - (PptBar.BarW + PptBar.FocusBtnW)) < 0.01f
-                      && PptBar.ZoneAt(fb, fx, (fb.MinY + fb.MaxY) * 0.5f, DpiScale, true) == PptBarZone.Focus,
-                      $"BarW={PptBar.BarWFor(true):F0}，focusX={fx:F0}");
+                bool hasZoom = BarHasZoom;
+                bool vert = PptBarVertical;
+                var (mw, mh) = PptBar.MergedSize(hasZoom, vert);
+                var mb = PptBar.MergedRectAt(0, 0, DpiScale, hasZoom, vert);
+                var zPct = PptBar.MergedZoomPctCell(mb, DpiScale, vert);
+                float zx = (zPct.MinX + zPct.MaxX) * 0.5f;
+                float zy = (zPct.MinY + zPct.MaxY) * 0.5f;
+                Check("PPT 合并条：含缩放组三格、无独立 Focus 格",
+                      !PptFocusBar
+                      && Math.Abs(mw - PptBar.MergedSize(true, false).W) < 0.1f
+                      && Math.Abs(mh - PptBar.MergedSize(true, false).H) < 0.1f
+                      && PptBar.MergedZoneAt(mb, zx, zy, DpiScale, hasZoom, vert) == PptBarZone.ZoomPct,
+                      $"宽={mw:F1} 高={mh:F1} focus={PptFocusBar} zPct={zx:F0}");
             }
 
             // 菜单锚法（纯几何，不碰运行状态）：条在左半边 → 左缘对齐；右半边 → 右缘对齐。
@@ -814,15 +860,77 @@ internal sealed partial class App
             var bar = PptBarRect();
             float defX = _virtualX + PptBar.EdgeMargin * DpiScale;
             float defY = screenBottom - PptBar.EdgeMargin * DpiScale - PptBar.BarH * DpiScale;
+            var uiBarCheck = CurrentUi?.QueryBounds() ?? default;
+            float uiTopPx = uiBarCheck.IsEmpty ? float.NaN : uiBarCheck.MinY * DpiScale;
+            bool atDefault = Math.Abs(bar.MinX - defX) < 1f && Math.Abs(bar.MinY - defY) < 1f;
+            bool liftedAboveUi = !float.IsNaN(uiTopPx)
+                && Math.Abs(bar.MinX - defX) < 1f
+                && Math.Abs(bar.MaxY - (uiTopPx - 8f * DpiScale)) < 1.5f;
             Check("默认位置 = 屏幕左下角、整条在屏幕里",
-                  Math.Abs(bar.MinX - defX) < 1f && Math.Abs(bar.MinY - defY) < 1f
+                  (atDefault || liftedAboveUi)
                   && bar.MaxX <= _virtualX + screenW && bar.MaxY <= screenBottom,
                   $"条 x {bar.MinX:F0}..{bar.MaxX:F0}，y {bar.MinY:F0}..{bar.MaxY:F0}");
+
+            // ---- P3.4c Profile 锚点 opt-in（pptPageBar）：锚点/偏移/items(focus) 驱动几何，
+            //      条内固定热区语义不变；清空契约后恢复旧默认像素。----
+            {
+                float u = UiUnit;
+                var sb = new RectF { MinX = _virtualX, MinY = _virtualY,
+                                     MaxX = _virtualX + screenW, MaxY = screenBottom };
+                ApplyBarLayoutFromUi(new UiBarLayoutProfile
+                {
+                    PptPageBar = new UiBarSurfaceLayout
+                    {
+                        Anchor = UiBarAnchor.TopRight, OffsetX = 24f, OffsetY = 32f,
+                        Items = UiBarItem.PageCore | UiBarItem.PageFocus,
+                    },
+                });
+                ResetPptBarPosForTest();
+                var customBar = PptBarRect();
+                float mw = PptBar.MergedSize(hasZoom: true, vertical: false).W;
+                float wantX = sb.MaxX - 24f * u - mw * u;
+                float wantY = sb.MinY + 32f * u;
+                float cmidY = (customBar.MinY + customBar.MaxY) * 0.5f;
+                var cmc = PptBar.MergedMenuCell(customBar, u, hasZoom: true, vertical: false);
+                var cpc = PptBar.MergedPageCell(customBar, u, vertical: false);
+                Check("Profile 锚点：pptPageBar 落在 topRight(24,32)、宽度 = 合并条",
+                      Math.Abs(customBar.MinX - wantX) < 1f && Math.Abs(customBar.MinY - wantY) < 1f
+                      && Math.Abs((customBar.MaxX - customBar.MinX) - mw * u) < 1f,
+                      $"条 ({customBar.MinX:F1},{customBar.MinY:F1}) 期望 ({wantX:F1},{wantY:F1})");
+                Check("Profile 锚点：条内 ◀/页码/▶/☰ 热区语义不变",
+                      PptBar.MergedZoneAt(customBar, customBar.MinX + 2f, cmidY, u, true, false) == PptBarZone.LeftArrow
+                      && PptBar.MergedZoneAt(customBar, (cpc.MinX + cpc.MaxX) * 0.5f, cmidY, u, true, false) == PptBarZone.Page
+                      && PptBar.MergedZoneAt(customBar, (cmc.MinX + cmc.MaxX) * 0.5f, cmidY, u, true, false) == PptBarZone.Menu,
+                      $"左端/页码/菜单 zone={PptBar.MergedZoneAt(customBar, customBar.MinX + 2f, cmidY, u, true, false)}");
+
+                ApplyBarLayoutFromUi(new UiBarLayoutProfile
+                {
+                    PptPageBar = new UiBarSurfaceLayout
+                    {
+                        Anchor = UiBarAnchor.TopRight, OffsetX = 24f, OffsetY = 32f,
+                        Items = UiBarItem.PageCore,
+                    },
+                });
+                ResetPptBarPosForTest();
+                var noFocusBar = PptBarRect();
+                Check("Profile items 去 ppt.focus：聚焦不出现、宽仍为合并条",
+                      !PptFocusBar
+                      && Math.Abs((noFocusBar.MaxX - noFocusBar.MinX) - mw * u) < 1f,
+                      $"focus={PptFocusBar} 宽={noFocusBar.MaxX - noFocusBar.MinX:F1}");
+
+                ApplyBarLayoutFromUi(new UiBarLayoutProfile());
+                ResetPptBarPosForTest();
+                var restoredBar = PptBarRect();
+                Check("清空 Profile 契约：恢复默认左下几何",
+                      Math.Abs(restoredBar.MinX - defX) < 1f
+                      && Math.Abs((restoredBar.MaxX - restoredBar.MinX) - mw * u) < 1f,
+                      $"条 ({restoredBar.MinX:F1},{restoredBar.MinY:F1})");
+            }
 
             // 点右端 ▶ = 下一页（命令给 PPT）。▶ 现在**不在条的最右**了（最右是 ☰），
             // 所以位置必须按 ArrowCell 取——照旧用 `bar.MaxX - ArrowW/2` 会点到 ☰ 上。
             int nextBefore2 = fake.NextCalls;
-            var rightArrowCell = PptBar.ArrowCell(bar, left: false, DpiScale);
+            var rightArrowCell = PptBar.MergedArrowCell(bar, prev: false, DpiScale, PptBarVertical);
             float arX = (rightArrowCell.MinX + rightArrowCell.MaxX) * 0.5f;
             float arY = (bar.MinY + bar.MaxY) * 0.5f;
             bool ate = PptBarPointerDown(arX, arY);
@@ -836,7 +944,7 @@ internal sealed partial class App
             fake.Total = 12;
             Step();
             float midX = (bar.MinX + bar.MaxX) * 0.5f, midY = (bar.MinY + bar.MaxY) * 0.5f;
-            var pageCell = PptBar.MidCell(bar, DpiScale);
+            var pageCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
             float pageX = (pageCell.MinX + pageCell.MaxX) * 0.5f;
             PptBarPointerDown(pageX, midY);
             PptBarPointerUp(pageX, midY);
@@ -886,7 +994,7 @@ internal sealed partial class App
             Step();
             bar = PptBarRect();
             midY = (bar.MinY + bar.MaxY) * 0.5f;
-            pageCell = PptBar.MidCell(bar, DpiScale);
+            pageCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
             pageX = (pageCell.MinX + pageCell.MaxX) * 0.5f;
             PptBarPointerDown(pageX, midY);                // 点页码 → 页号面板
             PptBarPointerUp(pageX, midY);
@@ -922,7 +1030,7 @@ internal sealed partial class App
             PptBarPointerDown(_virtualX + 6f, _virtualY + 6f);
             bar = PptBarRect();
             midY = (bar.MinY + bar.MaxY) * 0.5f;
-            pageCell = PptBar.MidCell(bar, DpiScale);
+            pageCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
             pageX = (pageCell.MinX + pageCell.MaxX) * 0.5f;
             PptBarPointerDown(pageX, midY);                // 点页码 → 页号面板
             PptBarPointerUp(pageX, midY);
@@ -958,9 +1066,9 @@ internal sealed partial class App
             // 松手 = 一次正常单击 → 页号面板打开；再点一下 = 收起。
             bar = PptBarRect();
             midX = (bar.MinX + bar.MaxX) * 0.5f; midY = (bar.MinY + bar.MaxY) * 0.5f;
-            pageCell = PptBar.MidCell(bar, DpiScale);
+            pageCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
             pageX = (pageCell.MinX + pageCell.MaxX) * 0.5f;
-            var menuCell = PptBar.MenuCell(bar, DpiScale);
+            var menuCell = PptBar.MergedMenuCell(bar, DpiScale, BarHasZoom, PptBarVertical);
             float menuX = (menuCell.MinX + menuCell.MaxX) * 0.5f;
             PptBarPointerDown(pageX, midY);
             SettleFrames(750);                     // 按着不动也不该有面板（松手才算）
@@ -992,26 +1100,30 @@ internal sealed partial class App
 
             // 分隔带（页码组与 ☰ 之间的 8 宽）不是热区：**但必须被吃掉**，
             // 漏下去就变成画布上的一笔（拖动也不许从这儿起手）。
-            float divX = PptBar.DividerX(PptBarRect(), DpiScale, PptFocusBar);
+            float divX = PptBar.MergedDivider1Pos(PptBarRect(), DpiScale, PptBarVertical);
             Check("分隔带：不算热区、但这一下归条（不漏成笔画）",
-                  PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale, PptFocusBar) == PptBarZone.None
+                  PptBar.MergedZoneAt(PptBarRect(), divX, midY, DpiScale, BarHasZoom, PptBarVertical) == PptBarZone.None
                   && PptBarPointerDown(divX, midY) && !PptBarDragging,
-                  $"zone={PptBar.ZoneAt(PptBarRect(), divX, midY, DpiScale, PptFocusBar)}，拖动={PptBarDragging}");
+                  $"zone={PptBar.MergedZoneAt(PptBarRect(), divX, midY, DpiScale, BarHasZoom, PptBarVertical)}，拖动={PptBarDragging}");
 
             // 条内顺序**固定、不镜像**：拖到屏幕右半边，页码组仍在左、☰ 仍最右。
             {
                 var now = PptBarRect();
-                Check("条内顺序固定：◀ 在左、☰ 在最右（不镜像）",
-                      PptBar.ZoneAt(now, now.MinX + 2f, midY, DpiScale) == PptBarZone.LeftArrow
-                      && PptBar.ZoneAt(now, now.MaxX - 2f, midY, DpiScale) == PptBarZone.Menu,
-                      $"左端={PptBar.ZoneAt(now, now.MinX + 2f, midY, DpiScale)}，"
-                      + $"右端={PptBar.ZoneAt(now, now.MaxX - 2f, midY, DpiScale)}");
+                float nowMidY = (now.MinY + now.MaxY) * 0.5f;
+                var nowMenu = PptBar.MergedMenuCell(now, DpiScale, BarHasZoom, PptBarVertical);
+                var nowIn = PptBar.MergedZoomInCell(now, DpiScale, PptBarVertical);
+                Check("条内顺序固定：◀ 在左、☰ 在菜单格、＋ 在最右（不镜像）",
+                      PptBar.MergedZoneAt(now, now.MinX + 2f, nowMidY, DpiScale, BarHasZoom, PptBarVertical) == PptBarZone.LeftArrow
+                      && PptBar.MergedZoneAt(now, (nowMenu.MinX + nowMenu.MaxX) * 0.5f, nowMidY, DpiScale, BarHasZoom, PptBarVertical) == PptBarZone.Menu
+                      && PptBar.MergedZoneAt(now, (nowIn.MinX + nowIn.MaxX) * 0.5f, nowMidY, DpiScale, BarHasZoom, PptBarVertical) == PptBarZone.ZoomIn,
+                      $"左端={PptBar.MergedZoneAt(now, now.MinX + 2f, nowMidY, DpiScale, BarHasZoom, PptBarVertical)}，"
+                      + $"菜单={(nowMenu.MinX + nowMenu.MaxX) * 0.5f:F0}/{nowMidY:F0}，＋={(nowIn.MinX + nowIn.MaxX) * 0.5f:F0}");
             }
 
             // **按下就移** → 直接拖动（用户 2026-09-26："点中页码那一块直接拖动就能走"）
             // 抓的是页码格，不是条中心：PPT 聚焦时条右端多一格放大镜，几何中心已经不在页码格。
             bar = PptBarRect();
-            var dragCell = PptBar.MidCell(bar, DpiScale);
+            var dragCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
             float gx = (dragCell.MinX + dragCell.MaxX) * 0.5f, gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(gx + 240f, gy - 320f);      // 一步就过阈值，**不用等 600ms**
@@ -1037,7 +1149,7 @@ internal sealed partial class App
 
             // 拖到屏幕外：必须被夹住（**拖出去找不回来**是这个功能最坏的失败模式）
             bar = PptBarRect();
-            dragCell = PptBar.MidCell(bar, DpiScale);
+            dragCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
             gx = (dragCell.MinX + dragCell.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(_virtualX - 5000f, screenBottom + 5000f);   // 拼命往屏幕外拖（按下就移）
@@ -1052,7 +1164,7 @@ internal sealed partial class App
             // 现在"拖"和"单击"是同一次按下的两条岔路：移动超阈值 → 变拖动、按下标记清掉，
             // 松手只放条，不会再被当成单击去开菜单。
             bar = PptBarRect();
-            dragCell = PptBar.MidCell(bar, DpiScale);
+            dragCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
             gx = (dragCell.MinX + dragCell.MaxX) * 0.5f; gy = (bar.MinY + bar.MaxY) * 0.5f;
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(gx + 30f, gy - 12f);        // 慢慢拖起来（过阈值）
@@ -1089,7 +1201,7 @@ internal sealed partial class App
             // （"加一项漏一处"是这个仓库的老毛病，见 架构-分层与规则.md 五-7）
             bar = PptBarRect();
             midY = (bar.MinY + bar.MaxY) * 0.5f;
-            menuCell = PptBar.MenuCell(bar, DpiScale);
+            menuCell = PptBar.MergedMenuCell(bar, DpiScale, BarHasZoom, PptBarVertical);
             menuX = (menuCell.MinX + menuCell.MaxX) * 0.5f;
             Check("菜单四项、一律六字（存/放/清/退；「指定页码跳转」已删）",
                   PptMenuItemCount == 4
@@ -1129,7 +1241,7 @@ internal sealed partial class App
             //     ——覆盖层那条 WM_NCHITTEST 豁免根本执行不到（这就是用户实测"不管用"的原因）。
             //     修法是照面板那套**再开一块接输入小窗**，下面几条量它的矩形。
             bar = PptBarRect();
-            var rxCell = PptBar.ArrowCell(bar, left: false, DpiScale);
+            var rxCell = PptBar.MergedArrowCell(bar, prev: false, DpiScale, PptBarVertical);
             float rx = (rxCell.MinX + rxCell.MaxX) * 0.5f;
             float ry = (bar.MinY + bar.MaxY) * 0.5f;
 
@@ -1176,7 +1288,7 @@ internal sealed partial class App
 
                 // 打开页号面板：窗要**变高**把面板也罩住（不然面板看得见、点不动）。
                 // 2026-11-15：点页码 = 直接开面板。
-                var pcNow = PptBar.MidCell(bar, DpiScale);
+                var pcNow = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
                 float pcx = (pcNow.MinX + pcNow.MaxX) * 0.5f;
                 PptBarPointerDown(pcx, (bar.MinY + bar.MaxY) * 0.5f);
                 PptBarPointerUp(pcx, (bar.MinY + bar.MaxY) * 0.5f);
@@ -1200,7 +1312,7 @@ internal sealed partial class App
             // 穿透那两条点了一下 ▶（顺手把开着的菜单收起了），这里重新开起来给 ③④ 用
             {
                 var b3 = PptBarRect();
-                var mc3 = PptBar.MenuCell(b3, DpiScale);
+                var mc3 = PptBar.MergedMenuCell(b3, DpiScale, BarHasZoom, PptBarVertical);
                 PptBarPointerDown((mc3.MinX + mc3.MaxX) * 0.5f, (b3.MinY + b3.MaxY) * 0.5f);
             }
             Check("（准备）菜单已打开", PptMenuOpen, $"菜单={PptMenuOpen}");
@@ -1261,7 +1373,7 @@ internal sealed partial class App
 
             // ⑦ 「结束放映」（最后一项，它会把放映退掉，所以排在最后）
             bar = PptBarRect();
-            menuCell = PptBar.MenuCell(bar, DpiScale);
+            menuCell = PptBar.MergedMenuCell(bar, DpiScale, BarHasZoom, PptBarVertical);
             menuX = (menuCell.MinX + menuCell.MaxX) * 0.5f;
             PptBarPointerDown(menuX, (bar.MinY + bar.MaxY) * 0.5f);
 
@@ -1376,7 +1488,7 @@ internal sealed partial class App
             // 不能清到 PPT 当前页，也不能关掉白板。
             {
                 var bbar = PptBarRect();
-                var bmenu = PptBar.MenuCell(bbar, DpiScale);
+                var bmenu = PptBar.MergedMenuCell(bbar, DpiScale, BarHasZoom, PptBarVertical);
                 float bmx = (bmenu.MinX + bmenu.MaxX) * 0.5f;
                 float bmy = (bbar.MinY + bbar.MaxY) * 0.5f;
                 PptBarPointerDown(bmx, bmy);
@@ -1457,7 +1569,7 @@ internal sealed partial class App
                 // 还原并收菜单，别把后面的白板用例带偏。
                 SetBoardColorFromUi(InkPalette.BoardPresets[0].Color);
                 SetBoardPatternFromUi(0, BoardPatternStepLogical);
-                var bm0 = PptBar.MenuCell(PptBarRect(), DpiScale);
+                var bm0 = PptBar.MergedMenuCell(PptBarRect(), DpiScale, BarHasZoom, PptBarVertical);
                 PptBarPointerDown((bm0.MinX + bm0.MaxX) * 0.5f,
                                   (bm0.MinY + bm0.MaxY) * 0.5f);
                 SettleFrames(120);
@@ -1498,7 +1610,7 @@ internal sealed partial class App
             Check("PPT 结束放映（在白板）：不进穿透", !PassThrough, $"穿透={PassThrough} 板开={BoardOn}");
             // 从白板页码条菜单的「退出白板」退出：只关白板，不关 PPT / 软件。
             var endBar = PptBarRect();
-            var endMenu = PptBar.MenuCell(endBar, DpiScale);
+            var endMenu = PptBar.MergedMenuCell(endBar, DpiScale, BarHasZoom, PptBarVertical);
             float endX = (endMenu.MinX + endMenu.MaxX) * 0.5f;
             float endY = (endBar.MinY + endBar.MaxY) * 0.5f;
             PptBarPointerDown(endX, endY);
@@ -1512,23 +1624,23 @@ internal sealed partial class App
                   $"板开={BoardOn} PPT={PptMode} slot={Doc.PageKey}");
         }
 
-        // ---- ⑩ 左右边缘翻页条（2026-11-25，默认关）----
+        // ---- ⑩ 左右边缘翻页条（2026-12-16 起出厂默认开；PDF 文档不加）----
         //
-        // 用户定的三条：默认关（老用户无感）/ PDF 和图片文档不加 / 平时几乎不可见。
-        // 这一组验的是**判据和几何**（自检看不见像素，只验"该出现的出现、该没有的没有"）。
+        // 2026-11-25 原定默认关（老用户无感）；2026-12-16 教师反馈 + 学校还原机重启清设置，
+        // 改为默认开（无 key=开，关写 "0"）；这一组验判据、几何、默认值与自动落盘。
         {
-            // 回到桌面，先确认"默认关 = 完全不出现"。
+            // 回到桌面，先确认"默认开但不在桌面出现"（只在 PPT 放映 / 白板出现）。
             SetPassThroughFromUi(false);
             SettleFrames(80);
-            Check("边缘翻页条：出厂默认关", !PageEdgeOn && !PageEdgeVisible,
-                  $"开关={PageEdgeOn} 可见={PageEdgeVisible}");
+            Check("边缘翻页条：出厂默认开（桌面不显示）",
+                  PageEdgeOn && GetUiPref("pageEdge") == null && !PageEdgeVisible,
+                  $"开关={PageEdgeOn} key={GetUiPref("pageEdge") ?? "空"} 可见={PageEdgeVisible}");
 
             // 文档模式（PDF / 图片）**加进来也不出现**：底部已有翻页条，不再来第二套。
             fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
             Step();
-            PageEdgeOn = true;                     // 直接开开关（设置页那条路见 --settingstest）
             SettleFrames(80);
-            Check("边缘翻页条：PPT 放映时出现", PageEdgeVisible, $"可见={PageEdgeVisible}");
+            Check("边缘翻页条：PPT 放映时出现（默认开）", PageEdgeVisible, $"可见={PageEdgeVisible}");
 
             // 几何：左右各一组、垂直居中、贴屏幕左右边缘；两组隔得很远。
             var scrEdge = new RectF { MinX = _virtualX, MinY = _virtualY,
@@ -1543,6 +1655,35 @@ internal sealed partial class App
                   && MathF.Abs((gL.MinY + gL.MaxY) * 0.5f - (scrEdge.MinY + scrEdge.MaxY) * 0.5f) < 2f
                   && MathF.Abs((gL.MaxY - gL.MinY) - wantH) < 1.5f,
                   $"左 {gL.MinX:F0} 右 {gR.MaxX:F0} 高 {gL.MaxY - gL.MinY:F0}（应 {wantH:F0}）");
+
+            // ---- P3.4c Profile 锚点 opt-in（pageEdge）：左右镜像贴边 + 纵向锚点；清空恢复旧几何 ----
+            {
+                float u = UiUnit;
+                ApplyBarLayoutFromUi(new UiBarLayoutProfile
+                {
+                    PageEdge = new UiBarSurfaceLayout
+                    {
+                        Anchor = UiBarAnchor.BottomLeft, OffsetX = 60f, OffsetY = 20f,
+                        Items = UiBarItem.EdgeCore,
+                    },
+                });
+                var pl = PageEdgeGroupRect(left: true);
+                var pr = PageEdgeGroupRect(left: false);
+                float wantLx = scrEdge.MinX + 60f * u;
+                float wantRx = scrEdge.MaxX - 60f * u - PageEdge.Cell * u;
+                float wantY = scrEdge.MaxY - 20f * u - PageEdge.GroupH * u;
+                var pc = PageEdgeCellRect(left: true, index: 0);
+                Check("边缘翻页条 Profile 锚点：左右镜像底角(60,20)、命中/悬停几何同源",
+                      MathF.Abs(pl.MinX - wantLx) < 1f && MathF.Abs(pr.MinX - wantRx) < 1f
+                      && MathF.Abs(pl.MinY - wantY) < 1f && MathF.Abs(pr.MinY - wantY) < 1f
+                      && PageEdgeContains((pc.MinX + pc.MaxX) * 0.5f, (pc.MinY + pc.MaxY) * 0.5f),
+                      $"左 x{pl.MinX:F1} 右 x{pr.MinX:F1} y{pl.MinY:F1}（期望 {wantLx:F1}/{wantRx:F1}/{wantY:F1}）");
+                ApplyBarLayoutFromUi(new UiBarLayoutProfile());
+                var bl = PageEdgeGroupRect(left: true);
+                Check("清空 Profile 契约：边缘翻页条恢复旧居中贴边几何",
+                      MathF.Abs(bl.MinX - gL.MinX) < 1f && MathF.Abs(bl.MinY - gL.MinY) < 1f,
+                      $"({bl.MinX:F1},{bl.MinY:F1}) vs 旧 ({gL.MinX:F1},{gL.MinY:F1})");
+            }
 
             // 按下 = 翻页：第 1 页点上格置灰禁用（吞点击且不发 Prev）；点下格翻到第 2 页后再点上格 = 上一页；中格（页码）不翻页。
             int nc0 = fake.NextCalls, pc0 = fake.PrevCalls;
@@ -1616,6 +1757,49 @@ internal sealed partial class App
             Check("边缘翻页条：关掉后立刻不可见、小窗收掉",
                   !PageEdgeVisible && !PageEdgeInputShownForTest(0) && !PageEdgeInputShownForTest(1),
                   $"可见={PageEdgeVisible} 左={PageEdgeInputShownForTest(0)} 右={PageEdgeInputShownForTest(1)}");
+            Check("边缘翻页条：默认开下关闭必须显式写 \"0\"",
+                  GetUiPref("pageEdge") == "0", $"pageEdge={GetUiPref("pageEdge") ?? "空"}");
+
+            // 2026-12-16：调完设置不再等正常退出才落盘——排期到点自动写（这里显式放行自检写临时路径）。
+            {
+                string settingsPath = InkSettings.PathOverride ?? "";
+                bool allowKeep = SettingsGate.AllowInSelfCheckForTest;
+                double nowKeep = NowMs;
+                SettingsGate.AllowInSelfCheckForTest = true;
+                try
+                {
+                    NowMs = nowKeep + 500;
+                    MaybeFlushPendingSettings();
+                    string txt = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : "";
+                    Check("设置自动落盘：关翻页条 150ms 后写盘（含 pageEdge=0）",
+                          txt.Contains("\"pageEdge\": \"0\""),
+                          $"{Path.GetFileName(settingsPath)}（{txt.Length} 字节）");
+                    PageEdgeOn = true;
+                    NowMs = nowKeep + 1000;
+                    MaybeFlushPendingSettings();
+                    txt = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : "";
+                    Check("设置自动落盘：翻页条开=默认值，pageEdge 键被删掉",
+                          !txt.Contains("\"pageEdge\""),
+                          $"{Path.GetFileName(settingsPath)}（{txt.Length} 字节）");
+
+                    // 关机 / 注销（WM_QUERYENDSESSION）：不等 WM_TIMER，立刻同步写盘并答“可以结束”。
+                    PageEdgeOn = false;
+                    IntPtr qres = Native.SendMessage(_windows[0].Hwnd,
+                        (uint)Native.WM_QUERYENDSESSION, IntPtr.Zero, IntPtr.Zero);
+                    txt = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : "";
+                    Check("WM_QUERYENDSESSION：关机/注销前同步落盘（pageEdge=0）",
+                          qres == new IntPtr(1) && txt.Contains("\"pageEdge\": \"0\""),
+                          $"答={qres} 含 key={txt.Contains("\"pageEdge\": \"0\"")}");
+                    PageEdgeOn = true;
+                    NowMs = nowKeep + 1500;
+                    MaybeFlushPendingSettings();
+                }
+                finally
+                {
+                    SettingsGate.AllowInSelfCheckForTest = allowKeep;
+                    NowMs = nowKeep;
+                }
+            }
 
             // 白板也用它（白板本身就是"一页一屏"）；文档则不然——
             // 判据写在 `PageEdgeVisible` 一处：`BoardOn || (PptMode && !DocView.IsOpen)`，
@@ -2247,13 +2431,18 @@ internal sealed partial class App
 
         if (gotImg && bw > 0 && bh > 0)
         {
-            // 背景必须透明：粘到 PPT 上不该压一块白底。
+            // 双格式合同：CF_DIB 合成到白底不透明（微信/QQ/画图不再黑底），
+            // 同时写入 "PNG" 让支持透明的软件拿到真透明底。
             int corner = 3;                                  // 左上角那个像素的 alpha
             int opaque = 0;
             for (int i = 3; i < dib.Length; i += 4) if (dib[i] > 8) opaque++;
-            Check("那张图背景透明、内容非空",
-                  dib[corner] < 8 && opaque > 100,
-                  $"左上角 alpha {dib[corner]}（期望 0），不透明像素 {opaque} 个");
+            uint pngFmt = Native.RegisterClipboardFormat("PNG");
+            bool hasPng = pngFmt != 0 && Native.IsClipboardFormatAvailable(pngFmt);
+            Check("CF_DIB 背景白底不透明、内容非空，且同时写入 PNG 透明格式",
+                  dib[corner] == 255 && dib[0] >= 250 && dib[1] >= 250 && dib[2] >= 250
+                  && opaque > 100 && hasPng,
+                  $"左上角 BGRA = ({dib[0]},{dib[1]},{dib[2]},{dib[3]})，"
+                  + $"不透明像素 {opaque} 个，PNG 格式 = {hasPng}");
         }
 
         // --- 4. 智能粘贴：有对象 → 粘成对象 ------------------------------------

@@ -311,7 +311,9 @@ public partial class InkEngine
 
     internal void RestartFromUi()
     {
-        FlushSettings();             // 语言/界面偏好等先落盘，再起新进程
+        // 语言/界面偏好等先落盘，再起新进程；写不进去就不重启，免得把没保存的设置丢掉
+        //（FlushSettings 失败已弹 Toast + 留日志，2026-12-16）。
+        if (!FlushSettings()) return;
         Recovery.DiscardSession();   // 保证新进程是空白：不写，而且删掉上次的残留
         AutoSaveNow();               // 盘上留一份（不受"下次打开要不要接上"那个偏好影响）
 
@@ -330,7 +332,7 @@ public partial class InkEngine
     /// </summary>
     internal void RestartForLanguageFromUi()
     {
-        FlushSettings();
+        if (!FlushSettings()) return;   // 设置没写进去就不换语言重启，免得重启回来还是旧设置
         // **空板不存**：以前无条件写一份空会话，新进程 RestoreSessionIfAny 会把 BoardOn
         // 打开，用户就"换个语言怎么冒出一块白板"。桌面批注本来就不在 BoardForSave 里。
         var board = BoardForSave();
@@ -543,6 +545,44 @@ public partial class InkEngine
         NotifyUiStateChanged();
     }
 
+    /// <summary>
+    /// 设置页“桌面快捷图标”：在桌面创建/移除 主程序 / 白板 / 视频展台 三个 .lnk。
+    /// 纯 COM（NativeAOT 安全），不写注册表；失败时保留原状态，界面以
+    /// <see cref="DesktopShortcutsOn"/> 为准。
+    /// </summary>
+    internal void SetDesktopShortcutsFromUi(bool on)
+    {
+        bool ok;
+        string err;
+        if (on) ok = DesktopShortcuts.CreateAll(Environment.ProcessPath, out err);
+        else ok = DesktopShortcuts.RemoveAll(out err);
+
+        DesktopShortcutsOn = DesktopShortcuts.AreAllPresent();
+        if (ok && DesktopShortcutsOn != on)
+            ok = false;
+        if (!ok)
+        {
+            Console.WriteLine($"桌面快捷图标：{(on ? "创建" : "移除")}失败：" + err);
+            SetInkStatus("桌面快捷图标设置失败：" + (err ?? "未生效"));
+        }
+        else
+        {
+            SetInkStatus(on ? "已在桌面创建 3 个快捷方式" : "已移除桌面快捷方式");
+            ShowToast(on ? "已在桌面创建「InkTeach / 白板 / 视频展台」快捷方式" : "已移除桌面快捷方式", 2600);
+            Console.WriteLine($"桌面快捷图标：已{(on ? "创建" : "移除")}");
+        }
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>设置页打开时重读一次（用户可能在桌面手动删过/建过快捷方式）。</summary>
+    internal void RefreshDesktopShortcutsFromUi()
+    {
+        bool now = DesktopShortcuts.AreAllPresent();
+        if (now == DesktopShortcutsOn) return;
+        DesktopShortcutsOn = now;
+        NotifyUiStateChanged();
+    }
+
     /// <summary>设置页打开时重读一次；任务管理器可能在运行期间改过。</summary>
     internal void RefreshAutoStartFromUi()
     {
@@ -571,6 +611,100 @@ public partial class InkEngine
         if (PassThrough) SetPassThroughFromUi(false, toPen: true);
         if (Ui != null) UiGuard("Activate", () => Ui.Activate());
         NotifyUiStateChanged();
+    }
+
+    /// <summary>第二个实例 `--profile &lt;id&gt;` 请求：只记待办，主循环在交互态安全时再切 UI。</summary>
+    internal void RequestProfileSwitchFromExternal(string id)
+    {
+        if (!ProfileHandoff.TryDecodeProfile(ProfileHandoff.ProfileMagic, id, out string wanted)) return;
+        ProfileSwitch.PendingId = wanted;
+        ProfileSwitch.DeferLogged = false;
+        Console.WriteLine($"[界面配置] 收到第二个实例的 Profile 切换请求：{wanted}");
+        _dirty = true;
+    }
+
+    /// <summary>主循环每拍消费 Profile 切换请求：交互中暂缓（只记一次日志），不可用/失败拒绝并记日志。</summary>
+    internal void PumpProfileSwitch()
+    {
+        string id = ProfileSwitch.PendingId;
+        if (string.IsNullOrEmpty(id)) return;
+        if (SelfCheckMode)
+        {
+            ProfileSwitch.PendingId = "";
+            ProfileSwitch.DeferLogged = false;
+            Console.WriteLine($"[界面配置] 自检模式拒绝切换 Profile：{id}");
+            return;
+        }
+        var cond = new ProfileSwitchConditions
+        {
+            Drawing = _drawing || ActiveStroke != null,
+            UiCapturing = UiCapturing,
+            TextEditing = _textBoxEditing,
+            CaptureActive = CaptureActive,
+            ColorPickActive = ColorPickActive,
+            LibraryPlacement = LibraryPlacementMode,
+            ReplayPlaying = ReplayPlaying,
+        };
+        if (!ProfileSwitchGate.CanSwitchNow(cond, out string reason))
+        {
+            if (!ProfileSwitch.DeferLogged)
+            {
+                ProfileSwitch.DeferLogged = true;
+                Console.WriteLine($"[界面配置] Profile 切换暂缓（{reason}），等待交互结束：{id}");
+            }
+            return;
+        }
+        ProfileSwitch.PendingId = "";
+        ProfileSwitch.DeferLogged = false;
+        ApplyProfileSwitch(id);
+    }
+
+    /// <summary>真正切换 Profile：先落设置/会话，再重建产品界面；失败回退旧请求，不丢当前板书。</summary>
+    private void ApplyProfileSwitch(string id)
+    {
+        bool can = Ui != null && UiGuard("CanActivateProfile", () => Ui.CanActivateProfile(id), false);
+        if (!can)
+        {
+            Console.WriteLine($"[界面配置] 拒绝切换 Profile（不存在或当前界面不支持）：{id}");
+            ShowToast($"无法切换到 Profile：{id}", 3600);
+            return;
+        }
+        if (!FlushSettings())
+        {
+            Console.WriteLine($"[界面配置] Profile 切换取消：设置保存失败 {SettingsGate.LastError}");
+            return;
+        }
+        try
+        {
+            AutoSaveNow();
+            SaveDocInk();
+            if (PptMode) SaveAllPptPages();
+            SaveDocResumeOnClose();
+            BackgroundSaver.Flush(5000);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[界面配置] 切换前补齐保存失败（继续切界面）：{ex.Message}");
+        }
+
+        string previous = ProfileSwitch.RequestedId;
+        ProfileSwitch.RequestedId = id;
+        try
+        {
+            if (_uiFactory == null) throw new InvalidOperationException("当前没有界面工厂");
+            SetUi(_uiFactory());
+            Console.WriteLine($"[界面配置] 已切换 Profile：{id}");
+            ShowToast($"已切换到 Profile：{id}", 3200);
+            InvalidateUi();
+            NotifyUiStateChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[界面配置] 切换 Profile 失败，回退旧 Profile 请求：{ex.Message}");
+            ProfileSwitch.RequestedId = previous;
+            try { if (_uiFactory != null) SetUi(_uiFactory()); }
+            catch (Exception rex) { Console.WriteLine($"[界面配置] 回退重建界面失败：{rex.Message}"); }
+        }
     }
 
     internal void ToggleBarFromTray()
@@ -605,20 +739,28 @@ public partial class InkEngine
     /// <summary>进白板前待在哪一页；关白板回哪（默认 0 = 桌面）。</summary>
     private int _boardReturnKey = 0;
 
-    /// <summary>进白板前（文档槽）的缩放倍率与横向偏移；白板恒 100%，关白板回文档时原样恢复。</summary>
+    /// <summary>进白板前（文档槽）的缩放倍率 / 横向偏移 / 文档缩放；关白板回文档时原样恢复。</summary>
     private float _boardReturnViewScale = 1f;
     private float _boardReturnViewOffsetX = 0f;
+    private float _boardReturnDocZoom = 1f;
 
-    /// <summary>切进白板槽前记下原槽的缩放与横向偏移，并将白板视图归回 100%。</summary>
+    /// <summary>白板自己的缩放倍率与横向偏移（退出白板再进来时接着停在上次的位置）。</summary>
+    private float _boardSavedZoom = 1f;
+    private float _boardSavedOffX = 0f;
+
+    /// <summary>切进白板槽前记下原槽的缩放 / 横向偏移 / 文档缩放，并恢复白板自己的缩放与位置。</summary>
     private void EnterBoardCameraFrom(int fromKey)
     {
         if (fromKey != InkDocument.BoardPageKey)
         {
             _boardReturnViewScale = ViewScale;
             _boardReturnViewOffsetX = ViewOffsetX;
+            _boardReturnDocZoom = DocZoom;
         }
-        ViewScale = 1f;
-        ViewOffsetX = 0f;
+        float z = _boardSavedZoom > 0.1f ? _boardSavedZoom : 1f;
+        ViewScale = z;
+        DocZoom = z;
+        ViewOffsetX = _boardSavedOffX;
     }
 
     /// <summary>
@@ -696,22 +838,31 @@ public partial class InkEngine
                 // 进白板归回 100%，避免在放大的 PDF 里贴图或开白板时整块白板也跟着放大。
                 _pageScroll[from] = ViewOffsetY;
                 EnterBoardCameraFrom(from);
+                BoardOn = true;                 // 白板夹取规则要先生效（允许自由漫游 / 保留白板缩放与横向偏移）
                 ViewOffsetY = _pageScroll.TryGetValue(InkDocument.BoardPageKey, out var v) ? v : 0f;
                 ClampViewOffset();
                 _camAnimating = false;
             }
             BoardOn = true;
+            EnsureAnnotationFocus();         // PPT 放映中开白板也允许正常拿回键盘焦点
         }
         else
         {
-            LeaveBoardSlot();
+            ExitDocPan("关白板");
+            _boardSavedZoom = ViewScale;
+            _boardSavedOffX = ViewOffsetX;
             BoardOn = false;
+            LeaveBoardSlot();
             if (BarSuppressedNow && !PassThrough && !DocView.IsOpen)
                 SetPassThrough(true);
         }
         Doc.InvalidateAll();
         _dirty = true;
+        SyncOverlayZOrder();
         NotifyUiStateChanged();
+        // 退出白板且当前不在文档/展台 = 离开重模式，回到空桌面：1.5s 后延迟归还内存。
+        if (!on && !DocView.IsOpen && !DocCam.Active)
+            RequestPostModeMemoryReclaim("退白板");
     }
 
     /// <summary>
@@ -739,19 +890,17 @@ public partial class InkEngine
     {
         ClearBoardFreeze();
         int from = Doc.PageKey;
+        if (from == InkDocument.BoardPageKey)
+        {
+            _boardSavedZoom = ViewScale;
+            _boardSavedOffX = ViewOffsetX;
+        }
         if (Doc.SwitchPage(_boardReturnKey))
         {
             _pageScroll[from] = ViewOffsetY;
-            if (_boardReturnKey != InkDocument.BoardPageKey && DocView.IsOpen)
-            {
-                ViewScale = _boardReturnViewScale > 0.1f ? _boardReturnViewScale : 1f;
-                ViewOffsetX = _boardReturnViewOffsetX;
-            }
-            else
-            {
-                ViewScale = 1f;
-                ViewOffsetX = 0f;
-            }
+            ViewScale = _boardReturnViewScale > 0.1f ? _boardReturnViewScale : 1f;
+            ViewOffsetX = _boardReturnViewOffsetX;
+            DocZoom = _boardReturnDocZoom;
             ViewOffsetY = _pageScroll.TryGetValue(_boardReturnKey, out var v) ? v : 0f;
             ClampViewOffset();
             _camAnimating = false;
@@ -1281,8 +1430,16 @@ public partial class InkEngine
                     // 界面也要捕获：在按钮上滑开、拖出面板，都要继续收到消息。
                     Native.SetCapture(hWnd);
                 }
+                else if (UiOverlayOpen && (AssistiveDotPress(sx, sy)
+                    || (PageBarPreviewActive && PptBarPointerDown(sx, sy))))
+                {
+                    if (!AssistiveDot.Pressed) _pptCapturing = true;
+                    Native.SetCapture(hWnd);
+                }
                 // 界面没吃这一口也**不落墨、不透给下层**：QueryBounds 声明的就是
                 // 界面的地盘（面板底下的墨看不见，将来面板一挪又冒出来）。
+                if (!PassThrough && (!PptMode || BoardOn) && !_textBoxEditing)
+                    EnsureAnnotationFocus();
                 _dirty = true;
                 ApplyCursor();
                 return IntPtr.Zero;
@@ -1297,8 +1454,10 @@ public partial class InkEngine
                 StampInput(); _cntMove++;
                 LastPointerType = ptype;
                 _uiHover = true;
-                UiPointerMove(sx, sy, pressure, ptype == Native.PT_PEN, inverted,
-                              ptype == Native.PT_TOUCH, id);
+                if (AssistiveDot.Pressed || AssistiveDot.Dragging) AssistiveDotPointerMove(sx, sy);
+                else if (_pptCapturing) PptBarPointerMove(sx, sy);
+                else UiPointerMove(sx, sy, pressure, ptype == Native.PT_PEN, inverted,
+                                    ptype == Native.PT_TOUCH, id);
                 _dirty = true;
                 return IntPtr.Zero;
             }
@@ -1311,6 +1470,23 @@ public partial class InkEngine
                                 out bool inverted, out ptype))
                 {
                     StampInput(); _cntUp++;
+                    if (AssistiveDot.Pressed || AssistiveDot.Dragging)
+                    {
+                        AssistiveDotRelease(sx, sy);
+                        Native.ReleaseCapture();
+                        _dirty = true;
+                        ApplyCursor();
+                        return IntPtr.Zero;
+                    }
+                    if (_pptCapturing)
+                    {
+                        PptBarPointerUp(sx, sy);
+                        _pptCapturing = false;
+                        Native.ReleaseCapture();
+                        _dirty = true;
+                        ApplyCursor();
+                        return IntPtr.Zero;
+                    }
                     UiPointerUp(sx, sy, pressure, ptype == Native.PT_PEN, inverted,
                                 ptype == Native.PT_TOUCH, id);
                 }
@@ -1332,6 +1508,8 @@ public partial class InkEngine
                 _cntCaptureLost++;
                 _uiPointers.Clear();
                 UiCapturing = false;
+                AssistiveDot.CancelGesture();
+                _pptCapturing = false;
                 _uiHover = false;
                 UiGuard("PointerLeave", () => Ui.PointerLeave());
                 _dirty = true;

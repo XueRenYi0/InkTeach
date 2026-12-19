@@ -229,6 +229,7 @@
     "再点一次，将永久删除选中的 {0} 个": "Clique novamente para excluir permanentemente os {0} itens selecionados",
     "未知原因": "Motivo desconhecido",
     "截图 {0}×{1} 已落图并选中": "Captura {0}×{1} colocada e selecionada",
+    "已贴到白板第 {0} 页（可直接批注，Ctrl+B 返回）": "Colado na página {0} da lousa (pode anotar na hora, Ctrl+B para voltar)",
     "已选中「{0}」：点画布落下，Esc 返回": "「{0}」 selecionado: clique na tela para colocar, Esc para voltar",
     "已恢复「{0}」": "「{0}」 restaurado",
     "再点一次：永久删除选中的 {0} 项": "Clique novamente: excluir permanentemente os {0} itens selecionados",
@@ -282,6 +283,11 @@
     "锁定 / 解锁": "Bloquear / desbloquear",
     "颜色": "Cor",
     "美化": "Melhorar",
-    "参数：{0}": "Parâmetros: {0}"
+    "参数：{0}": "Parâmetros: {0}",
+    "界面配置编辑器…": "Editor de perfis de interface…",
+    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Abrir o editor autônomo de perfis de interface para editar a barra principal / barra secundária / menu radial e as preferências; as alterações são salvas na pasta profiles do aplicativo"
+,
+    "翻页条待机半透明": "Barra de páginas translúcida em repouso",
+    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "As barras de página e zoom ficam translúcidas quando ociosas para não cobrir o texto abaixo; passar o mouse ou clicar deixa opacas na hora e o primeiro clique vira a página"
   }
 }

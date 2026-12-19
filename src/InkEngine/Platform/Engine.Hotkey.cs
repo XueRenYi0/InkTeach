@@ -163,16 +163,16 @@ public partial class InkEngine
                 else if (PptMode) PptNextFromUi();
                 else if (DocView.IsOpen) FlipPageFromUi(true);
                 break;
-            // 放映时 ←→（临时全局热键送进来的）：**有选中 → 微调；没选中 → 代 WPS/PPT 翻页**。
-            // 键盘在我们手里，不拦的话 WPS 收不到 ←→，表现就是"按了没反应"（用户实测）。
+            // 放映时翻页键（临时全局热键送进来的：PageUp/PageDown/←→↑↓）：
+            // **一律和点翻页条同一条路**——白板开着先翻白板屏，否则代 PPT 翻页。
+            // 2026-12-16：不再因为“有选中对象”去做微调（老师点完批注按翻页笔
+            // 不该像失灵）；批注内方向键微调走 NudgeLeft/NudgeUp 等，不受影响。
             case KeyAction.PptPrev:
-                if (Doc.Selected.Count > 0) Nudge(-1f, 0f);
-                else if (BoardOn) FlipPageFromUi(false);
+                if (BoardOn) FlipPageFromUi(false);
                 else PptPrevFromUi();
                 break;
             case KeyAction.PptNext:
-                if (Doc.Selected.Count > 0) Nudge(1f, 0f);
-                else if (BoardOn) FlipPageFromUi(true);
+                if (BoardOn) FlipPageFromUi(true);
                 else PptNextFromUi();
                 break;
             // 放映时 ↑↓（临时全局热键送进来的）：和普通模式同一条逻辑——一格 = 屏幕高的 1/10。
@@ -443,7 +443,7 @@ public partial class InkEngine
     ///     "我现在就要写"，画布要保持眼前所见（露出来的下层应用），突然盖回白板反而是惊吓；
     ///     想回板，再点一下白板格就行（用户 2026-09-30 拍板，见《调研-快捷键-焦点与穿透》8.3）。
     /// </summary>
-    private void SetPassThrough(bool on, bool restoreBoard = false, bool toPen = false)
+    internal void SetPassThrough(bool on, bool restoreBoard = false, bool toPen = false)
     {
         // 硬不变量（「仅 PPT 显示」藏条时只能保持穿透，绝不允许无工具栏时在桌面全屏批注）
         if (!on && BarSuppressedNow) return;
@@ -607,10 +607,21 @@ public partial class InkEngine
         {
             Native.KillTimer(w.Hwnd, (IntPtr)1);
             for (int i = 1; i <= _hotkeyActions.Count + 2; i++) Native.UnregisterHotKey(w.Hwnd, i);
+            for (int i = 0; i < _pptActiveHotkeys.Count; i++)
+                Native.UnregisterHotKey(w.Hwnd, PptHotkeyBase + i);
             w.Dispose();
         }
         // 只写"改过的"键位和"界面改过的"偏好；都没动过就不碰用户的配置文件。
-        FlushSettings();
+        // 2026-12-16：退出时写失败不能再静默（之前只 Console.WriteLine）。
+        bool settingsSaved = FlushSettings();
+        if (!settingsSaved && !SelfCheckMode)
+        {
+            string msg = "设置没有保存成功：\n" + SettingsGate.LastError
+                       + "\n\n本次修改的设置在下次启动时可能不会保留。\n请检查磁盘空间或程序权限：\n"
+                       + InkSettings.FilePath;
+            try { Native.MessageBoxW(IntPtr.Zero, msg, "InkTeach 设置保存失败", Native.MB_OK | 0x30); }
+            catch { /* 有意忽略：提示框失败不阻断退出（设置错误已进日志） */ }
+        }
 
         // 退出前补一次自动存档（**白板槽**；下一次打开接上）。自检模式不动用户的存档。
         if (BoardFingerprint(Doc.StrokesOf(InkDocument.BoardPageKey)) != _autoSavedBoardFp)
@@ -659,6 +670,7 @@ public partial class InkEngine
             _rollInputShown = false;
         }
         _pageEdge.Dispose();
+        AssistiveDot.Dispose();
 
         _windows.Clear();
         s_map.Clear();

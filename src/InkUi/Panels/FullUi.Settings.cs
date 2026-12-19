@@ -1225,7 +1225,8 @@ public sealed partial class FullUi
         => kind is Row.DarkTheme or Row.AutoHide or Row.DwellShape
            or Row.Pressure or Row.Taper or Row.Predict or Row.Privacy or Row.RestoreInk or Row.PptAutoSave
            or Row.EraserProtectShapes
-           or Row.AutoStart or Row.FileOpenWith or Row.ClearOnArrow or Row.PageEdge;
+           or Row.AutoStart or Row.FileOpenWith or Row.DesktopShortcuts or Row.ClearOnArrow or Row.PageEdge
+           or Row.PageBarIdleFade or Row.CanvasTopmost;
 
     private bool IsToggleRow(int i) => IsToggleRow(Rows[i].Kind);
 
@@ -1400,9 +1401,12 @@ public sealed partial class FullUi
         Row.WindowOpacity => "settings.general.windowOpacity",
         Row.PageEdge => "settings.general.pageEdge",
         Row.BarOnlyPpt => "settings.general.barOnlyPpt",
+        Row.CanvasTopmost => "settings.courseware.canvasTopmost",
+        Row.PageBarIdleFade => "settings.courseware.pageBarIdleFade",
         Row.Language => "settings.general.language",
         Row.AutoStart => "settings.general.autoStart",
         Row.FileOpenWith => "settings.general.fileOpenWith",
+        Row.DesktopShortcuts => "settings.general.desktopShortcuts",
         Row.DwellShape => "settings.writing.dwellShape",
         Row.Pressure => "settings.writing.pressure",
         Row.PressureCurve => "settings.writing.pressureCurve",
@@ -1416,6 +1420,8 @@ public sealed partial class FullUi
         Row.AiApi => "settings.ai.api",
         Row.BackupAll => "settings.backup.backupAll",
         Row.RestoreAll => "settings.backup.restoreAll",
+        Row.ExportConfig => "settings.backup.exportConfig",
+        Row.ImportConfig => "settings.backup.importConfig",
         Row.Privacy => "settings.backup.privacy",
         _ => "settings.unknown." + kind,
     };
@@ -1462,6 +1468,7 @@ public sealed partial class FullUi
             // 面积擦保护图形（2026-12-12，默认开）：引擎存偏好，界面只翻转开关。
             case Row.EraserProtectShapes:
                 _host.Commands.SetEraserProtectShapes(!_host.State.EraserProtectShapes);
+                SavePrefs();
                 break;
 
             // 笔锋（2026-11-18）：同一条规矩——引擎是权威，界面翻转后落盘。
@@ -1479,10 +1486,14 @@ public sealed partial class FullUi
                 break;
 
             // 触摸模式（2026-10-24）：引擎持有 true=手势 / false=单指；
-            // 界面不另存偏好，引擎会落 `touch.mode`。
+            // 引擎落 `touch.mode`，同时同步 Profile 的 gestures.mode，避免下次启动回到旧值。
             case Row.TouchMode:
-                _host.Commands.SetTouchGestures(!_host.State.TouchGesturesOn);
+            {
+                bool gesturesOn = !_host.State.TouchGesturesOn;
+                _host.Commands.SetTouchGestures(gesturesOn);
+                SaveProfileGesturePreference("gestures.mode", gesturesOn ? "gestures" : "single");
                 break;
+            }
 
             // 匿名设备统计：引擎负责开关状态、设备卡上传/删除；界面只翻转开关。
             case Row.Privacy:
@@ -1505,7 +1516,11 @@ public sealed partial class FullUi
             case Row.HistoryDays:
                 _host.SetPref("historyDays", _host.GetPref("historyDays") switch
                 {
-                    "90" => "30", "30" => "7", "7" => null, _ => "90",
+                    "90" => "30",
+                    "30" => "7",
+                    "7" => "0",
+                    "0" => null,
+                    _ => "90",
                 });
                 break;
             case Row.BackupAll:
@@ -1514,15 +1529,35 @@ public sealed partial class FullUi
             case Row.RestoreAll:
                 _host.Commands.RestoreFromBackup();
                 break;
+            case Row.ExportConfig:
+                _host.Commands.ExportConfig();
+                break;
+            case Row.ImportConfig:
+                _host.Commands.ImportConfig();
+                break;
             case Row.AutoStart:
                 _host.Commands.SetAutoStart(!_host.State.AutoStartOn);
                 break;
             case Row.FileOpenWith:
                 _host.Commands.SetFileOpenWith(!_host.State.FileOpenWithOn);
                 break;
+            case Row.DesktopShortcuts:
+                _host.Commands.SetDesktopShortcuts(!_host.State.DesktopShortcutsOn);
+                break;
             // 「箭头清屏」：引擎持有并落盘（clearOnArrow）。
             case Row.ClearOnArrow:
                 _host.Commands.SetClearOnArrow(!_host.State.ClearOnArrow);
+                SavePrefs();
+                break;
+            // 翻页条待机半透明：引擎持有并落盘（pageBarIdleFade），界面同步 ui.pageBarIdleFade。
+            case Row.PageBarIdleFade:
+                _host.Commands.SetPageBarIdleFade(!_host.State.PageBarIdleFadeOn);
+                SavePrefs();
+                break;
+            // 白板 / PDF 窗口置顶：引擎持有并落盘（canvasTopmost），界面同步 ui.canvasTopmost。
+            case Row.CanvasTopmost:
+                _host.Commands.SetCanvasTopmost(!_host.State.CanvasTopmostOn);
+                SavePrefs();
                 break;
         }
         Invalidate();
@@ -1557,6 +1592,7 @@ public sealed partial class FullUi
                 float next = UiScalePresets.Next(_host.UiScale);
                 _host.SetPref("uiscale", UiScalePresets.StoreValue(next));
                 _host.Commands.SetUiScale(next);
+                SavePrefs();
                 return true;
             }
 
@@ -1565,12 +1601,14 @@ public sealed partial class FullUi
             //（"windowOpacity"，默认档不写项），界面这边不重复存。
             case Row.WindowOpacity:
                 _host.Commands.SetWindowOpacity(WindowOpacityPresets.Next(_host.State.WindowOpacity));
+                SavePrefs();
                 return true;
 
-            // 边缘翻页条（2026-11-25，默认关）：引擎是权威（它落 `pageEdge`、管输入小窗），
-            // 界面只翻转开关。开了立刻能看见——显形进度是从"几乎不可见"淡进来的。
+            // 边缘翻页条（2026-11-25，默认开）：引擎是权威（它落 `pageEdge`、管输入小窗），
+            // 界面 UI 偏好同步写 active Profile（P4a ui.pageEdge）；开了立刻能看见。
             case Row.PageEdge:
                 _host.Commands.SetPageEdge(!_host.State.PageEdgeOn);
+                SavePrefs();
                 return true;
 
             // 非课件时工具栏（三档循环：保持显示 → 收球贴边 → 仅 PPT 显示 → 保持显示）。
@@ -1583,6 +1621,7 @@ public sealed partial class FullUi
                     _ => BarIdleMode.Off,
                 };
                 _host.Commands.SetBarIdleMode(next);
+                SavePrefs();
                 return true;
             }
 
@@ -1601,7 +1640,16 @@ public sealed partial class FullUi
     /// <summary>切档。切完要检查"当前工具还在不在这一档里"——不在就落到笔。</summary>
     private void SetProfile(Profile p)
     {
+        if (_profile != p) _anchor = null;   // 手动拖动只是本次临时位置：切档/切 Profile 回 Profile 锚点
         _profile = p;
+        if (_profileSnapshot != null)
+        {
+            if (p == Profile.Mini) _profileSnapshot.BaseTemplate = "minimal";
+            else if (string.Equals(_profileSnapshot.BaseTemplate, "minimal", StringComparison.OrdinalIgnoreCase))
+                _profileSnapshot.BaseTemplate = UiProfileStartup.IsLegacy(_profileSnapshot.Id) ? "legacy" : "default";
+        }
+        _barPlan.Valid = false;
+        _toolbarUi.Invalidate();
         ClampSettingsScroll();          // 自定义档会多出宫格，内容高度变了
         if (PosOf(CellForTool(_host.State.Tool)) < 0)
             _host.Commands.SetTool(Tool.Pen);
@@ -1630,7 +1678,10 @@ public sealed partial class FullUi
         : MorePage.Home;
     private SettingsCategory _settingsCat = SettingsCategory.Toolbar;
 
-    private enum SettingsCategory { Toolbar = 0, General = 1, Writing = 2, Ink = 3, Ai = 4, Backup = 5 }
+    private enum SettingsCategory
+    {
+        Toolbar = 0, QuickRadial = 1, Courseware = 2, Writing = 3, General = 4, Ai = 5, Backup = 6
+    }
 
     /// <summary>设置页右侧是**一整页连续内容**（不是一分类一页）：滚轮/拖动上下滑，
     /// 左侧分类只是"跳到哪一段"。所以滚动位置是页面级状态，不是分类级。</summary>
@@ -1665,27 +1716,26 @@ public sealed partial class FullUi
 
     /// <summary>设置页右侧可视高度（逻辑像素）。面板高稳定，不随分类跳。</summary>
     private const float SettingsBodyH = 476f;
+    internal static float SettingsBodyHeightOverrideForTest = 0f;
 
     private static readonly string[] SettingsCatNames =
-        { "工具栏", "常规", "书写", "墨迹", "AI 服务", "数据与隐私" };
+        { "工具栏", "快捷呼出", "课件与白板", "书写", "外观与常规", "AI 服务", "数据与隐私" };
 
-    private static readonly Row[] SettingsGeneralRows =
-        { Row.DarkTheme, Row.AutoHide, Row.UiSize, Row.WindowOpacity, Row.PageEdge, Row.BarOnlyPpt, Row.Language, Row.AutoStart, Row.FileOpenWith };
+    private static readonly Row[] SettingsCoursewareRows =
+        { Row.BarOnlyPpt, Row.PageBarIdleFade, Row.CanvasTopmost, Row.PptAutoSave, Row.RestoreInk, Row.HistoryDays };
     private static readonly Row[] SettingsWritingRows =
         { Row.DwellShape, Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
           Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow };
-    private static readonly Row[] SettingsInkRows =
-        { Row.RestoreInk, Row.PptAutoSave, Row.HistoryDays };
+    private static readonly Row[] SettingsGeneralRows =
+        { Row.DarkTheme, Row.AutoHide, Row.UiSize, Row.WindowOpacity, Row.Language, Row.AutoStart, Row.FileOpenWith, Row.DesktopShortcuts };
     private static readonly Row[] SettingsAiRows = { Row.AiApi };
-    // 2026-12-15：原「关于」只有匿名设备统计一行，并入「数据与隐私」；
-    // 原「备份」的两行动作 + 隐私开关共一段（少一个只有一行的分类）。
-    private static readonly Row[] SettingsBackupRows = { Row.BackupAll, Row.RestoreAll, Row.Privacy };
+    private static readonly Row[] SettingsBackupRows = { Row.ExportConfig, Row.ImportConfig, Row.BackupAll, Row.RestoreAll, Row.Privacy };
 
     private static Row[] SettingsRows(SettingsCategory cat) => cat switch
     {
-        SettingsCategory.General => SettingsGeneralRows,
+        SettingsCategory.Courseware => SettingsCoursewareRows,
         SettingsCategory.Writing => SettingsWritingRows,
-        SettingsCategory.Ink => SettingsInkRows,
+        SettingsCategory.General => SettingsGeneralRows,
         SettingsCategory.Ai => SettingsAiRows,
         SettingsCategory.Backup => SettingsBackupRows,
         _ => Array.Empty<Row>(),
@@ -1711,6 +1761,8 @@ public sealed partial class FullUi
     // 尺度（逻辑像素）。tile 76、底栏同款；面板宽 = min(640, 55% 工作宽)。
     // 规矩见《规范-功能卡.md》§二/§3.4。
     private const float MorePad = 20f;
+    /// <summary>启动器主页左右内边距：比子页的 MorePad 再多 8px，标题栏与内容左右齐平。</summary>
+    private const float HubPadX = 28f;
     private const float MoreHeaderH = 44f;
     private const float MoreGroupGap = 14f;
     private const float MoreGroupHeadH = 24f;
@@ -1793,14 +1845,15 @@ public sealed partial class FullUi
         => LangMenuPad * 2 + LangMenuHeadH + LangMenuRows * LangMenuItemH + LangMenuFootH;
 
     /// <summary>
-    /// 面板宽：**所有 More 页共用**工作区的 55%，夹在 560～980 逻辑像素。
-    /// 2026-10-20：说明页不再单独吃接近全屏的宽度；同一面板轮廓/字体/边距，
-    /// 不同分辨率下屏幕占比保持相对稳定。宽度是 UI 逻辑单位，界面大小档位
-    /// 只改变内部字号/控件，不把面板轮廓无限放大。
+    /// 面板宽：**启动器主页用舒展大卡片 640**（工作宽 44%，夹在 540～640，窄屏按工作宽 44%）；
+    /// 其余 More 子页保持工作区 55%，夹在 560～980 逻辑像素。
+    /// MoreRect() 直接调用这里，所以 Home ↔ 子页切换时宽度立刻同步。
     /// </summary>
     private float MoreWidth()
     {
         float workW = _work.MaxX - _work.MinX;
+        if (_morePage == MorePage.Home)
+            return workW > 0f ? Math.Clamp(workW * 0.44f, 540f, 640f) : 640f;
         return Math.Clamp(workW * 0.55f, 560f, 980f);
     }
 
@@ -1859,6 +1912,11 @@ public sealed partial class FullUi
     private void SetMorePage(MorePage page, bool push)
     {
         CloseLangMenu();          // 换页/返回一律收起下拉（它属于“语言”行）
+        if (_morePage == MorePage.Settings && page != MorePage.Settings)
+        {
+            _host?.Commands.SetPageBarPreview(false);
+            _host?.Commands.SetRadialPreview(false, -1);
+        }
         EnsurePageHost();
         if (_pageHost == null) return;
 
@@ -2014,22 +2072,22 @@ public sealed partial class FullUi
         };
     }
 
-    /// <summary>启动器高：两组（课堂/墨迹）各若干行 tile ＋ 状态行 ＋ 底栏一行。
-    /// ⚠ 每组的行数要用 <see cref="HubRows"/>（宽度决定）真实算——旧式子按
-    /// `(头高+格高+组距)` 估的、漏了每行的**格距**（MoreTileGap），面板比内容矮
-    /// 2×格距，底行正好贴死在面板底边（2026-10-09 用户报"最下面一行贴着底边、
-    /// 下边框被切"，出图量出下边距=0）。
-    ///
-    /// 2026-11-16：「最近文档」不再挂在主页上（改到第 7 格的独立页），
-    /// 主页高度回到**固定值**——有没有最近文档都一样高。</summary>
+    /// <summary>
+    /// 启动器主页高度（方案 B，固定值）：舒展壳 640 宽，顶部标题 ＋ 4×2 图标格（98 高、14 缝）
+    /// ＋ 分隔线/版本状态行 ＋ 主系统栏（44）＋ 底端工具行（36）；底边严格留 MorePad=20。
+    /// </summary>
     private float MoreHomeH() => MoreHomeFixedH();
 
-    /// <summary>启动器的固定部分（不含「最近文档」）：0 条最近文档时面板就是它。</summary>
+    /// <summary>启动器主页固定高（和 <see cref="HubGridTileRect"/> / <see cref="HubBottomRect"/> 同源）。</summary>
     private float MoreHomeFixedH()
-        => MorePad * 2 + MoreHeaderH + 8
-           + MoreGroupHeadH + HubRows(0) * (MoreTile + MoreTileGap) + MoreGroupGap
-           + MoreGroupHeadH + HubRows(1) * (MoreTile + MoreTileGap) + MoreGroupGap
-           + MoreStatusH + 8 + MoreTile;
+    {
+        int rows = HubRows(0);
+        float gridH = rows * HubTileH + Math.Max(0, rows - 1) * HubTileGap;
+        return MorePad * 2f + MoreHeaderH + 12f
+               + MoreGroupHeadH + 6f + gridH
+               + 24f + MoreStatusH + 10f
+               + HubSysPrimaryH + 12f + HubSysUtilityH + 6f;
+    }
 
     private const float SettingsNavW = 168f;
     private const float SettingsNavItemH = 44f;
@@ -2083,12 +2141,20 @@ public sealed partial class FullUi
         => cat != SettingsCategory.Ai || (_host?.State.AiPluginInstalled == true);
 
     /// <summary>每个分类在**连续内容**里的高度（含组头、行、组后距）。</summary>
+    private float SettingsRowsTopOffset(SettingsCategory cat)
+        => cat == SettingsCategory.Courseware ? EnsureCoursewarePageBarGeometry().ContentHeight : 0f;
+
+    /// <summary>每个分类在**连续内容**里的高度（含组头、行、组后距）。</summary>
     private float SettingsSectionH(SettingsCategory cat)
     {
         if (!IsSettingsCategoryVisible(cat)) return 0f;
         if (cat == SettingsCategory.Toolbar)
-            return MoreGroupHeadH + MoreProfileH + MoreChipTopGap
-                   + MoreChipBlockH + MoreGroupGap;
+            return MoreGroupHeadH + EnsureToolbarSettingsGeometry().ContentHeight + MoreGroupGap;
+        if (cat == SettingsCategory.QuickRadial)
+            return MoreGroupHeadH + EnsureQuickRadialGeometry().ContentHeight + MoreGroupGap;
+        if (cat == SettingsCategory.Courseware)
+            return MoreGroupHeadH + EnsureCoursewarePageBarGeometry().ContentHeight
+                   + SettingsCoursewareRows.Length * MoreRowH + MoreGroupGap;
         return MoreGroupHeadH + SettingsRows(cat).Length * MoreRowH + MoreGroupGap;
     }
 
@@ -2173,6 +2239,55 @@ public sealed partial class FullUi
             _settingsCat = active;
             Invalidate();
         }
+        SyncPageBarPreview();
+        SyncRadialPreview();
+    }
+
+    /// <summary>设置页只在翻页位置卡片进入当前可见视口时显示翻页/缩放条实时预览；离开或关面板立刻收起。</summary>
+    private void SyncPageBarPreview()
+    {
+        bool on = false;
+        if (_moreOpen && _morePage == MorePage.Settings)
+        {
+            if (_settingsCat == SettingsCategory.Courseware)
+            {
+                on = true;
+            }
+            else
+            {
+                float secTop = SettingsSectionTop(SettingsCategory.Courseware);
+                float cardBot = secTop + MoreGroupHeadH + EnsureCoursewarePageBarGeometry().ContentHeight;
+                float viewTop = _settingsScroll;
+                float viewBot = _settingsScroll + SettingsViewportH();
+                on = cardBot > viewTop + 8f && secTop < viewBot - 8f;
+            }
+        }
+        _host?.Commands.SetPageBarPreview(on);
+    }
+
+    /// <summary>设置页「快捷呼出」段进入当前可见视口时显示实时呼出盘预览；离开或关面板立刻收起。</summary>
+    private void SyncRadialPreview()
+    {
+        bool on = false;
+        int sector = -1;
+        if (_moreOpen && _morePage == MorePage.Settings)
+        {
+            if (_settingsCat == SettingsCategory.QuickRadial)
+            {
+                on = true;
+            }
+            else
+            {
+                float secTop = SettingsSectionTop(SettingsCategory.QuickRadial);
+                float secBot = secTop + SettingsSectionH(SettingsCategory.QuickRadial);
+                float viewTop = _settingsScroll;
+                float viewBot = _settingsScroll + SettingsViewportH();
+                on = secBot > viewTop + 8f && secTop < viewBot - 8f;
+            }
+            if (on)
+                sector = Math.Clamp(_toolbarUi.RadialSelectedSlot, 0, RadialCatalog.SectorCount - 1);
+        }
+        _host?.Commands.SetRadialPreview(on, sector);
     }
 
     private void ScrollSettingsTo(float scroll)
@@ -2192,6 +2307,8 @@ public sealed partial class FullUi
         StopSettingsFling();
         _settingsCat = cat;
         _settingsScroll = Math.Clamp(SettingsSectionTop(cat), 0f, SettingsScrollMax());
+        SyncPageBarPreview();
+        SyncRadialPreview();
         Invalidate();
     }
 
@@ -2420,9 +2537,9 @@ public sealed partial class FullUi
         return -1;
     }
 
-    /// <summary>设置子页高：**固定**（右侧连续滚动），不随当前分类跳。</summary>
+    /// <summary>设置子页高：**固定**（右侧连续滚动），不随当前分类跳；出图探针可临时放大以看完整页。</summary>
     private float MoreSettingsH()
-        => MorePad * 2 + MoreHeaderH + 8f + SettingsBodyH;
+        => MorePad * 2 + MoreHeaderH + 8f + (SettingsBodyHeightOverrideForTest > 0f ? SettingsBodyHeightOverrideForTest : SettingsBodyH);
 
     /// <summary>钉住宫格**只在自定义档**显示（用户 2026-10-02："老是占地方"）。</summary>
     
@@ -2451,11 +2568,20 @@ public sealed partial class FullUi
     private float MoreContentW() => MoreRect().MaxX - MoreRect().MinX - MorePad * 2f;
     private float MoreLeftX() => MoreRect().MinX + MorePad;
 
-    private RectF MoreHeaderRect() => new()
+    /// <summary>启动器主页内容左右边界（28px 大留白，和主页页头/关闭按钮齐平）。</summary>
+    private float HubLeftX() => MoreRect().MinX + HubPadX;
+    private float HubContentW() => MoreRect().MaxX - MoreRect().MinX - HubPadX * 2f;
+
+    private RectF MoreHeaderRect()
     {
-        MinX = MoreLeftX(), MinY = MoreRect().MinY + MorePad,
-        MaxX = MoreLeftX() + MoreContentW(), MaxY = MoreRect().MinY + MorePad + MoreHeaderH,
-    };
+        float left = _morePage == MorePage.Home ? HubLeftX() : MoreLeftX();
+        float width = _morePage == MorePage.Home ? HubContentW() : MoreContentW();
+        return new RectF
+        {
+            MinX = left, MinY = MoreRect().MinY + MorePad,
+            MaxX = left + width, MaxY = MoreRect().MinY + MorePad + MoreHeaderH,
+        };
+    }
 
     private RectF MoreCloseRect() => new()
     {
@@ -2469,5 +2595,1240 @@ public sealed partial class FullUi
         MaxX = MoreHeaderRect().MinX + MoreCloseSize, MaxY = MoreHeaderRect().MinY + MoreCloseSize,
     };
 
+    // ---- 原生「设置 → 工具栏」：状态 / 布局缓存 / 交互 / 绘制 ------------------
+    // 所有写操作只在点击设置控件时发生，不进 SnapshotState / RenderFrame 每帧路径。
+    private static readonly string[] ToolbarControlTitles =
+    {
+        "主栏方向", "默认位置", "显示文字", "二级栏（收起不常用工具）",
+    };
+    private static readonly int[] ToolbarLowFreqCells = { 4, 5, 7, 8, 9, 10, 11, 13, 15, 16 };
+    private const int MoreHitToolbarDir = 360;        // 360 横条 / 361 竖条
+    private const int MoreHitToolbarPos = 362;        // 362 位置0 / 363 位置1
+    private const int MoreHitToolbarLabels = 364;     // 显示文字开关
+    private const int MoreHitToolbarSecondary = 365;  // 二级栏开关
+    private const int MoreHitToolbarLayoutPreset = 366; // 366..370 5 套一键布局方案
+    private const int MoreHitToolbarPageBarToggle = 372; // 翻页与缩放条总开关
+    private const int MoreHitToolbarPageBarPos = 380; // 380..388 翻页与缩放条 9 档位置
+    private const int MoreHitToolbarRadialLabels = 389; // 呼出盘显示文字开关
+    private const int MoreHitToolbarAssistiveDot = 390; // 小白点开关
+    private const int MoreHitToolbarRadialReset = 391;  // 呼出盘 8 扇区恢复默认
+    private const int MoreHitToolbarRadialSector = 392; // 392..399 8 扇区
+    private const int MoreHitToolbarRadialPool = 460;   // 460..478 19 项可选功能池
+
+    private sealed class ToolbarSettingsUiState
+    {
+        public bool SyncLegacyMain;
+        public int RadialSelectedSlot;
+        public bool GeomValid;
+        public int GeomKey;
+        public ToolbarSettingsGeometry Geom;
+        public bool QuickValid;
+        public int QuickKey;
+        public QuickRadialSettingsGeometry QuickGeom;
+        public bool CourseValid;
+        public int CourseKey;
+        public CoursewarePageBarGeometry CourseGeom;
+
+        public void Invalidate()
+        {
+            Geom = null;
+            GeomValid = false;
+            GeomKey = 0;
+            QuickGeom = null;
+            QuickValid = false;
+            QuickKey = 0;
+            CourseGeom = null;
+            CourseValid = false;
+            CourseKey = 0;
+        }
+    }
+    private readonly ToolbarSettingsUiState _toolbarUi = new();
+
+    private static bool IsToolbarSettingsHit(int hit)
+        => (hit >= MoreHitToolbarDir && hit <= MoreHitToolbarSecondary)
+           || (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
+           || hit == MoreHitToolbarPageBarToggle
+           || (hit >= MoreHitToolbarPageBarPos && hit < MoreHitToolbarPageBarPos + 9)
+           || hit == MoreHitToolbarRadialLabels
+           || hit == MoreHitToolbarAssistiveDot
+           || hit == MoreHitToolbarRadialReset
+           || (hit >= MoreHitToolbarRadialSector && hit < MoreHitToolbarRadialSector + 8)
+           || (hit >= MoreHitToolbarRadialPool
+               && hit < MoreHitToolbarRadialPool + RadialCatalog.Candidates.Length);
+
+    private static string ToolbarControlActionId(int hit) => hit switch
+    {
+        MoreHitToolbarDir => "settings.toolbar.dir.horizontal",
+        MoreHitToolbarDir + 1 => "settings.toolbar.dir.vertical",
+        MoreHitToolbarPos => "settings.toolbar.pos.primary",
+        MoreHitToolbarPos + 1 => "settings.toolbar.pos.secondary",
+        MoreHitToolbarLabels => "settings.toolbar.showLabels",
+        MoreHitToolbarSecondary => "settings.toolbar.secondary",
+        MoreHitToolbarPageBarToggle => "settings.toolbar.pageBarToggle",
+        MoreHitToolbarRadialLabels => "settings.toolbar.radialLabels",
+        MoreHitToolbarAssistiveDot => "settings.toolbar.assistiveDot",
+        MoreHitToolbarRadialReset => "settings.toolbar.radialReset",
+        _ => hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5
+             ? $"settings.toolbar.layoutPreset{hit - MoreHitToolbarLayoutPreset}"
+             : hit >= MoreHitToolbarPageBarPos && hit < MoreHitToolbarPageBarPos + 9
+             ? $"settings.toolbar.pageBarPos{hit - MoreHitToolbarPageBarPos}"
+             : hit >= MoreHitToolbarRadialSector && hit < MoreHitToolbarRadialSector + 8
+               ? $"settings.toolbar.radialSector{hit - MoreHitToolbarRadialSector}"
+               : hit >= MoreHitToolbarRadialPool
+                 && hit < MoreHitToolbarRadialPool + RadialCatalog.Candidates.Length
+                 ? $"settings.toolbar.radialPool{hit - MoreHitToolbarRadialPool}"
+                 : "settings.toolbar.control",
+    };
+
+    private static RectF RectFromUi(UiRect r) => r.IsEmpty ? RectF.Empty : new RectF
+    {
+        MinX = r.MinX, MinY = r.MinY, MaxX = r.MaxX, MaxY = r.MaxY,
+    };
+
+    private UiProfile EnsureToolbarProfileSnapshot()
+    {
+        if (_profileSnapshot == null) _profileSnapshot = BuildProfileSnapshot(null);
+        _profileSnapshot.Preferences ??= new Dictionary<string, string>(StringComparer.Ordinal);
+        _profileSnapshot.Surfaces ??= new Dictionary<string, UiSurfaceConfig>(StringComparer.Ordinal);
+        _profileSnapshot.Overrides ??= new Dictionary<string, Dictionary<string, UiSurfaceOverride>>(StringComparer.Ordinal);
+        return _profileSnapshot;
+    }
+
+    private static UiSurfaceConfig EnsureToolbarBaseSurface(UiProfile p, string id)
+    {
+        if (p.Surfaces.TryGetValue(id, out var cfg) && cfg != null) return cfg;
+        cfg = id == "mainBar"
+            ? new UiSurfaceConfig
+            {
+                Id = "mainBar", Template = "bar.horizontal",
+                Placement = new UiPlacement { Anchor = "bottomCenter", WorkArea = true },
+            }
+            : new UiSurfaceConfig
+            {
+                Id = id, Template = "grid",
+                Placement = new UiPlacement
+                {
+                    Anchor = "bottomCenter", AttachTo = "mainBar", Follow = true, Gap = 8f,
+                },
+            };
+        p.Surfaces[id] = cfg;
+        return cfg;
+    }
+
+    private UiSurfaceConfig BuildLegacyToolbarMainSurface()
+    {
+        var items = new List<string>();
+        foreach (int cell in VisibleCells())
+        {
+            string id = ToolbarSettingsLayout.ActionIdForCell(cell);
+            if (id != null) items.Add(id);
+        }
+        var pl = _barPlan.ActivePlacement?.Clone() ?? DefaultBarPlacement.Clone();
+        return new UiSurfaceConfig
+        {
+            Id = "mainBar", Enabled = true,
+            Template = _barPlan.DesiredVertical ? "bar.vertical" : "bar.horizontal",
+            ShowLabels = _barPlan.DesiredShowLabels,
+            Placement = pl,
+            Items = items,
+        };
+    }
+
+    private UiSurfaceConfig BuildLegacyToolbarSecondarySurface()
+    {
+        if (_secondaryEnabled && _secondaryConfig != null) return _secondaryConfig.Clone();
+        return new UiSurfaceConfig
+        {
+            Id = "secondaryBar", Enabled = false, Template = "grid",
+            Placement = new UiPlacement { Anchor = "bottomCenter", AttachTo = "mainBar", Follow = true, Gap = 8f },
+        };
+    }
+
+    private UiSurfaceConfig ReadToolbarSurface(string surfaceId)
+    {
+        if (_profileSnapshot != null)
+        {
+            var cfg = _profileSnapshot.ResolveSurface("", surfaceId);
+            if (cfg != null) return cfg;
+        }
+        return surfaceId == "mainBar" ? BuildLegacyToolbarMainSurface() : BuildLegacyToolbarSecondarySurface();
+    }
+
+    private int HashToolbarSurfaceSig(UiSurfaceConfig c, int h)
+    {
+        if (c == null) return h;
+        h = h * 31 + (c.Enabled ? 1 : 0);
+        h = h * 31 + (c.Template?.GetHashCode() ?? 0);
+        h = h * 31 + (c.ShowLabels ? 1 : 0);
+        h = h * 31 + (c.Placement?.Anchor?.GetHashCode() ?? 0);
+        h = h * 31 + (c.Placement?.OffsetX.GetHashCode() ?? 0);
+        h = h * 31 + (c.Placement?.OffsetY.GetHashCode() ?? 0);
+        if (c.Items != null) foreach (var id in c.Items) h = h * 31 + (id?.GetHashCode() ?? 0);
+        return h;
+    }
+
+    private int ToolbarSettingsSignature(float left, float width, float top,
+        bool pageBarEnabled, PageZoomBarPosition pageBarPos, bool assistiveDot)
+    {
+        unchecked
+        {
+            int h = 17;
+            h = h * 31 + left.GetHashCode();
+            h = h * 31 + width.GetHashCode();
+            h = h * 31 + top.GetHashCode();
+            h = h * 31 + (pageBarEnabled ? 1 : 0);
+            h = h * 31 + (int)pageBarPos;
+            h = h * 31 + (assistiveDot ? 1 : 0);
+            h = h * 31 + (_profileSnapshot?.GetHashCode() ?? -1);
+            h = h * 31 + (int)_profile;
+            foreach (int cell in _order.Order) h = h * 31 + cell;
+            for (int i = 1; i < _pinned.Length; i++) h = h * 31 + (_pinned[i] ? 1 : 0);
+            if (_profileSnapshot != null)
+            {
+                _profileSnapshot.Surfaces.TryGetValue("mainBar", out var mainBase);
+                _profileSnapshot.Surfaces.TryGetValue("secondaryBar", out var secBase);
+                h = HashToolbarSurfaceSig(mainBase, h);
+                h = HashToolbarSurfaceSig(secBase, h);
+            }
+            else
+            {
+                h = h * 31 + (_barPlan.DesiredVertical ? 1 : 0);
+                h = h * 31 + (_barPlan.DesiredShowLabels ? 1 : 0);
+                h = h * 31 + (_secondaryEnabled ? 1 : 0);
+                h = HashToolbarSurfaceSig(_secondaryConfig, h);
+            }
+            return h;
+        }
+    }
+
+    private int QuickRadialSettingsSignature(float left, float width, float top,
+        bool dotOn, string radialSectorsRaw, int selectedSlot, bool radialLabelsOn)
+    {
+        unchecked
+        {
+            int h = 23;
+            h = h * 31 + left.GetHashCode();
+            h = h * 31 + width.GetHashCode();
+            h = h * 31 + top.GetHashCode();
+            h = h * 31 + (dotOn ? 1 : 0);
+            h = h * 31 + (radialSectorsRaw?.GetHashCode() ?? 0);
+            h = h * 31 + selectedSlot;
+            h = h * 31 + (radialLabelsOn ? 1 : 0);
+            return h;
+        }
+    }
+
+    private int CoursewarePageBarSignature(float left, float width, float top,
+        int pageBarPosIndex, bool pageBarEnabled)
+    {
+        unchecked
+        {
+            int h = 29;
+            h = h * 31 + left.GetHashCode();
+            h = h * 31 + width.GetHashCode();
+            h = h * 31 + top.GetHashCode();
+            h = h * 31 + pageBarPosIndex;
+            h = h * 31 + (pageBarEnabled ? 1 : 0);
+            return h;
+        }
+    }
+
+    private ToolbarSettingsGeometry EnsureToolbarSettingsGeometry()
+    {
+        float left = SettingsContentLeft();
+        float width = SettingsContentW();
+        float top = SetToolHeadY() + MoreGroupHeadH;
+        bool pageBarEnabled = _host == null || _host.State.PageBarEnabled;
+        var pageBarPos = _host != null ? _host.State.PageBarPosition : PageZoomBarPosition.BottomLeft;
+        bool assistiveDot = _host?.State.AssistiveDotOn == true;
+        int key = ToolbarSettingsSignature(left, width, top, pageBarEnabled, pageBarPos, assistiveDot);
+        var state = _toolbarUi;
+        if (state.GeomValid && state.Geom != null && state.GeomKey == key) return state.Geom;
+        var main = ReadToolbarSurface("mainBar");
+        var sec = ReadToolbarSurface("secondaryBar");
+        var groups = ToolbarSettingsLayout.ComputeGroups(main?.Items, sec?.Items, sec?.Enabled == true, _order.Order);
+        state.Geom = ToolbarSettingsLayout.Compute(left, width, top, groups,
+            UiLayoutSolver.IsVerticalMainBar(main), main?.Placement?.Anchor ?? "bottomCenter",
+            main?.ShowLabels == true, sec?.Enabled == true,
+            pageBarEnabled, pageBarPos, assistiveDot);
+        state.GeomKey = key;
+        state.GeomValid = true;
+        return state.Geom;
+    }
+
+    private QuickRadialSettingsGeometry EnsureQuickRadialGeometry()
+    {
+        float left = SettingsContentLeft();
+        float width = SettingsContentW();
+        float top = SettingsY(SettingsSectionTop(SettingsCategory.QuickRadial)) + MoreGroupHeadH;
+        var uiState = _host != null ? _host.State : default;
+        bool dotOn = uiState.AssistiveDotOn;
+        bool radialLabelsOn = uiState.RadialLabelsOn;
+        string radialRaw = uiState.RadialSectorsRaw;
+        int selectedSlot = Math.Clamp(_toolbarUi.RadialSelectedSlot, 0, RadialCatalog.SectorCount - 1);
+        int key = QuickRadialSettingsSignature(left, width, top, dotOn, radialRaw, selectedSlot, radialLabelsOn);
+        var state = _toolbarUi;
+        if (state.QuickValid && state.QuickGeom != null && state.QuickKey == key) return state.QuickGeom;
+        state.QuickGeom = QuickRadialSettingsLayout.Compute(left, width, top, dotOn, radialRaw, selectedSlot, radialLabelsOn);
+        state.QuickKey = key;
+        state.QuickValid = true;
+        return state.QuickGeom;
+    }
+
+    private CoursewarePageBarGeometry EnsureCoursewarePageBarGeometry()
+    {
+        float left = SettingsContentLeft();
+        float width = SettingsContentW();
+        float top = SettingsY(SettingsSectionTop(SettingsCategory.Courseware)) + MoreGroupHeadH;
+        int pageBarPosIndex = _host != null
+            ? CoursewarePageBarLayout.IndexOf(_host.State.PageBarPosition) : 0;
+        bool pageBarEnabled = _host == null || _host.State.PageBarEnabled;
+        int key = CoursewarePageBarSignature(left, width, top, pageBarPosIndex, pageBarEnabled);
+        var state = _toolbarUi;
+        if (state.CourseValid && state.CourseGeom != null && state.CourseKey == key) return state.CourseGeom;
+        state.CourseGeom = CoursewarePageBarLayout.Compute(left, width, top, pageBarPosIndex, pageBarEnabled);
+        state.CourseKey = key;
+        state.CourseValid = true;
+        return state.CourseGeom;
+    }
+
+    private void WriteToolbarMainTemplate(bool vertical)
+    {
+        var p = EnsureToolbarProfileSnapshot();
+        EnsureToolbarBaseSurface(p, "mainBar").Template = vertical ? "bar.vertical" : "bar.horizontal";
+    }
+
+    private void WriteToolbarMainPlacement(UiPlacement placement)
+    {
+        var p = EnsureToolbarProfileSnapshot();
+        EnsureToolbarBaseSurface(p, "mainBar").Placement = placement?.Clone() ?? new UiPlacement();
+    }
+
+    private void WriteToolbarShowLabels(bool on)
+    {
+        var p = EnsureToolbarProfileSnapshot();
+        EnsureToolbarBaseSurface(p, "mainBar").ShowLabels = on;
+        EnsureToolbarBaseSurface(p, "secondaryBar").ShowLabels = on;
+    }
+
+    private void WriteToolbarSecondaryEnabled(bool on)
+    {
+        var p = EnsureToolbarProfileSnapshot();
+        EnsureToolbarBaseSurface(p, "secondaryBar").Enabled = on;
+    }
+
+    private void WriteToolbarItems(string surfaceId, List<string> items)
+    {
+        var p = EnsureToolbarProfileSnapshot();
+        EnsureToolbarBaseSurface(p, surfaceId).Items = new List<string>(items);
+    }
+
+    private void WriteToolbarMainItems(List<string> items) => WriteToolbarItems("mainBar", items);
+
+    private static void ToolbarNormalizeMainItems(List<string> mainItems, int secondaryItemCount)
+    {
+        mainItems.RemoveAll(id => id == UiActionIds.BarExpand);
+        if (!mainItems.Contains(UiActionIds.BarBall)) mainItems.Insert(0, UiActionIds.BarBall);
+        if (!mainItems.Contains(UiActionIds.ToolCursor)) mainItems.Add(UiActionIds.ToolCursor);
+        mainItems.Remove(UiActionIds.PanelMore);
+        mainItems.Add(UiActionIds.PanelMore);
+        if (secondaryItemCount > 0) mainItems.Add(UiActionIds.BarExpand);
+    }
+
+    private static void InsertToolbarMainItem(List<string> mainItems, string actionId)
+    {
+        mainItems.Remove(actionId);
+        int idx = mainItems.IndexOf(UiActionIds.PanelMore);
+        if (idx < 0) idx = mainItems.IndexOf(UiActionIds.BarExpand);
+        if (idx < 0) idx = mainItems.Count;
+        mainItems.Insert(idx, actionId);
+    }
+
+    private static void ComputeMainBarLegacy(UiSurfaceConfig main, int[] fallbackOrder, Profile currentProfile,
+        out bool[] pinned, out int[] order, out Profile profile)
+    {
+        var desired = new HashSet<int>();
+        if (main?.Items != null)
+            foreach (var id in main.Items)
+                if (ToolbarSettingsLayout.TryCellFromAction(id, out int cell) && cell > 0) desired.Add(cell);
+        desired.Add((int)Cell.Cursor);
+        desired.Add((int)Cell.More);
+        pinned = new bool[Cells.Length];
+        for (int i = 1; i < Cells.Length; i++) pinned[i] = desired.Contains(i) || !CanUnpin(i);
+        order = BuildOrderFromMainItems(main?.Items, fallbackOrder);
+        bool all = true;
+        for (int i = 1; i < Cells.Length; i++)
+            if (!desired.Contains(i)) { all = false; break; }
+        // 已是自定义档时只调顺序 / 钉回全部不自动跳「完整」，保持老手感（重置顺序测试也靠这条）。
+        profile = all && currentProfile != Profile.Custom ? Profile.Full : Profile.Custom;
+    }
+
+    private void SyncToolbarLegacyMainFromBase(UiSurfaceConfig baseMain)
+    {
+        if (_mainBarOverrideApplied && _baseBarSaved)
+        {
+            ComputeMainBarLegacy(baseMain, _baseBarOrder ?? _order.Order, _baseBarProfile,
+                out var basePinned, out var baseOrder, out var baseProfile);
+            if (_basePinned == null) _basePinned = new bool[Cells.Length];
+            Array.Copy(basePinned, _basePinned, basePinned.Length);
+            _baseBarOrder = baseOrder;
+            _baseBarProfile = baseProfile;
+            return;
+        }
+        ComputeMainBarLegacy(baseMain, _order.Order, _profile, out var pinned, out var order, out var profile);
+        Array.Copy(pinned, _pinned, pinned.Length);
+        bool orderChanged = !SameCellOrder(_order.Order, order);
+        _order.Order = order;
+        if (orderChanged) ClearOrderDragState();
+        _profile = profile;
+    }
+
+    private void CommitToolbarSettingsChange(bool anchorOrDirectionChanged = false)
+    {
+        var p = EnsureToolbarProfileSnapshot();
+        var baseMain = EnsureToolbarBaseSurface(p, "mainBar");
+        if (_toolbarUi.SyncLegacyMain)
+        {
+            SyncToolbarLegacyMainFromBase(baseMain);
+            if (string.Equals(p.BaseTemplate, "minimal", StringComparison.OrdinalIgnoreCase))
+                p.BaseTemplate = UiProfileStartup.IsLegacy(p.Id) ? "legacy" : "default";
+        }
+        if (anchorOrDirectionChanged) _anchor = null;
+        _toolbarUi.SyncLegacyMain = false;
+        _profileStore?.TrySave(p, out _);
+        SavePrefs();
+        InvalidateRuntimeModeCache();
+        ApplyRuntimeMode(_runtimeMode, force: true);
+        if (anchorOrDirectionChanged) _anchor = null;
+        _toolbarUi.Invalidate();
+        Invalidate();
+    }
+
+    private void ActivateToolbarDirection(bool vertical)
+    {
+        var main = ReadToolbarSurface("mainBar");
+        bool current = UiLayoutSolver.IsVerticalMainBar(main);
+        if (current == vertical) return;
+        var pl = ToolbarSettingsLayout.NormalizePlacement(main?.Placement, vertical);
+        WriteToolbarMainTemplate(vertical);
+        WriteToolbarMainPlacement(pl);
+        _anchor = null;
+        CommitToolbarSettingsChange(anchorOrDirectionChanged: true);
+    }
+
+    private void ActivateToolbarPosition(int option)
+    {
+        var main = ReadToolbarSurface("mainBar");
+        bool vertical = ToolbarSettingsLayout.IsVerticalTemplate(main?.Template);
+        var pl = ToolbarSettingsLayout.ForPosition(main?.Placement, vertical, option);
+        WriteToolbarMainPlacement(pl);
+        _anchor = null;
+        CommitToolbarSettingsChange(anchorOrDirectionChanged: true);
+    }
+
+    private void ActivateToolbarLabels()
+    {
+        var main = ReadToolbarSurface("mainBar");
+        WriteToolbarShowLabels(main?.ShowLabels != true);
+        CommitToolbarSettingsChange();
+    }
+
+    private void ActivateToolbarSecondary()
+    {
+        EnsureToolbarProfileSnapshot();
+        var main = ReadToolbarSurface("mainBar");
+        var sec = ReadToolbarSurface("secondaryBar");
+        bool wasOn = sec?.Enabled == true;
+        var mainItems = new List<string>(main?.Items ?? new List<string>());
+        var secItems = new List<string>(sec?.Items ?? new List<string>());
+        if (!wasOn)
+        {
+            if (secItems.Count == 0)
+            {
+                var plan = ToolbarSettingsLayout.ComputeGroups(mainItems, secItems, false, _order.Order);
+                var addCells = new List<int>();
+                if (_profile != Profile.Mini)
+                    foreach (int cell in plan.Hidden)
+                        if (!ToolbarSettingsLayout.IsLockedCell(cell) && !ToolbarSettingsLayout.IsDividerCell(cell))
+                            addCells.Add(cell);
+                if (addCells.Count == 0)
+                {
+                    foreach (int cell in ToolbarLowFreqCells)
+                        if (cell > 0 && cell < Cells.Length && !ToolbarSettingsLayout.IsLockedCell(cell))
+                            addCells.Add(cell);
+                    bool mainChanged = false;
+                    foreach (int cell in addCells)
+                    {
+                        string aid = ToolbarSettingsLayout.ActionIdForCell(cell);
+                        if (aid != null && mainItems.Remove(aid)) mainChanged = true;
+                    }
+                    if (mainChanged) _toolbarUi.SyncLegacyMain = true;
+                }
+                foreach (int cell in addCells)
+                {
+                    string aid = ToolbarSettingsLayout.ActionIdForCell(cell);
+                    if (aid != null && !secItems.Contains(aid)) secItems.Add(aid);
+                }
+            }
+            ToolbarNormalizeMainItems(mainItems, secItems.Count);
+            WriteToolbarMainItems(mainItems);
+            WriteToolbarItems("secondaryBar", secItems);
+            WriteToolbarSecondaryEnabled(true);
+        }
+        else
+        {
+            ToolbarNormalizeMainItems(mainItems, 0);
+            WriteToolbarMainItems(mainItems);
+            WriteToolbarSecondaryEnabled(false);
+        }
+        CommitToolbarSettingsChange();
+    }
+
+    private void CycleToolbarChipZone(int cell)
+    {
+        if (cell <= 0 || cell >= ToolbarSettingsLayout.TotalChipSlotCount
+            || ToolbarSettingsLayout.IsLockedCell(cell)) return;
+        var main = ReadToolbarSurface("mainBar");
+        var sec = ReadToolbarSurface("secondaryBar");
+        var mainItems = new List<string>(main?.Items ?? new List<string>());
+        var secItems = new List<string>(sec?.Items ?? new List<string>());
+        bool secOn = sec?.Enabled == true;
+        var plan = ToolbarSettingsLayout.ComputeGroups(mainItems, secItems, secOn, _order.Order);
+        if (!plan.TryZoneOf(cell, out var zone)) return;
+        string aid = ToolbarSettingsLayout.ActionIdForCell(cell);
+        if (string.IsNullOrEmpty(aid)) return;
+        if (ToolbarSettingsLayout.IsDividerCell(cell))
+        {
+            EnsureToolbarProfileSnapshot().Preferences[UiProfilePreferences.KeyCustomDividers] = "1";
+            if (zone == ToolbarSettingsZone.Main)
+            {
+                mainItems.Remove(aid);
+                secItems.Remove(aid);
+            }
+            else
+            {
+                secItems.Remove(aid);
+                InsertToolbarMainItem(mainItems, aid);
+            }
+        }
+        else if (zone == ToolbarSettingsZone.Main)
+        {
+            mainItems.Remove(aid);
+            if (secOn) { if (!secItems.Contains(aid)) secItems.Add(aid); }
+            else secItems.Remove(aid);
+            _toolbarUi.SyncLegacyMain = true;
+        }
+        else if (zone == ToolbarSettingsZone.Secondary)
+        {
+            secItems.Remove(aid);
+        }
+        else
+        {
+            secItems.Remove(aid);
+            InsertToolbarMainItem(mainItems, aid);
+            _toolbarUi.SyncLegacyMain = true;
+        }
+        int expandCount = secOn ? secItems.Count : 0;
+        ToolbarNormalizeMainItems(mainItems, expandCount);
+        WriteToolbarMainItems(mainItems);
+        WriteToolbarItems("secondaryBar", secItems);
+        CommitToolbarSettingsChange();
+    }
+
+    private void ActivateToolbarSettingsControl(int hit)
+    {
+        switch (hit)
+        {
+            case MoreHitToolbarDir: ActivateToolbarDirection(false); break;
+            case MoreHitToolbarDir + 1: ActivateToolbarDirection(true); break;
+            case MoreHitToolbarPos: ActivateToolbarPosition(0); break;
+            case MoreHitToolbarPos + 1: ActivateToolbarPosition(1); break;
+            case MoreHitToolbarLabels: ActivateToolbarLabels(); break;
+            case MoreHitToolbarSecondary: ActivateToolbarSecondary(); break;
+            case MoreHitToolbarPageBarToggle: ActivateToolbarPageBarToggle(); break;
+            case MoreHitToolbarRadialLabels: ActivateToolbarRadialLabels(); break;
+            case MoreHitToolbarAssistiveDot: ActivateToolbarAssistiveDot(); break;
+            case MoreHitToolbarRadialReset: ResetToolbarRadialSectors(); break;
+            default:
+                if (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
+                    ActivateToolbarLayoutPreset(hit - MoreHitToolbarLayoutPreset);
+                else if (hit >= MoreHitToolbarPageBarPos && hit < MoreHitToolbarPageBarPos + 9)
+                    ActivateToolbarPageBarPos(hit - MoreHitToolbarPageBarPos);
+                else if (hit >= MoreHitToolbarRadialSector && hit < MoreHitToolbarRadialSector + 8)
+                    SelectToolbarRadialSlot(hit - MoreHitToolbarRadialSector);
+                else if (hit >= MoreHitToolbarRadialPool
+                         && hit < MoreHitToolbarRadialPool + RadialCatalog.Candidates.Length)
+                    AssignToolbarRadialCandidate(hit - MoreHitToolbarRadialPool);
+                break;
+        }
+    }
+
+    private void ActivateToolbarLayoutPreset(int index)
+    {
+        if (index < 0 || index >= ToolbarSettingsLayout.LayoutPresets.Length) return;
+        var spec = ToolbarSettingsLayout.LayoutPresets[index];
+        var main = ReadToolbarSurface("mainBar");
+        WriteToolbarMainTemplate(spec.Vertical);
+        var pl = main?.Placement?.Clone() ?? new UiPlacement();
+        pl.Anchor = spec.Anchor;
+        pl.OffsetX = 0f;
+        pl.OffsetY = 0f;
+        WriteToolbarMainPlacement(pl);
+        WriteToolbarShowLabels(spec.ShowLabels);
+        WriteToolbarSecondaryEnabled(spec.SecondaryEnabled);
+
+        _host?.Commands.SetPageBarEnabled(spec.PageBarEnabled);
+        _host?.Commands.SetPageBarPreview(spec.PageBarEnabled);
+        _host?.Commands.SetPageBarPosition(spec.PageBarPos);
+        _host?.Commands.SetAssistiveDot(spec.AssistiveDot);
+
+        var p = EnsureToolbarProfileSnapshot();
+        if (spec.PageBarEnabled) p.Preferences.Remove(UiProfilePreferences.KeyPageBarEnabled);
+        else p.Preferences[UiProfilePreferences.KeyPageBarEnabled] = "0";
+        if (spec.PageBarPos == PageZoomBarPosition.BottomLeft) p.Preferences.Remove(UiProfilePreferences.KeyPageBarPos);
+        else p.Preferences[UiProfilePreferences.KeyPageBarPos] = UiBarLayout.PageBarPositionKey(spec.PageBarPos);
+        if (spec.AssistiveDot) p.Preferences[UiProfilePreferences.KeyAssistiveDot] = "1";
+        else p.Preferences.Remove(UiProfilePreferences.KeyAssistiveDot);
+
+        _anchor = null;
+        CommitToolbarSettingsChange(anchorOrDirectionChanged: true);
+        SyncRadialPreview();
+    }
+
+    private void ActivateToolbarPageBarToggle()
+    {
+        bool next = !(_host?.State.PageBarEnabled ?? true);
+        _host?.Commands.SetPageBarEnabled(next);
+        _host?.Commands.SetPageBarPreview(next);
+        var p = EnsureToolbarProfileSnapshot();
+        if (next) p.Preferences.Remove(UiProfilePreferences.KeyPageBarEnabled);
+        else p.Preferences[UiProfilePreferences.KeyPageBarEnabled] = "0";
+        CommitToolbarSettingsChange();
+    }
+
+    private void ActivateToolbarRadialLabels()
+    {
+        bool next = !_host.State.RadialLabelsOn;
+        _host.Commands.SetRadialLabels(next);
+        var p = EnsureToolbarProfileSnapshot();
+        if (next) p.Preferences[UiProfilePreferences.KeyRadialLabels] = "1";
+        else p.Preferences.Remove(UiProfilePreferences.KeyRadialLabels);
+        CommitToolbarSettingsChange();
+        SyncRadialPreview();
+    }
+
+    private void ActivateToolbarAssistiveDot()
+    {
+        bool next = !_host.State.AssistiveDotOn;
+        _host.Commands.SetAssistiveDot(next);
+        var p = EnsureToolbarProfileSnapshot();
+        if (next) p.Preferences[UiProfilePreferences.KeyAssistiveDot] = "1";
+        else p.Preferences.Remove(UiProfilePreferences.KeyAssistiveDot);
+        SavePrefs();
+        _toolbarUi.Invalidate();
+        Invalidate();
+        SyncRadialPreview();
+    }
+
+    private void ResetToolbarRadialSectors()
+    {
+        _host.Commands.ResetRadialSectors();
+        var p = EnsureToolbarProfileSnapshot();
+        p.Preferences.Remove(UiProfilePreferences.KeyRadialSectors);
+        SavePrefs();
+        _toolbarUi.Invalidate();
+        Invalidate();
+        SyncRadialPreview();
+    }
+
+    private void SelectToolbarRadialSlot(int index)
+    {
+        if (index < 0 || index >= RadialCatalog.SectorCount) return;
+        if (_toolbarUi.RadialSelectedSlot == index) return;
+        _toolbarUi.RadialSelectedSlot = index;
+        _toolbarUi.Invalidate();
+        Invalidate();
+        SyncRadialPreview();
+    }
+
+    private void AssignToolbarRadialCandidate(int candidateIndex)
+    {
+        if (_host == null) return;
+        if (candidateIndex < 0 || candidateIndex >= RadialCatalog.Candidates.Length) return;
+        int slot = Math.Clamp(_toolbarUi.RadialSelectedSlot, 0, RadialCatalog.SectorCount - 1);
+        string id = RadialCatalog.Candidates[candidateIndex].Id;
+        var secs = RadialCatalog.ParseSectors(_host.State.RadialSectorsRaw);
+        _host.Commands.SetRadialSector(slot, id);
+        secs[slot] = id;
+        string raw = RadialCatalog.SerializeSectors(secs);
+        var p = EnsureToolbarProfileSnapshot();
+        if (raw == null) p.Preferences.Remove(UiProfilePreferences.KeyRadialSectors);
+        else p.Preferences[UiProfilePreferences.KeyRadialSectors] = raw;
+        SavePrefs();
+        _toolbarUi.Invalidate();
+        Invalidate();
+        SyncRadialPreview();
+    }
+
+    private void ActivateToolbarPageBarPos(int index)
+    {
+        if (_host != null && !_host.State.PageBarEnabled)
+        {
+            _host.Commands.SetPageBarEnabled(true);
+            var pOn = EnsureToolbarProfileSnapshot();
+            pOn.Preferences.Remove(UiProfilePreferences.KeyPageBarEnabled);
+        }
+        var pos = CoursewarePageBarLayout.PositionAt(index);
+        _host?.Commands.SetPageBarPreview(true);
+        _host?.Commands.SetPageBarPosition(pos);
+        var p = EnsureToolbarProfileSnapshot();
+        if (pos == PageZoomBarPosition.BottomLeft) p.Preferences.Remove(UiProfilePreferences.KeyPageBarPos);
+        else p.Preferences[UiProfilePreferences.KeyPageBarPos] = UiBarLayout.PageBarPositionKey(pos);
+        CommitToolbarSettingsChange();
+    }
+
+    private bool CanDragToolbarChip(int cell)
+    {
+        if (cell <= 0 || cell >= ToolbarSettingsLayout.TotalChipSlotCount
+            || ToolbarSettingsLayout.IsLockedCell(cell) || !CanDragChip(cell)) return false;
+        var g = EnsureToolbarSettingsGeometry();
+        return g.Groups.TryZoneOf(cell, out var zone) && zone == ToolbarSettingsZone.Main;
+    }
+
+    private int ToolbarChipAt(float x, float y)
+    {
+        var g = EnsureToolbarSettingsGeometry();
+        for (int cell = 1; cell < ToolbarSettingsLayout.TotalChipSlotCount; cell++)
+        {
+            if (!g.HasChip[cell]) continue;
+            if (g.Chips[cell].Contains(x, y)) return cell;
+        }
+        return -1;
+    }
+
+    private int ToolbarControlHitAt(float x, float y)
+    {
+        var g = EnsureToolbarSettingsGeometry();
+        for (int i = 0; i < 2; i++)
+            if (g.ControlSegButtons[i].Contains(x, y)) return MoreHitToolbarDir + i;
+        for (int i = 0; i < 2; i++)
+            if (g.ControlSegButtons[2 + i].Contains(x, y)) return MoreHitToolbarPos + i;
+        if (g.ControlRows[2].Contains(x, y)) return MoreHitToolbarLabels;
+        if (g.ControlRows[3].Contains(x, y)) return MoreHitToolbarSecondary;
+        for (int i = 0; i < g.LayoutPresets.Length; i++)
+            if (!g.LayoutPresets[i].IsEmpty && g.LayoutPresets[i].Contains(x, y))
+                return MoreHitToolbarLayoutPreset + i;
+
+        var q = EnsureQuickRadialGeometry();
+        if (!q.DotRow.IsEmpty && q.DotRow.Contains(x, y)) return MoreHitToolbarAssistiveDot;
+        if (!q.LabelsRow.IsEmpty && q.LabelsRow.Contains(x, y)) return MoreHitToolbarRadialLabels;
+        if (!q.ResetLink.IsEmpty && q.ResetLink.Contains(x, y)) return MoreHitToolbarRadialReset;
+        for (int i = 0; i < q.SectorButtons.Length; i++)
+            if (!q.SectorButtons[i].IsEmpty && q.SectorButtons[i].Contains(x, y))
+                return MoreHitToolbarRadialSector + i;
+        for (int i = 0; i < q.PoolButtons.Length; i++)
+            if (!q.PoolButtons[i].IsEmpty && q.PoolButtons[i].Contains(x, y))
+                return MoreHitToolbarRadialPool + i;
+
+        var cg = EnsureCoursewarePageBarGeometry();
+        if (!cg.ToggleSwitch.IsEmpty && cg.ToggleSwitch.Contains(x, y)) return MoreHitToolbarPageBarToggle;
+        if (!cg.ToggleRow.IsEmpty && cg.ToggleRow.Contains(x, y)) return MoreHitToolbarPageBarToggle;
+        for (int i = 0; i < cg.Buttons.Length; i++)
+            if (!cg.Buttons[i].IsEmpty && cg.Buttons[i].Contains(x, y))
+                return MoreHitToolbarPageBarPos + i;
+        return MoreHitNone;
+    }
+
+    private Color4 ToolbarAccentText => _dark ? new Color4(0.43f, 0.72f, 1f, 1f) : Tokens.Accent;
+
+    private Color4 ToolbarSoftFill(bool hovered)
+        => _dark ? new Color4(1f, 1f, 1f, hovered ? 0.11f : 0.06f)
+                 : new Color4(0f, 0f, 0f, hovered ? 0.075f : 0.045f);
+
+    private Color4 ToolbarCardFill(bool hidden)
+        => _dark ? new Color4(1f, 1f, 1f, hidden ? 0.025f : 0.045f)
+                 : new Color4(0.05f, 0.08f, 0.14f, hidden ? 0.018f : 0.032f);
+
+    private Color4 ToolbarChipFill(ToolbarSettingsZone zone, bool hovered)
+    {
+        if (zone == ToolbarSettingsZone.Hidden)
+            return _dark ? new Color4(1f, 1f, 1f, hovered ? 0.065f : 0.025f)
+                         : new Color4(0f, 0f, 0f, hovered ? 0.05f : 0.018f);
+        if (zone == ToolbarSettingsZone.Secondary)
+            return _dark ? new Color4(0.43f, 0.72f, 1f, hovered ? 0.14f : 0.065f)
+                         : new Color4(0f, 0.404f, 0.753f, hovered ? 0.11f : 0.05f);
+        return _dark ? new Color4(1f, 1f, 1f, hovered ? 0.13f : 0.075f)
+                     : new Color4(1f, 1f, 1f, hovered ? 0.98f : 0.84f);
+    }
+
+    private void DrawToolbarSettingsSection(ID2D1DeviceContext ctx)
+    {
+        var g = EnsureToolbarSettingsGeometry();
+        DrawToolbarLayoutPresetCard(ctx, g);
+        DrawToolbarProfileSegments(ctx, g);
+        DrawToolbarControls(ctx, g);
+        DrawToolbarHint(ctx, g);
+        DrawToolbarZoneCards(ctx, g);
+        DrawToolbarDragGhost(ctx, g);
+    }
+
+    private void DrawToolbarLayoutPresetCard(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
+    {
+        var card = RectFromUi(g.LayoutPresetCard);
+        if (card.IsEmpty) return;
+        DrawToolbarSoftCard(ctx, card);
+        _widgets.TextLeftMiddle(ctx, "一键布局方案", RectFromUi(g.LayoutPresetTitle), 12f, Brush(ctx, InkCol));
+        var sub = RectFromUi(g.LayoutPresetSubTitle);
+        if (!sub.IsEmpty)
+        {
+            const string subText = "点选配齐，下方随时微调";
+            float tw = _widgets.Measure(subText, 11f);
+            var box = new RectF
+            {
+                MinX = MathF.Max(sub.MinX, sub.MaxX - tw), MinY = sub.MinY,
+                MaxX = sub.MaxX, MaxY = sub.MaxY,
+            };
+            _widgets.TextLeftMiddle(ctx, subText, box, 11f, Brush(ctx, MutedCol));
+        }
+        for (int i = 0; i < ToolbarSettingsLayout.LayoutPresets.Length && i < g.LayoutPresets.Length; i++)
+        {
+            var b = RectFromUi(g.LayoutPresets[i]);
+            if (b.IsEmpty) continue;
+            bool active = g.ActiveLayoutPreset == i;
+            bool hot = _moreHover == MoreHitToolbarLayoutPreset + i;
+            var rr = new RoundedRectangle(new Vortice.RawRectF(b.MinX, b.MinY, b.MaxX, b.MaxY), 8f, 8f);
+            if (active) ctx.FillRoundedRectangle(rr, Brush(ctx, Tokens.Accent));
+            else ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarSoftFill(hot)));
+            Color4 border = active ? Tokens.Accent : hot ? ToolbarAccentText : BorderCol;
+            float alpha = active ? 0.9f : hot ? 0.85f : (_dark ? 0.50f : 0.34f);
+            ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(border.R, border.G, border.B, alpha)),
+                active || hot ? 1.5f : 1f);
+            _widgets.Text(ctx, ToolbarSettingsLayout.LayoutPresets[i].Name, b, 12f,
+                Brush(ctx, active ? Tokens.AccentInk : InkCol));
+        }
+    }
+
+    private void DrawToolbarSoftCard(ID2D1DeviceContext ctx, RectF card, bool hidden = false)
+    {
+        if (card.IsEmpty) return;
+        var rr = new RoundedRectangle(new Vortice.RawRectF(card.MinX, card.MinY, card.MaxX, card.MaxY), 10f, 10f);
+        ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarCardFill(hidden)));
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B,
+            hidden ? (_dark ? 0.42f : 0.24f) : (_dark ? 0.48f : 0.30f))), 1f);
+    }
+
+    private void DrawToolbarProfileSegments(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            var r = RectFromUi(g.Profiles[i]);
+            if (r.IsEmpty) continue;
+            bool active = ProfileIndex() == i;
+            bool hot = _moreHover == MoreHitProfile + i;
+            var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 9f, 9f);
+            if (active) ctx.FillRoundedRectangle(rr, Brush(ctx, Tokens.Accent));
+            else ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarSoftFill(hot)));
+            ctx.DrawRoundedRectangle(rr, Brush(ctx, active ? Tokens.Accent : BorderCol), 1f);
+            _widgets.Text(ctx, ProfileName(i), r, 12.5f,
+                Brush(ctx, active ? Tokens.AccentInk : InkCol));
+        }
+    }
+
+    private void DrawToolbarControls(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
+    {
+        DrawToolbarSoftCard(ctx, RectFromUi(g.ControlCard));
+        for (int row = 0; row < 4; row++)
+        {
+            var r = RectFromUi(g.ControlRows[row]);
+            int switchHit = row == 2 ? MoreHitToolbarLabels : row == 3 ? MoreHitToolbarSecondary : -1;
+            if (switchHit >= 0 && _moreHover == switchHit)
+                ctx.FillRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f),
+                    Brush(ctx, HoverCol));
+            float ctrlStart = RectFromUi(g.ControlSegTracks[0]).MinX - 10f;
+            _widgets.TextLeftMiddle(ctx, ToolbarControlTitles[row],
+                new RectF { MinX = r.MinX + 4f, MinY = r.MinY, MaxX = ctrlStart, MaxY = r.MaxY },
+                12.5f, Brush(ctx, InkCol));
+            if (row == 0)
+                DrawToolbarSegmentControl(ctx, g, 0, ToolbarSettingsLayout.DirectionLabels,
+                    g.Vertical ? 1 : 0, MoreHitToolbarDir);
+            else if (row == 1)
+                DrawToolbarSegmentControl(ctx, g, 1,
+                    g.Vertical ? ToolbarSettingsLayout.VerticalPositionLabels
+                               : ToolbarSettingsLayout.HorizontalPositionLabels,
+                    ToolbarSettingsLayout.PositionOption(g.Vertical, g.PositionAnchor), MoreHitToolbarPos);
+            else
+                DrawSwitch(ctx, RectFromUi(g.ControlSwitches[row - 2]),
+                    row == 2 ? g.ShowLabels : g.SecondaryEnabled);
+        }
+    }
+
+    private void DrawToolbarSegmentControl(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g, int trackIndex,
+        string[] labels, int activeIndex, int hitBase)
+    {
+        var track = RectFromUi(g.ControlSegTracks[trackIndex]);
+        if (track.IsEmpty) return;
+        var tr = new RoundedRectangle(new Vortice.RawRectF(track.MinX, track.MinY, track.MaxX, track.MaxY), 9f, 9f);
+        ctx.FillRoundedRectangle(tr, Brush(ctx, _dark ? new Color4(1f, 1f, 1f, 0.06f) : new Color4(0f, 0f, 0f, 0.045f)));
+        ctx.DrawRoundedRectangle(tr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.55f)), 1f);
+        for (int i = 0; i < 2 && i < labels.Length; i++)
+        {
+            var b = RectFromUi(g.ControlSegButtons[trackIndex * 2 + i]);
+            if (b.IsEmpty) continue;
+            bool active = i == activeIndex;
+            bool hot = _moreHover == hitBase + i;
+            var br = new RoundedRectangle(new Vortice.RawRectF(b.MinX, b.MinY, b.MaxX, b.MaxY), 7f, 7f);
+            if (active)
+                ctx.FillRoundedRectangle(br, Brush(ctx, _dark ? new Color4(1f, 1f, 1f, 0.14f)
+                                                               : new Color4(1f, 1f, 1f, 0.95f)));
+            else if (hot) ctx.FillRoundedRectangle(br, Brush(ctx, HoverCol));
+            if (active)
+                ctx.DrawRoundedRectangle(br, Brush(ctx, new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.38f)), 1f);
+            _widgets.Text(ctx, labels[i], b, 12f, Brush(ctx, active ? ToolbarAccentText : InkCol));
+        }
+    }
+
+    private void DrawToolbarHint(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
+    {
+        string text = g.SecondaryEnabled
+            ? "点击按钮在「主栏 → 二级栏 → 未显示」间移动 · 拖动主栏按钮/分割线可调整顺序"
+            : "点击按钮或分割线在「主栏 / 未显示」间切换 · 拖动可调整顺序";
+        _widgets.TextLeftMiddle(ctx, text, RectFromUi(g.Hint), 11.5f, Brush(ctx, MutedCol));
+    }
+
+    private void DrawToolbarZoneCards(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
+    {
+        var st = _host.State;
+        for (int z = 0; z < 3; z++)
+        {
+            var zone = (ToolbarSettingsZone)z;
+            if (zone == ToolbarSettingsZone.Secondary && !g.SecondaryEnabled) continue;
+            var card = RectFromUi(g.Cards[z]);
+            if (card.IsEmpty) continue;
+            DrawToolbarZoneCard(ctx, g, zone, card, st);
+        }
+    }
+
+    private void DrawToolbarZoneCard(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g,
+        ToolbarSettingsZone zone, RectF card, in UiState st)
+    {
+        bool hidden = zone == ToolbarSettingsZone.Hidden;
+        var rr = new RoundedRectangle(new Vortice.RawRectF(card.MinX, card.MinY, card.MaxX, card.MaxY), 10f, 10f);
+        ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarCardFill(hidden)));
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B,
+            _dark ? (hidden ? 0.42f : 0.62f) : (hidden ? 0.24f : 0.34f))), 1f);
+        var list = g.Groups.Cells(zone);
+        string title = zone switch
+        {
+            ToolbarSettingsZone.Main => $"主栏按钮 · {list.Count}",
+            ToolbarSettingsZone.Secondary => $"二级栏按钮 · {list.Count}",
+            _ => $"未显示 · {list.Count}",
+        };
+        _widgets.TextLeftMiddle(ctx, title,
+            new RectF { MinX = card.MinX + 12f, MinY = card.MinY + 10f, MaxX = card.MaxX - 12f, MaxY = card.MinY + 28f },
+            12f, Brush(ctx, hidden ? MutedCol : InkCol));
+        if (list.Count == 0)
+        {
+            string msg = zone == ToolbarSettingsZone.Secondary
+                ? "当前为空，点击下方或上方按钮即可收进二级栏"
+                : "所有工具均已显示";
+            var box = new RectF
+            {
+                MinX = card.MinX + 12f,
+                MinY = card.MinY + 38f,
+                MaxX = card.MaxX - 12f,
+                MaxY = card.MaxY - 8f,
+            };
+            _widgets.TextLeftMiddle(ctx, msg, box, 11.5f, Brush(ctx, MutedCol));
+            return;
+        }
+        foreach (int cell in list)
+        {
+            if (!g.HasChip[cell]) continue;
+            DrawToolbarChip(ctx, g, cell, zone, RectFromUi(g.Chips[cell]), st);
+        }
+    }
+
+    private void DrawToolbarChip(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g, int cell,
+        ToolbarSettingsZone zone, RectF chip, in UiState st)
+    {
+        if (chip.IsEmpty) return;
+        bool hot = _moreHover == MoreHitChip + cell;
+        bool dropTarget = _order.Dragging && _order.Drop == cell;
+        bool locked = ToolbarSettingsLayout.IsLockedCell(cell);
+        bool divider = ToolbarSettingsLayout.IsDividerCell(cell);
+        var rr = new RoundedRectangle(new Vortice.RawRectF(chip.MinX, chip.MinY, chip.MaxX, chip.MaxY), 8f, 8f);
+        Color4 fill = ToolbarChipFill(zone, hot);
+        if (divider && zone == ToolbarSettingsZone.Main && !hot && !dropTarget)
+            fill = new Color4(fill.R, fill.G, fill.B, fill.A * 0.58f);
+        ctx.FillRoundedRectangle(rr, Brush(ctx, fill));
+        Color4 border = dropTarget ? Tokens.Accent : hot ? ToolbarAccentText
+            : divider ? new Color4(BorderCol.R, BorderCol.G, BorderCol.B, BorderCol.A * 0.78f) : BorderCol;
+        float borderAlpha = hot || dropTarget ? 0.85f
+            : divider ? (_dark ? 0.38f : 0.25f) : (_dark ? 0.50f : 0.34f);
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(border.R, border.G, border.B,
+            borderAlpha)), hot || dropTarget ? 1.5f : 1f);
+        float midY = (chip.MinY + chip.MaxY) * 0.5f;
+        var iconBox = new RectF
+        {
+            MinX = chip.MinX + 8f, MinY = midY - 8f, MaxX = chip.MinX + 24f, MaxY = midY + 8f,
+        };
+        Color4 ink = zone == ToolbarSettingsZone.Hidden
+            ? new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.90f)
+            : InkCol;
+        DrawCellIcon(ctx, cell, iconBox, 16f, ink, false, st);
+        string label = CellLabel(cell);
+        float rightPad = locked ? 16f : 6f;
+        var textBox = new RectF
+        {
+            MinX = chip.MinX + 28f, MinY = chip.MinY, MaxX = chip.MaxX - rightPad, MaxY = chip.MaxY,
+        };
+        _widgets.TextLeftMiddle(ctx, label, textBox, 12f,
+            Brush(ctx, zone == ToolbarSettingsZone.Hidden ? MutedCol : InkCol));
+        if (locked)
+        {
+            var dot = new Vector2(chip.MaxX - 8f, midY);
+            ctx.FillEllipse(new Ellipse(dot, 2f, 2f),
+                Brush(ctx, new Color4(InkCol.R, InkCol.G, InkCol.B, 0.26f)));
+        }
+    }
+
+    private void DrawCoursewarePageBarSection(ID2D1DeviceContext ctx)
+    {
+        var g = EnsureCoursewarePageBarGeometry();
+        DrawToolbarSoftCard(ctx, RectFromUi(g.Card));
+        var row = RectFromUi(g.ToggleRow);
+        if (!row.IsEmpty && _moreHover == MoreHitToolbarPageBarToggle)
+            ctx.FillRoundedRectangle(
+                new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
+                Brush(ctx, HoverCol));
+        var title = RectFromUi(g.Title);
+        _widgets.TextLeftMiddle(ctx, "显示翻页与缩放条", title, 12.5f, Brush(ctx, InkCol));
+        var sub = RectFromUi(g.SubTitle);
+        if (!sub.IsEmpty)
+            _widgets.TextLeftMiddle(ctx, "PPT / PDF / 白板", sub, 11f, Brush(ctx, MutedCol));
+        DrawSwitch(ctx, RectFromUi(g.ToggleSwitch), g.PageBarEnabled);
+
+        bool enabled = g.PageBarEnabled;
+        for (int i = 0; i < CoursewarePageBarLayout.Labels.Length && i < g.Buttons.Length; i++)
+        {
+            var b = RectFromUi(g.Buttons[i]);
+            if (b.IsEmpty) continue;
+            bool active = enabled && i == g.PosIndex;
+            bool hot = _moreHover == MoreHitToolbarPageBarPos + i;
+            var rr = new RoundedRectangle(new Vortice.RawRectF(b.MinX, b.MinY, b.MaxX, b.MaxY), 8f, 8f);
+            if (active) ctx.FillRoundedRectangle(rr, Brush(ctx, Tokens.Accent));
+            else ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarSoftFill(enabled && hot)));
+            Color4 border = active ? Tokens.Accent : BorderCol;
+            float alpha = active ? 0.85f : enabled ? (_dark ? 0.50f : 0.34f) : (_dark ? 0.26f : 0.16f);
+            ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(border.R, border.G, border.B, alpha)), 1f);
+            Color4 ink = active ? Tokens.AccentInk
+                : enabled ? InkCol : new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.82f);
+            _widgets.Text(ctx, CoursewarePageBarLayout.Labels[i], b, 12f, Brush(ctx, ink));
+        }
+    }
+
+    private void DrawQuickRadialSettingsSection(ID2D1DeviceContext ctx)
+    {
+        var g = EnsureQuickRadialGeometry();
+        DrawQuickRadialDotCard(ctx, g);
+        DrawQuickRadialSectorsCard(ctx, g);
+        DrawQuickRadialPoolCard(ctx, g);
+    }
+
+    private void DrawQuickRadialDotCard(ID2D1DeviceContext ctx, QuickRadialSettingsGeometry g)
+    {
+        DrawToolbarSoftCard(ctx, RectFromUi(g.DotCard));
+        var row = RectFromUi(g.DotRow);
+        if (row.IsEmpty) return;
+        if (_moreHover == MoreHitToolbarAssistiveDot)
+            ctx.FillRoundedRectangle(
+                new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
+                Brush(ctx, HoverCol));
+        var sw = RectFromUi(g.DotSwitch);
+        float textRight = sw.IsEmpty ? row.MaxX - 8f : sw.MinX - 10f;
+        _widgets.TextLeftMiddle(ctx, "悬浮呼出圆点（小白点）",
+            new RectF { MinX = row.MinX + 4f, MinY = row.MinY, MaxX = textRight, MaxY = row.MaxY },
+            12.5f, Brush(ctx, InkCol));
+        DrawSwitch(ctx, sw, g.AssistiveDotOn);
+
+        var labelsRow = RectFromUi(g.LabelsRow);
+        if (!labelsRow.IsEmpty)
+        {
+            if (_moreHover == MoreHitToolbarRadialLabels)
+                ctx.FillRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(labelsRow.MinX, labelsRow.MinY,
+                        labelsRow.MaxX, labelsRow.MaxY), 8f, 8f),
+                    Brush(ctx, HoverCol));
+            var lsw = RectFromUi(g.LabelsSwitch);
+            float lTextRight = lsw.IsEmpty ? labelsRow.MaxX - 8f : lsw.MinX - 10f;
+            float titleW = MathF.Min(108f, MathF.Max(1f, lTextRight - labelsRow.MinX - 4f));
+            _widgets.TextLeftMiddle(ctx, "呼出盘显示文字",
+                new RectF { MinX = labelsRow.MinX + 4f, MinY = labelsRow.MinY,
+                    MaxX = labelsRow.MinX + 4f + titleW, MaxY = labelsRow.MaxY },
+                12.5f, Brush(ctx, InkCol));
+            float subLeft = labelsRow.MinX + 4f + titleW + 6f;
+            if (lTextRight - subLeft > 20f)
+                _widgets.TextLeftMiddle(ctx, "关闭时仅显示图标，圆心提示名称",
+                    new RectF { MinX = subLeft, MinY = labelsRow.MinY, MaxX = lTextRight, MaxY = labelsRow.MaxY },
+                    11f, Brush(ctx, MutedCol));
+            DrawSwitch(ctx, lsw, g.RadialLabelsOn);
+        }
+
+        var hint = RectFromUi(g.DotHint);
+        string hintText = g.AssistiveDotOn
+            ? "单击小白点呼出圆盘（穿透 PPT 可用），全屏任意拖动；也可两指轻点/长按或按 Ctrl+Alt+Shift+Q 呼出"
+            : "已隐藏小白点；仍可通过两指轻点/长按或按 Ctrl+Alt+Shift+Q 呼出快捷圆盘";
+        _widgets.Text(ctx, hintText, hint, 11.5f, Brush(ctx, MutedCol), center: false);
+    }
+
+    private void DrawQuickRadialSectorsCard(ID2D1DeviceContext ctx, QuickRadialSettingsGeometry g)
+    {
+        DrawToolbarSoftCard(ctx, RectFromUi(g.SectorsCard));
+        _widgets.TextLeftMiddle(ctx, "呼出盘 8 扇区 · 点选要替换的方向",
+            RectFromUi(g.SectorsTitle), 12f, Brush(ctx, InkCol));
+        var reset = RectFromUi(g.ResetLink);
+        if (!reset.IsEmpty)
+        {
+            bool hot = _moreHover == MoreHitToolbarRadialReset;
+            if (hot)
+                ctx.FillRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(reset.MinX, reset.MinY,
+                        reset.MaxX, reset.MaxY), 6f, 6f),
+                    Brush(ctx, HoverCol));
+            Color4 linkColor = g.IsDefault
+                ? new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.72f)
+                : ToolbarAccentText;
+            _widgets.Text(ctx, "恢复默认", reset, 11.5f, Brush(ctx, linkColor));
+        }
+        for (int i = 0; i < RadialCatalog.SectorCount && i < g.SectorButtons.Length; i++)
+        {
+            var chip = RectFromUi(g.SectorButtons[i]);
+            if (chip.IsEmpty) continue;
+            bool selected = i == g.SelectedSlot;
+            bool hot = _moreHover == MoreHitToolbarRadialSector + i;
+            var cr = new RoundedRectangle(new Vortice.RawRectF(chip.MinX, chip.MinY, chip.MaxX, chip.MaxY), 8f, 8f);
+            if (selected)
+                ctx.FillRoundedRectangle(cr, Brush(ctx, new Color4(
+                    Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, _dark ? 0.18f : 0.10f)));
+            else
+                ctx.FillRoundedRectangle(cr, Brush(ctx, ToolbarSoftFill(hot)));
+            Color4 border = selected ? Tokens.Accent : hot ? ToolbarAccentText : BorderCol;
+            ctx.DrawRoundedRectangle(cr, Brush(ctx, new Color4(border.R, border.G, border.B,
+                selected ? 0.95f : hot ? 0.85f : (_dark ? 0.50f : 0.34f))), selected ? 1.5f : hot ? 1.5f : 1f);
+            string id = i < g.SectorIds.Length ? g.SectorIds[i] : RadialCatalog.DefaultSectorIds[i];
+            string label = $"{RadialCatalog.DirectionNames[i]} · {RadialCatalog.LabelOf(id)}";
+            _widgets.Text(ctx, label, chip, 11.5f, Brush(ctx, selected ? ToolbarAccentText : InkCol));
+        }
+    }
+
+    private void DrawQuickRadialPoolCard(ID2D1DeviceContext ctx, QuickRadialSettingsGeometry g)
+    {
+        DrawToolbarSoftCard(ctx, RectFromUi(g.PoolCard));
+        _widgets.TextLeftMiddle(ctx, "可选功能 · 点击一键放入上方选中方向",
+            RectFromUi(g.PoolTitle), 12f, Brush(ctx, InkCol));
+        int slot = Math.Clamp(g.SelectedSlot, 0, g.SectorIds.Length - 1);
+        string selectedId = g.SectorIds[slot];
+        for (int i = 0; i < RadialCatalog.Candidates.Length && i < g.PoolButtons.Length; i++)
+        {
+            var chip = RectFromUi(g.PoolButtons[i]);
+            if (chip.IsEmpty) continue;
+            string id = RadialCatalog.Candidates[i].Id;
+            bool active = id == selectedId;
+            bool usedOther = false;
+            if (!active)
+                for (int s = 0; s < g.SectorIds.Length; s++)
+                    if (s != slot && g.SectorIds[s] == id) { usedOther = true; break; }
+            bool hot = _moreHover == MoreHitToolbarRadialPool + i;
+            var cr = new RoundedRectangle(new Vortice.RawRectF(chip.MinX, chip.MinY, chip.MaxX, chip.MaxY), 8f, 8f);
+            if (active)
+                ctx.FillRoundedRectangle(cr, Brush(ctx, Tokens.Accent));
+            else if (usedOther)
+                ctx.FillRoundedRectangle(cr, Brush(ctx, new Color4(
+                    Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, _dark ? 0.14f : 0.08f)));
+            else
+                ctx.FillRoundedRectangle(cr, Brush(ctx, ToolbarSoftFill(hot)));
+            Color4 border = active ? Tokens.Accent : usedOther ? ToolbarAccentText
+                : hot ? ToolbarAccentText : BorderCol;
+            float alpha = active ? 0.9f : usedOther ? 0.30f : hot ? 0.85f : (_dark ? 0.45f : 0.28f);
+            ctx.DrawRoundedRectangle(cr, Brush(ctx, new Color4(border.R, border.G, border.B, alpha)),
+                active || hot ? 1.5f : 1f);
+            _widgets.Text(ctx, RadialCatalog.Candidates[i].Label, chip, 11.5f,
+                Brush(ctx, active ? Tokens.AccentInk : InkCol));
+        }
+    }
+
+    private void DrawToolbarDragGhost(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
+    {
+        if (!_order.Dragging || _order.PressCell <= 0) return;
+        if (_order.Drop > 0)
+        {
+            var target = MoreChipRect(_order.Drop);
+            if (!target.IsEmpty)
+                ctx.DrawRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(target.MinX, target.MinY, target.MaxX, target.MaxY), 8f, 8f),
+                    Brush(ctx, Tokens.Accent), 2f);
+        }
+        const float side = ToolbarSettingsLayout.ChipH;
+        var pr = new RectF
+        {
+            MinX = _order.Pointer.X - side * 0.5f, MinY = _order.Pointer.Y - side * 0.5f,
+            MaxX = _order.Pointer.X + side * 0.5f, MaxY = _order.Pointer.Y + side * 0.5f,
+        };
+        var rr = new RoundedRectangle(new Vortice.RawRectF(pr.MinX, pr.MinY, pr.MaxX, pr.MaxY), 9f, 9f);
+        ctx.FillRoundedRectangle(rr, Brush(ctx, _dark ? Tokens.PopoverPanelDark : Tokens.PopoverPanelLight));
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, Tokens.Accent), 1.5f);
+        DrawCellIcon(ctx, _order.PressCell, pr, 20f,
+            new Color4(InkCol.R, InkCol.G, InkCol.B, 0.78f), false, _host.State);
+    }
+
+    // ---- 自检钩子 ------------------------------------------------------------
+    internal RectF ToolbarDirectionRectForTest(int i)
+        => RectFromUi(EnsureToolbarSettingsGeometry().ControlSegButtons[Math.Clamp(i, 0, 1)]);
+    internal RectF ToolbarPositionRectForTest(int i)
+        => RectFromUi(EnsureToolbarSettingsGeometry().ControlSegButtons[2 + Math.Clamp(i, 0, 1)]);
+    internal RectF ToolbarLabelsSwitchRectForTest
+        => RectFromUi(EnsureToolbarSettingsGeometry().ControlSwitches[0]);
+    internal RectF ToolbarSecondarySwitchRectForTest
+        => RectFromUi(EnsureToolbarSettingsGeometry().ControlSwitches[1]);
+    internal RectF ToolbarControlCardRectForTest
+        => RectFromUi(EnsureToolbarSettingsGeometry().ControlCard);
+    internal RectF ToolbarPageBarPosRectForTest(int i)
+        => RectFromUi(EnsureCoursewarePageBarGeometry().Buttons[Math.Clamp(i, 0, 8)]);
+    internal RectF ToolbarPageBarCardRectForTest
+        => RectFromUi(EnsureCoursewarePageBarGeometry().Card);
+    internal RectF ToolbarPageBarToggleRectForTest
+        => RectFromUi(EnsureCoursewarePageBarGeometry().ToggleSwitch);
+    internal bool ToolbarPageBarEnabledForTest => EnsureCoursewarePageBarGeometry().PageBarEnabled;
+    internal int ToolbarPageBarPosIndexForTest => EnsureCoursewarePageBarGeometry().PosIndex;
+    internal RectF ToolbarLayoutPresetRectForTest(int i)
+        => RectFromUi(EnsureToolbarSettingsGeometry().LayoutPresets[Math.Clamp(i, 0, 4)]);
+    internal int ToolbarActiveLayoutPresetForTest => EnsureToolbarSettingsGeometry().ActiveLayoutPreset;
+    internal RectF ToolbarDotRowRectForTest
+        => RectFromUi(EnsureQuickRadialGeometry().DotRow);
+    internal RectF ToolbarRadialLabelsRowRectForTest
+        => RectFromUi(EnsureQuickRadialGeometry().LabelsRow);
+    internal RectF ToolbarRadialDotCardRectForTest
+        => RectFromUi(EnsureQuickRadialGeometry().DotCard);
+    internal RectF ToolbarRadialSectorsCardRectForTest
+        => RectFromUi(EnsureQuickRadialGeometry().SectorsCard);
+    internal RectF ToolbarRadialPoolCardRectForTest
+        => RectFromUi(EnsureQuickRadialGeometry().PoolCard);
+    internal RectF ToolbarRadialResetRectForTest
+        => RectFromUi(EnsureQuickRadialGeometry().ResetLink);
+    internal RectF ToolbarRadialSectorRectForTest(int i)
+        => RectFromUi(EnsureQuickRadialGeometry().SectorButtons[Math.Clamp(i, 0, 7)]);
+    internal RectF ToolbarRadialPoolRectForTest(int i)
+        => RectFromUi(EnsureQuickRadialGeometry().PoolButtons[Math.Clamp(i, 0, RadialCatalog.Candidates.Length - 1)]);
+    internal int ToolbarRadialSelectedSlotForTest => EnsureQuickRadialGeometry().SelectedSlot;
+    internal int ToolbarChipZoneForTest(int cell)
+    {
+        var g = EnsureToolbarSettingsGeometry();
+        return g.Groups.TryZoneOf(cell, out var zone) ? (int)zone : -1;
+    }
+    internal float ToolbarSectionHeightForTest => EnsureToolbarSettingsGeometry().ContentHeight;
+    internal float QuickRadialSectionHeightForTest => EnsureQuickRadialGeometry().ContentHeight;
+    internal float CoursewarePageBarHeightForTest => EnsureCoursewarePageBarGeometry().ContentHeight;
+    internal void SetSettingsScrollForTest(float y) => ScrollSettingsTo(y);
 }
 

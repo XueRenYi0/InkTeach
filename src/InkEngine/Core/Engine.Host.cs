@@ -64,6 +64,9 @@ public partial class InkEngine
             return 2;
 
         string mode = StartupArgs.ResolveMode(args);
+        ProfileSwitch.RequestedId = StartupArgs.GetProfileArg(args) ?? "";
+        if (ProfileSwitch.RequestedId.Length > 0)
+            Console.WriteLine($"[界面配置] 启动参数指定 Profile：{ProfileSwitch.RequestedId}");
         // ⚠ **命令行开关不能写在第一个位置**这个坑（2026-10-07 修）见 StartupArgs.ResolveMode：
         // `InkTeach.exe --norawinput` 曾把**开关**当成"自检 mode"，于是 `SelfCheckMode = true`
         // ——换临时设置路径、关掉导出对话框……用户想对照手感，结果程序进了半个自检状态，
@@ -102,6 +105,18 @@ public partial class InkEngine
         // **必须读在恢复板书之前**：接不接上次的板书由 `ui.restoreInk` 决定
         // （默认不接，见 RestoreAutoSaveIfAny）。
         // 自检/基准模式**不读**——判据要确定，而且不该拿用户的设置去跑自检。
+        string dataDirArg = StartupArgs.GetDataDirArg(args);
+        if (!string.IsNullOrEmpty(dataDirArg))
+        {
+            string fullDir = Path.GetFullPath(dataDirArg);
+            Directory.CreateDirectory(fullDir);
+            InkSettings.PathOverride = Path.Combine(fullDir, "settings.json");
+            Recovery.AutoSavePathOverride = Path.Combine(fullDir, "autosave.ink");
+            PptStore.RootOverride = Path.Combine(fullDir, "ppt");
+            DocStore.RootOverride = Path.Combine(fullDir, "doc");
+            BoardHistory.DirOverride = Path.Combine(fullDir, "history");
+            DiagLog.Retarget(Path.Combine(fullDir, "logs"));
+        }
         if (InkSettings.PathOverride == null && args.Contains("--nosettings"))
             InkSettings.PathOverride = TempRoot.Combine("inkteach-nosettings.json");
         // [P2] 启动期只读窗口：接下来对 settings.json 的三段读取（ui / keys / update）
@@ -171,6 +186,7 @@ public partial class InkEngine
 
             FileOpenWithOn = FileOpenWith.IsRegistered(Environment.ProcessPath);
             ReconcileFileOpenWithOnStartup();
+            DesktopShortcutsOn = DesktopShortcuts.AreAllPresent();
         }
 
         // 点名名单（`%APPDATA%\InkTeach\Names.txt`）：产品模式启动读一次；
@@ -790,6 +806,10 @@ public partial class InkEngine
             LineDash = (StrokeDash)dash;
         // 「箭头清屏」（2026-11-12）：只在桌面批注生效。
         ClearOnArrow = GetUiPref("clearOnArrow") == "1";
+        // 白板 / PDF 窗口置顶（默认关）：关=普通窗口层礼让会议/录屏置顶窗；开=强制置顶。
+        CanvasTopmostOn = GetUiPref("canvasTopmost") == "1";
+        // 翻页条待机半透明（默认开）：开不写项，关才写 "0"。
+        PageBarIdleFadeOn = GetUiPref("pageBarIdleFade") != "0";
         // **粗细的"数值"版**：滑条拖动现在**吸附在档上**，所以这份数值正常就等于某档；
         // 早期版本存过任意值（如 2.37）——读回来时吸附到最近的档，界面不会显示一个"不存在"的档。
         if (float.TryParse(GetUiPref("wv.pen"), out float vPen))
@@ -810,15 +830,21 @@ public partial class InkEngine
         if (float.TryParse(GetUiPref("windowOpacity"), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out float wOpPref))
             WindowOpacity = WindowOpacityPresets.Snap(wOpPref);
-        // **左右边缘翻页条**（2026-11-25）：默认关，只认 "1"。
-        _pageEdge.Enabled = GetUiPref("pageEdge") == "1";
+        // **左右边缘翻页条**：2026-12-16 起出厂默认**开**（学校还原卡机器重启会清设置，
+        // 只能靠默认值）；只有显式存了 "0" 才关，老版本存的 "1" 仍兼容。
+        _pageEdge.Enabled = GetUiPref("pageEdge") != "0";
+        _pageEdge.EnabledExplicit = GetUiPref("pageEdge") != null;
+        LoadPageBarPositionPref();
         // **非课件时工具栏**（沿用 "barOnlyPpt" 键）："1"=仅 PPT 显示，"stow"=收球贴边，其余=保持显示。
         BarIdleMode = ParseBarIdleMode(GetUiPref("barOnlyPpt"));
         for (int i = 0; i < args.Length - 1; i++)
             if (args[i] == "--uiscale" && float.TryParse(args[i + 1],
                     System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out float usArg))
+            {
                 UiScale = UiScalePresets.Snap(usArg);
+                UiScaleArgOverride = true;
+            }
         // 上次用的选择方式（矩形 / 套索）
         if (GetUiPref("selMode") == "lasso") SelMode = SelectMode.Lasso;
         // **文档「深色护眼」**（2026-11-23）：跨文档记住（"1" = 开；关就不写键）。
@@ -826,9 +852,15 @@ public partial class InkEngine
         DocDarkEye = GetUiPref("docDarkEye") == "1";
         // 触摸手势的旋钮（8.4.0）：双指总闸 / 手掌擦 / 三指擦 / 长按选择 / 两指点选 / 单指漫游。
         LoadTouchPrefs();
+        // 常驻小白点 / 自定义呼出盘扇区偏好（默认关；关 = 不存键）。
+        LoadRadialPrefs();
         // --notouch：触摸手势总开关**临时关掉**（保险丝 / A-B 对照；不写偏好）。
         // 优先于设置：命令行给的这一份盖过 "touch.gestures"。
-        if (args.Contains("--notouch")) _touch.Enabled = false;
+        if (args.Contains("--notouch"))
+        {
+            _touch.Enabled = false;
+            _touch.DisabledByArg = true;
+        }
 
         // **上一次是自动更新装上来的吗**：换壳脚本会在更新目录里留一个 done.txt。
         // 看到它 = 本次启动就是"更新完的第一次启动"，在界面上明说一句
@@ -876,6 +908,13 @@ public partial class InkEngine
         int dispatch = RunModeDispatch(mode, args);
         if (dispatch >= 0)
             return dispatch;
+
+        if (!PassThrough && StartupArgs.ShouldStartInPassThrough(
+                SelfCheckMode, StartupMode, BoardOn, DocView.IsOpen, DocCam.Active, PptMode))
+        {
+            SetPassThrough(true, restoreBoard: false);
+            NotifyUiStateChanged();
+        }
 
         // 走到这里说明是**交互模式**（2026-10-17 用户："这里好多命令，能不能精简一些"）。
         // 原来每次启动都把**完整参数表 + 键位表**（三四十行）打到控制台：老师双击时
@@ -1390,26 +1429,57 @@ public partial class InkEngine
     // PPT/WPS 自己的 Ctrl+P/E/L/Z、←→ 等恢复可用；退出穿透时若还在放映，立刻收回
     // （统一走 SyncPptHotkeys，见 SetPassThrough）。
     private const int PptHotkeyBase = 81;          // 一小段专用 id（常规热键是 1..N，别撞）
-    private static readonly (uint Mod, uint Vk, KeyAction Act)[] PptHotkeys =
+
+    /// <summary>
+    /// 动态构建放映临时全局热键表（纯逻辑，供 RegisterPptHotkeys 与 --unittest 共用）：
+    /// 固定翻页键（PageUp/PageDown/←→↑↓）之外，从批注内键位表实时读取
+    /// 工具笔/荧光笔/激光/橡皮、撤销、重做（Ctrl+Y & Ctrl+Shift+Z）、白板开关；
+    /// 支持用户自定义改键，自动去重，跳过非法或无 Ctrl/Alt 修饰的键（防抢打字）；
+    /// 撤销/重做不加 MOD_NOREPEAT（允许手写板快连按连续撤销/重做），其余键保留。
+    /// </summary>
+    internal static (uint Mod, uint Vk, KeyAction Act, bool NoRepeat)[] BuildPptHotkeys(KeyMap keys)
     {
-        (Native.MOD_CONTROL, 0x50 /*P*/, KeyAction.ToolPen),
-        (Native.MOD_CONTROL, 0x49 /*I*/, KeyAction.ToolHighlighter),
-        (Native.MOD_CONTROL, 0x4C /*L*/, KeyAction.ToolLaser),
-        (Native.MOD_CONTROL, 0x45 /*E*/, KeyAction.ToolEraser),
-        (Native.MOD_CONTROL, 0x5A /*Z*/, KeyAction.Undo),
-        // ⚠ 2026-10-04：呼出盘**不再进这张表**——它已升为常驻全局键 `Ctrl+Alt+Shift+Q`
-        // （见 KeyBindings.Default），放映时前台是 PPT/WPS 也照样生效；临时表里再挂一遍
-        // 就等于"同一个动作两把全局键"，正是这次改键要消掉的东西。
-        // 放映时方向键也归我们：**有选中 → 微调；没选中 → 翻页**。
-        // 键盘在我们手里，不拦的话 WPS 收不到方向键，什么都不发生（用户 2026-09-30 实测）。
-        // **2026-11-23**：↑↓ 也从"滚画布"改成翻页——有线/无线翻页笔上下翻键的实际
-        // VK 常是 ↑/↓，四个方向键在放映态统一给 PPT（兼容翻页笔）。
-        (0u, 0x25 /*←*/, KeyAction.PptPrev),
-        (0u, 0x27 /*→*/, KeyAction.PptNext),
-        (0u, 0x26 /*↑*/, KeyAction.PptPrev),
-        (0u, 0x28 /*↓*/, KeyAction.PptNext),
-    };
+        var list = new List<(uint Mod, uint Vk, KeyAction Act, bool NoRepeat)>();
+        var seen = new HashSet<(uint Mod, uint Vk)>();
+        foreach (var b in keys.For(KeyScope.Annotation))
+        {
+            if (b.Action is not (KeyAction.ToolPen or KeyAction.ToolHighlighter or KeyAction.ToolLaser
+                or KeyAction.ToolEraser or KeyAction.Undo or KeyAction.Redo or KeyAction.ToggleBoard))
+                continue;
+            var c = b.Chord;
+            if (!c.IsValid || !c.HasModifier) continue;
+            uint mod = 0;
+            if ((c.Modifiers & KeyChord.ModCtrl) != 0) mod |= Native.MOD_CONTROL;
+            if ((c.Modifiers & KeyChord.ModAlt) != 0) mod |= Native.MOD_ALT;
+            if ((c.Modifiers & KeyChord.ModShift) != 0) mod |= Native.MOD_SHIFT;
+            if (!seen.Add((mod, c.Vk))) continue;
+            bool noRepeat = b.Action != KeyAction.Undo && b.Action != KeyAction.Redo;
+            list.Add((mod, c.Vk, b.Action, noRepeat));
+        }
+        // 放映时方向键 / PageUp / PageDown 都归翻页条那一套：
+        //   · 翻页笔的"上一页/下一页"常见 VK 有 PageUp/PageDown、←→、↑↓，全部落到
+        //     `PptPrevFromUi/PptNextFromUi`（和点翻页条完全同一条路）；
+        //   · 2026-12-16：PageUp/PageDown 也进临时全局键表（只在放映期、不穿透时），
+        //     键盘落点不再依赖"焦点必须在 WPS 还是我们窗口"；有选中对象时也翻页；
+        //   · 白板开着时这两个动作先翻白板屏（沿用既有约定，不误翻底层 PPT）。
+        foreach (var fixedKey in new (uint Vk, KeyAction Act)[]
+        {
+            (0x21 /*PageUp*/, KeyAction.FlipPageUp),
+            (0x22 /*PageDown*/, KeyAction.FlipPageDown),
+            (0x25 /*←*/, KeyAction.PptPrev),
+            (0x27 /*→*/, KeyAction.PptNext),
+            (0x26 /*↑*/, KeyAction.PptPrev),
+            (0x28 /*↓*/, KeyAction.PptNext),
+        })
+        {
+            if (!seen.Add((0u, fixedKey.Vk))) continue;
+            list.Add((0u, fixedKey.Vk, fixedKey.Act, true));
+        }
+        return list.ToArray();
+    }
+
     private bool _pptHotkeysOn;
+    private List<(uint Mod, uint Vk, KeyAction Act, bool NoRepeat)> _pptActiveHotkeys = new();
 
     /// <summary>现在该不该挂放映临时全局键：放映中 **且不穿透**。
     /// 穿透 = "这一段键盘归下层程序"（用户 2026-09-30 定："穿透模式下，PPT 的键起作用、
@@ -1420,25 +1490,38 @@ public partial class InkEngine
     /// （SetPassThrough）都调它；`RegisterPptHotkeys` 幂等，重复调不做事。</summary>
     private void SyncPptHotkeys() => RegisterPptHotkeys(PptHotkeysWanted);
 
-    /// <summary>挂/摘那 8 个放映临时全局键（真正碰系统的那一层）。</summary>
+    /// <summary>挂/摘放映临时全局键（真正碰系统的那一层）。</summary>
     private void RegisterPptHotkeys(bool on)
     {
         if (_pptHotkeysOn == on || _windows.Count == 0) return;
         IntPtr h = _windows[0].Hwnd;
-        for (int i = 0; i < PptHotkeys.Length; i++)
+        int failed = 0;
+        if (on)
         {
-            int id = PptHotkeyBase + i;
-            var (mod, vk, _) = PptHotkeys[i];
-            if (on)
+            _pptActiveHotkeys = BuildPptHotkeys(Keys).ToList();
+            for (int i = 0; i < _pptActiveHotkeys.Count; i++)
             {
-                if (!Native.RegisterHotKey(h, id, mod | Native.MOD_NOREPEAT, vk))
-                    Console.WriteLine($"hotkey 放映临时键 #{i} 注册失败，错误 {Marshal.GetLastWin32Error()}");
+                int id = PptHotkeyBase + i;
+                var (mod, vk, act, noRepeat) = _pptActiveHotkeys[i];
+                if (!Native.RegisterHotKey(h, id, mod | (noRepeat ? Native.MOD_NOREPEAT : 0u), vk))
+                {
+                    failed++;
+                    Console.WriteLine($"hotkey 放映临时键 #{i}（{KeyMap.Describe(act)}，vk=0x{vk:X2}）注册失败，"
+                                      + $"错误 {Marshal.GetLastWin32Error()}");
+                }
             }
-            else Native.UnregisterHotKey(h, id);
+        }
+        else
+        {
+            for (int i = 0; i < _pptActiveHotkeys.Count; i++)
+                Native.UnregisterHotKey(h, PptHotkeyBase + i);
+            _pptActiveHotkeys.Clear();
         }
         _pptHotkeysOn = on;
-        Console.WriteLine(on ? "放映批注模式：工具键（Ctrl+P/I/L/E/Z）与方向键已临时升级为全局热键"
-                            : "放映临时全局热键已注销（退出放映或开着穿透）");
+        Console.WriteLine(on
+            ? $"放映批注模式：工具/撤销/重做/白板键（{_pptActiveHotkeys.Count} 条，含翻页键）已临时升级为全局热键"
+              + (failed > 0 ? $"（{failed} 个未注册上，见上）" : "")
+            : "放映临时全局热键已注销（退出放映或开着穿透）");
     }
 
     /// <summary>自检用：放映临时全局键现在挂着没有（穿透期间会让给下层）。</summary>
@@ -1449,7 +1532,7 @@ public partial class InkEngine
 
     internal KeyAction ActionForHotkeyId(int id)
         => id >= 1 && id <= _hotkeyActions.Count ? _hotkeyActions[id - 1]
-         : id >= PptHotkeyBase && id < PptHotkeyBase + PptHotkeys.Length ? PptHotkeys[id - PptHotkeyBase].Act
+         : id >= PptHotkeyBase && id < PptHotkeyBase + _pptActiveHotkeys.Count ? _pptActiveHotkeys[id - PptHotkeyBase].Act
          : KeyAction.None;
 
     /// <summary>自检用：这批全局热键实际注册成功了几个。</summary>
@@ -1527,6 +1610,7 @@ public partial class InkEngine
             if (_rawRegistered && ActiveStroke == null) SetRawCapture(false);
 
             NowMs = _clock.Elapsed.TotalMilliseconds;
+            PumpProfileSwitch();          // 单实例 Profile 切换请求：安全时切 UI，否则暂缓/拒绝并记日志
             MaybeAutoCheckUpdate();       // 静默查更新：气泡 / 更多上的红点靠它出现
             PumpKeyGestures();            // 工具键的手势：长按判定 + 连按换色的延迟结算
             PumpRadialPalette();          // 呼出盘：出盘延迟 / 松手轮询 / 超时
@@ -1551,6 +1635,7 @@ public partial class InkEngine
             StepPptBar();                     // 底部那条：引导过期 / "再点确认"过期（没有长按了）
             StepCaptureAutoSave();            // 全屏截图：抓完自动弹「另存为」
             StepPageEdge();                   // 左右翻页条：显隐动画 / 穿透下的接输入小窗
+            StepAssistiveDot();               // 常驻小白点：悬停 / 穿透下的接输入小窗
             _tray?.Update(WantTray);          // 托盘：「仅 PPT 显示」桌面零痕迹时常驻（幂等）
             StepToast();                      // 轻提示到点自动消失（2s，不吞输入）
             StepSelectionMenu();              // 选中被清空时弹层跟着关
@@ -1624,7 +1709,10 @@ public partial class InkEngine
                 // 高压保险丝也要在**没有帧**的时候自己退出去（空闲 10 秒 = 压力自然消失），
                 // 否则它会一直压着离屏预取，直到下一次有人动鼠标（见 FramePressureValve.StepIdle）。
                 FramePressureValve.Host.StepIdle(NowMs);
-                int waitMs = IdleMemoryTrimmer.Host.WaitMs(NowMs, _lastActivityMs, IdleTrimBusy, PassThrough);
+                int waitMs = IdleMemoryTrimmer.Host.WaitMs(NowMs, _lastActivityMs, IdleTrimBusy, PassThrough, DocMemory.Low);
+                int fadeWait = PageBarFade.Host.WaitMs(NowMs, EffectivePageBarFadeOn, PageBarKeepSolidNow);
+                if (fadeWait > 0)
+                    waitMs = waitMs > 0 ? Math.Min(waitMs, fadeWait) : fadeWait;
                 if (waitMs > 0)
                     Native.MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, (uint)waitMs, Native.QS_ALLINPUT, 0);
                 else
@@ -1652,10 +1740,24 @@ public partial class InkEngine
     private void StepIdleMemoryTrim()
     {
         if (SelfCheckMode) return;
+        // 空闲 0 FPS 时没有渲染帧，Tick 必须在这里推进，否则停笔后低延迟档永不退出。
+        GcLatency.Tick(_drawing);
         PluginHost.Shared.TickIdleReaper();
-        var action = IdleMemoryTrimmer.Host.Step(NowMs, _lastActivityMs, IdleTrimBusy, PassThrough);
+        var action = IdleMemoryTrimmer.Host.Step(NowMs, _lastActivityMs, IdleTrimBusy, PassThrough, DocMemory.Low);
         if (action == IdleTrimAction.Light) RunLightIdleTrim();
         else if (action == IdleTrimAction.Deep) RunDeepIdleTrim();
+        else if (action == IdleTrimAction.PostMode) RunPostModeReclaim();
+    }
+
+    /// <summary>
+    /// 退出重模式（关文档 / 关展台 / 退白板 / 退 PPT）后登记一次延迟内存归还：
+    /// 非自检模式下记录原因并交给时间状态机，停手 1.5s 后由主循环执行 <see cref="RunPostModeReclaim"/>。
+    /// </summary>
+    internal void RequestPostModeMemoryReclaim(string reason)
+    {
+        if (SelfCheckMode) return;
+        IdleMemoryTrimmer.Host.RequestPostModeReclaim(NowMs);
+        Console.WriteLine($"[mem] 预约重模式退出回收（{reason}，1.5s 后空载执行）");
     }
 
     /// <summary>
@@ -1690,6 +1792,73 @@ public partial class InkEngine
     }
 
     /// <summary>
+    /// 退出重模式后的延迟内存归还（严格避开书写 / 拖动 / 动画期间，除非自检强制调用）：
+    /// 释放不可见分块 → 非当前页缓存 → 相册压实 → 解码缓存 → D2D Flush → 2 轮 LOH 压实 +
+    /// 阻塞式激进 GC（仅在非低延迟档或自检强制时）→ 显存 Trim → 空桌面温和归还物理页 →
+    /// 刷新并打印前后私有内存/工作集 MB。
+    ///
+    /// 为什么是 2 轮：第 1 轮把 PDF 页图/相机帧缓冲/临时像素数组等 LOH 大对象回收并写回压缩标记，
+    /// `WaitForPendingFinalizers` 后再第 2 轮把它们真正从 LOH 压实，才能立刻把物理页还给系统。
+    /// </summary>
+    internal void RunPostModeReclaim(bool forceForTest = false)
+    {
+        if (!forceForTest && IdleTrimBusy) return;
+        // 退出重模式且未在书写时立即结束书写低延迟档，确保下面的 LOH 压实不被跳过。
+        if (!_drawing) GcLatency.ExitNow();
+
+        bool emptyDesktopPassThrough = PassThrough && !BoardOn && !DocView.IsOpen && DocCam.Active == false && Doc.Strokes.Count == 0;
+
+        // ① 按与轻度瘦身相同规则释放不可见分块（空桌面穿透时连可见块一起释放）。
+        int tiles = 0;
+        bool multi = _windows.Count > 1;
+        foreach (var w in _windows)
+        {
+            bool emptyScreen = multi && !WindowHasContent(w);
+            tiles += w.TrimIdleTiles(emptyDesktopPassThrough || emptyScreen);
+        }
+        if (tiles > 0) _prefetchStepsLeft = 0;
+
+        // ② 非当前页缓存 / 相册压实 / 关文档后的解码缓存。
+        int strokes = Doc.TrimInactivePageCaches();
+        int snaps = !DocCam.Active ? DocCam.CompactSnapshotsForIdle() : 0;
+        if (!DocView.IsOpen) DocImageSource.TrimCache();
+
+        // ③ 让 D2D 立刻解绑刚释放的位图/分块引用。
+        foreach (var w in _windows) w.FlushD2D();
+
+        // ④ LOH 大对象（PDF 页图 / 相机帧缓冲 / 临时像素数组）真正压实还给 OS。
+        if (!GcLatency.On || forceForTest)
+        {
+            try
+            {
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            }
+            catch { /* 有意忽略：个别运行时配置不支持 LOH 压缩，不影响使用 */ }
+        }
+
+        // ⑤ 把 DXGI 驱动内部缓存还回去。
+        bool vram = Gfx.TrimVideoMemory();
+
+        // ⑥ 空桌面温和回收物理页：仅在空桌面穿透、不忙且满足条件时归还冷页。
+        if (emptyDesktopPassThrough && !IdleTrimBusy
+            && (DocMemory.Low || _workingSetMb > 160 || forceForTest))
+        {
+            try { Native.SetProcessWorkingSetSize(Native.GetCurrentProcess(), (nint)(-1), (nint)(-1)); }
+            catch { /* 有意忽略：归还失败不影响主流程 */ }
+        }
+
+        // ⑦ 采样一次当前 WorkingSet / PrivateBytes 并打印精简日志。
+        UpdateStats();
+        double ws = _workingSetMb;
+        double priv = _privateMb;
+        Console.WriteLine($"[mem] 重模式退出回收完成：分块={tiles} 失活笔={strokes} 展台图={snaps} 显存Trim={vram} ws={ws:F1}MB priv={priv:F1}MB");
+    }
+
+    /// <summary>
     /// 深度空闲瘦身：先压缩 LOH 并做一次后台第 2 代回收，再让 DXGI 把驱动内部缓存还回去。
     ///
     /// **只在退出书写低延迟档之后做**：GC 的暂停会直接变成卡顿，而低延迟档正在保护书写。
@@ -1697,27 +1866,45 @@ public partial class InkEngine
     /// </summary>
     private void RunDeepIdleTrim()
     {
+        // 深度空闲同样要走 0 FPS 路径的 Tick；未书写且不忙时直接退出低延迟档，
+        // 保证 35s/90s 深度空闲绝不会因 GcLatency 卡住而跳过 GC。
+        GcLatency.Tick(_drawing);
+        if (!_drawing && !IdleTrimBusy) GcLatency.ExitNow();
+
+        int compacted = !DocCam.Active ? DocCam.CompactSnapshotsForIdle() : 0;
+        foreach (var w in _windows) w.FlushD2D();
+
         bool gc = false;
         if (!GcLatency.On)
         {
             try
             {
                 GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
+                GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: true);
                 gc = true;
             }
             catch { /* 有意忽略：个别运行时配置不支持 LOH 压缩，不影响使用 */ }
         }
 
         bool vram = Gfx.TrimVideoMemory();
+        bool emptyDesktopPassThrough = PassThrough && !BoardOn && !DocView.IsOpen && Doc.Strokes.Count == 0;
+        bool wsTrimmed = false;
+        if (emptyDesktopPassThrough && !DocCam.Active && !IdleTrimBusy && (DocMemory.Low || _workingSetMb > 180))
+        {
+            try { wsTrimmed = Native.SetProcessWorkingSetSize(Native.GetCurrentProcess(), (nint)(-1), (nint)(-1)); }
+            catch { /* 有意忽略：归还失败不影响主流程 */ }
+        }
         Console.WriteLine($"[idle] 深度瘦身：GC {(gc ? "已请求" : "跳过（书写低延迟档生效中）")}，"
-                          + $"显存 Trim {(vram ? "成功" : "失败")}");
+                          + $"显存 Trim {(vram ? "成功" : "失败")}，相册压实 {compacted} 张"
+                          + (wsTrimmed ? "，工作集已归还" : ""));
     }
 
     /// <summary>视口外一圈还有没有欠着的块（任一窗口）。</summary>
     private bool AnyPrefetchNeeded()
     {
         if (!CanvasTileCache.PrefetchEnabled) return false;
+        // 4GB/6GB 省内存档不白烘 16MB 离屏预取环（8GB+/Win11 高配照常全速预取）。
+        if (DocMemory.Low) return false;
         // 高压态临时暂停离屏预取（2026-11-25）：这时帧时间本来就紧，远处那圈块
         // 晚几拍补不但看不出来，还会跟湿墨抢 GPU/CPU。**不改** PrefetchEnabled 这个静态配置。
         if (FramePressureValve.Host.HighPressure) return false;
@@ -1914,6 +2101,10 @@ public partial class InkEngine
     internal void RenderAll()
     {
         FrameCounter++;
+        if (EffectivePageBarFadeOn)
+            PageBarFade.Host.Step(NowMs, true, PageBarKeepSolidNow);
+        else
+            PageBarFade.Host.ResetSolid(NowMs);
         double frameStart = NowMs;
         double wall0 = _clock.Elapsed.TotalMilliseconds;
 
@@ -1940,6 +2131,7 @@ public partial class InkEngine
         StepPptBar();     // 底部那条：引导过期 / "再点确认"过期（理由同上，自检那条路也走它）
         StepCaptureAutoSave();  // 全屏截图自动保存（自检里内部会跳过）
         StepPageEdge();   // 左右翻页条：显隐动画 / 穿透下的接输入小窗（理由同上）
+        StepAssistiveDot();   // 常驻小白点：悬停 / 穿透下的接输入小窗
         StepDocResume();  // 阅读位置节流保存（自检用"抽消息＋渲染"驱动，也走它）
         StepToast();      // 轻提示到点消失（2s；自检也用"抽消息＋渲染"驱动）
         StepSelectionMenu(); // 选中被清空时弹层跟着关（自检也走这一条）
@@ -2368,17 +2560,19 @@ public partial class InkEngine
         if ((msg == 0x007E /*WM_DISPLAYCHANGE*/ || msg == 0x02E0 /*WM_DPICHANGED*/) && FreezeOn)
             ExitFreeze();
 
-        // 第二个实例通过右键“用 InkTeach 打开/放映”传来文件路径：
-        // 叫醒窗口后真正打开它。**只认我们自己的 dwData**，别的程序发的 COPYDATA 一律不接。
+        // 第二个实例通过右键“用 InkTeach 打开/放映”传来文件路径，或通过 --profile 请求切换 Profile：
+        // 叫醒窗口后处理。**只认我们自己的 dwData**，别的程序发的 COPYDATA 一律不接。
         if (msg == Native.WM_COPYDATA && lParam != IntPtr.Zero)
         {
             try
             {
                 var cds = Marshal.PtrToStructure<Native.COPYDATASTRUCT>(lParam);
-                if (cds.dwData == new IntPtr(0x496E6B54) && cds.cbData > 2 && cds.lpData != IntPtr.Zero)
+                if (cds.cbData > 2 && cds.lpData != IntPtr.Zero)
                 {
-                    string path = Marshal.PtrToStringUni(cds.lpData) ?? "";
-                    if (path.Length > 0 && System.IO.File.Exists(path))
+                    string payload = Marshal.PtrToStringUni(cds.lpData) ?? "";
+                    long magic = cds.dwData.ToInt64();
+                    if (ProfileHandoff.TryDecodeFile(magic, payload, out string path)
+                        && path.Length > 0 && System.IO.File.Exists(path))
                     {
                         ActivateFromExternal();
                         string err = OpenDocuments(new[] { path });
@@ -2388,37 +2582,66 @@ public partial class InkEngine
                             ShowToast("打开失败：" + err, 4200);
                         }
                     }
+                    else if (ProfileHandoff.TryDecodeProfile(magic, payload, out string profileId))
+                    {
+                        RequestProfileSwitchFromExternal(profileId);
+                    }
+                    else if (ProfileHandoff.TryDecodeAction(magic, payload, out string action))
+                    {
+                        if (action == "board")
+                        {
+                            if (DocCam.Active) DocCam.Close(this, restorePage: false);
+                            if (PassThrough) SetPassThroughFromUi(false, toPen: false);
+                            SetBoardFromUi(true);
+                            ActivateFromExternal();
+                        }
+                        else if (action == "doccam")
+                        {
+                            if (!DocCam.Active) OpenDocCamFromUi();
+                            ActivateFromExternal();
+                        }
+                    }
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine("[打开方式] 转交文件失败：" + ex.Message);
+                Console.WriteLine("[打开方式] 转交失败：" + ex.Message);
             }
             return new IntPtr(1);
         }
 
         // 面板的"接输入小窗"（方案 B）：它只收输入，什么都不画。
-        if (_uiInputHwnd != IntPtr.Zero && hWnd == _uiInputHwnd)
-            return UiInputWndProc(hWnd, msg, wParam, lParam);
+        // 键盘消息不能落进小窗默认 DefWindowProc 黑洞：直接放行到下面主 WM_KEYDOWN/WM_KEYUP 统一处理。
+        bool inputKeyMsg = msg is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN
+            or Native.WM_KEYUP or Native.WM_SYSKEYUP;
+        if (!inputKeyMsg)
+        {
+            if (_uiInputHwnd != IntPtr.Zero && hWnd == _uiInputHwnd)
+                return UiInputWndProc(hWnd, msg, wParam, lParam);
 
-        // PPT 条那一块的"接输入小窗"（同一套方案，只在放映 + 穿透时存在）。
-        // 为什么条需要它、而覆盖层那条 NCHITTEST 豁免不够用，见 Ppt.cs 里
-        // `_pptInputHwnd` 那一段注释（一句话：穿透用的 WS_EX_TRANSPARENT 让
-        // 系统跳过命中测试，豁免根本执行不到）。
-        if (_pptInputHwnd != IntPtr.Zero && hWnd == _pptInputHwnd)
-            return PptInputWndProc(hWnd, msg, wParam, lParam);
+            // PPT 条那一块的"接输入小窗"（同一套方案，只在放映 + 穿透时存在）。
+            // 为什么条需要它、而覆盖层那条 NCHITTEST 豁免不够用，见 Ppt.cs 里
+            // `_pptInputHwnd` 那一段注释（一句话：穿透用的 WS_EX_TRANSPARENT 让
+            // 系统跳过命中测试，豁免根本执行不到）。
+            if (_pptInputHwnd != IntPtr.Zero && hWnd == _pptInputHwnd)
+                return PptInputWndProc(hWnd, msg, wParam, lParam);
 
-        // 课堂计时卡片的"接输入小窗"（同一套方案；卡片和 PPT 条不相邻，所以单开一块）。
-        if (_timerInputHwnd != IntPtr.Zero && hWnd == _timerInputHwnd)
-            return TimerInputWndProc(hWnd, msg, wParam, lParam);
+            // 课堂计时卡片的"接输入小窗"（同一套方案；卡片和 PPT 条不相邻，所以单开一块）。
+            if (_timerInputHwnd != IntPtr.Zero && hWnd == _timerInputHwnd)
+                return TimerInputWndProc(hWnd, msg, wParam, lParam);
 
-        // 左右边缘翻页条的"接输入小窗"（同一套方案；左右各一块，见 PageEdgeBar）。
-        if (_pageEdge.IsInputWindow(hWnd))
-            return PageEdgeInputWndProc(hWnd, msg, wParam, lParam);
+            // 左右边缘翻页条的"接输入小窗"（同一套方案；左右各一块，见 PageEdgeBar）。
+            if (_pageEdge.IsInputWindow(hWnd))
+                return PageEdgeInputWndProc(hWnd, msg, wParam, lParam);
 
-        // 点名卡片的"接输入小窗"（同上）。
-        if (_rollInputHwnd != IntPtr.Zero && hWnd == _rollInputHwnd)
-            return RollInputWndProc(hWnd, msg, wParam, lParam);
+            // 常驻小白点的"接输入小窗"（穿透下点选/拖动；呼出盘展开时收扇区）。
+            if (AssistiveDot.IsInputWindow(hWnd))
+                return AssistiveDotInputWndProc(hWnd, msg, wParam, lParam);
+
+            // 点名卡片的"接输入小窗"（同上）。
+            if (_rollInputHwnd != IntPtr.Zero && hWnd == _rollInputHwnd)
+                return RollInputWndProc(hWnd, msg, wParam, lParam);
+        }
 
         // 宿主自己的窗口（开发期的点击目标）先处理。产品界面不会用到这一层。
         if (HandleHostWindowMessage(hWnd, msg, wParam, lParam, out var hostResult))
@@ -2440,7 +2663,7 @@ public partial class InkEngine
             {
                 if (wParam.ToInt32() == 0x1B /*VK_ESCAPE*/) { CancelColorPick(); return IntPtr.Zero; }
                 if (wParam.ToInt32() == 0x43 /*C*/
-                    && (Native.GetAsyncKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0)
+                    && (Native.GetKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0)
                 {
                     CopyColorPickHex();
                     return IntPtr.Zero;
@@ -2457,7 +2680,7 @@ public partial class InkEngine
                 if (CaptureAdjusting && vk == 0x42 /*B*/) { ConfirmCaptureToBoard(); return IntPtr.Zero; }
                 if (CaptureAdjusting && (vk is 0x25 or 0x26 or 0x27 or 0x28 /*方向键*/))
                 { CaptureNudge(vk); return IntPtr.Zero; }
-                if (vk == 0x53 /*S*/ && (Native.GetAsyncKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0)
+                if (vk == 0x53 /*S*/ && (Native.GetKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0)
                 { ToggleCaptureMode(); return IntPtr.Zero; }
                 return IntPtr.Zero;
             }
@@ -2566,8 +2789,8 @@ public partial class InkEngine
             // PageUp/PageDown（以及 Esc）就落到我们窗口上，表现是"翻页笔没反应"。
             // 放映期一律不激活（键盘本来就该留给放映程序，工具键走临时全局热键）。
             case Native.WM_POINTERACTIVATE:
-                if (PptMode) return new IntPtr(Native.PA_NOACTIVATE);
-                break;                  // 非放映：照默认（和以前一样可以激活）
+                if (PptMode && !BoardOn) return new IntPtr(Native.PA_NOACTIVATE);
+                break;                  // 非放映或白板已开：照默认（允许正常激活）
 
             case Native.WM_ERASEBKGND:
                 return new IntPtr(1);
@@ -2577,7 +2800,12 @@ public partial class InkEngine
                 Native.EndPaint(hWnd, ref ps);
                 return IntPtr.Zero;
 
+            case Native.WM_LBUTTONDOWN:
+                BringOverlayToTopOfNormalLayer();
+                break;
+
             case Native.WM_POINTERDOWN:
+                BringOverlayToTopOfNormalLayer();
                 OnPointerDown(hWnd, wParam);
                 return IntPtr.Zero;
 
@@ -2631,6 +2859,8 @@ public partial class InkEngine
                 return IntPtr.Zero;
 
             case Native.WM_TIMER:
+                // 设置偏好：SetUiPref 排期后到点自动落盘（2026-12-16，不再只等正常退出）。
+                MaybeFlushPendingSettings();
                 // **停顿成型那颗 40ms 的定时器**（id = 2）只问一件事："笔停了多久"。
                 // 顺手做的置顶那一套（id = 1 那颗 250ms 的）在这里**不重复做**——
                 // 不分开的话它会跟着 40ms 的节奏跑，一秒凭空多 25 次置顶。
@@ -2661,6 +2891,15 @@ public partial class InkEngine
 
             case Native.WM_CLOSE:
                 _quit = true;
+                return IntPtr.Zero;
+
+            // Windows 关机 / 注销：系统随后会直接结束进程，走不到 Shutdown 的 FlushSettings，
+            // 所以这两条消息里先把设置写盘（2026-12-16，老师机器常直接关机 / 还原卡重启）。
+            case Native.WM_QUERYENDSESSION:
+                FlushSettings();
+                return new IntPtr(1);
+            case Native.WM_ENDSESSION:
+                if (wParam != IntPtr.Zero) FlushSettings();
                 return IntPtr.Zero;
 
             case Native.WM_INKTRAY:
@@ -2697,8 +2936,263 @@ public partial class InkEngine
     /// <summary>让出置顶的到期时刻（0 = 没在让）。</summary>
     private double _topmostYieldUntilMs;
 
+    internal bool AssistiveDotPress(float screenX, float screenY)
+    {
+        if (!AssistiveDot.PointerDown(this, screenX, screenY)) return false;
+        _dirty = true;
+        ApplyCursor();
+        return true;
+    }
+
+    internal bool AssistiveDotPointerMove(float screenX, float screenY)
+    {
+        if (!AssistiveDot.PointerMove(this, screenX, screenY)) return false;
+        _dirty = true;
+        ApplyCursor();
+        return true;
+    }
+
+    internal bool AssistiveDotRelease(float screenX, float screenY)
+    {
+        if (!AssistiveDot.PointerUp(this, screenX, screenY)) return false;
+        _dirty = true;
+        ApplyCursor();
+        return true;
+    }
+
+    internal void StepAssistiveDot()
+    {
+        AssistiveDot.Step(this, _hInstance, _className);
+    }
+
+    /// <summary>小白点接输入小窗：穿透下收点击/拖动；呼出盘展开时收扇区点选。</summary>
+    private IntPtr AssistiveDotInputWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        void SetPointerCanvas(float sx, float sy)
+        {
+            float cx = sx, cy = sy;
+            ScreenToCanvas(ref cx, ref cy);
+            PointerX = cx; PointerY = cy; PointerInside = true;
+        }
+
+        switch (msg)
+        {
+            case Native.WM_NCHITTEST: _cntNcHitTest++; _cntNcHitClient++; return new IntPtr(Native.HTCLIENT);
+            case Native.WM_MOUSEACTIVATE: return new IntPtr(Native.MA_NOACTIVATE);
+            case Native.WM_SETCURSOR: ApplyCursor(force: true); return new IntPtr(1);
+            case Native.WM_ERASEBKGND: return new IntPtr(1);
+            case Native.WM_PAINT:
+                Native.BeginPaint(hWnd, out var ps); Native.EndPaint(hWnd, ref ps); return IntPtr.Zero;
+
+            case Native.WM_POINTERDOWN:
+            {
+                uint id = (uint)(wParam.ToInt64() & 0xFFFF);
+                if (!ReadPointer(id, out float sx, out float sy, out _, out _, out uint ptype))
+                    return IntPtr.Zero;
+                StampInput(); _cntDown++; LastPointerType = ptype;
+                SetPointerCanvas(sx, sy);
+                if (RadialPaletteActive && _radialSticky)
+                {
+                    if (RadialClickForTest(PointerX, PointerY)) _drawing = false;
+                }
+                else if (AssistiveDotPress(sx, sy))
+                {
+                    _drawing = false;
+                    Native.SetCapture(hWnd);
+                }
+                _dirty = true; ApplyCursor();
+                return IntPtr.Zero;
+            }
+
+            case Native.WM_POINTERUPDATE:
+            {
+                uint id = (uint)(wParam.ToInt64() & 0xFFFF);
+                if (!ReadPointer(id, out float sx, out float sy, out _, out _, out uint ptype))
+                    return IntPtr.Zero;
+                StampInput(); _cntMove++; LastPointerType = ptype;
+                SetPointerCanvas(sx, sy);
+                if (RadialPaletteActive && _radialSticky) RadialMoveForTest(PointerX, PointerY);
+                else AssistiveDotPointerMove(sx, sy);
+                _dirty = true; ApplyCursor();
+                return IntPtr.Zero;
+            }
+
+            case Native.WM_POINTERUP:
+            {
+                uint id = (uint)(wParam.ToInt64() & 0xFFFF);
+                bool hasPointer = ReadPointer(id, out float sx, out float sy, out _, out _, out _);
+                if (hasPointer) { StampInput(); _cntUp++; SetPointerCanvas(sx, sy); }
+                if (!(RadialPaletteActive && _radialSticky))
+                {
+                    if (hasPointer) AssistiveDotRelease(sx, sy);
+                    else AssistiveDotRelease(CanvasToScreenX(PointerX), CanvasToScreenY(PointerY));
+                }
+                Native.ReleaseCapture();
+                _drawing = false; _dirty = true; ApplyCursor();
+                return IntPtr.Zero;
+            }
+
+            case Native.WM_POINTERCAPTURECHANGED:
+                _cntCaptureLost++;
+                AssistiveDot.CancelGesture();
+                _dirty = true;
+                return IntPtr.Zero;
+
+            case Native.WM_POINTERLEAVE:
+                _dirty = true;
+                return IntPtr.Zero;
+
+            default:
+                return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>
+    /// 放映（且**没开白板**）时，把**属于 PPT 的那几颗键**转给放映程序：
+    /// `Esc` / `PageUp` / `PageDown` / `←→↑↓`。
+    ///
+    /// 为什么要有这一条（2026-11-26 用户原话："ppt 中如果有覆盖层比如画笔，如果检测到
+    /// ppt 特殊键位比如 esc、pgdown、pgup、左右键就传给 ppt 层"）：
+    /// 老师用笔在屏幕上写一下，覆盖层就会成为前台（触摸/笔的激活**不走**
+    /// WM_MOUSEACTIVATE，见 Host 里的 WM_POINTERACTIVATE），这些键于是落进我们的
+    /// WndProc。以前它们在批注内都有绑定（←→ 微调、PageUp/Down 翻屏、Esc 取消选择），
+    /// 结果就是"键盘被我们吃了、放映程序一个字也没收到"——翻页笔按了没反应，
+    /// 回穿透点一下 PPT 才好（那一下是换前台）。
+    ///
+    /// 统一走 COM（<see cref="PptNextFromUi"/> 等，和放映临时全局热键同一条路），
+    /// 不依赖谁在前台，也就不会被 WPS 的窗口层级问题卡住。
+    ///
+    /// 例外（这些时候键的语义还归我们）：
+    ///   · **白板开着**：PageUp/Down、←→ 是"翻板屏"，用户明确要的；
+    ///   · **有选中**：方向键微调、Esc 取消选择（编辑批注的手感优先）；
+    ///   · **界面浮层开着**（更多 / 设置 / 色板…）：Esc 留给他们关自己；
+    ///   · 正在编辑文本框：键盘归输入法。
+    /// </summary>
+    private bool TryForwardPptKey(int vk, bool isRepeat)
+    {
+        // ⚠ **不因为穿透就让路**（2026-12-02 用户报："刚进放映翻页笔翻不动，点一下 PPT
+        // 界面才能翻"）。这条路的入参是"按键**已经落到我们窗口上**"——说明下层程序本来
+        // 就没收到，再丢掉等于谁都没收到。穿透时"键盘归下层"由**不注册**放映全局键
+        // 来实现（见 PptHotkeysWanted 的注释）；窗口还能收到键的时候转给 PPT 才不丢键。
+        // 刚进放映那一刻覆盖层往往还握着前台（尤其「工具栏只在 PPT」被强制穿透时），
+        // 正是这条救回来的。
+        if (!PptMode || BoardOn || _textBoxEditing || UiOverlayOpen) return false;
+
+        bool paging = vk is 0x21 /*PageUp*/ or 0x22 /*PageDown*/
+                         or 0x25 /*←*/ or 0x27 /*→*/ or 0x26 /*↑*/ or 0x28 /*↓*/;
+        if (!paging && vk != 0x1B /*Esc*/) return false;
+        // 有选中时：Esc 仍先留给“取消选择”（批注编辑手感）；翻页键仍转给 PPT/翻页条
+        // （2026-12-16：和临时全局热键同一口径，避免选中对象让翻页笔像失灵）。
+        if (!paging && Doc.Selected.Count > 0) return false;
+        // 按住不放：只算一下（和临时全局键的 MOD_NOREPEAT 同一个手感，别一路连翻）。
+        if (isRepeat) return true;
+
+        if (vk == 0x1B)
+        {
+            // 放映条自己的浮层（菜单 / 页号墙 / 缩放档）没有键盘入口，Esc 先关它们。
+            if (PptMenuOpen || PptPagePanelOpen || PptZoomMenuOpen)
+            {
+                PptMenuOpen = false;
+                PptPagePanelOpen = false;
+                PptZoomMenuOpen = false;
+                _dirty = true;
+                return true;
+            }
+            PptExitFromUi();
+            return true;
+        }
+        if (vk is 0x22 or 0x27 or 0x28) PptNextFromUi();
+        else PptPrevFromUi();
+        return true;
+    }
+
+    /// <summary>「白板 / PDF 窗口置顶」偏好（默认关）：开启后白板/PDF/展台也强制留在 TOPMOST 层。</summary>
+    internal bool CanvasTopmostOn;
+
+    /// <summary>翻页/缩放条待机半透明开关（默认开；关才落盘 "0"）。</summary>
+    internal bool PageBarIdleFadeOn = true;
+
+    /// <summary>专门自检/截图强制启用待机半透明（SelfCheckMode 下默认不启用，避免干扰判据/0 FPS）。</summary>
+    internal bool PageBarIdleFadeAllowInTest;
+
+    internal void SetPageBarIdleFadeFromUi(bool on)
+    {
+        PageBarIdleFadeOn = on;
+        SetUiPref("pageBarIdleFade", on ? null : "0");
+        if (!on) PageBarFade.Host.ResetSolid(NowMs);
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>当前必须保持 100% 实心的交互态（悬停/拖动/浮层/预览/界面面板）。</summary>
+    internal bool PageBarKeepSolidNow => PptBarHover >= 0 || PptBarDragging
+        || _docZoomBar.Pressed || _docZoomBar.Dragging
+        || _pptPressed || _pptZoomPressed
+        || _pageEdge.HoverCell >= 0 || _pageEdge.Capturing
+        || PptMenuOpen || PptBoardBgOpen || PptPagePanelOpen || PptZoomMenuOpen
+        || PageBarPreviewActive || UiOverlayOpen;
+
+    /// <summary>待机半透明这一刻是否真的生效（条可见且在允许的模式下）。</summary>
+    internal bool EffectivePageBarFadeOn => PageBarIdleFadeOn
+        && (PageBarVisible || PageEdgeVisible)
+        && (!SelfCheckMode || PageBarIdleFadeAllowInTest);
+
+    /// <summary>渲染层统一读的翻页/缩放条组透明度（1 = 实心；42% = 待机）。</summary>
+    internal float PageBarRenderAlpha => EffectivePageBarFadeOn ? PageBarFade.Host.Alpha : 1f;
+
+    /// <summary>覆盖层主窗口当前是否处于 WS_EX_TOPMOST 层（避免每 250ms 无意义切换层级抖动）。</summary>
+    private bool _overlayIsTopmost = true;
+
+    internal void SetCanvasTopmostFromUi(bool on)
+    {
+        CanvasTopmostOn = on;
+        SetUiPref("canvasTopmost", on ? "1" : null);
+        SyncOverlayZOrder();
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>
+    /// 状态切换（白板/文档/展台）时立即同步窗口 Z 序：白板/PDF/展台默认降普通层，
+    /// 桌面/PPT 保持置顶并智能礼让外部置顶悬浮窗。
+    /// </summary>
+    internal void SyncOverlayZOrder()
+    {
+        bool wantTopmost = WindowZOrderPolicy.ShouldUseTopmost(
+            BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
+        if (!wantTopmost)
+        {
+            if (_overlayIsTopmost)
+            {
+                foreach (var w in _windows)
+                {
+                    Native.SetWindowPos(w.Hwnd, Native.HWND_NOTOPMOST, 0, 0, 0, 0,
+                        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                    Native.SetWindowPos(w.Hwnd, Native.HWND_TOP, 0, 0, 0, 0,
+                        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                }
+            }
+            _overlayIsTopmost = false;
+            return;
+        }
+        ReassertTopmost();
+    }
+
     private void ReassertTopmost()
     {
+        bool wantTopmost = WindowZOrderPolicy.ShouldUseTopmost(
+            BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
+        if (!wantTopmost)
+        {
+            if (_overlayIsTopmost)
+            {
+                foreach (var w in _windows)
+                    Native.SetWindowPos(w.Hwnd, Native.HWND_NOTOPMOST, 0, 0, 0, 0,
+                        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            }
+            _overlayIsTopmost = false;
+            return;
+        }
+
         // **弹着系统对话框的时候一律不抬**（用户 2026-09-17 报的"点开一下就收回去、
         // 选不到 jpg"，2026-09-17 探针定位）。
         //
@@ -2725,24 +3219,74 @@ public partial class InkEngine
         // 下一拍定时器自然抬回来。
         if (ShouldYieldTopmost()) return;
 
+        IntPtr anchor = FindExternalTopmostAnchor();
+        IntPtr insertAfter = anchor != IntPtr.Zero && !CanvasTopmostOn
+            ? anchor : Native.HWND_TOPMOST;
         foreach (var w in _windows)
-            Native.SetWindowPos(w.Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+        {
+            if (!_overlayIsTopmost && insertAfter != Native.HWND_TOPMOST)
+                Native.SetWindowPos(w.Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            Native.SetWindowPos(w.Hwnd, insertAfter, 0, 0, 0, 0,
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
+        _overlayIsTopmost = true;
 
         // 接输入小窗**必须排在最后抬**：两块都是置顶窗口，谁最后 SetWindowPos
         // 谁在上面（见 计划-底层对接界面.md 4.1 的"层序"纪律）。只在这一处抬，
         // 别处不许再抬它，否则会出现"面板偶尔被自己的笔迹层盖住"。
-        static void ReassertInput(IntPtr hwnd, bool shown)
+        static void ReassertInput(IntPtr hwnd, bool shown, IntPtr after)
         {
             if (shown && hwnd != IntPtr.Zero)
-                Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                Native.SetWindowPos(hwnd, after, 0, 0, 0, 0,
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
-        ReassertInput(_uiInputHwnd, _uiInputShown);
-        ReassertInput(_pptInputHwnd, _pptInputShown);
-        ReassertInput(_timerInputHwnd, _timerInputShown);
-        ReassertInput(_rollInputHwnd, _rollInputShown);
+        ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter);
+        ReassertInput(_pptInputHwnd, _pptInputShown, insertAfter);
+        ReassertInput(_timerInputHwnd, _timerInputShown, insertAfter);
+        ReassertInput(_rollInputHwnd, _rollInputShown, insertAfter);
         _pageEdge.ReassertTopmost();
+        AssistiveDot.ReassertTopmost();
+    }
+
+    /// <summary>
+    /// 扫描顶部 WS_EX_TOPMOST 窗口链，返回最靠后的有效外部置顶窗（腾讯会议头像框/共享条、
+    /// 录屏条、截图条等）；PPT/WPS 放映窗、自身窗口、不可见或极小幽灵窗跳过。
+    /// </summary>
+    private IntPtr FindExternalTopmostAnchor()
+    {
+        IntPtr last = IntPtr.Zero;
+        IntPtr h = Native.GetTopWindow(IntPtr.Zero);
+        int guard = 0;
+        while (h != IntPtr.Zero && guard++ < 256)
+        {
+            long ex = Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64();
+            if ((ex & Native.WS_EX_TOPMOST) == 0) break;
+            if (!IsOwnWindow(h) && Native.IsWindowVisible(h)
+                && Native.GetWindowRect(h, out var r) && r.Width >= 20 && r.Height >= 20
+                && !WindowZOrderPolicy.IsSlideshowWindowClass(GetWindowClassName(h)))
+            {
+                last = h;
+            }
+            h = Native.GetWindow(h, Native.GW_HWNDNEXT);
+        }
+        return last;
+    }
+
+    private static string GetWindowClassName(IntPtr h)
+    {
+        var sb = new System.Text.StringBuilder(128);
+        return Native.GetClassNameW(h, sb, sb.Capacity) > 0 ? sb.ToString() : "";
+    }
+
+    /// <summary>普通窗口层下点击白板/PDF 可见区域：主窗口不在前台时抬到普通层顶部（仍在 TOPMOST 窗之下）。</summary>
+    private void BringOverlayToTopOfNormalLayer()
+    {
+        if (_overlayIsTopmost || _windows.Count == 0) return;
+        IntPtr main = _windows[0].Hwnd;
+        if (Native.GetForegroundWindow() == main) return;
+        Native.SetWindowPos(main, Native.HWND_TOP, 0, 0, 0, 0,
+            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     /// <summary>
@@ -2765,7 +3309,8 @@ public partial class InkEngine
         foreach (var w in _windows) if (w.Hwnd == h) return true;
         return h == _uiInputHwnd || h == _pptInputHwnd
             || h == _timerInputHwnd || h == _rollInputHwnd
-            || _pageEdge.IsInputWindow(h);
+            || _pageEdge.IsInputWindow(h)
+            || AssistiveDot.IsInputWindow(h);
     }
 
     /// <summary>
@@ -2814,6 +3359,11 @@ public partial class InkEngine
         // 后台"打开墨迹"在跑：继续出帧（提示可见、结果一到就采纳；否则主循环会睡在
         // WaitMessage 上等鼠标，加载中看起来像卡住）。
         if (InkOpenBusy) d |= FrameDrive.Dirty;
+        // 翻页条待机半透明：过渡期出帧；停留期满后只出 1 帧启动淡出；稳态返回 false 保持 0 FPS。
+        if (EffectivePageBarFadeOn
+            && (PageBarFade.Host.IsAnimating
+                || PageBarFade.Host.WaitMs(NowMs, true, PageBarKeepSolidNow) == 1))
+            d |= FrameDrive.UiAnim;
 
         _frameDrive = d;
         return d != FrameDrive.None;

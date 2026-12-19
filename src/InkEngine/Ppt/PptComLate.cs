@@ -255,14 +255,22 @@ internal static unsafe class ComLate
     }
 
     /// <summary>调一个 0 参方法（Next / Previous / Exit）。</summary>
-    public static bool Invoke0(IntPtr obj, string name)
+    public static bool Invoke0(IntPtr obj, string name) => Invoke0Ex(obj, name, out _);
+
+    /// <summary>
+    /// 同 <see cref="Invoke0"/>，额外返回最后一次 HRESULT（2026-12-16）：
+    /// PPT 命令链要靠它区分“PPT 忙（可重试）”和“连接失效（要重绑）”。
+    /// </summary>
+    public static bool Invoke0Ex(IntPtr obj, string name, out int hr)
     {
-        if (obj == IntPtr.Zero || GetId(obj, name, out int id) != 0) return false;
-        int hr = Invoke(obj, id, DISPATCH_METHOD, IntPtr.Zero, 0, out var v);
+        hr = 0;
+        if (obj == IntPtr.Zero) { hr = unchecked((int)0x80004003); return false; }
+        int gid = GetId(obj, name, out int id);
+        if (gid != 0) { hr = gid; return false; }
+        hr = Invoke(obj, id, DISPATCH_METHOD, IntPtr.Zero, 0, out var v);
         D($"Invoke0(\"{name}\") hr=0x{hr:X8} vt={v.vt}");
         Clear(ref v);
-        if (hr != 0) return false;
-        return true;
+        return hr == 0;
     }
 
     /// <summary>调一个带 1 个 int 参数的方法（GotoSlide）。</summary>

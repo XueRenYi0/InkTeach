@@ -313,6 +313,7 @@ internal sealed partial class OverlayWindow
             DrawShapeInclination(app);
             DrawPolylineDraft(app);
             DrawLaser(app);
+            DrawAssistiveDot(app);     // 常驻小白点（呼出盘入口）
             DrawRadialPalette(app);   // 呼出盘压着墨和激光；落点反馈（下面那一句）在它上面
             DrawTouchEraseFeedback(app);   // 多指擦会话的落点（单指橡皮走 DrawToolCursor 那条）
             DrawToolCursor(app);
@@ -345,19 +346,35 @@ internal sealed partial class OverlayWindow
         //   窗口坐标，**不能**被这个平移带上——所以组结束必须还原 Identity。
         _ctx.Transform = Matrix3x2.CreateTranslation(-OriginX, -OriginY);
 
+        bool OverlapsClip(in RectF screenRect, float pad)
+        {
+            if (screenRect.IsEmpty) return false;
+            return !(screenRect.MaxX - OriginX + pad < c.MinX
+                  || screenRect.MinX - OriginX - pad > c.MaxX
+                  || screenRect.MaxY - OriginY + pad < c.MinY
+                  || screenRect.MinY - OriginY - pad > c.MaxY);
+        }
+
         // 滚动条（样式 B：一根细线）。画在浮动层，不进内容层。
         DrawScrollBar(app);
 
         // 底部那两条 PPT 控件（放映时才画）。**必须画在"不带相机"的变换之下**：
         // 它们的矩形是**屏幕坐标**（贴屏幕底边、只跟屏幕走），画在上面的画布变换里
         // 会被相机整体平移——相机一滚，条就跟着跑偏（和 HUD、滚动条同一批，同一理由）。
-        DrawPptBar(app);
+        if (app.PageBarVisible
+            && (app.PptMenuOpen || app.PptPagePanelOpen || app.PptZoomMenuOpen || app.DocZoomBar
+                || (!app.BoardOn && app.PptMode && app.PptHintVisible)
+                || OverlapsClip(app.PptBarRect(), 28f * app.UiUnit)))
+            DrawPptBar(app);
         if (app.DocCam.Active && OriginX == 0 && OriginY == 0)
             app.DocCam.RenderChrome(_ctx, app, Width, Height, app.DpiScale * app.UiScale);
 
         // 左右边缘的整页翻页条（2026-11-25，默认关）：同一层、同一套屏幕坐标。
         // 画在 PPT 条之后：它压不到 PPT 条（左右中部 vs 底部），前后只决定重叠时的层级。
-        DrawPageEdges(app);
+        if (app.PageEdgeVisible
+            && (OverlapsClip(app.PageEdgeGroupRect(true), 28f * app.UiUnit)
+                || OverlapsClip(app.PageEdgeGroupRect(false), 28f * app.UiUnit)))
+            DrawPageEdges(app);
 
         // 回放控制条：和 PPT 条同一层（屏幕坐标、`Identity` 变换之下），贴屏幕底边居中。
         DrawReplayBar(app);
@@ -401,6 +418,29 @@ internal sealed partial class OverlayWindow
         // 界面画在所有笔迹之上。它每帧只贴一张缓存位图，不用重画内容。
         if (uiVisible)
             DrawUi(app);
+
+        // 设置页实时预览：遮罩盖住全屏时，把真实预览条、呼出盘与小白点画在遮罩之上。
+        if (!freezeCapture && app.UiOverlayOpen
+            && (app.PageBarPreviewActive || app.RadialPreviewActive || app.AssistiveDotVisible))
+        {
+            if (app.PageBarPreviewActive)
+            {
+                _ctx.Transform = Matrix3x2.CreateTranslation(-OriginX, -OriginY);
+                DrawPptBar(app);
+                DrawPageEdges(app);
+            }
+            if (app.RadialPreviewActive)
+            {
+                _ctx.Transform = CanvasToWindow;
+                DrawRadialPreview(app);
+            }
+            if (app.AssistiveDotVisible && !app.RadialPreviewActive)
+            {
+                _ctx.Transform = CanvasToWindow;
+                DrawAssistiveDot(app);
+            }
+            _ctx.Transform = Matrix3x2.Identity;
+        }
 
         // 反馈群二维码：最上面一层（连界面一起盖住），点一下 / Esc 关。
         if (!freezeCapture && app.FeedbackQrVisible)
@@ -566,6 +606,19 @@ internal sealed partial class OverlayWindow
             box.Add(app.RadialCenterX, app.RadialCenterY + rad + 56f * app.DpiScale);  // 悬停字条
             box.Add(app.PointerX, app.PointerY);
             r.Add(CanvasRectToWindow(box));
+        }
+
+        // 常驻小白点：常显 + 拖动会移动，当前矩形与上一帧 DirtyPrev 都要并进脏区。
+        {
+            var cur = RectF.Empty;
+            if (app.AssistiveDotVisible)
+            {
+                cur = ScreenRectToWindow(app.AssistiveDot.DotRect(app.AssistiveDotScreenRect(), app.UiUnit))
+                    .Inflate(8f * app.UiUnit);
+                r.Add(cur);
+            }
+            if (!app.AssistiveDot.DirtyPrev.IsEmpty) r.Add(app.AssistiveDot.DirtyPrev);
+            app.AssistiveDot.DirtyPrev = cur;
         }
 
         var laser = app.Laser;

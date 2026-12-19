@@ -80,10 +80,27 @@ internal sealed partial class App
 
     private void PanelShow(string path)
     {
+        var argv = Environment.GetCommandLineArgs();
+        if (!argv.Contains("--fresh-user"))
+        {
+            PanelShowCore(path);
+            return;
+        }
+        InkUi.FullUi.ForceFreshDefaultForTest = true;
+        try { PanelShowCore(path); }
+        finally { InkUi.FullUi.ForceFreshDefaultForTest = false; }
+    }
+
+    private void PanelShowCore(string path)
+    {
         _panelShowMore = Environment.GetCommandLineArgs().Contains("--more");
         bool showHelp = Environment.GetCommandLineArgs().Contains("--helpui");
         _panelShowMini = Environment.GetCommandLineArgs().Contains("--mini");
         _panelShowBand = Environment.GetCommandLineArgs().Contains("--band");
+        // --data-dir <目录>：本进程的 settings/profiles 全部落到这个隔离目录（S1 出图用）。
+        // 必须在 SetUiFactory（FullUi.Attach 读 settings/profiles）之前设置。
+        PanelShowProfileHelper.ApplyDataDirOverride(this);
+        PanelShowProfileHelper.ApplyShowFlagsBeforeAttach();
         SetUiFactory(() => new InkUi.FullUi());
         // 出图专用：把“有新版本”状态摆出来，查看红点位置（产品里由静默检查设置）。
         if (Environment.GetCommandLineArgs().Contains("--update"))
@@ -208,6 +225,7 @@ internal sealed partial class App
             }
             if (_panelShowMini) ui.SetProfileForTest(0);     // --mini：极简档（短胶囊）
             if (_panelShowBand) ui.OpenRailForTest();        // --band：把色线张开成设置条
+            PanelShowProfileHelper.ApplySurfaceShowFlags(ui); // --secondary / --quickdisc 等表面开关
             // --picker：把笔的取色板打开（设计验收用；默认落在第 3 个色位，蓝色好核对）。
             // 顺便塞几条“最近使用”，让截图能看到右栏下半段（产品里由用户实际取色产生）。
             if (Environment.GetCommandLineArgs().Contains("--picker"))
@@ -264,6 +282,13 @@ internal sealed partial class App
                 BoardOn = false;                     // 文档模式没有白板（不然白板格也亮着，图上像两个选中）
                 Host.Commands.ToggleDocPan();
                 SettleFrames(220);
+            }
+            // --pagebar-idle-fade：白板文字底图上展示翻页条待机 42% 半透明（产品里没有该入口）。
+            if (cli.Contains("--pagebar-idle-fade"))
+            {
+                PageBarIdleFadeShowcase(path);
+                _quit = true;
+                return;
             }
             // --docresume：出「上次看到第 N 页 · 继续 / 从头」那张卡（文档模式）。
             // 走真实的打开流程（读位置 → 卡片可见），再截整屏；产品里没有这个入口。
@@ -400,6 +425,7 @@ internal sealed partial class App
                     ui.PickLangForTest(pickArg);
                     Console.WriteLine($"  [panelshow] langpick={pickArg}");
                 }
+                PanelShowProfileHelper.ApplySettingsShowFlags(ui);
             }
             // --tip N：把第 N 个悬停提示直接摆出来（橡皮提示等；不用真悬停等 500ms）。
             // 它不依赖 --more：主条工具、色片、设置行都能单独出图。
@@ -585,7 +611,8 @@ internal sealed partial class App
             }
             // --more：面板打开时占用 = 整块屏幕，照它出图会得到一整屏（20MB 级）。
             // 设计验收要的是那块卡片 ＋ 周围一圈遮罩，所以裁到"面板 ＋ 64"。
-            if (_panelShowMore || showHelp)
+            bool fullMore = Environment.GetCommandLineArgs().Contains("--fullmore");
+            if ((_panelShowMore || showHelp) && !fullMore)
             {
                 var mr = ui.MoreRectForTest;
                 b = new RectF
@@ -640,18 +667,72 @@ internal sealed partial class App
                         };
                 }
             }
-            if (OffscreenShot(path, shot)) return;
-            int x = (int)MathF.Floor(b.MinX * DpiScale) - 30;
-            int y = (int)MathF.Floor(b.MinY * DpiScale) - 30;
-            int w = (int)MathF.Ceiling((b.MaxX - b.MinX) * DpiScale) + 60;
-            int h = (int)MathF.Ceiling((b.MaxY - b.MinY) * DpiScale) + 60;
-            bool ok = ScreenProbe.SaveBmp(path, x, y, w, h);
-            Console.WriteLine(ok
-                ? $"已出图 {path}（面板 {b.MaxX - b.MinX:F0}×{b.MaxY - b.MinY:F0} 逻辑像素）"
-                : "出图失败");
-            ExitCode = ok ? 0 : 1;
+            if (Environment.GetCommandLineArgs().Contains("--fresh-user"))
+            {
+                SettleFrames(200);
+                bool okFresh = SaveScreenPng(path, (int)_virtualX, (int)_virtualY,
+                    Math.Max(1, (int)_virtualW), Math.Max(1, (int)_virtualH));
+                Console.WriteLine(okFresh ? $"已出图 {path}（全新用户首屏实景）" : "出图失败");
+                ExitCode = okFresh ? 0 : 1;
+            }
+            else if (OffscreenShot(path, shot)) return;
+            else
+            {
+                int x = (int)MathF.Floor(b.MinX * DpiScale) - 30;
+                int y = (int)MathF.Floor(b.MinY * DpiScale) - 30;
+                int w = (int)MathF.Ceiling((b.MaxX - b.MinX) * DpiScale) + 60;
+                int h = (int)MathF.Ceiling((b.MaxY - b.MinY) * DpiScale) + 60;
+                bool ok = ScreenProbe.SaveBmp(path, x, y, w, h);
+                Console.WriteLine(ok
+                    ? $"已出图 {path}（面板 {b.MaxX - b.MinX:F0}×{b.MaxY - b.MinY:F0} 逻辑像素）"
+                    : "出图失败");
+                ExitCode = ok ? 0 : 1;
+            }
         }
         _quit = true;
+    }
+
+    /// <summary>
+    /// `--panelshow &lt;out.png&gt; --pagebar-idle-fade`：白板底图 + 汉字文本框 +
+    /// 待机 42% 的翻页/缩放条（强制 PageBarIdleFadeAllowInTest），验收"叠在文字上方仍看得清"。
+    /// </summary>
+    private void PageBarIdleFadeShowcase(string path)
+    {
+        if (DocView.IsOpen) CloseDocument();
+        SetPassThroughFromUi(false);
+        Host.Commands.SetBoardColor(InkPalette.BoardPresets[0].Color);
+        Host.Commands.SetBoard(true);
+        Doc.Clear();
+        Doc.ClearHistory();
+
+        InsertPlainTextBoxForTest("翻页条待机半透明\n移入或点击立刻变实，首点即翻页");
+        var s = Doc.Strokes.Count > 0 ? Doc.Strokes[^1] : null;
+        if (s?.TextBox != null)
+        {
+            float u = MathF.Max(0.75f, DpiScale);
+            var b = s.TextBox;
+            b.AutoWidth = false;
+            b.FontSize = 30f;
+            b.Width = 1080f * u / MathF.Max(0.5f, b.Unit);
+            b.InvalidateLayout();
+            b.EnsureLayout();
+            var br = PptBarRect();
+            s.SetTextBoxRect(new Vector2(br.MinX + 24f, br.MinY - 130f), b.Width, b.Height);
+            s.SyncTextBoxBounds();
+            Doc.RefreshStrokeGrid(s);
+        }
+        Doc.SelectOnly(Array.Empty<Stroke>());
+
+        PageBarIdleFadeAllowInTest = true;
+        PageBarIdleFadeOn = true;
+        PageBarFade.Host.ResetSolid(NowMs);
+        SettleFrames(900);
+        Console.WriteLine($"  [pagebar-idle-fade] alpha={PageBarRenderAlpha:F2} "
+                          + $"barVisible={PageBarVisible} edgeVisible={PageEdgeVisible}");
+        bool ok = SaveScreenPng(path, (int)_virtualX, (int)_virtualY,
+                                Math.Max(1, (int)_virtualW), Math.Max(1, (int)_virtualH));
+        Console.WriteLine(ok ? $"已出图 {path}（翻页条待机半透明）" : "出图失败");
+        ExitCode = ok ? 0 : 1;
     }
 
     /// <summary>

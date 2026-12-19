@@ -95,6 +95,9 @@ public partial class InkEngine
     internal readonly Dictionary<string, string> UiPrefs = new();
     private bool _uiPrefsDirty;
 
+    /// <summary>单实例 Profile 切换状态（启动参数 / 外部请求 / 暂缓日志），见 ProfileSwitch.cs。</summary>
+    internal readonly ProfileSwitchState ProfileSwitch = new();
+
     /// <summary>内嵌视频展台会话（同白板/PPT 同级的一等渲染与输入层，毫秒级打开）。</summary>
     internal readonly DocCamSession DocCam = new();
 
@@ -123,6 +126,9 @@ public partial class InkEngine
 
     /// <summary>当前用户是否已把 InkTeach 注册到 PDF/PPT 的“打开方式/右键菜单”。</summary>
     internal bool FileOpenWithOn;
+
+    /// <summary>桌面是否已有「InkTeach / 白板 / 视频展台」3 个快捷方式（设置页开关读缓存，不每帧 IO）。</summary>
+    internal bool DesktopShortcutsOn;
 
     /// <summary>启动时拿到的那个参数（`args[0]`）。只给"自检模式"那行诊断用。</summary>
     private string _modeName = "";
@@ -383,6 +389,8 @@ public partial class InkEngine
     internal float DpiScale = 1f;
     /// <summary>界面缩放档（见 <see cref="UiScalePresets"/>；1 = 标准）。物理 = 逻辑 × DpiScale × UiScale。</summary>
     internal float UiScale = 1f;
+    /// <summary>本次进程是否由命令行 --uiscale 覆盖（只覆盖本次运行、不落盘）。</summary>
+    internal bool UiScaleArgOverride;
     /// <summary>界面：一个逻辑单位 = 多少物理像素。**界面相关的换算一律用它**，别再用裸 DpiScale。</summary>
     internal float UiUnit => DpiScale * UiScale;
 
@@ -1934,6 +1942,8 @@ public partial class InkEngine
     /// </summary>
     private float ClampOffsetX(float x)
     {
+        // 白板是无限延展画布：任意倍率（含 100%）都允许横向自由漫游，只做防溢出夹取。
+        if (BoardOn) return ClampBoardOffsetX(x);
         // 100% 时横向相机必须严格为 0：这是"阶段 1 逐像素不变"的硬保证。
         // 100% 以下（文档缩到 50~75%）允许横向摆正——否则缩小后页会贴死在左边。
         if (MathF.Abs(ViewScale - 1f) <= 0.0005f) return 0f;
@@ -1942,6 +1952,18 @@ public partial class InkEngine
         float minX = _virtualX + _virtualW - extent.MaxX * ViewScale;   // 内容右边缘贴视口右边缘
         float maxX = _virtualX - extent.MinX * ViewScale;               // 内容左边缘贴视口左边缘
         if (maxX < minX) { float t = minX; minX = maxX; maxX = t; }
+        return Math.Clamp(x, minX, maxX);
+    }
+
+    /// <summary>白板横向相机夹取（方案 A）：100% 锁 0、缩小时居中、放大时严格限在当前白板屏宽度内。</summary>
+    private float ClampBoardOffsetX(float x)
+    {
+        float scale = ViewScaleSafe;
+        if (MathF.Abs(scale - 1f) <= 0.0005f) return 0f;
+        float minX = _virtualX + _virtualW - (_virtualX + _virtualW) * scale;
+        float maxX = _virtualX - _virtualX * scale;
+        if (scale < 1f) return (minX + maxX) * 0.5f;
+        if (maxX < minX) (minX, maxX) = (maxX, minX);
         return Math.Clamp(x, minX, maxX);
     }
 
@@ -1997,10 +2019,35 @@ public partial class InkEngine
     private void SetDocZoomCore(float zoom, float minZoom, float anchorScreenX, float anchorScreenY,
                                 bool quiet = false)
     {
-        if (!DocView.IsOpen || BoardOn) return;
+        if (!DocView.IsOpen && !BoardOn) return;
         if (float.IsNaN(zoom) || float.IsInfinity(zoom)) return;
         zoom = Math.Clamp(zoom, minZoom, DocZoomMax);
         if (MathF.Abs(zoom - ViewScale) < 0.0005f) { DocZoom = zoom; return; }
+        if (BoardOn)
+        {
+            // 白板分支：无限画布，只动相机（ViewScale / ViewOffsetX/Y），不碰文档页位图 / 补丁 / 恢复位置。
+            float bcx = ScreenToCanvasX(anchorScreenX);
+            float bcy = ScreenToCanvasY(anchorScreenY);
+            _camAnimating = false;
+            StopDocPanFling();
+            ViewScale = zoom;
+            ViewOffsetX = ClampBoardOffsetX(anchorScreenX - bcx * zoom);
+            if (MathF.Abs(zoom - 1f) <= 0.0005f)
+            {
+                int curScreen = Math.Max(1, ScreenIndex);
+                ViewOffsetY = ClampOffset(_virtualY - (curScreen - 1) * PageHeightCanvas);
+            }
+            else
+            {
+                ViewOffsetY = ClampOffset(anchorScreenY - bcy * zoom);
+            }
+            DocZoom = zoom;
+            _dirty = true;
+            if (!quiet)
+                Console.WriteLine($"[白板] 缩放 {MathF.Round(zoom * 100f):F0}%（相机 {ViewScale:F2}x）");
+            NotifyUiStateChanged();
+            return;
+        }
         float prevScale = ViewScale;           // 跨档判断：>100% → ≤100% 才排空闲清理
         DismissDocResume("缩放");              // 缩放 = 换观察位置，提示先收（不跳）
 
@@ -2111,7 +2158,7 @@ public partial class InkEngine
     /// </summary>
     internal bool DocZoomWheelFromUi(int delta, float screenX, float screenY)
     {
-        if (!DocView.IsOpen || PptMode || BoardOn || delta == 0) return false;
+        if ((!DocView.IsOpen && !BoardOn) || (!BoardOn && PptMode) || delta == 0) return false;
         float target = NextDocZoomStep(delta > 0 ? +1 : -1);
         if (MathF.Abs(target - DocZoom) < 0.0005f) return true;   // 已到头：吃掉，不改相机
         SetDocZoomCore(target, DocZoomMin, screenX, screenY);

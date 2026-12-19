@@ -98,125 +98,110 @@ internal sealed partial class OverlayWindow
         if (!app.PageBarVisible) return;     // PPT 放映 / 文档共用；文档+穿透时收走（S2 全让开）
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
+        bool hasZoom = app.PageBarHasInlineZoom;
+        bool vert = app.PptBarVertical;
         var bar = app.PptBarRect();
-        float radius = MathF.Min(theme.CornerRadius * dpi, (bar.MaxY - bar.MinY) * 0.5f);
+        float alpha = app.PageBarRenderAlpha;
+        float radius = MathF.Min(14f * dpi,
+            MathF.Min(bar.MaxX - bar.MinX, bar.MaxY - bar.MinY) * 0.5f);
+        DrawPanelCard(app, bar, radius, opacity: alpha);
 
-        DrawPanelCard(app, bar, radius);
-
-        // **拖动中**：整条描边变强调色（"它现在拿在你手里"）。拖起来本身看得见，
-        // 这个描边是给"抓起来那一刻"一个明确回应。
+        // **拖动中**：整条描边变强调色（"它现在拿在你手里"）。
         if (app.PptBarDragging)
         {
-            _scratch.Color = theme.ActiveBg;
+            _scratch.Color = MulAlpha(theme.ActiveBg, alpha);
             _ctx.DrawRoundedRectangle(
                 new RoundedRectangle(new Vortice.RawRectF(bar.MinX, bar.MinY, bar.MaxX, bar.MaxY),
                                      radius, radius), _scratch, 2f * dpi);
         }
 
-        DrawPptArrow(app, PptBar.ArrowCell(bar, left: true, dpi),
-                     left: true, hot: app.PptBarHover == (int)PptBarZone.LeftArrow);
-        DrawPptArrow(app, PptBar.ArrowCell(bar, left: false, dpi),
-                     left: false, hot: app.PptBarHover == (int)PptBarZone.RightArrow);
+        DrawPptArrow(app, PptBar.MergedArrowCell(bar, prev: true, dpi, vert),
+                     left: true, hot: app.PptBarHover == (int)PptBarZone.LeftArrow, vertical: vert, alpha: alpha);
+        DrawPptArrow(app, PptBar.MergedArrowCell(bar, prev: false, dpi, vert),
+                     left: false, hot: app.PptBarHover == (int)PptBarZone.RightArrow, vertical: vert, alpha: alpha);
 
-        // **文档模式**（PDF / 图片）另有一条**独立缩放条**（右下角，见 DrawDocZoomBar）。
-        // 翻页条本身仍是 219 宽、一个像素都不变；缩放条不跟它拴在一起。
-        if (app.DocZoomBar) DrawDocZoomBar(app);
+        // 1px 分隔线 1：翻页组与菜单键之间，居中在 8 宽分隔带里。
+        float d1 = PptBar.MergedDivider1Pos(bar, dpi, vert);
+        DrawMergedDivider(app, bar, d1, vert, alpha);
 
-        // 1px 分隔线：把"翻页组"和"菜单键"分成两块（页码组内部一对箭头 + 页码仍然是一套）。
-        // 画在 8 宽分隔带的正中间，上下各留 10——不是通栏，看着不割裂。
-        {
-            float dx = PptBar.DividerX(bar, dpi, app.PptFocusBar);
-            _scratch.Color = new Color4(theme.PanelBorder.R, theme.PanelBorder.G,
-                                        theme.PanelBorder.B, 0.7f);
-            _ctx.DrawLine(new Vector2(dx, bar.MinY + 10f * dpi),
-                          new Vector2(dx, bar.MaxY - 10f * dpi), _scratch, 1f * dpi);
-        }
-
-        // 页码格的**悬停高亮**（用户 2026-09-26 指出："页码那里没有悬停指示"）。
-        // 它现在是"点一下 = 页号面板 / 按住拖 = 挪条"的那块：没有高亮，整条上最该点的
-        // 地方看着反而是"死的"。数字也在这一块的正中间（见下面的绘制）。
+        // 页码格的悬停高亮。
+        var mid = PptBar.MergedPageCell(bar, dpi, vert);
         if (app.PptBarHover == (int)PptBarZone.Page)
         {
-            var pc = PptBar.MidCell(bar, dpi);
             float cIn = 4f * dpi;
-            var cBg = new Vortice.RawRectF(pc.MinX + cIn, pc.MinY + cIn, pc.MaxX - cIn, pc.MaxY - cIn);
+            var cBg = new Vortice.RawRectF(mid.MinX + cIn, mid.MinY + cIn, mid.MaxX - cIn, mid.MaxY - cIn);
             float cBr = MathF.Min(cBg.Right - cBg.Left, cBg.Bottom - cBg.Top) * 0.28f;
-            _scratch.Color = theme.Hover;
+            _scratch.Color = MulAlpha(theme.Hover, alpha);
             _ctx.FillRoundedRectangle(new RoundedRectangle(cBg, cBr, cBr), _scratch);
         }
 
-        // PPT 聚焦放大镜（☰ 左边；只有 PPT 放映时出现）。
-        if (app.PptFocusBar)
-            DrawPptFocusButton(app, PptBar.FocusCell(bar, dpi),
-                               hot: app.PptBarHover == (int)PptBarZone.Focus,
-                               active: app.FocusActive);
+        // 菜单键 ☰：悬停有底，三横线自绘。
+        DrawPptMenuButton(app, PptBar.MergedMenuCell(bar, dpi, hasZoom, vert),
+                          hot: app.PptBarHover == (int)PptBarZone.Menu, alpha: alpha);
 
-        // 菜单键（最右 ☰）：悬停有底，三横线自绘（和箭头一样不借 `IconPaths`，
-        // 那张表是生成物、且界面那本引擎看不到）。
-        DrawPptMenuButton(app, PptBar.MenuCell(bar, dpi),
-                          hot: app.PptBarHover == (int)PptBarZone.Menu);
+        // 页码：横排 `3 / 12`（主色 + 次要色）；竖排 56 宽用紧凑 `3/12` 居中不溢出。
+        if (!vert)
+        {
+            var pfmt = PptPageFormat(dpi);
+            string pCur = app.BarPageNow.ToString();
+            string pRest = $" / {app.BarTotal}";
+            float pWCur = MeasureTextWidth(pCur, pfmt);
+            float pWRest = MeasureTextWidth(pRest, pfmt);
+            float pX0 = (mid.MinX + mid.MaxX) * 0.5f - (pWCur + pWRest) * 0.5f;
+            _scratch.Color = MulAlpha(theme.Text, alpha);
+            _ctx.DrawText(pCur, pfmt, new Rect(pX0, mid.MinY, pWCur, mid.MaxY - mid.MinY), _scratch);
+            _scratch.Color = MulAlpha(theme.TextMuted, alpha);
+            _ctx.DrawText(pRest, pfmt, new Rect(pX0 + pWCur, mid.MinY, pWRest, mid.MaxY - mid.MinY), _scratch);
+        }
+        else
+        {
+            _scratch.Color = MulAlpha(theme.Text, alpha);
+            _ctx.DrawText($"{app.BarPageNow}/{app.BarTotal}", ReadoutFormatSmall(dpi),
+                          new Rect(mid.MinX, mid.MinY, mid.MaxX - mid.MinX, mid.MaxY - mid.MinY), _scratch);
+        }
 
-        // 页码（**条上的主角**，13 逻辑像素，比角标大一档）：数字用正文色、"/ 总数"用次要色。
-        // 分两段画就是"层级"——一个字号一口色的话，"3" 和 "/ 12" 一样重，读不出"我在第几页"。
-        // ⚠ `ReadoutFormat*` 那一族的参数是**缩放比**（`px = 13 * dpi`），不是物理 DPI——
-        // 传 `Dpi`（200% 屏上是 192）会把字号放大 192 倍、字被排到矩形外，看起来就是"字没画出来"。
-        var mid = PptBar.MidCell(bar, dpi);
-        var pfmt = PptPageFormat(dpi);
-        string pCur = app.BarPageNow.ToString();
-        string pRest = $" / {app.BarTotal}";
-        float pWCur = MeasureTextWidth(pCur, pfmt);
-        float pWRest = MeasureTextWidth(pRest, pfmt);
-        float pX0 = (mid.MinX + mid.MaxX) * 0.5f - (pWCur + pWRest) * 0.5f;
-        _scratch.Color = theme.Text;
-        _ctx.DrawText(pCur, pfmt, new Rect(pX0, mid.MinY, pWCur, mid.MaxY - mid.MinY), _scratch);
-        _scratch.Color = theme.TextMuted;
-        _ctx.DrawText(pRest, pfmt, new Rect(pX0 + pWCur, mid.MinY, pWRest, mid.MaxY - mid.MinY), _scratch);
+        // 缩放组（PPT / PDF 共用，白板隐藏）。
+        if (hasZoom)
+        {
+            float d2 = PptBar.MergedDivider2Pos(bar, dpi, vert);
+            DrawMergedDivider(app, bar, d2, vert, alpha);
+
+            DrawPptZoomButton(app, PptBar.MergedZoomOutCell(bar, dpi, vert), plus: false,
+                              hot: app.PptBarHover == (int)PptBarZone.ZoomOut,
+                              enabled: app.BarZoomOutEnabled, alpha: alpha);
+            DrawPptZoomPercent(app, PptBar.MergedZoomPctCell(bar, dpi, vert),
+                               hot: app.PptBarHover == (int)PptBarZone.ZoomPct,
+                               open: app.PptZoomMenuOpen, vertical: vert, alpha: alpha);
+            DrawPptZoomButton(app, PptBar.MergedZoomInCell(bar, dpi, vert), plus: true,
+                              hot: app.PptBarHover == (int)PptBarZone.ZoomIn,
+                              enabled: app.BarZoomInEnabled, alpha: alpha);
+        }
+        if (hasZoom && app.PptZoomMenuOpen) DrawPptZoomMenu(app);
 
         if (!app.BoardOn && app.PptMode && app.PptHintVisible) DrawPptHint(app);
         if (app.PptPagePanelOpen) DrawPptPagePanel(app);
         if (app.PptMenuOpen) DrawPptMenu(app);
+        if (app.DocZoomBar) DrawDocZoomBar(app);
     }
 
-    /// <summary>
-    /// 文档模式的**缩放条**（独立的一条）：`[−] [100% ▾] [+]`。参考浏览器 PDF 阅读器
-    /// 右下角那颗独立缩放胶囊——和翻页条分开之后，窄窗口里两条各让各的，不会挤成一条 366。
-    ///
-    /// 悬停 / 拖动反馈和翻页条同一套：悬停格有底、拖动中整条描边变强调色。
-    /// 档位浮层锚在它的百分比格上、开在它上方（几何见 <see cref="PptBar.ZoomMenuRect"/>）。
-    /// </summary>
-    private void DrawDocZoomBar(InkEngine app)
+    /// <summary>合并条分隔线：横排竖线 / 竖排横线，两端各留 10 逻辑像素。</summary>
+    private void DrawMergedDivider(InkEngine app, in RectF bar, float pos, bool vertical, float alpha = 1f)
     {
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
-        var bar = app.DocZoomBarRect();
-        float radius = MathF.Min(theme.CornerRadius * dpi, (bar.MaxY - bar.MinY) * 0.5f);
-        DrawPanelCard(app, bar, radius);
-
-        if (app.DocZoomBarDragging)
-        {
-            _scratch.Color = theme.ActiveBg;
-            _ctx.DrawRoundedRectangle(
-                new RoundedRectangle(new Vortice.RawRectF(bar.MinX, bar.MinY, bar.MaxX, bar.MaxY),
-                                     radius, radius), _scratch, 2f * dpi);
-        }
-
-        DrawPptZoomButton(app, PptBar.ZoomOutCell(bar, dpi), plus: false,
-                          hot: app.PptBarHover == (int)PptBarZone.ZoomOut,
-                          enabled: app.DocZoomOutEnabled);
-        DrawPptZoomButton(app, PptBar.ZoomInCell(bar, dpi), plus: true,
-                          hot: app.PptBarHover == (int)PptBarZone.ZoomIn,
-                          enabled: app.DocZoomInEnabled);
-        DrawPptZoomPercent(app, PptBar.ZoomPctCell(bar, dpi),
-                           hot: app.PptBarHover == (int)PptBarZone.ZoomPct,
-                           open: app.PptZoomMenuOpen);
-        if (app.PptZoomMenuOpen) DrawPptZoomMenu(app);
+        _scratch.Color = new Color4(theme.PanelBorder.R, theme.PanelBorder.G,
+                                    theme.PanelBorder.B, 0.7f * alpha);
+        if (!vertical)
+            _ctx.DrawLine(new Vector2(pos, bar.MinY + 10f * dpi),
+                          new Vector2(pos, bar.MaxY - 10f * dpi), _scratch, 1f * dpi);
+        else
+            _ctx.DrawLine(new Vector2(bar.MinX + 12f * dpi, pos),
+                          new Vector2(bar.MaxX - 12f * dpi, pos), _scratch, 1f * dpi);
     }
 
-    /// <summary>
-    /// 缩放条里的 − / ＋：**自绘**（和翻页箭头同一套视觉重量：1.5 线宽、次要色，
-    /// 悬停转深）。到头的那一颗**置灰**——"点了没反应"是最伤人的，先让它看着不能点。
-    /// </summary>
-    private void DrawPptZoomButton(InkEngine app, in RectF box, bool plus, bool hot, bool enabled)
+    /// <summary>缩放条 − / ＋：自绘 1.5 线宽、悬停转深、到头置灰。</summary>
+    private void DrawPptZoomButton(InkEngine app, in RectF box, bool plus, bool hot, bool enabled,
+        float alpha = 1f)
     {
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
@@ -227,12 +212,14 @@ internal sealed partial class OverlayWindow
             var bg = new Vortice.RawRectF(box.MinX + inset, box.MinY + inset,
                                           box.MaxX - inset, box.MaxY - inset);
             float br = MathF.Min(bg.Right - bg.Left, bg.Bottom - bg.Top) * 0.3f;
-            _scratch.Color = theme.Hover;
+            _scratch.Color = MulAlpha(theme.Hover, alpha);
             _ctx.FillRoundedRectangle(new RoundedRectangle(bg, br, br), _scratch);
         }
 
         var c = hot && enabled ? theme.Text : theme.TextMuted;
-        _scratch.Color = enabled ? c : new Color4(c.R, c.G, c.B, 0.34f);
+        _scratch.Color = enabled
+            ? MulAlpha(c, alpha)
+            : new Color4(c.R, c.G, c.B, 0.34f * alpha);
         float cx = (box.MinX + box.MaxX) * 0.5f, cy = (box.MinY + box.MaxY) * 0.5f;
         float half = 7f * dpi;
         float lw = 1.6f * dpi;
@@ -241,11 +228,9 @@ internal sealed partial class OverlayWindow
             _ctx.DrawLine(new Vector2(cx, cy - half), new Vector2(cx, cy + half), _scratch, lw);
     }
 
-    /// <summary>
-    /// 百分比格：`100% ▾`。数字是这一组的"主角"（13 逻辑像素、正文字重），
-    /// 小三角只表示"点得开一张档位表"；悬停 / 浮层开着时整格有底（和页码格同一个反馈）。
-    /// </summary>
-    private void DrawPptZoomPercent(InkEngine app, in RectF box, bool hot, bool open)
+    /// <summary>百分比格：横排 `100% ▾`、竖排紧凑 `100%`；悬停 / 浮层开着有底。</summary>
+    private void DrawPptZoomPercent(InkEngine app, in RectF box, bool hot, bool open,
+        bool vertical = false, float alpha = 1f)
     {
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
@@ -256,14 +241,24 @@ internal sealed partial class OverlayWindow
             var bg = new Vortice.RawRectF(box.MinX + inset, box.MinY + inset,
                                           box.MaxX - inset, box.MaxY - inset);
             float br = MathF.Min(bg.Right - bg.Left, bg.Bottom - bg.Top) * 0.28f;
-            _scratch.Color = open ? theme.ActiveBg : theme.Hover;
+            _scratch.Color = MulAlpha(open ? theme.ActiveBg : theme.Hover, alpha);
             _ctx.FillRoundedRectangle(new RoundedRectangle(bg, br, br), _scratch);
+        }
+
+        string text = app.BarZoomPercentText;
+        if (vertical)
+        {
+            _scratch.Color = MulAlpha(open ? theme.ActiveText : (hot ? theme.Text : theme.TextMuted), alpha);
+            _ctx.DrawText(text, ReadoutFormatSmall(dpi),
+                          new Rect(box.MinX, box.MinY, box.MaxX - box.MinX, box.MaxY - box.MinY),
+                          _scratch);
+            return;
         }
 
         float caretW = 12f * dpi;
         var fmt = PptPageFormat(dpi);
-        _scratch.Color = open ? theme.ActiveText : (hot ? theme.Text : theme.TextMuted);
-        _ctx.DrawText(app.DocZoomPercentText, fmt,
+        _scratch.Color = MulAlpha(open ? theme.ActiveText : (hot ? theme.Text : theme.TextMuted), alpha);
+        _ctx.DrawText(text, fmt,
                       new Rect(box.MinX, box.MinY, MathF.Max(1f, box.MaxX - box.MinX - caretW),
                                box.MaxY - box.MinY),
                       _scratch);
@@ -271,16 +266,12 @@ internal sealed partial class OverlayWindow
         // ▾（两笔向下的小尖）：提示"这里点得开一张表"
         float cx = box.MaxX - 7f * dpi, cy = (box.MinY + box.MaxY) * 0.5f;
         float w = 3.4f * dpi, h = 2f * dpi, lw = 1.4f * dpi;
-        _scratch.Color = hot || open ? theme.Text : theme.TextMuted;
+        _scratch.Color = MulAlpha(hot || open ? theme.Text : theme.TextMuted, alpha);
         _ctx.DrawLine(new Vector2(cx - w, cy - h), new Vector2(cx, cy + h), _scratch, lw);
         _ctx.DrawLine(new Vector2(cx, cy + h), new Vector2(cx + w, cy - h), _scratch, lw);
     }
 
-    /// <summary>
-    /// 缩放档位浮层（点百分比弹出来）：第一组"适合宽度 / 适合整页"，第二组固定百分比。
-    /// 当前档右侧画对勾（**只有一处**：100% 时对勾归"适合宽度"，不在"100%"上重复打）。
-    /// 浮层和菜单 / 页号面板同一套画法（DrawPanelCard + 悬停高亮），只是更小一号。
-    /// </summary>
+    /// <summary>缩放档位浮层（点百分比弹出来）：档位来自 app.BarZoom*，当前档右侧画对勾。</summary>
     private void DrawPptZoomMenu(InkEngine app)
     {
         float dpi = app.UiUnit;
@@ -291,12 +282,12 @@ internal sealed partial class OverlayWindow
         var fmt = ReadoutFormatSmall(dpi);
         float padX = 12f * dpi;
 
-        for (int i = 0; i < InkEngine.DocZoomPresetCount; i++)
+        for (int i = 0; i < app.BarZoomPresetCount; i++)
         {
             app.PptZoomMenuItemRectAt(i, out var item);
 
-            // 组间分隔线：适合宽度 / 适合整页 | 固定百分比（画在"50%"之前）
-            if (i == 2)
+            // 组间分隔线：PDF/图片的「适合×2 | 固定百分比」才有；PPT 是纯百分比列表。
+            if (!app.PptZoomMode && i == 2)
             {
                 app.PptZoomMenuItemRectAt(i - 1, out var prev);
                 float y = (prev.MaxY + item.MinY) * 0.5f;
@@ -317,14 +308,14 @@ internal sealed partial class OverlayWindow
                 _ctx.FillRoundedRectangle(new RoundedRectangle(bg, br, br), _scratch);
             }
 
-            string label = Loc.Tr(app.DocZoomPresetText(i));
+            string label = Loc.Tr(app.BarZoomPresetText(i));
             float lw = MeasureTextWidth(label, fmt);
             _scratch.Color = theme.Text;
             _ctx.DrawText(label, fmt,
                           new Rect(item.MinX + padX, item.MinY, lw, item.MaxY - item.MinY),
                           _scratch);
 
-            if (app.DocZoomPresetChecked(i))
+            if (app.BarZoomPresetChecked(i))
             {
                 float cw = MeasureTextWidth("✓", fmt);
                 _scratch.Color = theme.ActiveBg;
@@ -336,7 +327,7 @@ internal sealed partial class OverlayWindow
     }
 
     /// <summary>菜单键（最右 ☰）：三横线自绘，悬停有底（和箭头同一套反馈）。</summary>
-    private void DrawPptMenuButton(InkEngine app, in RectF box, bool hot)
+    private void DrawPptMenuButton(InkEngine app, in RectF box, bool hot, float alpha = 1f)
     {
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
@@ -347,14 +338,14 @@ internal sealed partial class OverlayWindow
             var bg = new Vortice.RawRectF(box.MinX + inset, box.MinY + inset,
                                           box.MaxX - inset, box.MaxY - inset);
             float br = MathF.Min(bg.Right - bg.Left, bg.Bottom - bg.Top) * 0.3f;
-            _scratch.Color = theme.Hover;
+            _scratch.Color = MulAlpha(theme.Hover, alpha);
             _ctx.FillRoundedRectangle(new RoundedRectangle(bg, br, br), _scratch);
         }
 
         float cx = (box.MinX + box.MaxX) * 0.5f, cy = (box.MinY + box.MaxY) * 0.5f;
         float half = 7.5f * dpi;        // 半宽：三条线一样长
         float step = 4.6f * dpi;        // 行距
-        _scratch.Color = hot ? theme.Text : theme.TextMuted;
+        _scratch.Color = MulAlpha(hot ? theme.Text : theme.TextMuted, alpha);
         float lw = 1.6f * dpi;
         for (int i = -1; i <= 1; i++)
         {
@@ -647,24 +638,9 @@ internal sealed partial class OverlayWindow
         return _pptPageFmt;
     }
 
-    /// <summary>
-    /// 翻页箭头：**自绘**（两条线组成的 chevron）。
-    ///
-    /// 为什么不用 `IconPaths`：那张表是 `tools/gen-icons.ps1` 从官方图标库生成的
-    /// （文件头写着"请勿手改"），而且里面没有 chevron（`chevronRight` 在**界面**那本
-    /// `InkUi/Icons.g.cs` 里，引擎看不到）——为两个箭头改生成流程不划算，
-    /// 两条线更简单，也不会随图标库版本漂移。
-    ///
-    /// **视觉重量**（用户 2026-09-26："我感觉是这个翻页箭头太大了"）：
-    ///   · **尺寸基本不缩**：我们高 15 逻辑像素 / 卡片 56 = 27%，而 Inkeys 的箭头图标框
-    ///     是 40 / 组件 60 = **67%**（数据见 调研-PPT模式-参考InkClass.md）——
-    ///     我们本来就比人家小一半多，再缩触摸屏上就点不中了，这里只微收 7%；
-    ///   · **真正重的是笔画**：9 像素宽的 chevron 配 2 逻辑像素线宽（物理 4px），
-    ///     短笔画上显得又粗又黑 → 线宽降到 1.5（对齐项目图标规范"1.4~1.5 描边"，
-    ///     见 调研-界面-假面板与图标.md）；
-    ///   · 常态用**次要色**、悬停才转深——页码才是主角，箭头是配角。
-    /// </summary>
-    private void DrawPptArrow(InkEngine app, in RectF box, bool left, bool hot)
+    /// <summary>翻页箭头：自绘 chevron；横排 ◀ / ▶，竖排 ∧ / ∨（1.6 线宽）。</summary>
+    private void DrawPptArrow(InkEngine app, in RectF box, bool left, bool hot, bool vertical = false,
+        float alpha = 1f)
     {
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
@@ -674,16 +650,31 @@ internal sealed partial class OverlayWindow
             var bg = new Vortice.RawRectF(box.MinX + inset, box.MinY + inset,
                                           box.MaxX - inset, box.MaxY - inset);
             float br = MathF.Min(bg.Right - bg.Left, bg.Bottom - bg.Top) * 0.3f;
-            _scratch.Color = theme.Hover;
+            _scratch.Color = MulAlpha(theme.Hover, alpha);
             _ctx.FillRoundedRectangle(new RoundedRectangle(bg, br, br), _scratch);
         }
 
         float cx = (box.MinX + box.MaxX) * 0.5f, cy = (box.MinY + box.MaxY) * 0.5f;
+        if (vertical)
+        {
+            // 竖排：∧ / ∨（左 = 上一页 = 尖朝上），与 PageEdge 同族手感。
+            float half = 6.5f * dpi;
+            float rise = 4.2f * dpi;
+            bool up = left;
+            float tipY = up ? cy - rise : cy + rise;
+            float wingY = up ? cy + rise : cy - rise;
+            _scratch.Color = MulAlpha(hot ? theme.Text : theme.TextMuted, alpha);
+            float lwV = 1.6f * dpi;
+            _ctx.DrawLine(new Vector2(cx - half, wingY), new Vector2(cx, tipY), _scratch, lwV);
+            _ctx.DrawLine(new Vector2(cx, tipY), new Vector2(cx + half, wingY), _scratch, lwV);
+            return;
+        }
+
         float h = 7f * dpi;        // 半高（原 7.5，微收）
         float w = 4.2f * dpi;      // 两翼相对中心的偏移（原 4.5）
         float wing = left ? w : -w;         // 左箭头：两翼在右边、尖端在左
         float tipX = cx - wing;
-        _scratch.Color = hot ? theme.Text : theme.TextMuted;
+        _scratch.Color = MulAlpha(hot ? theme.Text : theme.TextMuted, alpha);
         float lw = 1.5f * dpi;
         _ctx.DrawLine(new Vector2(cx + wing, cy - h), new Vector2(tipX, cy), _scratch, lw);
         _ctx.DrawLine(new Vector2(tipX, cy), new Vector2(cx + wing, cy + h), _scratch, lw);

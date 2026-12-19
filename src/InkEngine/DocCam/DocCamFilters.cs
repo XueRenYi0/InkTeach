@@ -47,11 +47,50 @@ internal sealed class DocCamSnapshot
     public DateTime CapturedAt { get; init; } = DateTime.Now;
     public int Width { get; init; }
     public int Height { get; init; }
-    public byte[] Bgra { get; init; }
+    /// <summary>原始 BGRA 像素（未压实时有值；退展台 / 空闲压实后置 null，由 <see cref="CompressedBytes"/> 代替）。</summary>
+    public byte[] Bgra { get; set; }
+    /// <summary>压实后的 JPEG 字节（相册空闲 / 退展台时写入，<see cref="EnsureBgra"/> 按需无损恢复尺寸、近似还原像素）。</summary>
+    public byte[] CompressedBytes { get; set; }
     /// <summary>相册卡片用的缩略图（最长边 <see cref="DocCamRender.ThumbSide"/>，拍照时缩好）。</summary>
     public byte[] ThumbBgra { get; set; }
     public int ThumbWidth { get; set; }
     public int ThumbHeight { get; set; }
+
+    /// <summary>是否还有可用原图（原始 BGRA 或压实后的字节）。</summary>
+    public bool HasImage => Bgra != null || (CompressedBytes != null && CompressedBytes.Length > 0);
+
+    /// <summary>按需取回原图 BGRA：若已压实则用现有图片解码路径恢复并回填，之后重复访问走缓存。</summary>
+    public byte[] EnsureBgra()
+    {
+        if (Bgra != null) return Bgra;
+        if (CompressedBytes == null || CompressedBytes.Length == 0) return null;
+        try
+        {
+            var loaded = ImageFile.LoadFromBytes(CompressedBytes);
+            if (!loaded.Success || loaded.Bgra == null) return null;
+            Bgra = loaded.Bgra;
+            return Bgra;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// 把原图压实成 JPEG（质量 88）并释放数 MB 的原始 BGRA 数组。
+    /// 返回省下的字节数；没有原图返回 0；编码失败时保留原图不丢内容。
+    /// </summary>
+    public long CompactToCompressed()
+    {
+        if (Bgra == null || Width <= 0 || Height <= 0) return 0;
+        if (CompressedBytes == null || CompressedBytes.Length == 0)
+        {
+            var jpeg = DocCamFilters.EncodeJpeg(Bgra, Width, Height, 88);
+            if (jpeg == null || jpeg.Length == 0) return 0;
+            CompressedBytes = jpeg;
+        }
+        long saved = (long)Bgra.Length - CompressedBytes.Length;
+        Bgra = null;
+        return saved;
+    }
 }
 
 internal sealed class DocCamPane
@@ -408,6 +447,71 @@ internal static class DocCamFilters
                 dst[di] = src[si]; dst[di + 1] = src[si + 1]; dst[di + 2] = src[si + 2]; dst[di + 3] = 255;
             }
         }
+    }
+
+    /// <summary>
+    /// 把 BGRA 编码成 JPEG（质量默认 88，供展台相册压实用；复用已有的 System.Drawing.Common，不新增依赖）。
+    /// 编码失败返回空数组（调用方保留原图，不丢内容）。
+    /// </summary>
+    public static byte[] EncodeJpeg(byte[] bgra, int width, int height, long quality = 88)
+    {
+        if (bgra == null || width <= 0 || height <= 0 || bgra.Length < (long)width * height * 4)
+            return Array.Empty<byte>();
+        try
+        {
+            using var bmp = new System.Drawing.Bitmap(
+                width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var rect = new System.Drawing.Rectangle(0, 0, width, height);
+            var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.WriteOnly,
+                                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                var row = new byte[width * 4];
+                for (int y = 0; y < height; y++)
+                {
+                    int srcOff = y * width * 4;
+                    for (int x = 0; x < width; x++)
+                    {
+                        int si = srcOff + x * 4;
+                        int di = x * 4;
+                        row[di] = bgra[si];
+                        row[di + 1] = bgra[si + 1];
+                        row[di + 2] = bgra[si + 2];
+                        row[di + 3] = 255;
+                    }
+                    System.Runtime.InteropServices.Marshal.Copy(
+                        row, 0, data.Scan0 + y * data.Stride, row.Length);
+                }
+            }
+            finally { bmp.UnlockBits(data); }
+
+            using var ms = new MemoryStream(Math.Max(1024, width * height / 4));
+            var codec = FindJpegCodec();
+            if (codec != null)
+            {
+                using var eps = new System.Drawing.Imaging.EncoderParameters(1);
+                eps.Param[0] = new System.Drawing.Imaging.EncoderParameter(
+                    System.Drawing.Imaging.Encoder.Quality, quality);
+                bmp.Save(ms, codec, eps);
+            }
+            else
+            {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Jpeg);
+            }
+            return ms.ToArray();
+        }
+        catch { return Array.Empty<byte>(); }
+    }
+
+    private static System.Drawing.Imaging.ImageCodecInfo FindJpegCodec()
+    {
+        try
+        {
+            foreach (var c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders())
+                if (c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid) return c;
+        }
+        catch { /* 有意忽略：找不到编码器退回默认 JPEG */ }
+        return null;
     }
 
     public static byte[] EncodePng(byte[] bgra, int width, int height)

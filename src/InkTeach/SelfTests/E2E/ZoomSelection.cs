@@ -208,4 +208,94 @@ internal sealed partial class App
         }
         catch { /* 有意忽略：出图失败不算自检失败 */ }
     }
+
+    /// <summary>G1b（P3.4c）：docPageBar 合并条 Profile 锚点 opt-in / 未钉住换锚点跟随 / 拖动落盘覆盖锚点 / 清理恢复默认。</summary>
+    private void ZoomTestProfileBarLayout(Action<string, bool, string> check)
+    {
+        Console.WriteLine("  -- G1b Profile 锚点：文档合并条 / 锚点跟随 / 拖动覆盖锚点 --");
+        SetUiPref("pptBarX", null); SetUiPref("pptBarY", null);
+        float u = UiUnit;
+        float sx = _virtualX, sy = _virtualY, sw = _virtualW, sh = _virtualH;
+        float mw = PptBar.MergedSize(hasZoom: true, vertical: PptBarVertical).W;
+        float mh = PptBar.MergedSize(hasZoom: true, vertical: PptBarVertical).H;
+
+        ApplyBarLayoutFromUi(new UiBarLayoutProfile
+        {
+            DocPageBar = new UiBarSurfaceLayout
+            {
+                Anchor = UiBarAnchor.TopRight, OffsetX = 30f, OffsetY = 40f,
+                Items = UiBarItem.PageCore | UiBarItem.ZoomCore,
+            },
+        });
+        ResetPptBarPosForTest();
+        var rect = PptBarRect();
+        float wantX = sx + sw - 30f * u - mw * u;
+        float wantY = sy + 40f * u;
+        check("Profile 锚点：docPageBar 落在 topRight(30,40)、宽 = 合并条",
+              MathF.Abs(rect.MinX - wantX) < 0.6f && MathF.Abs(rect.MinY - wantY) < 0.6f
+              && MathF.Abs((rect.MaxX - rect.MinX) - mw * u) < 1f
+              && MathF.Abs((rect.MaxY - rect.MinY) - mh * u) < 1f,
+              $"({rect.MinX:F1},{rect.MinY:F1}) 期望 ({wantX:F1},{wantY:F1}) 宽 {rect.MaxX - rect.MinX:F1}/{mw * u:F1}");
+
+        var pct = PptBar.MergedZoomPctCell(rect, DpiScale, PptBarVertical);
+        check("Profile 锚点：合并条内缩放组热区语义不变",
+              PptBar.MergedZoneAt(rect, (pct.MinX + pct.MaxX) * 0.5f,
+                                   (rect.MinY + rect.MaxY) * 0.5f,
+                                   UiUnit, BarHasZoom, PptBarVertical) == PptBarZone.ZoomPct,
+              "");
+
+        // 未钉住时换 Profile 锚点：下一次取矩形跟随新锚点（无需手动 reset）。
+        ApplyBarLayoutFromUi(new UiBarLayoutProfile
+        {
+            DocPageBar = new UiBarSurfaceLayout
+            {
+                Anchor = UiBarAnchor.TopLeft, OffsetX = 20f, OffsetY = 28f, Items = UiBarItem.PageCore,
+            },
+        });
+        rect = PptBarRect();
+        check("Profile 换锚点：未拖动时跟随新锚点 topLeft(20,28)",
+              MathF.Abs(rect.MinX - (sx + 20f * u)) < 0.6f
+              && MathF.Abs(rect.MinY - (sy + 28f * u)) < 0.6f,
+              $"({rect.MinX:F1},{rect.MinY:F1})");
+
+        // 用户拖动落盘后：再换 Profile 锚点也不许把条挪走（拖动覆盖锚点）。
+        var pc = PptBar.MergedZoomPctCell(rect, UiUnit, PptBarVertical);
+        float px = (pc.MinX + pc.MaxX) * 0.5f, py = (rect.MinY + rect.MaxY) * 0.5f;
+        PptBarPointerDown(px, py);
+        PptBarPointerMove(px + 160f * u, py + 90f * u);
+        PptBarPointerUp(px + 160f * u, py + 90f * u);
+        var dragged = PptBarRect();
+        ApplyBarLayoutFromUi(new UiBarLayoutProfile
+        {
+            DocPageBar = new UiBarSurfaceLayout
+            {
+                Anchor = UiBarAnchor.BottomRight, OffsetX = 16f, OffsetY = 16f, Items = UiBarItem.PageCore,
+            },
+        });
+        var after = PptBarRect();
+        check("拖动落盘后换锚点：位置仍停在被拖处",
+              GetUiPref("pptBarX") != null
+              && MathF.Abs(after.MinX - dragged.MinX) < 2f && MathF.Abs(after.MinY - dragged.MinY) < 2f
+              && dragged.MinX > rect.MinX + 100f,
+              $"拖到 ({dragged.MinX:F0},{dragged.MinY:F0})，换锚点后 ({after.MinX:F0},{after.MinY:F0})");
+
+        // 清理：回到无 Profile 契约的默认左下合并条几何，供后面的档位浮层 / 截图组使用。
+        SetUiPref("pptBarX", null); SetUiPref("pptBarY", null);
+        ApplyBarLayoutFromUi(new UiBarLayoutProfile());
+        ResetPptBarPosForTest();
+        ResetDocZoomBarPosForTest();
+        var back = PptBarRect();
+        float defY = sy + sh - PptBar.EdgeMargin * u - mh * u;
+        var uiB = CurrentUi?.QueryBounds() ?? default;
+        float uiTop = uiB.IsEmpty ? float.NaN : uiB.MinY * u;
+        bool atDef = MathF.Abs(back.MinX - (sx + PptBar.EdgeMargin * u)) < 1f
+                     && MathF.Abs(back.MinY - defY) < 1f;
+        bool lifted = !float.IsNaN(uiTop)
+                      && MathF.Abs(back.MinX - (sx + PptBar.EdgeMargin * u)) < 1f
+                      && MathF.Abs(back.MaxY - (uiTop - 8f * u)) < 1.5f;
+        check("清理后恢复默认左下合并条几何",
+              (atDef || lifted) && MathF.Abs((back.MaxX - back.MinX) - mw * u) < 1f,
+              $"({back.MinX:F0},{back.MinY:F0})..({back.MaxX:F0},{back.MaxY:F0})");
+        PptBarRect();
+    }
 }

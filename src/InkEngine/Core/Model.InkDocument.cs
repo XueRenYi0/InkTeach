@@ -878,13 +878,16 @@ internal sealed class InkDocument
     }
 
     /// <summary>
-    /// **停顿成型**的提交：图形进文档，手绘原迹留给撤销栈（一步撤销能回手绘）。
-    /// 细节与理由见 <see cref="DwellShapeAction"/>。
+    /// **停顿成型**的提交：图形进文档，撤销栈依次压入「手绘原迹」与「替换为图形」两步——
+    /// 第 1 次撤销回到手绘原迹，第 2 次撤销彻底清除原迹；重做对称还原。
     /// </summary>
     public void AddDwellShape(Stroke shape, Stroke ink)
     {
-        var act = new DwellShapeAction { Shape = shape, Ink = ink, Index = Strokes.Count };
+        int idx = Strokes.Count;
+        var addInk = new AddStrokesAction { Strokes = { ink } };
+        var act = new DwellShapeAction { Shape = shape, Ink = ink, Index = idx };
         AppendStroke(shape);
+        Commit(addInk);
         Commit(act);
     }
 
@@ -898,12 +901,15 @@ internal sealed class InkDocument
     /// </summary>
     public void AddDwellShape(Stroke shape, Stroke ink, Stroke ink2, int index2)
     {
+        int idx = Strokes.Count;
+        var addInk = new AddStrokesAction { Strokes = { ink } };
         var act = new DwellShapeAction
         {
-            Shape = shape, Ink = ink, Index = Strokes.Count,
+            Shape = shape, Ink = ink, Index = idx,
             Ink2 = ink2, Index2 = index2,
         };
         AppendStroke(shape);
+        Commit(addInk);
         Commit(act);
     }
 

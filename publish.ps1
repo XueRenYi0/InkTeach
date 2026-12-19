@@ -318,6 +318,16 @@ if (Test-Path $qrSrc) {
 } else {
     Write-Host "  [警告] 缺少反馈群二维码 assets\qq-group-qr.png（日志页的二维码会显示缺图）" -ForegroundColor Yellow
 }
+foreach ($icoName in @("InkTeach-Board.ico", "InkTeach-DocCam.ico")) {
+    $icoSrc = Join-Path $root "src\InkTeach\assets\$icoName"
+    if (Test-Path $icoSrc) {
+        $icoDst = Join-Path $outDir "assets"
+        New-Item -ItemType Directory -Path $icoDst -Force | Out-Null
+        Copy-Item $icoSrc (Join-Path $icoDst $icoName) -Force
+    } else {
+        Write-Host "  [警告] 缺少桌面快捷图标 assets\$icoName（独立快捷方式会回退到主程序图标）" -ForegroundColor Yellow
+    }
+}
 if ($isFull) {
     $pluginDist = Join-Path $root "dist\plugins"
     $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -630,12 +640,15 @@ function Assert-PackageLayout([string]$dir, [string]$label) {
     }
 
     # 2) 同一个文件名出现多次且大小相同（判重复大文件）
+    #    ⚠ 独立编辑器 editor\ 与 ai 插件各自带 libSkiaSharp.dll，版本/大小不同，不算重复；
+    #    因此按「文件名 + 大小」分组（与注释原意一致）。
     $dupFiles = Get-ChildItem $dir -Recurse -File |
         Where-Object { $_.Length -gt 1MB } |
-        Group-Object Name |
+        Group-Object { $_.Name + '|' + $_.Length } |
         Where-Object { $_.Count -gt 1 }
     foreach ($g in $dupFiles) {
-        $problems += "大文件重复：$($g.Name) × $($g.Count)（$([Math]::Round($g.Group[0].Length/1MB,1)) MB each）"
+        $f0 = $g.Group[0]
+        $problems += "大文件重复：$($f0.Name) × $($g.Count)（$([Math]::Round($f0.Length/1MB,1)) MB each）"
     }
 
     # 3) 测试 / 开发残留
@@ -761,6 +774,7 @@ if ($SkipChecks) {
             # （有的写"记录 平均 0.85ms"、有的写"记录 **0.85ms**"），所以正则放宽：
             # 取"记录"之后同一行里第一个带 ms 的数字。
             $m = Select-String -Path $prevPerf.FullName -Pattern '记录[^0-9\r\n]*([0-9]+\.[0-9]+)\s*ms' |
+                 Where-Object { $_.Line -notmatch '基线|对比' } |
                  Select-Object -First 1
             if ($m) {
                 $baselineVal = [double]$m.Matches[0].Groups[1].Value

@@ -1,18 +1,21 @@
 using System.Runtime.InteropServices;
+using Vortice.Mathematics;
 
 namespace InkEngine;
 
 /// <summary>
-/// 图片的剪贴板读写（走 Windows 的 CF_DIB / CF_DIBV5）。
+/// 图片的剪贴板读写（写 "PNG" + CF_DIB 双格式，读 CF_DIB / CF_DIBV5）。
 ///
-/// ## 只做 DIB，不做 PNG
+/// ## 写两份、读兼容格式
 ///
 /// 剪贴板上常见的图片格式有 CF_BITMAP（GDI 句柄）、CF_DIB（原始像素）、
-/// CF_DIBV5（带 alpha）、以及各程序自己注册的 "PNG"。这里只写 CF_DIB、
-/// 只读 CF_DIB/CF_DIBV5，理由：
+/// CF_DIBV5（带 alpha）、以及各程序自己注册的 "PNG"。我们写入两份：
 ///
-///   · **写**：CF_DIB 的兼容面最广，而且我们的像素本来就是 BGRA，一个字节
-///     都不用转；写 PNG 要现编一个 PNG 编码器（核心不引依赖，见 ImageData）。
+///   · **PNG**（`RegisterClipboardFormat("PNG")`）：保留真透明底，供 PPT / Word /
+///     OneNote / PS / Figma 等支持透明的软件直接贴出透明图；
+///   · **CF_DIB**：把透明像素按预乘 Alpha 合成到不透明底色（浅底纯白、深色板用板色），
+///     彻底消除微信 / QQ / 画图把 alpha 当黑色而出现大黑底的问题。
+///
 ///   · **读**：截图工具、浏览器、Office、微信贴图**都会**同时给 CF_DIB，
 ///     只给 PNG 的极少。真遇到"只给 PNG"的源头，会在下面返回 false，
 ///     由调用方明确告诉用户"剪贴板里没有可用的图像"——而不是静默粘贴出一张空白。
@@ -26,11 +29,15 @@ namespace InkEngine;
 /// </summary>
 internal static class ClipboardImage
 {
+    private static uint _pngFormat;
+    private static uint PngFormat =>
+        _pngFormat != 0 ? _pngFormat : (_pngFormat = Native.RegisterClipboardFormat("PNG"));
+
     /// <summary>
     /// 把一张 BGRA 图放到剪贴板（截图之后自动调用）。
     /// <paramref name="bgra"/> 是**自上而下**的原始像素，会按 DIB 的规矩翻行。
     /// </summary>
-    public static bool SetImage(byte[] bgra, int w, int h)
+    public static bool SetImage(byte[] bgra, int w, int h, Color4? dibBg = null)
     {
         if (bgra == null || w <= 0 || h <= 0) return false;
         if (bgra.Length < (long)w * h * 4) return false;
@@ -39,21 +46,62 @@ internal static class ClipboardImage
         try
         {
             if (!Native.EmptyClipboard()) return false;
-            return PutDibIntoOpenClipboard(bgra, w, h);
+            return PutDibIntoOpenClipboard(bgra, w, h, dibBg);
         }
         finally { Native.CloseClipboard(); }
     }
 
+    /// <summary>把真透明 PNG 写进已打开的剪贴板（调用方保证已打开并已清空）。</summary>
+    private static bool PutPngIntoOpenClipboard(byte[] bgra, int w, int h)
+    {
+        byte[] png = PngWriter.EncodeBgraPremultiplied(bgra, w, h);
+        if (png == null || png.Length == 0) return false;
+
+        uint fmt = PngFormat;
+        if (fmt == 0) return false;
+
+        IntPtr hMem = Native.GlobalAlloc(Native.GMEM_MOVEABLE, (UIntPtr)png.Length);
+        if (hMem == IntPtr.Zero) return false;
+        IntPtr p = Native.GlobalLock(hMem);
+        if (p == IntPtr.Zero) { Native.GlobalFree(hMem); return false; }
+        try { Marshal.Copy(png, 0, p, png.Length); }
+        finally { Native.GlobalUnlock(hMem); }
+
+        if (Native.SetClipboardData(fmt, hMem) == IntPtr.Zero)
+        {
+            Native.GlobalFree(hMem);
+            return false;
+        }
+        return true;
+    }
+
     /// <summary>
-    /// 把一张 BGRA（自上而下）写成 CF_DIB，**假定剪贴板已经打开并且已经清空**。
+    /// 把一张 BGRA（自上而下）写成 "PNG" + CF_DIB，**假定剪贴板已经打开并且已经清空**。
     ///
     /// 抽出来是给"复制对象"那条路用的：它要在**同一次剪贴板会话里**既放我们的对象格式、
     /// 又放这张图（分两次 Open/Empty 的话，后一次会把前一次的内容清掉）。
     /// </summary>
-    internal static bool PutDibIntoOpenClipboard(byte[] bgra, int w, int h)
+    internal static bool PutDibIntoOpenClipboard(byte[] bgra, int w, int h, Color4? dibBg = null)
     {
         if (bgra == null || w <= 0 || h <= 0) return false;
         if (bgra.Length < (long)w * h * 4) return false;
+
+        bool pngOk = PutPngIntoOpenClipboard(bgra, w, h);
+        byte[] opaque;
+        if (dibBg.HasValue)
+        {
+            var c = dibBg.Value;
+            byte b = (byte)Math.Clamp((int)MathF.Round(c.B * 255f), 0, 255);
+            byte g = (byte)Math.Clamp((int)MathF.Round(c.G * 255f), 0, 255);
+            byte r = (byte)Math.Clamp((int)MathF.Round(c.R * 255f), 0, 255);
+            opaque = ExportImages.OverColorBgra(bgra, w, h, b, g, r);
+        }
+        else
+        {
+            opaque = ExportImages.OverWhiteBgra(bgra, w, h);
+        }
+        if (opaque == null) return false;
+
             int headerSize = 40;                        // BITMAPINFOHEADER
             int pixelBytes = w * h * 4;
             int total = headerSize + pixelBytes;
@@ -79,7 +127,7 @@ internal static class ClipboardImage
 
                 // 逐行倒着写：内存里是自上而下，DIB 要自下而上。
                 for (int row = h - 1; row >= 0; row--)
-                    Marshal.Copy(bgra, row * w * 4, p + headerSize + (h - 1 - row) * w * 4, w * 4);
+                    Marshal.Copy(opaque, row * w * 4, p + headerSize + (h - 1 - row) * w * 4, w * 4);
             }
             finally { Native.GlobalUnlock(hMem); }
 
@@ -89,7 +137,7 @@ internal static class ClipboardImage
                 Native.GlobalFree(hMem);
                 return false;
             }
-            return true;
+            return pngOk;
     }
 
     /// <summary>

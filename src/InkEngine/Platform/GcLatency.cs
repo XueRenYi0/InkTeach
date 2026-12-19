@@ -91,6 +91,20 @@ internal static class GcLatency
         double now = _sw.Elapsed.TotalMilliseconds;
         if (busy) { _untilMs = now + HoldMs; return; }
         if (!On || now < _untilMs) return;
+        Leave();
+    }
+
+    /// <summary>
+    /// 立即退出低延迟档（若当前为真）。用于空闲 0 FPS 时不再有渲染帧来推进 <see cref="Tick"/>，
+    /// 以及退出重模式后无条件归还大对象堆的场景。
+    /// </summary>
+    internal static void ExitNow()
+    {
+        if (On) Leave();
+    }
+
+    private static void Leave()
+    {
         try
         {
             GCSettings.LatencyMode = _origSaved ? _orig : GCLatencyMode.Interactive;

@@ -24,6 +24,8 @@ internal sealed partial class App
                 Console.WriteLine($"{e.Mode}\t{(string.IsNullOrEmpty(e.Help) ? "（待补说明）" : e.Help)}");
             // Program 层模式：在 RunModeDispatch 之前就返回，不在注册表里，但仍是用户可见入口。
             Console.WriteLine("--unittest\tL1 纯逻辑测试（--unittest [过滤词]，不建窗口）");
+            Console.WriteLine("--profiletest\tP2 Profile 存储/旧设置迁移数据层自检（--profiletest [目录]，不建窗口）");
+            Console.WriteLine("--profileeditorprobe\t独立界面配置编辑器探针（路径解析 + --smoke 拉起验证，不建产品窗口）");
             return null;
         }),
         new("--aitest", "AI 题卡自检（插入 / 折叠 / 存档 / 删除 / 撤销）", args =>
@@ -357,6 +359,14 @@ internal sealed partial class App
             MemLifeTest(n);
             return null;
         }),
+        new("--memreclaimtest", "内存回收周期自检（空桌面→白板 40 笔→展台相册/帧缓冲→文档→回收前后 MB 对比）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            if (!MemReclaimTest.Run(this)) ExitCode = 1;
+            _quit = true;
+            return null;
+        }),
         new("--overlayaudit", "浮层管理自检（无窗口；优先级/捕获/Esc/点外/阻断）", args =>
         {
             // A4.0：浮层优先级/捕获/Esc/点外/阻断；无窗口、不抢前台。
@@ -607,4 +617,5 @@ internal sealed partial class App
             return null;
         }),
     };
+
 }

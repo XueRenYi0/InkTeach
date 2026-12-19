@@ -49,6 +49,7 @@
                          "src/InkEngine/Text/WindowlessTextControl.cs",
                          "src/InkTeach/DevTools/App.Dev.AiShow.cs",
                          "src/InkTeach/DevTools/DwellProbe.cs",
+                         "src/InkTeach/DevTools/App.Dev.PageShow.cs",
                          "src/InkTeach/DevTools/RecoProbe.cs",
                          "src/InkTeach/SelfTests/E2E/AppClassroomTests.cs",
                          "src/InkTeach/SelfTests/E2E/BoardAndLaser.cs",
@@ -60,10 +61,12 @@
                          "src/InkTeach/SelfTests/E2E/Navigation.cs",
                          "src/InkTeach/SelfTests/E2E/PanelAndKeys.cs",
                          "src/InkTeach/SelfTests/E2E/PptStorage.cs",
+                         "src/InkTeach/SelfTests/E2E/ProfileTest.cs",
                          "src/InkTeach/SelfTests/E2E/Selection.cs",
                          "src/InkTeach/SelfTests/E2E/ShapeLibrary.cs",
                          "src/InkTeach/SelfTests/E2E/ShapePanel.cs",
                          "src/InkTeach/SelfTests/E2E/Touch.cs",
+                         "src/InkTeach/SelfTests/Unit/UnitTests.UiProfile.cs",
                          "src/InkUi/Design/IconAtlas.cs",
                          "src/InkUi/Panels/FullUi.BandCard.cs",
                          "src/InkUi/Panels/FullUi.MorePanel.cs",
@@ -161,7 +164,7 @@
                           "App":  30,
                           "Engine":  24,
                           "Overlay":  15,
-                          "FullUi":  19
+                          "FullUi":  20
                       },
     "wideFields":  [
                        "Engine._dirty",

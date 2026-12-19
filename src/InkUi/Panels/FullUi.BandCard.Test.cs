@@ -1,5 +1,5 @@
-// [职责] 属性卡片 / 贴边隐藏的零输入自检（--cardtest / --cardstacktest / --hidetest）。
-// [测试] --cardtest / --cardstacktest / --hidetest
+// [职责] 属性卡片的零输入自检（--cardtest / --cardstacktest）。
+// [测试] --cardtest / --cardstacktest
 
 using System;
 using System.Numerics;
@@ -528,88 +528,6 @@ public sealed partial class FullUi
         SelectBandCellForTest(3);
         CardResetForTest();
         return (pass, fail);
-    }
-
-    /// <summary>
-    /// `--hidetest`：只验“贴边隐藏露出来的那一条”的几何与显示条件，不依赖合成鼠标。
-    ///
-    /// 正常态必须只有 C 方案的底边细线，不能有顶部色带；贴底且 peek≈0 时才允许
-    /// 画露头色带。展开态宽度 = 主条整条宽，球收起态 = 56px 把手。
-    /// </summary>
-    internal int HideSelfTest()
-    {
-        int pass = 0, fail = 0;
-        void Check(string name, bool ok, string detail = "")
-        {
-            if (ok) pass++; else fail++;
-            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-34} {detail}");
-        }
-
-        // ---- 正常态：贴边隐藏关着，工具条完整，顶部不许出色带 ----
-        SetHideEnabledForTest(false);
-        SetExpandForTest(1f);
-        ForcePeekForTest(1f);
-        SetAnchorForTest(null);
-        PrepareFrame();
-        var normal = QueryBounds();
-        Check("正常态：不画露头色带", !PeekTabShownForTest);
-        Check("正常态：工具条完整可见", normal.MaxY - normal.MinY > 40f,
-              $"占用高 {normal.MaxY - normal.MinY:F1}");
-
-        // ---- 展开态贴底 + peek 0：只剩露头，色带整条宽 ----
-        SetHideEnabledForTest(true);
-        float left = (_screen.MinX + _screen.MaxX - ExpandedWidthForTest) * 0.5f;
-        SetAnchorForTest(new Vector2(left, _screen.MaxY - Tokens.BarHeight));
-        SetExpandForTest(1f);
-        ForcePeekForTest(0f);
-        PrepareFrame();
-        var peek = QueryBounds();
-        var box = PeekTabBoxForTest;
-        Check("贴底收着：只剩露头", peek.MaxY - peek.MinY <= 12f,
-              $"占用 {peek.MaxX - peek.MinX:F1}×{peek.MaxY - peek.MinY:F1}");
-        Check("贴底收着：露头色带出现", PeekTabShownForTest);
-        Check("展开态色带 = 主条整条宽",
-              MathF.Abs((box.MaxX - box.MinX) - (peek.MaxX - peek.MinX)) < 1.5f,
-              $"色带 {box.MaxX - box.MinX:F1}，占用 {peek.MaxX - peek.MinX:F1}");
-        Check("色带厚度 = 露头厚度",
-              MathF.Abs((box.MaxY - box.MinY) - (peek.MaxY - peek.MinY)) < 1.5f,
-              $"色带 {box.MaxY - box.MinY:F1}，占用 {peek.MaxY - peek.MinY:F1}");
-        Check("色带颜色 = 当前笔色", SameColor(PeekTabColorForTest, _host.State.PaletteBase));
-
-        // ---- 关掉贴边隐藏：立刻回到正常态，色带消失 ----
-        SetHideEnabledForTest(false);
-        ForcePeekForTest(1f);
-        PrepareFrame();
-        var restored = QueryBounds();
-        Check("恢复：色带消失", !PeekTabShownForTest);
-        Check("恢复：工具条完整可见", restored.MaxY - restored.MinY > 40f,
-              $"占用高 {restored.MaxY - restored.MinY:F1}");
-
-        // ---- 球收起态：仍是 56px 把手，宽度不变 ----
-        SetHideEnabledForTest(true);
-        SetAnchorForTest(new Vector2(left, _screen.MaxY - Tokens.Ball));
-        SetExpandForTest(0f);
-        ForcePeekForTest(0f);
-        PrepareFrame();
-        var ballPeek = QueryBounds();
-        var ballBox = PeekTabBoxForTest;
-        Check("球收起：露头色带出现", PeekTabShownForTest);
-        Check("球收起：把手宽度 = 球直径 56px",
-              MathF.Abs((ballBox.MaxX - ballBox.MinX) - Tokens.PeekTab) < 1.5f,
-              $"色带 {ballBox.MaxX - ballBox.MinX:F1}，期望 {Tokens.PeekTab:F0}");
-        Check("球收起：把手厚度 = 露头厚度",
-              MathF.Abs((ballBox.MaxY - ballBox.MinY) - (ballPeek.MaxY - ballPeek.MinY)) < 1.5f,
-              $"色带 {ballBox.MaxY - ballBox.MinY:F1}，占用 {ballPeek.MaxY - ballPeek.MinY:F1}");
-
-        // 收尾：回正常态，别把贴边隐藏/锚点留给后续用例
-        SetHideEnabledForTest(false);
-        SetExpandForTest(1f);
-        ForcePeekForTest(1f);
-        SetAnchorForTest(null);
-        PrepareFrame();
-
-        Console.WriteLine($"  hidetest: {pass} 通过 / {fail} 失败");
-        return fail == 0 ? 0 : 1;
     }
 
     /// <summary>

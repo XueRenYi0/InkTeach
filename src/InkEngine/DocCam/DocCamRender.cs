@@ -1349,11 +1349,15 @@ internal sealed class DocCamRender
         // （最长边 512 ≈ 0.5MB），发白板/看快拍仍用原数组，画质不受影响。
         if (snap.ThumbBgra != null && snap.ThumbWidth > 0 && snap.ThumbHeight > 0)
             tb = CreateBgraBitmap96(ctx, snap.ThumbBgra, snap.ThumbWidth, snap.ThumbHeight);
-        else if (snap.Bgra != null && snap.Width > 0 && snap.Height > 0)
+        else if (snap.Width > 0 && snap.Height > 0)
         {
-            var (thumb, tw, th) = DocCamFilters.Downscale(snap.Bgra, snap.Width, snap.Height, DocCamRender.ThumbSide);
-            if (thumb != null && tw > 0 && th > 0)
-                tb = CreateBgraBitmap96(ctx, thumb, tw, th);
+            var bgra = snap.EnsureBgra();
+            if (bgra != null)
+            {
+                var (thumb, tw, th) = DocCamFilters.Downscale(bgra, snap.Width, snap.Height, DocCamRender.ThumbSide);
+                if (thumb != null && tw > 0 && th > 0)
+                    tb = CreateBgraBitmap96(ctx, thumb, tw, th);
+            }
         }
         if (tb != null) _thumbBitmaps[snap.Id] = tb;
         return tb;

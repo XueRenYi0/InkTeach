@@ -866,6 +866,16 @@ internal sealed partial class OverlayWindow : IDisposable
 
     public ID2D1DeviceContext Context => _ctx;
 
+    /// <summary>冲出 D2D 批处理命令，让刚释放的分块/位图引用尽快脱离驱动持有（非阻塞）。</summary>
+    public void FlushD2D()
+    {
+        try { _ctx?.Flush(out _, out _); }
+        catch { /* 有意忽略：Flush 失败只影响回收时点，不影响画面 */ }
+    }
+
+    /// <summary>当前常驻分块数（自检直接读实时值；LastTileCount 要等下一帧渲染才刷新）。</summary>
+    internal int LiveTileCount => _tiles?.Count ?? 0;
+
     // ---- 委托墨迹轨迹（微软的低延迟湿墨通道）-----------------------------
     private bool _trailActive;
     private uint _trailGeneration;

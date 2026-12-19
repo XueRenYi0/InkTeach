@@ -1,10 +1,11 @@
 // [职责] 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
 // [入口] 引擎每帧 StepPageEdge()；窗口过程转 WM_* 到 PageEdgeInputWndProc()；绘制读 Alpha / HoverCell。
 // [读写状态] 只持有自己的（开关、两块输入小窗句柄、悬停格、脏区记忆）。
-// [落盘 Key] ui.pageEdge（"1" = 开；**默认关**，老用户升级后完全无感）。
+// [落盘 Key] ui.pageEdge（**默认开**；关 = "0"，老版本 "1" 兼容；2026-12-16 改）。
 // [测试] --ppttest（几何 + 上/下翻各点一次 + 穿透下的输入小窗）
 
 using System;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Vortice.Mathematics;
 
@@ -31,8 +32,14 @@ namespace InkEngine;
 /// </summary>
 internal sealed class PageEdgeBar : IDisposable
 {
-    /// <summary>设置里开着吗（"ui.pageEdge" = "1"）。**默认关**。</summary>
+    /// <summary>设置里开着吗（"ui.pageEdge" ≠ "0"）。**默认开**（2026-12-16 起）。</summary>
     internal bool Enabled;
+
+    /// <summary>是否由用户/测试显式开关过（新位置模式下用于覆盖默认隐藏冗余旧 PageEdge）。</summary>
+    internal bool EnabledExplicit;
+
+    /// <summary>活跃侧位掩码：1 = 左侧，2 = 右侧，3 = 两侧（默认），0 = 无。</summary>
+    internal int ActiveSideMask = 3;
 
     /// <summary>这一次按下归翻页条（松手要由它收尾、放开捕获）。</summary>
     internal bool Capturing;
@@ -59,13 +66,20 @@ internal sealed class PageEdgeBar : IDisposable
     /// 记一个指针位置（覆盖层 / 接输入小窗的移动消息都走这里）。
     /// 返回 true = "靠近"的状态变了（调用方要出帧，让显隐动画动起来）。
     /// </summary>
-    internal bool Track(float x, float y, in RectF screen, float dpi)
+    internal bool SideActive(bool left)
+        => ((left ? 1 : 2) & ActiveSideMask) != 0;
+
+    private bool NearActive(float x, float y, in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi)
+        => (SideActive(true) && PageEdge.Near(x, y, leftOrigin, dpi))
+        || (SideActive(false) && PageEdge.Near(x, y, rightOrigin, dpi));
+
+    internal bool Track(float x, float y, in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi)
     {
         _lastX = x; _lastY = y; _lastValid = true;
         bool nearBefore = _wasNear;
         int hoverBefore = HoverCell;
-        UpdateHover(screen, dpi);
-        _wasNear = PageEdge.Near(x, y, screen, dpi);
+        UpdateHover(leftOrigin, rightOrigin, dpi);
+        _wasNear = NearActive(x, y, leftOrigin, rightOrigin, dpi);
         return _wasNear != nearBefore || HoverCell != hoverBefore;
     }
 
@@ -77,33 +91,43 @@ internal sealed class PageEdgeBar : IDisposable
         HoverCell = -1;
     }
 
-    private void UpdateHover(in RectF screen, float dpi)
+    private void UpdateHover(in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi)
     {
-        (HoverCell, _wasNear) = HitTest(_lastX, _lastY, _lastValid, screen, dpi);
+        (HoverCell, _wasNear) = HitTest(_lastX, _lastY, _lastValid, leftOrigin, rightOrigin, dpi, ActiveSideMask);
     }
 
     /// <summary>命中 + "靠近"一起算（两条消息都问同一份判据）。</summary>
-    internal static (int Hover, bool Near) HitTest(float x, float y, bool valid, in RectF screen, float dpi)
+    internal static (int Hover, bool Near) HitTest(float x, float y, bool valid,
+        in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi)
+        => HitTest(x, y, valid, leftOrigin, rightOrigin, dpi, 3);
+
+    internal static (int Hover, bool Near) HitTest(float x, float y, bool valid,
+        in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi, int sideMask)
     {
         if (!valid) return (-1, false);
+        bool allowLeft = (sideMask & 1) != 0, allowRight = (sideMask & 2) != 0;
         int cell = -1;
-        int side = PageEdge.SideAt(x, y, screen, dpi);
+        int side = 0;
+        if (allowLeft && PageEdge.GroupRectAt(leftOrigin.X, leftOrigin.Y, dpi).Contains(x, y)) side = -1;
+        else if (allowRight && PageEdge.GroupRectAt(rightOrigin.X, rightOrigin.Y, dpi).Contains(x, y)) side = 1;
         if (side != 0)
         {
-            cell = PageEdge.CellAt(x, y, screen, left: side < 0, dpi);
+            cell = PageEdge.CellAt(x, y, side < 0 ? leftOrigin : rightOrigin, dpi);
             // 落在两格之间的缝里：CellAt 给 -1，整组仍然算"在这条上"，悬停收掉而已。
             cell = side < 0 ? 100 + cell : 200 + cell;
             if (cell is 99 or 199) cell = -1;
         }
-        return (cell, PageEdge.Near(x, y, screen, dpi));
+        bool near = (allowLeft && PageEdge.Near(x, y, leftOrigin, dpi))
+                 || (allowRight && PageEdge.Near(x, y, rightOrigin, dpi));
+        return (cell, near);
     }
 
     /// <summary>按下：这一下归条（记成"按着"，显形立即开始）。</summary>
-    internal void Press(float x, float y, in RectF screen, float dpi)
+    internal void Press(float x, float y, in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi)
     {
         Capturing = true;
         _lastX = x; _lastY = y; _lastValid = true;
-        UpdateHover(screen, dpi);
+        UpdateHover(leftOrigin, rightOrigin, dpi);
     }
     /// <summary>抬手：只清"按着"（翻页在按下那一刻已经走了）。</summary>
     internal void Release() => Capturing = false;
@@ -112,7 +136,7 @@ internal sealed class PageEdgeBar : IDisposable
     /// 推进一帧：算悬停格；显隐已改为常显，不再推进淡入淡出。
     /// <paramref name="visible"/> = 开关开着且当前模式允许（PPT 放映 / 白板）。
     /// </summary>
-    internal void Step(bool visible, in RectF screen, float dpi)
+    internal void Step(bool visible, in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi)
     {
         if (!visible)
         {
@@ -126,8 +150,8 @@ internal sealed class PageEdgeBar : IDisposable
         if (!Capturing && Native.GetCursorPos(out var p))
         {
             _lastX = p.X; _lastY = p.Y; _lastValid = true;
-            UpdateHover(screen, dpi);
-            _wasNear = PageEdge.Near(_lastX, _lastY, screen, dpi);
+            UpdateHover(leftOrigin, rightOrigin, dpi);
+            _wasNear = NearActive(_lastX, _lastY, leftOrigin, rightOrigin, dpi);
         }
     }
 
@@ -171,15 +195,17 @@ internal sealed class PageEdgeBar : IDisposable
     /// 每帧调一次，位置没变不动窗口。**只在穿透下需要**：不穿透时覆盖层自己就能收消息。
     /// </summary>
     internal void SyncInputWindows(IntPtr instance, string className,
-                                   in RectF screen, float dpi, bool needed)
+                                   in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi, bool needed)
     {
         for (int i = 0; i < 2; i++)
         {
-            if (!needed) { HideInputWindow(i); continue; }
+            bool active = ((i == 0 ? 1 : 2) & ActiveSideMask) != 0;
+            if (!needed || !active) { HideInputWindow(i); continue; }
             EnsureInputWindow(i, instance, className);
             if (_inputHwnd[i] == IntPtr.Zero) continue;
 
-            var box = PageEdge.GroupRect(screen, left: i == 0, dpi);
+            var o = i == 0 ? leftOrigin : rightOrigin;
+            var box = PageEdge.GroupRectAt(o.X, o.Y, dpi);
             if (_inputShown[i] && box.Equals(_inputRect[i])) continue;
 
             Native.SetWindowPos(_inputHwnd[i], Native.HWND_TOPMOST,

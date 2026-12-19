@@ -13,7 +13,7 @@ namespace InkEngine;
 /// 操作条图标的路径数据（SVG path 的 d 字符串，24×24 坐标系）。
 /// 绘制时由 PathGeometries 解析成 Direct2D 几何并按目标尺寸缩放。
 /// </summary>
-internal static class IconPaths
+internal static partial class IconPaths
 {
     /// <summary>Fluent: Chevron Down (24 regular)</summary>
     public const string chevronDown =

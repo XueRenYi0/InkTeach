@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Vortice.Mathematics;
 
 namespace InkEngine;
 
@@ -45,7 +46,7 @@ internal static class ClipboardInk
     /// 放剪贴板：**同时**放对象格式（可粘回可编辑对象）和一张图
     /// （<paramref name="dibBgra"/> 可以是 null = 只放对象）。
     /// </summary>
-    public static bool Set(byte[] objects, byte[] dibBgra = null, int dibW = 0, int dibH = 0)
+    public static bool Set(byte[] objects, byte[] dibBgra = null, int dibW = 0, int dibH = 0, Color4? dibBg = null)
     {
         if (objects == null || objects.Length == 0) return false;
         if (!ClipboardImage.OpenWithRetry(IntPtr.Zero)) return false;
@@ -54,7 +55,7 @@ internal static class ClipboardInk
             if (!Native.EmptyClipboard()) return false;
             bool ok = PutBytes(Format, objects);
             if (dibBgra != null && dibW > 0 && dibH > 0)
-                ok &= ClipboardImage.PutDibIntoOpenClipboard(dibBgra, dibW, dibH);
+                ok &= ClipboardImage.PutDibIntoOpenClipboard(dibBgra, dibW, dibH, dibBg);
             return ok;
         }
         finally { Native.CloseClipboard(); }

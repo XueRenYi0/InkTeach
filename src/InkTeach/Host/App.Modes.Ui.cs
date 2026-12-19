@@ -241,6 +241,26 @@ internal sealed partial class App
             _quit = true;
             return null;
         }),
+        new("--secondarytest", "副栏运行时自检（零输入：开合/命中/QueryBounds/动作映射/点击收起）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            SetUiFactory(() => new InkUi.FullUi());
+            SettleFrames(120);
+            ExitCode = CurrentUi is InkUi.FullUi ui ? ui.SecondarySelfTest() : 1;
+            _quit = true;
+            return null;
+        }),
+        new("--quickdisctest", "快捷圆盘运行时自检（零输入：开关/容量/命中/QueryBounds/开合/动作）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            SetUiFactory(() => new InkUi.FullUi());
+            SettleFrames(120);
+            ExitCode = CurrentUi is InkUi.FullUi ui ? ui.QuickDiscSelfTest() : 1;
+            _quit = true;
+            return null;
+        }),
         new("--paneltest", "产品界面自检（球 → 按钮带这条最小闭环）", args =>
         {
             _autoExitAt = double.MaxValue;

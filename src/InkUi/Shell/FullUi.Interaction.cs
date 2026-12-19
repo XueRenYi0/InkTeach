@@ -25,94 +25,107 @@ namespace InkUi;
 
 public sealed partial class FullUi
 {
-    // ---- 启动器几何 ----------------------------------------------------------
+    private bool _settingsBarDrag;
+    private Vector2 _dragStart;
+    private Vector2 _dragOrigin;
+    private bool _dragMoved;
 
-    /// <summary>第 0 组（课堂）的组头 y。</summary>
-    private float HubSec0Y() => MoreRect().MinY + MorePad + MoreHeaderH + 8f;
-
-    private int HubRows(int section)
-    {
-        int count = HubCount(section);
-        return Math.Max(1, (count + TileCols() - 1) / TileCols());
-    }
+    // ---- 启动器几何（方案 B：紧凑壳 + 4×2 图标格 + 底部系统栏）----------------
 
     private const int PluginsTileCode = 12;
     private const int DocCamTileCode = 13;
+    private const int HubGridCols = 4;
+    private const float HubTileH = 98f;
+    private const float HubTileGap = 14f;
+    private const float HubSysPrimaryH = 44f;
+    private const float HubSysPrimaryGap = 12f;
+    private const float HubSysUtilityH = 36f;
+    private const float HubSysUtilityGap = 10f;
+    /// <summary>启动器格子编号上界（0..13；含移除的 3/6/10 与系统栏的 8/12）。</summary>
+    private const int HubTileTotal = 14;
+
+    private static readonly int[] HomeGridCodesWithDocCam =
+        { 0, 1, 2, AiTileCode, DocCamTileCode, 4, 7, 5 };
+    private static readonly int[] HomeGridCodesNoDocCam =
+        { 0, 1, 2, AiTileCode, 4, 7, 5 };
+
+    /// <summary>主页 4×2 主格顺序（固定 8 格；极端情况下没有视频展台就按 4 列排 7 格）。</summary>
+    private int[] HomeGridCodes => DocCamTileVisible ? HomeGridCodesWithDocCam : HomeGridCodesNoDocCam;
 
     private bool DocCamTileVisible => _host != null && _host.State.DocCamPluginInstalled;
 
-    /// <summary>
-    /// 每个分组的格子数：课堂 5 个（安装视频展台插件后为 6 个：计时 / 点名 / 随机一人 / AI 出题 / 视频展台 / 使用说明）；
-    /// 墨迹 **6 个**（保存… / 打开… / 墨迹回放 / 关闭文档 / 最近文档 / 插件）。
-    /// 收藏只留在主工具条那一格，更多里不再放重复入口。
-    /// </summary>
-    private int HubCount(int section) => section == 0 ? (DocCamTileVisible ? 6 : 5) : 6;
-
-    /// <summary>第 section 组的组头矩形。</summary>
-    private RectF HubHeadRect(int section)
+    private int HubRows(int section)
     {
-        float y = HubSec0Y();
-        for (int s = 0; s < section; s++)
-            y += MoreGroupHeadH + HubRows(s) * (MoreTile + MoreTileGap) + MoreGroupGap;
-        return new RectF { MinX = MoreLeftX(), MinY = y, MaxX = MoreLeftX() + MoreContentW(), MaxY = y + MoreGroupHeadH };
+        if (section != 0) return 1;
+        int count = HomeGridCodes.Length;
+        return Math.Max(1, (count + HubGridCols - 1) / HubGridCols);
     }
 
-    private RectF HubTileRect(int section, int index)
-    {
-        var head = HubHeadRect(section);
-        int cols = TileCols();
-        int col = index % cols, row = index / cols;
-        float x = MoreLeftX() + col * (MoreTile + MoreTileGap);
-        float y = head.MaxY + row * (MoreTile + MoreTileGap);
-        return new RectF { MinX = x, MinY = y, MaxX = x + MoreTile, MaxY = y + MoreTile };
-    }
+    /// <summary>主页唯一的组头（「快捷工具」）起点：页头下方 12px 留白。</summary>
+    private float HubSec0Y() => MoreRect().MinY + MorePad + MoreHeaderH + 12f;
 
-    /// <summary>第 section 组第 index 个格子的全局编号（从 <see cref="HubCount"/> 累加，
-    /// 加一组/加一格都不用改这里）。</summary>
-    private int HubTileCode(int section, int index)
+    private RectF HubHeadRect()
     {
-        // 课堂组第 4 格是「使用说明」，但**编号故意仍用 8**：它原来没有占 3..7，
-        // 这样保存/打开/回放/关闭文档/最近文档那五格的编号和既有自检全部不变。
-        if (section == 0)
+        float top = HubSec0Y();
+        return new RectF
         {
-            if (index < 3) return index;
-            if (index == 3) return AiTileCode;
-            if (DocCamTileVisible && index == 4) return DocCamTileCode;
-            return HelpTileCode;
-        }
-        // 3..7 = 保存/打开/回放/关文档/最近文档（原「历史板书」）；8 留给「使用说明」；12 = 插件。
-        if (index == 5) return PluginsTileCode;
-        return 3 + index;
+            MinX = HubLeftX(), MinY = top,
+            MaxX = HubLeftX() + HubContentW(), MaxY = top + MoreGroupHeadH,
+        };
     }
 
-    /// <summary>当前工作区宽度下能排几列格子。**只用工作区/面板宽算**，不经过
-    /// `MoreRect()`——那里有开合动画中的高度值，布局计算（MoreHomeH→HubRows）碰它
-    /// 会递归。式子与 MoreRect 的实际宽度同源：min(MoreWidth, max(240, 工作宽-16))。 </summary>
-    private int TileCols()
+    private float HubGridTopY() => HubSec0Y() + MoreGroupHeadH + 6f;
+
+    private float HubGridBottomY()
     {
-        float w = MathF.Min(MoreWidth(), MathF.Max(240f, (_work.MaxX - _work.MinX) - 16f));
-        float contentW = w - MorePad * 2f;
-        return Math.Clamp((int)((contentW + MoreTileGap) / (MoreTile + MoreTileGap)), 3, 6);
+        int rows = HubRows(0);
+        return HubGridTopY() + rows * HubTileH + Math.Max(0, rows - 1) * HubTileGap;
     }
 
+    /// <summary>主格矩形：4 列满宽均分（每格宽 = (内容宽 − 3×格距) / 4）。</summary>
+    private RectF HubGridTileRect(int index)
+    {
+        if (index < 0) return RectF.Empty;
+        int col = index % HubGridCols, row = index / HubGridCols;
+        float tileW = (HubContentW() - (HubGridCols - 1) * HubTileGap) / HubGridCols;
+        float x = HubLeftX() + col * (tileW + HubTileGap);
+        float y = HubGridTopY() + row * (HubTileH + HubTileGap);
+        return new RectF { MinX = x, MinY = y, MaxX = x + tileW, MaxY = y + HubTileH };
+    }
+
+    /// <summary>版本/状态行：位于 4×2 网格下方分隔线之后（分隔线上 12px、下 12px 呼吸感）。</summary>
     private RectF HubStatusRect() => new()
     {
-        MinX = MoreLeftX(), MaxY = HubBottomRect(0).MinY - 8f,
-        MaxX = MoreLeftX() + MoreContentW(), MinY = HubBottomRect(0).MinY - 8f - MoreStatusH,
+        MinX = HubLeftX(), MinY = HubGridBottomY() + 24f,
+        MaxX = HubLeftX() + HubContentW(), MaxY = HubGridBottomY() + 24f + MoreStatusH,
     };
 
-    /// <summary>「最近文档」旧主页那一小条已在 2026-11-16 删掉：墨迹组下面是「状态行 → 底栏」。
-    /// 最近文档改到第 7 格的独立页（见 MorePage.Recent），主页高度固定、不再随条目变。</summary>
+    private float HubSysPrimaryTopY() => HubStatusRect().MaxY + 10f;
+
+    /// <summary>主系统行 3 格（设置 / 组件 / 使用说明），满宽三等分，间距 12。</summary>
+    private RectF HubPrimarySysRect(int col)
+    {
+        float w = (HubContentW() - 2f * HubSysPrimaryGap) / 3f;
+        float x = HubLeftX() + col * (w + HubSysPrimaryGap);
+        float y = HubSysPrimaryTopY();
+        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + HubSysPrimaryH };
+    }
+
+    /// <summary>底端轻量工具行 4 格，满宽四等分，间距 10。</summary>
+    private RectF HubUtilityRect(int col)
+    {
+        float w = (HubContentW() - 3f * HubSysUtilityGap) / 4f;
+        float x = HubLeftX() + col * (w + HubSysUtilityGap);
+        float y = HubSysPrimaryTopY() + HubSysPrimaryH + 12f;
+        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + HubSysUtilityH };
+    }
+
+    /// <summary>底栏 5 格：0 = 主系统行「设置」，1..4 = 底端工具行（日志/更新/重启/退出）。</summary>
     private RectF HubBottomRect(int i)
     {
-        var head = HubHeadRect(1);
-        float y = head.MaxY + HubRows(1) * (MoreTile + MoreTileGap)
-                  + MoreGroupGap + MoreStatusH + 8f;
-        // **五格也要放得下**（2026-10-17 加「日志」）：窄面板上按内容宽均分，不超出。
-        float tw = MathF.Min(MoreTile,
-            (MoreContentW() - (MoreBottomTiles.Length - 1) * MoreTileGap) / MoreBottomTiles.Length);
-        float x = MoreLeftX() + i * (tw + MoreTileGap);
-        return new RectF { MinX = x, MinY = y, MaxX = x + tw, MaxY = y + tw };
+        if (i == 0) return HubPrimarySysRect(0);
+        if (i >= 1 && i <= 4) return HubUtilityRect(i - 1);
+        return RectF.Empty;
     }
 
     // ---- 设置子页几何 --------------------------------------------------------
@@ -121,55 +134,66 @@ public sealed partial class FullUi
 
     private RectF MoreProfileRect(int i)
     {
-        float w = (SettingsContentW() - MoreProfileGap * 2f) / 3f;
-        float x = SettingsContentLeft() + i * (w + MoreProfileGap);
-        float y = SetToolHeadY() + MoreGroupHeadH;
-        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + MoreProfileH };
-    }
-
-    private RectF MoreChipRect(int cell)
-    {
-        // 宫格的槽位跟主条显示顺序走（**不是身份序号**）：自定义用户看到的两处
-        // 排列必须一致，否则"文本/橡皮"在设置页里会跟主条反过来。
-        int pos = Array.IndexOf(_order.Order, cell);
-        if (pos <= 0) return RectF.Empty;          // 0 号是球，宫格里不出现
-        int idx = pos - 1;
-        float w = (SettingsContentW() - (MoreChipCols - 1) * MoreChipGap) / MoreChipCols;
-        int col = idx % MoreChipCols, row = idx / MoreChipCols;
-        float y = MoreProfileRect(0).MaxY + MoreChipTopGap + row * (MoreChipH + MoreChipGap);
-        float x = SettingsContentLeft() + col * (w + MoreChipGap);
-        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + MoreChipH };
+        var g = EnsureToolbarSettingsGeometry();
+        int idx = Math.Clamp(i, 0, g.Profiles.Length - 1);
+        return RectFromUi(g.Profiles[idx]);
     }
 
     /// <summary>
-    /// 宫格拖动：指针压在第几个槽（按**当前顺序**的下标，0 = 球/不参与；-1 = 不在宫格上）。
+    /// 分组区芯片矩形（主栏 / 二级栏 / 未显示三区同一数据源）：供绘制、命中、拖动虚影与自检共用。
+    /// 不在任何分组区（0 号球）或越界返回空矩形。
+    /// </summary>
+    private RectF MoreChipRect(int cell)
+    {
+        var g = EnsureToolbarSettingsGeometry();
+        if (cell <= 0 || cell >= g.Chips.Length || !g.HasChip[cell]) return RectF.Empty;
+        return RectFromUi(g.Chips[cell]);
+    }
+
+    /// <summary>
+    /// 主栏卡片内拖动：指针压在主栏区的哪一格（返回目标格身份；-1 = 不在可拖主栏芯片上）。
     /// </summary>
     private int ChipSlotAt(float x, float y)
     {
-        var order = _order.Order;
-        for (int oi = 1; oi < order.Length; oi++)
-            if (MoreChipRect(order[oi]).Contains(x, y)) return oi;
-        return -1;
+        var g = EnsureToolbarSettingsGeometry();
+        int cell = ToolbarChipAt(x, y);
+        if (cell <= 0) return -1;
+        return g.Groups.TryZoneOf(cell, out var zone) && zone == ToolbarSettingsZone.Main ? cell : -1;
     }
 
     /// <summary>
-    /// 把某一格移到第 <paramref name="dropSlot"/> 槽（拖动松手时调；立即落盘）。
-    /// 只改位置，不动钉住状态；球永远在 0 号，所以 dropSlot 从 1 起。
+    /// 把主栏某一格拖到另一主栏格的位置（立即落盘）；只改顺序，不动钉住与分组归属。
     /// </summary>
-    private void MoveChipTo(int cell, int dropSlot)
+    private void MoveChipTo(int cell, int targetCell)
     {
-        var order = _order.Order;
-        int from = Array.IndexOf(order, cell);
-        if (from < 1 || dropSlot < 1 || dropSlot >= order.Length || from == dropSlot) return;
-        if (cell == (int)Cell.More) return;                 // 「更多」固定最后
-        var list = new List<int>(order);
-        list.RemoveAt(from);
-        // 拖到「更多」槽 = 插在它前面（更多始终是最后一个）。
-        int insertAt = dropSlot == order.Length - 1 ? list.Count - 1 : dropSlot;
-        list.Insert(insertAt, cell);
-        _order.Order = list.ToArray();
-        _moreHover = MoreHitNone;
-        SavePrefs();
+        if (cell <= 0 || cell >= ToolbarSettingsLayout.TotalChipSlotCount
+            || targetCell <= 0 || targetCell >= ToolbarSettingsLayout.TotalChipSlotCount
+            || cell == targetCell) return;
+        if (ToolbarSettingsLayout.IsLockedCell(cell)) return;
+        if (ToolbarSettingsLayout.IsDividerCell(cell) || ToolbarSettingsLayout.IsDividerCell(targetCell))
+            EnsureToolbarProfileSnapshot().Preferences[UiProfilePreferences.KeyCustomDividers] = "1";
+        var main = ReadToolbarSurface("mainBar");
+        var sec = ReadToolbarSurface("secondaryBar");
+        var mainItems = new List<string>(main?.Items ?? new List<string>());
+        string cellId = ToolbarSettingsLayout.ActionIdForCell(cell);
+        string targetId = ToolbarSettingsLayout.ActionIdForCell(targetCell);
+        if (cellId == null || targetId == null) return;
+        var plan = ToolbarSettingsLayout.ComputeGroups(mainItems, sec?.Items, sec?.Enabled == true, _order.Order);
+        if (!plan.TryZoneOf(cell, out var zoneCell) || zoneCell != ToolbarSettingsZone.Main) return;
+        if (!plan.TryZoneOf(targetCell, out var zoneTarget) || zoneTarget != ToolbarSettingsZone.Main) return;
+        if (!mainItems.Remove(cellId)) return;
+        int idx = mainItems.IndexOf(targetId);
+        if (idx < 0) idx = mainItems.Count;
+        mainItems.Insert(idx, cellId);
+        int expandCount = sec?.Enabled == true ? (sec.Items?.Count ?? 0) : 0;
+        ToolbarNormalizeMainItems(mainItems, expandCount);
+        WriteToolbarMainItems(mainItems);
+        _toolbarUi.SyncLegacyMain = true;
+        _order.PressCell = -1;
+        _order.PressId = 0;
+        _order.Dragging = false;
+        _order.Drop = -1;
+        CommitToolbarSettingsChange();
     }
 
     /// <summary>
@@ -188,7 +212,8 @@ public sealed partial class FullUi
             int idx = Array.IndexOf(rows, kind);
             if (idx < 0) continue;
             float y = SettingsY(SettingsSectionTop((SettingsCategory)c)
-                                + MoreGroupHeadH + idx * MoreRowH);
+                                + MoreGroupHeadH + SettingsRowsTopOffset((SettingsCategory)c)
+                                + idx * MoreRowH);
             return new RectF
             {
                 MinX = SettingsContentLeft(), MinY = y,
@@ -341,6 +366,7 @@ public sealed partial class FullUi
         if (index < 0 || index >= codes.Count) return;
         // **system 也显式写下来**：否则“跟随系统”会被安装器语言顶掉（见 Engine 的优先级）。
         _host?.SetPref("lang", codes[index]);
+        SavePrefs();
         Invalidate();
     }
 
@@ -362,7 +388,11 @@ public sealed partial class FullUi
     /// <summary>历史清理那一行右侧的值。</summary>
     private string HistoryDaysName(string pref) => pref switch
     {
-        "90" => "90 天", "30" => "30 天", "7" => "7 天", _ => "永久",
+        "0" or "forever" => "永久",
+        "90" => "90 天",
+        "30" => "30 天",
+        "7" => "7 天",
+        _ => "1 年",
     };
 
     // ---- 命中 ----------------------------------------------------------------
@@ -413,8 +443,11 @@ public sealed partial class FullUi
             return new HitTarget(HitKind.SettingsProfile, $"settings.toolbar.profile{i}", i);
         }
 
+        if (_morePage == MorePage.Settings && IsToolbarSettingsHit(hit))
+            return new HitTarget(HitKind.SettingsRow, ToolbarControlActionId(hit), hit);
+
         if (_morePage == MorePage.Settings
-            && hit >= MoreHitChip && hit < MoreHitChip + Cells.Length)
+            && hit >= MoreHitChip && hit < MoreHitChip + ToolbarSettingsLayout.TotalChipSlotCount)
         {
             int cell = hit - MoreHitChip;
             return new HitTarget(HitKind.SettingsChip, $"settings.toolbar.chip{cell}", cell);
@@ -551,11 +584,14 @@ public sealed partial class FullUi
     /// <summary>打开面板（入口只有主条「…」那一格）。</summary>
     private void OpenMore()
     {
+        _quickDiscOpen = false;
         // 模态互斥：更多面板打开前无条件关掉收藏/图形面板（未开时是空操作）。
         // 放在这里而不是只写在“更多”格里，保证以后从别处打开更多也不会两个模态叠着。
         _host?.Commands.CloseLibraryPanel();
         // 任务管理器可能在运行期间把自启关掉/打开；每次打开抽屉重读一次。
         _host?.Commands.RefreshAutoStart();
+        _host?.Commands.RefreshFileOpenWith();
+        _host?.Commands.RefreshDesktopShortcuts();
         _railHover = false;
         _rail.To(0f, Tokens.RailMs);
 
@@ -582,6 +618,7 @@ public sealed partial class FullUi
         _host?.TextInput?.Commit();
         if (_host?.State.LogNoteEditing == true) _host.Commands.EndLogNoteEdit(true);
         _moreOpen = false;
+        _host?.Commands.SetPageBarPreview(false);
         _moreHover = MoreHitNone;
         _morePress = -1;
         _order.PressCell = -1;
@@ -589,6 +626,7 @@ public sealed partial class FullUi
         _order.Dragging = false;
         _order.Drop = -1;
         _settingsScrollDrag = false;
+        _settingsBarDrag = false;
         ResetSettingsTouch();
         ResetSettingsFocus();
         HideTip();              // 面板里的提示跟着收（触摸长按候选也作废）
@@ -768,17 +806,6 @@ public sealed partial class FullUi
 
     // ---- 启动器绘制 ----------------------------------------------------------
 
-    /// <summary>启动器格子总数（各分组相加；「加格子忘了别处」用这一条兜住）。</summary>
-    private int HubTileTotal
-    {
-        get
-        {
-            int n = 0;
-            for (int s = 0; s < 2; s++) n += HubCount(s);
-            return n;
-        }
-    }
-
     /// <summary>
     /// 启动器格子的表：`Hint` **不再画在格子里**（2026-10-02 第二批：搬进悬停/长按提示），
     /// 但它是提示的**唯一文案来源**——绘制、命中、提示都读这一份。
@@ -840,19 +867,185 @@ public sealed partial class FullUi
         ("退出", "关掉批注（会先把键位落盘）", true),
     };
 
-    /// <summary>画一个启动器格子：**只有标题**（小字 2026-10-02 搬进了提示）、
-    /// 悬停/长按由 FullUi 的提示系统补。</summary>
+    /// <summary>
+    /// 画一个主格大卡片（R8 舒展启动台）：14 圆角柔和实体底 + 发丝描边 + 40×40 柔光图标圆底托
+    /// + 下方 13.5px 标签。悬停淡主色底 + 微亮描边；禁用态图标、圆底托与文字同步淡化。
+    /// </summary>
     private void DrawHubTile(ID2D1DeviceContext ctx, in RectF t, string label, bool enabled, bool danger, int hitCode)
     {
-        bool help = hitCode == MoreHitTile + HelpTileCode;
-        var rr = new RoundedRectangle(new Vortice.RawRectF(t.MinX, t.MinY, t.MaxX, t.MaxY), 12f, 12f);
-        if (_moreHover == hitCode) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
-        ctx.DrawRoundedRectangle(rr, Brush(ctx, help ? Tokens.Accent : BorderCol), help ? 1.5f : 1f);
-        Color4 ink = !enabled ? new Color4(InkCol.R, InkCol.G, InkCol.B, 0.35f)
-                   : danger ? new Color4(0.85f, 0.22f, 0.22f, 1f)
+        int code = hitCode - MoreHitTile;
+        bool hot = _moreHover == hitCode;
+        var rr = new RoundedRectangle(new Vortice.RawRectF(t.MinX, t.MinY, t.MaxX, t.MaxY), 14f, 14f);
+        Color4 fill = _dark
+            ? (hot ? new Color4(0.43f, 0.72f, 1f, 0.16f)
+                   : new Color4(1f, 1f, 1f, 0.06f))
+            : (hot ? new Color4(0.906f, 0.949f, 0.996f, 1f)
+                   : new Color4(0.957f, 0.964f, 0.978f, 1f));
+        Color4 border = _dark
+            ? (hot ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.52f)
+                   : new Color4(1f, 1f, 1f, 0.085f))
+            : (hot ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.42f)
+                   : new Color4(0f, 0f, 0f, 0.065f));
+        ctx.FillRoundedRectangle(rr, Brush(ctx, fill));
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, border), 1f);
+
+        Color4 ink = !enabled ? new Color4(InkCol.R, InkCol.G, InkCol.B, 0.38f)
+                   : danger ? new Color4(0.84f, 0.22f, 0.22f, 1f)
                    : InkCol;
-        // 只留「使用说明」四个字；蓝色的强调边框负责让它在课堂工具里一眼可见。
-        _widgets.Text(ctx, label, t, 14f, Brush(ctx, ink));
+
+        var center = new Vector2((t.MinX + t.MaxX) * 0.5f, t.MinY + 35f);
+        float fade = enabled ? 1f : 0.55f;
+        var disc = new Ellipse(center, 20f, 20f);
+        Color4 discFill = _dark
+            ? new Color4(1f, 1f, 1f, 0.08f * fade)
+            : new Color4(1f, 1f, 1f, 0.92f * fade);
+        Color4 discEdge = _dark
+            ? new Color4(1f, 1f, 1f, 0.05f * fade)
+            : new Color4(0f, 0f, 0f, 0.05f * fade);
+        ctx.FillEllipse(disc, Brush(ctx, discFill));
+        ctx.DrawEllipse(disc, Brush(ctx, discEdge), 1f);
+
+        var iconBox = new RectF
+        {
+            MinX = center.X - 20f, MinY = center.Y - 20f,
+            MaxX = center.X + 20f, MaxY = center.Y + 20f,
+        };
+        DrawHubIcon(ctx, code, iconBox, Brush(ctx, ink));
+        var labelBox = new RectF
+        {
+            MinX = t.MinX + 4f, MinY = t.MinY + 62f,
+            MaxX = t.MaxX - 4f, MaxY = t.MaxY - 10f,
+        };
+        _widgets.Text(ctx, label, labelBox, 13.5f, Brush(ctx, ink));
+    }
+
+    /// <summary>主格 22px 图标（优先复用 IconAtlas 已有图标，其余是 hub* 自绘矢量图）。</summary>
+    private void DrawHubIcon(ID2D1DeviceContext ctx, int code, in RectF box, ID2D1Brush brush)
+    {
+        string icon = code switch
+        {
+            0 => "hubTimer",
+            1 => "hubRoll",
+            2 => "laserSparkle",
+            AiTileCode => "mathFormula",
+            DocCamTileCode => "camera",
+            4 => "hubFolder",
+            7 => "hubRecent",
+            5 => "hubReplay",
+            _ => "more",
+        };
+        IconAtlas.DrawCentered(ctx, icon, box, 22f, brush);
+    }
+
+    /// <summary>
+    /// 底部系统栏（两行）：1px 极淡分隔线 + 版本/状态行 + 主行 3 胶囊（设置/组件/使用说明）
+    /// + 底端轻量工具行 4 格（日志/检查更新/重启软件/退出）。绘制与命中共用几何函数。
+    /// </summary>
+    private void DrawHubSystemBar(ID2D1DeviceContext ctx)
+    {
+        float divY = HubGridBottomY() + 12f;
+        var sep = new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.24f);
+        ctx.DrawLine(new Vector2(HubLeftX(), divY),
+                     new Vector2(HubLeftX() + HubContentW(), divY),
+                     Brush(ctx, sep), 1f);
+
+        var st = _host.State;
+        string status = !string.IsNullOrEmpty(_hubHint) ? _hubHint
+                      : !string.IsNullOrEmpty(st.InkStatus) ? st.InkStatus
+                      : st.UpdateStage != UpdateStage.Idle && !string.IsNullOrEmpty(st.UpdateText) ? st.UpdateText
+                      : $"v{ProductInfo.Version}";
+        if (status.Length != 0)
+            _widgets.Text(ctx, status, HubStatusRect(), 11.5f, Brush(ctx, MutedCol), center: false);
+
+        DrawHubPrimaryPill(ctx, HubPrimarySysRect(0), MoreBottomTiles[0].Label, "settings",
+                           MoreHitBottom + 0, accent: false);
+        DrawHubPrimaryPill(ctx, HubPrimarySysRect(1), HubTileInfo(PluginsTileCode).Label, "apps",
+                           MoreHitTile + PluginsTileCode, accent: false);
+        DrawHubPrimaryPill(ctx, HubPrimarySysRect(2), HubTileInfo(HelpTileCode).Label, "hubGuide",
+                           MoreHitTile + HelpTileCode, accent: false);
+
+        for (int i = 1; i < MoreBottomTiles.Length; i++)
+            DrawHubUtilityButton(ctx, HubBottomRect(i), MoreBottomTiles[i].Label,
+                                 MoreHitBottom + i, MoreBottomTiles[i].Danger);
+
+        if (UpdateAvailable)
+        {
+            var tr = HubBottomRect(2);
+            DrawUpdateDot(ctx, new Vector2(tr.MaxX - 10f, tr.MinY + 8f), 4.5f, 1f);
+        }
+    }
+
+    /// <summary>主系统行胶囊：高 44、圆角 12，17px 图标 + 13.5px 标签居中成组。</summary>
+    private void DrawHubPrimaryPill(ID2D1DeviceContext ctx, in RectF r, string label, string icon,
+                                    int hitCode, bool accent)
+    {
+        bool hot = _moreHover == hitCode;
+        var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 12f, 12f);
+        Color4 fill, border, ink;
+        Color4 accentInk = _dark ? new Color4(0.43f, 0.72f, 1f, 1f) : Tokens.Accent;
+        if (accent)
+        {
+            fill = new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B,
+                _dark ? (hot ? 0.28f : 0.18f) : (hot ? 0.17f : 0.10f));
+            border = new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B,
+                _dark ? (hot ? 0.48f : 0.38f) : (hot ? 0.36f : 0.26f));
+            ink = accentInk;
+        }
+        else
+        {
+            fill = _dark
+                ? (hot ? new Color4(0.43f, 0.72f, 1f, 0.16f)
+                       : new Color4(1f, 1f, 1f, 0.06f))
+                : (hot ? new Color4(0.906f, 0.949f, 0.996f, 1f)
+                       : new Color4(0.957f, 0.964f, 0.978f, 1f));
+            border = _dark
+                ? (hot ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.52f)
+                       : new Color4(1f, 1f, 1f, 0.085f))
+                : (hot ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.42f)
+                       : new Color4(0f, 0f, 0f, 0.065f));
+            ink = InkCol;
+        }
+        ctx.FillRoundedRectangle(rr, Brush(ctx, fill));
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, border), 1f);
+
+        const float size = 13.5f, iconSize = 17f, gap = 7f;
+        float labelW = accent ? _widgets.MeasureSemiBold(label, size) : _widgets.Measure(label, size);
+        float total = iconSize + gap + labelW;
+        float x = (r.MinX + r.MaxX - total) * 0.5f;
+        float cy = (r.MinY + r.MaxY) * 0.5f;
+        var iconBox = new RectF
+        {
+            MinX = x, MinY = cy - iconSize * 0.5f,
+            MaxX = x + iconSize, MaxY = cy + iconSize * 0.5f,
+        };
+        IconAtlas.DrawCentered(ctx, icon, iconBox, iconSize, Brush(ctx, ink));
+        // 宽度多给 4（左右各 2 留量），避免 DirectWrite 因浮点测量误差把两字标签折行；中心不变。
+        var labelBox = new RectF
+        {
+            MinX = x + iconSize + gap - 2f, MinY = r.MinY,
+            MaxX = x + iconSize + gap + labelW + 2f, MaxY = r.MaxY,
+        };
+        if (accent) _widgets.TextSemiBold(ctx, label, labelBox, size, Brush(ctx, ink), center: true);
+        else _widgets.Text(ctx, label, labelBox, size, Brush(ctx, ink), center: true);
+    }
+
+    /// <summary>底端轻量工具按钮：高 36、圆角 10、平时透明无框，悬停浮现淡底（退出为淡红底）。</summary>
+    private void DrawHubUtilityButton(ID2D1DeviceContext ctx, in RectF r, string label,
+                                      int hitCode, bool danger)
+    {
+        bool hot = _moreHover == hitCode;
+        if (hot)
+        {
+            var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 10f, 10f);
+            Color4 bg = danger
+                ? new Color4(0.86f, 0.22f, 0.22f, 0.11f)
+                : HoverCol;
+            ctx.FillRoundedRectangle(rr, Brush(ctx, bg));
+        }
+        Color4 ink = danger
+            ? new Color4(0.84f, 0.22f, 0.22f, 1f)
+            : (hot ? InkCol : MutedCol);
+        _widgets.Text(ctx, label, r, 13f, Brush(ctx, ink));
     }
 
     /// <summary>日志页右侧的二维码卡片：白底（扫码要对比度）、图 + 一行小字。</summary>
@@ -1176,6 +1369,7 @@ public sealed partial class FullUi
                 _settingsScroll = 0f;
                 _settingsScrollDrag = false;
                 StopSettingsFling();
+                SyncPageBarPreview();
                 _moreHover = MoreHitNone;
                 _moreH.To(MoreSettingsH(), Tokens.MoreOpenMs);
                 Invalidate(); break;
@@ -1247,13 +1441,36 @@ public sealed partial class FullUi
         float t = 1f - _peek.Value;
         if (t <= 0.001f) return Vector2.Zero;
 
-        if (!DockNearBottom) return Vector2.Zero;      // 不够近：不藏
+        var edge = ResolveDockEdge();
+        if (edge == DockEdge.None) return Vector2.Zero; // 不够近：不藏
 
         var u = UnionRect();
-        float h = u.MaxY - u.MinY;
-        // 位移量按**屏幕**底边（见上面那段论证）。
-        float sb = _screen.MaxY - u.MaxY;
-        return new Vector2(0, (h - Tokens.DockPeek + sb) * t);
+        float w = u.MaxX - u.MinX, h = u.MaxY - u.MinY;
+        // 位移量按**屏幕**边缘算（见上面那段论证）。
+        switch (edge)
+        {
+            case DockEdge.Bottom:
+            {
+                float sb = _screen.MaxY - u.MaxY;
+                return new Vector2(0f, (h - Tokens.DockPeek + sb) * t);
+            }
+            case DockEdge.Top:
+            {
+                float st = u.MinY - _screen.MinY;
+                return new Vector2(0f, -(h - Tokens.DockPeek + st) * t);
+            }
+            case DockEdge.Left:
+            {
+                float sl = u.MinX - _screen.MinX;
+                return new Vector2(-(w - Tokens.DockPeek + sl) * t, 0f);
+            }
+            case DockEdge.Right:
+            {
+                float sr = _screen.MaxX - u.MaxX;
+                return new Vector2((w - Tokens.DockPeek + sr) * t, 0f);
+            }
+        }
+        return Vector2.Zero;
     }
 
     /// <summary>
@@ -1336,7 +1553,8 @@ public sealed partial class FullUi
         }
 
         bool keepOpen = _hoverInside || _press != -1 || _sliderDragging || _moreOpen
-                        || _host.NowMs < _peekHoldUntilMs;
+                        || _host.NowMs < _peekHoldUntilMs
+                        || (HasUnpinnedOpenCard && !CardsHidden) || _textFontMenuOpen;
         _peekPendingCollapse = !keepOpen && _peek.Value > 0f;   // 只有这一档才需要继续要帧
         if (keepOpen)
         {
@@ -1377,6 +1595,18 @@ public sealed partial class FullUi
             if (x >= full.MinX - pad && x <= full.MaxX + pad
                 && y >= full.MinY - pad && y <= full.MaxY + pad) return true;
         }
+        // 未锁定属性卡开着时：鼠标移进卡片调色不算离开面板，避免触发贴边收起的倒计时。
+        if (CardAnyOpen && !CardsHidden)
+        {
+            int savedCtx = _cardCtx;
+            foreach (var s in _cards.Values)
+            {
+                if (!s.Open || s.Pinned) continue;
+                _cardCtx = s.Cell;
+                if (CardRect().Contains(x, y)) { _cardCtx = savedCtx; return true; }
+            }
+            _cardCtx = savedCtx;
+        }
         return QueryBounds().Contains(x, y);
     }
 
@@ -1404,6 +1634,8 @@ public sealed partial class FullUi
         _peekIgnoreHoverUntilMs = 0; // 用户又主动碰它了：恢复正常悬停判定
         _leftAtMs = _host.NowMs;
         _pressPos = p;
+        // 快捷圆盘：折叠态点小圆钮展开；展开态点格执行/点外关闭并吃掉这一下（不落墨）。
+        if (QuickDiscPointerDown(p.X, p.Y)) return true;
         // 取色板先判：卡片开着时，取色板是从卡片里长出来的浮层，压在卡片上方。
         // 点它的那一下不能被当成"点卡片外面"（否则一碰取色板卡片就关了）。
         if (_penPickerOpen)
@@ -1485,10 +1717,30 @@ public sealed partial class FullUi
             //   · 点在面板矩形外 → 关（并且吃掉这一下，不落墨）
             // 两条都不依赖 MoreHitAt 的返回值，任何输入设备（鼠标/触摸/笔）行为一致。
             if (MoreCloseRect().Contains(p.X, p.Y)) { CloseMore(); return true; }
-            if (!MoreRect().Contains(p.X, p.Y)) { CloseMore(); return true; }
+            if (!MoreRect().Contains(p.X, p.Y))
+            {
+                if (_morePage == MorePage.Settings)
+                {
+                    if (BarRect().Contains(p.X, p.Y))
+                    {
+                        _settingsBarDrag = true;
+                        _dragStart = p;
+                        _dragOrigin = Anchor();
+                        _dragMoved = false;
+                        return true;
+                    }
+                    return false;
+                }
+                CloseMore();
+                return true;
+            }
 
             int hit = MoreHitAt(p.X, p.Y);
-            if (hit == MoreHitNone || hit == MoreHitClose) { CloseMore(); return true; }
+            if (hit == MoreHitClose || (hit == MoreHitNone && _morePage != MorePage.Settings))
+            {
+                CloseMore();
+                return true;
+            }
             if (hit == MoreHitBack)
             {
                 if (_host?.State.LogNoteEditing == true) _host.Commands.EndLogNoteEdit(true);
@@ -1531,6 +1783,12 @@ public sealed partial class FullUi
                 _morePress = hit;
                 return true;
             }
+            if (_morePage == MorePage.Settings && IsToolbarSettingsHit(hit))
+            {
+                _morePress = hit;
+                Invalidate();
+                return true;
+            }
             if (_morePage == MorePage.Log
                 && hit >= MoreHitLogNote && hit <= MoreHitLogQr)
             {
@@ -1546,13 +1804,13 @@ public sealed partial class FullUi
             { SetProfile((Profile)(hit - MoreHitProfile)); return true; }
             // 区间必须**按表的长度收口**：宫格 30+1..30+12、行 60+0..60+8、启动器格子 140+0..140+5。
             // 写宽了就会串段——历史上宫格写成 +32 吃过行的 60/61（TogglePin 越界抛异常，自检当场红）。
-            // 宫格：**按下先记候选**（拖动 = 换顺序，不动 = 钉住/取消钉）。
-            // 2026-12-01 用户要"图标排序也能自定义"：按住拖到别的槽松手即可重排。
-            if (hit >= MoreHitChip && hit <= MoreHitChip + Cells.Length - 1)
+            // 分组区芯片（主栏 / 二级栏 / 未显示同一套命中）：按下记录候选；
+            // 锁定项（箭头、更多）点按无效；主栏可拖排序，其余整格单击循环移区。
+            if (hit >= MoreHitChip && hit <= MoreHitChip + ToolbarSettingsLayout.TotalChipSlotCount - 1)
             {
                 int cell = hit - MoreHitChip;
-                // 「更多」固定最后；极简档里压暗的格不可拖；完整/极简只排序，自定义才顺带钉住。
-                if (!CanDragChip(cell)) return true;
+                if (cell <= 0 || cell >= ToolbarSettingsLayout.TotalChipSlotCount
+                    || ToolbarSettingsLayout.IsLockedCell(cell)) return true;
                 _order.PressCell = cell;
                 _order.PressId = e.PointerId;
                 _order.PressPos = p;
@@ -1581,6 +1839,9 @@ public sealed partial class FullUi
             }
             return true;                    // 面板里的空白：吃掉，但不关
         }
+
+        // 副栏（P2.4b）：打开时优先吃掉副栏矩形里的按下；工具/命令点击后自动收起。
+        if (SecondaryPointerDown(p.X, p.Y)) return true;
 
         if (_expand.Value < 0.5f)
         {
@@ -1727,6 +1988,15 @@ public sealed partial class FullUi
             HideTip();
             return false;
         }
+        if (_settingsBarDrag)
+        {
+            var dragP = Local(e);
+            if (!_dragMoved && Vector2.Distance(dragP, _dragStart) > Tokens.DragThreshold)
+                _dragMoved = true;
+            _anchor = Clamp(_dragOrigin + (dragP - _dragStart), Width(), TotalHeight());
+            Invalidate();
+            return true;
+        }
         // 触摸长按计时 / 提示停留期间：**别的指针**（停着的鼠标、笔悬停）的移动不许搅局。
         // 引擎会把窗口收到的所有移动都转给界面（UiCapturing 分支），少了这一道，
         // 鼠标随手动一下就被当成"手指滑走了"（2026-10-02 自检实测 569px 假移动）。
@@ -1794,6 +2064,7 @@ public sealed partial class FullUi
             // 不能把虚影拽走（2026-12-01 希沃触屏报障）。
             if (_order.PressCell > 0 && e.PointerId == _order.PressId)
             {
+                if (!CanDragToolbarChip(_order.PressCell)) return true;
                 if (!_order.Dragging
                     && Vector2.Distance(p, _order.PressPos) > Tokens.DragThreshold)
                     _order.Dragging = true;
@@ -1843,6 +2114,20 @@ public sealed partial class FullUi
             HideTip();                 // 拖滑条时"粗细预览"那张卡在画，别叠提示
             DragSlider(p.X);
             return true;
+        }
+
+        // 副栏悬停：格子底加深（哨兵编号 SecondaryHoverBase - i，不与主条/尾部冲突）。
+        if (SecondaryPanelVisible())
+        {
+            var srect = SecondaryPanelRect();
+            if (srect.Contains(p.X, p.Y))
+            {
+                int tile = SecondaryHitTile(p.X, p.Y);
+                int shover = tile >= 0 ? SecondaryHoverBase - tile : -1;
+                if (shover != _hover) { _hover = shover; Invalidate(); }
+                HideTip();
+                return true;
+            }
         }
 
         if (_press != -1)
@@ -2023,6 +2308,16 @@ public sealed partial class FullUi
             CancelTipHold();
             return false;
         }
+        if (_settingsBarDrag)
+        {
+            _settingsBarDrag = false;
+            SettingsTouchUp(e);
+            bool moved = _dragMoved;
+            _dragMoved = false;
+            if (moved) SavePrefs();
+            Invalidate();
+            return true;
+        }
         // 色板在这一按里被关掉了：抬起也归它，不再走普通工具条路径。
         if (_penPickerDismissUp)
         {
@@ -2086,7 +2381,7 @@ public sealed partial class FullUi
                 Invalidate();
                 return true;
             }
-            // 宫格：拖过 = 换顺序；没拖 = 钉住/取消钉（老手感不变）。
+            // 分组区芯片：拖过 = 主栏换顺序；没拖 = 单击循环移区（主栏→二级栏→未显示→主栏）。
             // **只认按下那根指针的抬起**：红外触摸屏会把另一根手指/手掌也报进来，
             // 别人的抬手不能替这次拖动"松手"（2026-12-01 希沃触屏报障）。
             if (_order.PressCell > 0 && e.PointerId == _order.PressId)
@@ -2097,8 +2392,8 @@ public sealed partial class FullUi
                 _order.PressCell = -1;
                 _order.Dragging = false;
                 _order.Drop = -1;
-                if (wasDrag) MoveChipTo(cell, drop);
-                else if (PinControlsShown && FullUi.CanUnpin(cell)) TogglePin(cell);
+                if (wasDrag) { if (drop > 0) MoveChipTo(cell, drop); }
+                else CycleToolbarChipZone(cell);
                 Invalidate();
                 return true;
             }
@@ -2136,6 +2431,12 @@ public sealed partial class FullUi
             if (pressed == MoreHitResetOrder)
             {
                 if (hit == MoreHitResetOrder) ResetToolOrder();
+                Invalidate();
+                return true;
+            }
+            if (IsToolbarSettingsHit(pressed))
+            {
+                if (hit == pressed) ActivateToolbarSettingsControl(pressed);
                 Invalidate();
                 return true;
             }
@@ -2211,7 +2512,7 @@ public sealed partial class FullUi
             // 拖到底边松手 = 用户明确要"收起来"（2026-12-15 学校实测：
             // 红外触摸框没有 hover，松手后系统光标还留在条上，`_hoverInside`
             // 一直是真，面板永远不收）。鼠标 / 笔 / 触摸走同一条：拖到底就是收。
-            if (EffectiveAutoHide && DockNearBottom)
+            if (EffectiveAutoHide && DockNearAnyEdge)
             {
                 _hoverInside = false;
                 _peekIgnoreHoverUntilMs = _host.NowMs + 400;
@@ -2223,18 +2524,32 @@ public sealed partial class FullUi
             return true;
         }
 
-        if (idx == -4) { _host.Commands.EndPptShow(); return true; }   // 尾部：结束放映
+        if (idx == -4)
+        {
+            switch (ActiveTailExitKind())
+            {
+                case 1: _host.Commands.SetBoard(false); break;   // 尾部：退出白板
+                case 2: _host.Commands.EndPptShow(); break;      // 尾部：结束放映
+                case 3: _host.Commands.CloseDocument(); break;   // 尾部：关闭文档
+            }
+            return true;
+        }                                             // 尾部：统一退出按钮
         if (idx == -2) { Toggle(); return true; }        // 点球：展开
         if (idx == 0) { Toggle(); return true; }         // 点带子最左那格：收起
+        if (idx == ExpandSlot) { ToggleSecondary(); return true; } // 副栏开合
         Activate(idx);
         return true;
     }
 
     private int HitCell(float x, float y)
     {
-        var vis = VisibleCells();
-        for (int k = 0; k < vis.Length; k++)
-            if (CellRect(k).Contains(x, y)) return vis[k];      // 返还完整档的下标
+        EnsureBarPlan();
+        for (int k = 0; k < _barPlan.Count; k++)
+        {
+            int cell = _barPlan.Cells[k];
+            if (ToolbarSettingsLayout.IsDividerCell(cell)) continue;
+            if (CellRect(k).Contains(x, y)) return cell;
+        }
         return -1;
     }
 
@@ -2262,6 +2577,9 @@ public sealed partial class FullUi
             _more.Jump(0f);
             _moreHover = MoreHitNone;
             _morePress = -1;
+            _secondaryOpen = false;
+            _secondaryCache.Valid = false;
+            _quickDiscOpen = false;
             _hover = -1;
             _press = -1;
             _dragging = false;
@@ -2337,9 +2655,9 @@ public sealed partial class FullUi
                     cmd.ToggleDocCamHand();
                     break;
                 }
-                // 文档模式（2026-11-15：PDF 像放映）：这一格是**手掌**——点它 = 开/关拖页。
+                // 文档 / 白板模式（2026-11-15；2026-12-18 加入白板）：这一格是**拖动**——点它 = 开/关拖动。
                 // 用户入口在这里**不进穿透**（引擎也有兜底，见 BlockUserPassThroughInDoc）。
-                if (st.DocOpen)
+                if (st.DocOpen || st.Board)
                 {
                     cmd.ToggleDocPan();
                     break;
@@ -2498,6 +2816,8 @@ public sealed partial class FullUi
         bool wasSuppressed = _bandSuppressed;
         _docCamMode = state.DocCamActive;
         _bandSuppressed = state.BarSuppressed;
+        // P3.4c-part2：按缓存状态推进三区 mode（ppt/pdf/whiteboard/base）；同 mode 只做 O(1) 比较。
+        ApplyRuntimeMode(UiRuntimeMode.FromState(state.PptMode, state.DocOpen, state.Board));
         _aiPrompt = state.AiPrompt ?? _aiPrompt;
         _aiPromptEditing = state.AiPromptEditing;
         if (state.AiStatus != _lastAiStatus || state.AiBusy != _lastAiBusy)

@@ -79,9 +79,12 @@ public sealed partial class FullUi
         var bar = BarRect();
         var panel = PanelRect();
 
-        // **整块面板一张卡片**（主条 ＋ 色带共用一个圆角）：圆角随展开从 24 收到 18，
-        // 和假面板一样（它写的是 L.Radius = 24 - 6 * e）。
-        float radius = Tokens.PillRadius(Tokens.BarHeight) - 6f * e;
+        // **整块面板一张卡片**（主条 ＋ 色带共用一个圆角）：收起球保持正圆，
+        // 展开完成统一过渡到 14px 圆角矩形（横/竖同风格，圆角 14 与内部 8px
+        // 按钮高亮块同心嵌套）。
+        EnsureBarPlan();
+        float r0 = Tokens.PillRadius(Tokens.BarHeight);
+        float radius = r0 - (r0 - 14f) * e;
         // **收起态贴边隐藏时，球本身那张卡片不画**：画了的话它的圆和投影会一起露出来，
         // 把手下面还压着一团（露出 8 像素时看得见那一片弧——正是要收拾的那个观感）。
         // 这一条必须在这里判：下面那个 `e < 0.5` 分支里再 return 已经晚了。
@@ -182,11 +185,6 @@ public sealed partial class FullUi
         // 留下的坏处更实在——颜色跟着笔走（红笔时它是整块白面板上最响的东西，像根进度条），
         // 而它想表达的"现在拿的是哪支笔"，球里那道色环已经说了、还更准。
         //
-        // 当前色底边细线**必须排在卡片收边之后**：收边那道 1px 暗线正好落在底边，
-        // 先画色线会被它盖得只剩一点毛边（2026-12-10 实测截图里整条线几乎看不见）。
-        // **收起成球时不画**（2026-12-11 用户：球下面那条色线不需要，展开有就行）。
-        if (e >= 0.5f) DrawBottomColorLine(ctx, st);
-
         // 展开态贴边隐藏：露在屏幕上的那一条也画成**当前色、整条宽度**。
         // 收起态（球）走上面的 DrawPeekTab 短把手；这里只补展开态——
         // 没有它的话，C 方案取消 10px 上带后，露出来的是工具条顶部白边。
@@ -194,6 +192,10 @@ public sealed partial class FullUi
 
         // 粗细预览**最后画**：它可能伸到面板外面，压在上面的东西得过它一层
         DrawSizePreview(ctx, st);
+        // 副栏（P2.4b）：挂在主条外侧的二级展开面板；legacy 默认关闭时下面整段不执行。
+        if (SecondaryPanelVisible()) DrawSecondaryBar(ctx, st);
+        // 快捷圆盘（P3.4b）：Profile quickDisc；legacy 默认关闭时整段不执行。
+        DrawQuickDisc(ctx, st);
         // 「更多」面板**比一切都后**：遮罩要压住主条和粗细预览，面板再压住遮罩。
         // 它打开时 QueryBounds 已经是整块屏幕，不会被引擎裁掉。
         if (_moreOpen || _more.Running) DrawMorePanel(ctx);
@@ -224,9 +226,15 @@ public sealed partial class FullUi
             ctx.PopAxisAlignedClip();
         }
 
-        // 球缩进最左一格，右边是这一档的工具格（极简档就只有六格）
-        var vis = VisibleCells();
-        for (int k = 0; k < vis.Length; k++) DrawCell(ctx, k, st);
+        // 球缩进最左一格，右边是这一档的工具格（含显式分割线槽位）
+        EnsureBarPlan();
+        for (int k = 0; k < _barPlan.Count; k++)
+        {
+            int cell = _barPlan.Cells[k];
+            if (cell == ExpandSlot) DrawExpandCell(ctx, k, st);
+            else if (ToolbarSettingsLayout.IsDividerCell(cell)) DrawDividerSlot(ctx, k);
+            else DrawCell(ctx, k, st);
+        }
 
         if (BandVisible()) DrawBand(ctx, st);
         if (_penPickerOpen) DrawPenColorPicker(ctx, st);
@@ -246,9 +254,23 @@ public sealed partial class FullUi
     private void DrawBallContent(ID2D1DeviceContext ctx, in UiState st, float e, float alpha)
     {
         var bar = BarRect();
+        EnsureBarPlan();
         float ballR = Tokens.Ball * 0.5f;
-        float cx = bar.MinX + ballR + (Tokens.BarPad + Tokens.Button * 0.5f - ballR) * e;
-        var c = new Vector2(cx, (bar.MinY + bar.MaxY) * 0.5f);
+        Vector2 c;
+        if (_barPlan.IsVertical)
+        {
+            var start = new Vector2(bar.MinX + ballR, bar.MinY + ballR);
+            var end = new Vector2(bar.MinX + _barPlan.BarCrossSize * 0.5f,
+                                  bar.MinY + Tokens.BarPad + _barPlan.CellMainStep * 0.5f);
+            c = Vector2.Lerp(start, end, e);
+        }
+        else
+        {
+            var start = new Vector2(bar.MinX + ballR, (bar.MinY + bar.MaxY) * 0.5f);
+            var end = new Vector2(bar.MinX + Tokens.BarPad + _barPlan.CellMainStep * 0.5f,
+                                  (bar.MinY + bar.MaxY) * 0.5f);
+            c = Vector2.Lerp(start, end, e);
+        }
         float a = QA(alpha);
 
         // 数字照抄假面板：圆内那圈半径 = 0.76 × 球的半径、线宽 2.5，
@@ -393,7 +415,24 @@ public sealed partial class FullUi
         var box = new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY);
         var rr = new RoundedRectangle(box, radius, radius);
         ctx.FillRoundedRectangle(rr, Brush(ctx, fill ?? PanelFill));
-        ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
+
+        // 方案 A 实体温润浮雕：顶部内高光 + 底部内暗线（裁到上/下半区，
+        // 内缩 0.75 沿圆角走线，避免线头戳出圆角），外描边加实到 1.5。
+        float midY = (r.MinY + r.MaxY) * 0.5f;
+        float inset = 0.75f;
+        float innerRad = MathF.Max(0f, radius - inset);
+        var inner = new RoundedRectangle(
+            new Vortice.RawRectF(r.MinX + inset, r.MinY + inset, r.MaxX - inset, r.MaxY - inset),
+            innerRad, innerRad);
+        ctx.PushAxisAlignedClip(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, midY),
+                                AntialiasMode.Aliased);
+        ctx.DrawRoundedRectangle(inner, Brush(ctx, _dark ? Tokens.TopSheenDark : Tokens.TopSheenLight), 1f);
+        ctx.PopAxisAlignedClip();
+        ctx.PushAxisAlignedClip(new Vortice.RawRectF(r.MinX, midY, r.MaxX, r.MaxY),
+                                AntialiasMode.Aliased);
+        ctx.DrawRoundedRectangle(inner, Brush(ctx, _dark ? Tokens.EdgeDarkBottom : Tokens.EdgeLightBottom), 1.2f);
+        ctx.PopAxisAlignedClip();
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1.5f);
     }
 
     /// <summary>
@@ -448,14 +487,13 @@ public sealed partial class FullUi
         float rad = MathF.Min((b.MaxX - b.MinX) * 0.5f, (b.MaxY - b.MinY) * 0.5f);
         var shape = new RoundedRectangle(box, rad, rad);
 
-        // **颜色 = 当前笔色**，和球里的色环 / 工具条底边细线同一个颜色（用户 2026-09-18：
+        // 颜色 = 当前笔色，和球里的色环同一个颜色（用户 2026-09-18：
         // "展开条贴边以后有颜色的，这个小圆球贴边没颜色"）。
         // 它顺手把"手里是哪支笔"这件事也说了——露头时球里的色环是看不见的。
         var ink = _host.State.PaletteBase;
         ctx.FillRoundedRectangle(shape, Brush(ctx, new Color4(ink.R, ink.G, ink.B, 1f)));
 
         // 近白的时候补一道暗边：白笔的把手落在浅色桌面上会**什么都看不见**。
-        // 这条规矩和底边色线（`DrawBottomColorLine`）是同一条。
         // 深色主题不用管：白在暗底上本来就看得见。
         if (!_dark && ink.R > 0.9f && ink.G > 0.9f && ink.B > 0.9f)
             ctx.DrawRoundedRectangle(shape, Brush(ctx, new Color4(0f, 0f, 0f, 0.2f)), 1f);
@@ -469,55 +507,6 @@ public sealed partial class FullUi
         int n = BandSegmentCount;
         for (int i = 0; i < n; i++) DrawSegment(ctx, i, n, st);
         DrawBandAction(ctx);
-    }
-
-    /// <summary>
-    /// 工具条底边的当前色细线：2px、两端渐隐、跟着药丸底部的圆角走。
-    /// 白 / 近黑颜色在浅 / 深底上会“消失”，所以额外垫一根 1px 对比线。
-    /// </summary>
-    private void DrawBottomColorLine(ID2D1DeviceContext ctx, in UiState st)
-    {
-        var bar = BarRect();
-        if (bar.MaxY - bar.MinY < 4f) return;
-
-        var col = st.PaletteBase;
-        bool nearWhite = col.R > 0.9f && col.G > 0.9f && col.B > 0.9f;
-        float luma = 0.299f * col.R + 0.587f * col.G + 0.114f * col.B;
-        bool nearBlack = _dark && luma < 0.22f;
-
-        // 底边正中：两端各收 18px 再渐隐，避免直线穿过药丸两端的圆角。
-        float x0 = bar.MinX + 8f, x1 = bar.MaxX - 8f;
-        float y = bar.MaxY - 1f;
-
-        if (nearWhite || nearBlack)
-        {
-            var outline = nearWhite
-                ? new Color4(0f, 0f, 0f, _dark ? 0.38f : 0.22f)
-                : new Color4(1f, 1f, 1f, 0.24f);
-            DrawFadedBottomLine(ctx, x0, x1, y + 1.4f, 1f, outline, 34f, 0.9f);
-        }
-        DrawFadedBottomLine(ctx, x0, x1, y, 2.2f, col, 36f, 1f);
-    }
-
-    /// <summary>底边线：按段画 + 两端 alpha 渐隐（比 D2D 渐变刷稳，也避免药丸圆角处露头）。</summary>
-    private void DrawFadedBottomLine(ID2D1DeviceContext ctx, float x0, float x1, float y,
-                                     float thickness, in Color4 color, float fade, float alphaMax)
-    {
-        const int segs = 192;
-        float w = (x1 - x0) / segs;
-        if (w <= 0.1f) return;
-        for (int i = 0; i < segs; i++)
-        {
-            float a = i * w / fade;
-            float b = (x1 - (x0 + (i + 1) * w)) / fade;
-            float k = MathF.Min(1f, MathF.Min(a, b));
-            if (k <= 0.01f) continue;
-            // 量化到 1/20，控制画刷缓存数量
-            k = MathF.Round(k * 20f) / 20f;
-            ctx.DrawLine(new Vector2(x0 + i * w, y), new Vector2(x0 + (i + 1) * w + 0.5f, y),
-                         Brush(ctx, new Color4(color.R, color.G, color.B, color.A * alphaMax * k)),
-                         thickness);
-        }
     }
 
     private void DrawSegment(ID2D1DeviceContext ctx, int i, int count, in UiState st)
@@ -803,10 +792,13 @@ public sealed partial class FullUi
         Row.PptAutoSave => _host.GetPref("pptAutoSave") != "0",
         Row.AutoStart => _host != null && _host.State.AutoStartOn,
         Row.FileOpenWith => _host != null && _host.State.FileOpenWithOn,
+        Row.DesktopShortcuts => _host != null && _host.State.DesktopShortcutsOn,
         // 「箭头清屏」：引擎持有（只在桌面批注生效，界面只显示开关）。
         Row.ClearOnArrow => _host != null && _host.State.ClearOnArrow,
         // 边缘翻页条（2026-11-25，默认关）：引擎持有；界面只显示开关。
         Row.PageEdge => _host != null && _host.State.PageEdgeOn,
+        Row.PageBarIdleFade => _host == null || _host.State.PageBarIdleFadeOn,
+        Row.CanvasTopmost => _host != null && _host.State.CanvasTopmostOn,
         _ => _hideEnabled,
     };
 
@@ -828,42 +820,66 @@ public sealed partial class FullUi
     }
 
     /// <summary>
-    /// 主条外面的「结束放映」独立圆角按钮（类似 ICC 的 ExitToolItem）：
-    /// 只在 PPT 放映时出现，不进 _order / 钉住 / 密度。
+    /// 主条外面的统一退出尾按钮（白板 / PPT / PDF 共用）：
+    /// 14px 圆角方块，柔和红色内底 + 深红/珊瑚红图标文字；带文字时上图标下「退出」。
     /// </summary>
     private void DrawTailEndShow(ID2D1DeviceContext ctx, in UiState st)
     {
         var r = TailRect();
         if (r.IsEmpty) return;
-        float radius = Tokens.PillRadius(Tokens.BarHeight) - 6f;
-        DrawCard(ctx, r, radius);
+        DrawCard(ctx, r, 14f);
         bool hover = _hover == -4 || _press == -4;
-        if (hover)
+        var red = _dark
+            ? new Color4(248f / 255f, 113f / 255f, 113f / 255f, 1f)
+            : new Color4(217f / 255f, 48f / 255f, 37f / 255f, 1f);
+        var tint = _dark
+            ? new Color4(248f / 255f, 113f / 255f, 113f / 255f, hover ? 0.18f : 0.10f)
+            : new Color4(220f / 255f, 38f / 255f, 38f / 255f, hover ? 0.12f : 0.06f);
+        var bg = new Vortice.RawRectF(r.MinX + 3f, r.MinY + 3f, r.MaxX - 3f, r.MaxY - 3f);
+        ctx.FillRoundedRectangle(new RoundedRectangle(bg, 9f, 9f), Brush(ctx, tint));
+        if (PerfSkipIcons) return;
+        if (_barPlan.ShowLabels)
         {
-            var bg = new Vortice.RawRectF(r.MinX + 3f, r.MinY + 4f, r.MaxX - 3f, r.MaxY - 4f);
-            ctx.FillRoundedRectangle(new RoundedRectangle(bg, 8f, 8f), Brush(ctx, HoverCol));
+            float midY = (r.MinY + r.MaxY) * 0.5f;
+            var ir = new RectF { MinX = r.MinX, MinY = midY - 18f, MaxX = r.MaxX, MaxY = midY + 2f };
+            IconAtlas.DrawCentered(ctx, "endShow", ir, 18f, Brush(ctx, red));
+            var lr = new RectF { MinX = r.MinX + 1f, MinY = midY + 4f, MaxX = r.MaxX - 1f, MaxY = midY + 19f };
+            if (_widgets != null) _widgets.TextSemiBold(ctx, "退出", lr, 10.5f, Brush(ctx, red));
+            return;
         }
-        if (!PerfSkipIcons)
-            IconAtlas.DrawCentered(ctx, "endShow", r, Tokens.Icon, Brush(ctx, InkCol));
+        IconAtlas.DrawCentered(ctx, "endShow", r, Tokens.Icon, Brush(ctx, red));
     }
 
     /// <summary>画第 pos 个显示出来的格子（pos 是"当前档位里的序号"，i 是完整档下标）。</summary>
     private void DrawCell(ID2D1DeviceContext ctx, int pos, in UiState st)
     {
-        var vis = VisibleCells();
-        int i = vis[pos];
+        int i = _barPlan.Cells[pos];
         var r = CellRect(pos);
         bool active = IsActive(i, st);
         bool hover = _hover == i || _press == i;
+        bool labels = _barPlan.ShowLabels;
 
         if (i > 0)
         {
             // 分隔线画在"组变了"的地方——按**显示出来的邻居**判，不是按完整档的下标
-            if (pos + 1 < vis.Length && GroupOf(i) != GroupOf(vis[pos + 1]))
+            if (!_barPlan.ExplicitDividers && pos + 1 < _barPlan.Count)
             {
-                float x = r.MaxX + Tokens.GroupDivider * 0.5f;
-                ctx.DrawLine(new Vector2(x, r.MinY + 10), new Vector2(x, r.MaxY - 10),
-                             Brush(ctx, BorderCol), 1f);
+                int next = _barPlan.Cells[pos + 1];
+                if (next != ExpandSlot && !ToolbarSettingsLayout.IsDividerCell(next) && GroupOf(i) != GroupOf(next))
+                {
+                    if (_barPlan.IsVertical)
+                    {
+                        float y = r.MaxY + Tokens.GroupDivider * 0.5f;
+                        ctx.DrawLine(new Vector2(r.MinX + 10f, y), new Vector2(r.MaxX - 10f, y),
+                                     Brush(ctx, BorderCol), 1f);
+                    }
+                    else
+                    {
+                        float x = r.MaxX + Tokens.GroupDivider * 0.5f;
+                        ctx.DrawLine(new Vector2(x, r.MinY + 10), new Vector2(x, r.MaxY - 10),
+                                     Brush(ctx, BorderCol), 1f);
+                    }
+                }
             }
 
             if (active)
@@ -880,7 +896,51 @@ public sealed partial class FullUi
 
         if (i == 0)
         {
-            // 收起格：一个小球 + 当前笔色那圈（和收起态那个球是同一个东西，只是变小）
+            DrawCellZero(ctx, r, st, labels);
+            return;
+        }
+
+        var ink = active ? Tokens.AccentInk : InkCol;
+        if (CellUnavailable(i, st)) ink = new Color4(ink.R, ink.G, ink.B, 0.30f);
+        if (i == (int)Cell.Trash && _host != null && _host.NowMs < _trashFlashUntil)
+            ctx.DrawRoundedRectangle(
+                new RoundedRectangle(new Vortice.RawRectF(r.MinX + 2, r.MinY + 4, r.MaxX - 2, r.MaxY - 4), 8f, 8f),
+                Brush(ctx, Tokens.Accent), 2f);
+        if (PerfSkipIcons) return;
+        if (labels)
+        {
+            float midY = (r.MinY + r.MaxY) * 0.5f;
+            var ir = new RectF { MinX = r.MinX, MinY = midY - 19f, MaxX = r.MaxX, MaxY = midY + 1f };
+            DrawCellIcon(ctx, i, ir, 19f, ink, active, st);
+            DrawCellLabel(ctx, i, r, ink);
+            return;
+        }
+        DrawCellIcon(ctx, i, r, Tokens.Icon, ink, active, st);
+    }
+
+    private void DrawDividerSlot(ID2D1DeviceContext ctx, int pos)
+    {
+        var r = CellRect(pos);
+        if (r.IsEmpty) return;
+        if (_barPlan.IsVertical)
+        {
+            float y = (r.MinY + r.MaxY) * 0.5f;
+            ctx.DrawLine(new Vector2(r.MinX + 10f, y), new Vector2(r.MaxX - 10f, y),
+                         Brush(ctx, BorderCol), 1f);
+        }
+        else
+        {
+            float x = (r.MinX + r.MaxX) * 0.5f;
+            ctx.DrawLine(new Vector2(x, r.MinY + 10f), new Vector2(x, r.MaxY - 10f),
+                         Brush(ctx, BorderCol), 1f);
+        }
+    }
+
+    /// <summary>第 0 格（收起格）：纯图标走旧小球；带文字时上半区小球 + 下半区“收起”。</summary>
+    private void DrawCellZero(ID2D1DeviceContext ctx, RectF r, in UiState st, bool labels)
+    {
+        if (!labels)
+        {
             var c = new Vector2((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
             float d = 32f;
             var ring = new Ellipse(c, d * 0.5f, d * 0.5f);
@@ -888,33 +948,33 @@ public sealed partial class FullUi
             IconAtlas.DrawCentered(ctx, "pen", r, 16f, Brush(ctx, InkCol));
             return;
         }
+        float midY = (r.MinY + r.MaxY) * 0.5f;
+        var ic = new RectF { MinX = r.MinX, MinY = midY - 19f, MaxX = r.MaxX, MaxY = midY + 1f };
+        var cc = new Vector2((ic.MinX + ic.MaxX) * 0.5f, (ic.MinY + ic.MaxY) * 0.5f);
+        float d2 = 22f;
+        ctx.DrawEllipse(new Ellipse(cc, d2 * 0.5f, d2 * 0.5f), Brush(ctx, st.PaletteBase), 2.5f);
+        if (!PerfSkipIcons) IconAtlas.DrawCentered(ctx, "pen", ic, 12f, Brush(ctx, InkCol));
+        DrawCellLabel(ctx, 0, r, InkCol);
+    }
 
-        // **图形那一格（8）的图标**：**这一格亮着（手里就是某种图形）才跟着当前种类走**；
-        // 没亮的时候画 Fluent 那个通用的"两个图形叠在一起"（`Cells[8].Icon`）。
-        //
-        // 为什么加了后半个条件（用户 2026-09-22 定）：这一格原来**任何时候**都画当前种类，
-        // 于是"上次用过矩形"之后，手里明明是笔，图标还画着一个矩形——没选中就是通用的
-        // 图形入口，画成某一种具体的图形，不熟悉的人会以为"这一格就是矩形"。
-        // 选中之后跟着种类变的那半条照旧（2026-09-19 定的理由）：七种图形挤在一格里，
-        // "shapes" 那个通用图标什么也没说——手里是三角形还是平行四边形，只能打开上带才知道。
-        // 所以现在是**当前那一种**（和上带里高亮的那一段同一张图，共用 ShapeIconFor）。
-        //
-        // 代价（明确接受）：七种图形**都没有 filled 变体**（Fluent 表里没有生成），
-        // 所以选中态不再像别的格那样变实心，而是"同一个轮廓 + 强调色底 + 白图标"
-        // ——和上带里选中的那一段是同一种画法。
-        var ink = active ? Tokens.AccentInk : InkCol;
-        // **撤销/重做栈空 → 压暗**（用户 2026-09-17："撤销重做灰度"）。
-        // 引擎早就把 UndoDepth / RedoDepth 递给界面了，只是界面一直没用。
-        // 压暗而不是藏起来：位置固定、老师不用去找；点它也没事（引擎那边是空操作）。
-        if (CellUnavailable(i, st)) ink = new Color4(ink.R, ink.G, ink.B, 0.30f);
-        // 垃圾桶是“点一下立刻执行”的动作格，没有设置条可看；点击后闪一圈强调色，
-        // 空页清空时老师也能确认“点到了”（否则只有状态行变化，屏幕上像没反应）。
-        if (i == (int)Cell.Trash && _host != null && _host.NowMs < _trashFlashUntil)
-            ctx.DrawRoundedRectangle(
-                new RoundedRectangle(new Vortice.RawRectF(r.MinX + 2, r.MinY + 4, r.MaxX - 2, r.MaxY - 4), 8f, 8f),
-                Brush(ctx, Tokens.Accent), 2f);
-        if (PerfSkipIcons) return;
-        DrawCellIcon(ctx, i, r, Tokens.Icon, ink, active, st);
+    private static string CellLabel(int cell)
+    {
+        if (ToolbarSettingsLayout.IsDividerCell(cell)) return "分割线";
+        if (cell < 0 || cell >= UiCatalog.LegacyCellKeysByIdentity.Length) return "";
+        string id = UiCatalog.MapLegacyKey(UiCatalog.LegacyCellKeysByIdentity[cell]);
+        return id != null && UiCatalog.TryGet(id, out var action) ? action.Label : "";
+    }
+
+    private void DrawCellLabel(ID2D1DeviceContext ctx, int cell, RectF r, in Color4 ink)
+    {
+        string label = cell == 1 && _host != null
+                       && (_host.State.DocOpen || _host.State.Board || _host.State.DocCamActive)
+            ? "拖动"
+            : CellLabel(cell);
+        if (label.Length == 0 || _widgets == null) return;
+        float midY = (r.MinY + r.MaxY) * 0.5f;
+        var lr = new RectF { MinX = r.MinX + 1f, MinY = midY + 4f, MaxX = r.MaxX - 1f, MaxY = midY + 19f };
+        _widgets.TextSemiBold(ctx, label, lr, 10.5f, Brush(ctx, ink));
     }
 
     /// <summary>
@@ -933,6 +993,18 @@ public sealed partial class FullUi
                               in Color4 ink, bool active, in UiState st)
     {
         var brush = Brush(ctx, ink);
+        if (ToolbarSettingsLayout.IsDividerCell(cell))
+        {
+            float cx = (r.MinX + r.MaxX) * 0.5f;
+            float midY = (r.MinY + r.MaxY) * 0.5f;
+            float half = size * 0.82f * 0.5f;
+            ctx.DrawLine(new Vector2(cx, midY - half), new Vector2(cx, midY + half), brush, 1.8f);
+            var dotBrush = Brush(ctx, new Color4(ink.R, ink.G, ink.B, 0.45f));
+            float dx = size * 0.28f;
+            ctx.FillEllipse(new Ellipse(new Vector2(cx - dx, midY), 1.1f, 1.1f), dotBrush);
+            ctx.FillEllipse(new Ellipse(new Vector2(cx + dx, midY), 1.1f, 1.1f), dotBrush);
+            return;
+        }
         switch (cell)
         {
             // 箭头 + 「箭头清屏」：箭头保持原样，右上角加一个小圆点
@@ -977,10 +1049,10 @@ public sealed partial class FullUi
     /// </summary>
     private string CellIconName(int cell, in UiState st) => cell switch
     {
-        // 箭头那一格：**文档模式里画手掌**（2026-11-15：PDF 像放映——点它拖页，不是穿透）。
-        // 文档没开时才回到那两张鼠标箭头（穿透：常态描边 / 选中实心）。
-        1 => (st.DocOpen || st.DocCamActive)
-                ? (IsActive(1, st) ? "handRightFilled" : "handRight")
+        // 箭头那一格：**PDF / 白板 / 展台里画纤细「单指拖动」图标**（2026-12-18 Step 4）。
+        // 桌面 / PPT 没开白板时才回到那两张鼠标箭头（穿透：常态描边 / 选中实心）。
+        1 => (st.DocOpen || st.Board || st.DocCamActive)
+                ? (IsActive(1, st) ? "fingerPanFilled" : "fingerPan")
                 : (IsActive(1, st) ? Cells[1].Filled : Cells[1].Icon),
         // 图形那一格：亮着（手里就是某种图形）才跟着当前种类走，没亮画通用的那张（见 DrawCell 那段）
         10 => IsActive(10, st) ? ShapeIcon(st.Tool) : Cells[10].Icon,
@@ -1009,7 +1081,7 @@ public sealed partial class FullUi
         // 文档模式里那一格是**手掌**（不是穿透）：亮不亮看文档手掌开没开。
         // 聚焦放大里它是"拖动平移"开关（聚焦中穿透始终禁止）：亮不亮看平移开没开。
         if (i == 1) return st.DocCamActive ? st.DocCamHandMode
-            : (st.DocOpen ? st.DocPanMode
+            : ((st.DocOpen || st.Board) ? st.DocPanMode
                : (_host != null && _host.FocusActive ? _host.FocusPan : st.PassThrough));
         if (i == 2) return st.Board;
         if (i == 16) return st.FreezeOn;
@@ -1214,9 +1286,19 @@ public sealed partial class FullUi
 
     private (string Title, string Key, string Note) TipContent(int id)
     {
-        // 主条外面的「结束放映」独立尾按钮（-4 是内部哨兵，不占 Cell 身份）。
+        // 主条外面的统一退出尾按钮（-4 是内部哨兵，不占 Cell 身份）：按引擎层级优先级给文案。
         if (id == -4)
-            return ("结束放映", "", "先落盘当前页墨迹，再退出放映；PPT 本身不动");
+        {
+            return ActiveTailExitKind() switch
+            {
+                1 => ("退出白板", "", "关闭白板，回到桌面 / 原批注界面"),
+                2 => ("结束放映", "", "先落盘当前页墨迹，再退出放映；PPT 本身不动"),
+                3 => ("关闭文档", "", "关闭当前打开的文档"),
+                _ => default,
+            };
+        }
+        if (id == ExpandSlot)
+            return (_secondaryOpen ? "收起副栏" : "展开副栏", "", "常用动作一次全显（Profile 配置）");
 
         // ---- 「更多」面板（编号 = 1000 + 命中码；2026-10-02 第二批）----------------
         // 面板是触摸主场，所以这些提示**鼠标悬停和手指长按都能出**。
@@ -1249,9 +1331,12 @@ public sealed partial class FullUi
             {
                 int i = hit - MoreHitRow;
                 return (Rows[i].Label, "", Rows[i].Hint);
-            }            if (hit >= MoreHitChip && hit < MoreHitChip + Cells.Length)
+            }
+            if (hit >= MoreHitChip && hit < MoreHitChip + ToolbarSettingsLayout.TotalChipSlotCount)
             {
                 int cell = hit - MoreHitChip;
+                if (ToolbarSettingsLayout.IsDividerCell(cell))
+                    return ("分割线", "", "点击加入或移出主栏；拖动到工具之间可自由分组（两端或连续重复会自动折叠）");
                 if (!PinControlsShown)
                 {
                     return (Cells[cell].Tip, "",
@@ -1283,16 +1368,8 @@ public sealed partial class FullUi
                     ? ("拖动平移", "",
                        _host.FocusPan ? "再点一次回到画笔书写；聚焦中不进入穿透"
                                       : "点一下：按住画布拖动放大画面；聚焦中不进入穿透")
-                    : _host != null && _host.State.DocCamActive
-                    ? ("手掌（拖动展台画面）", "滚轮缩放",
-                       _host.State.DocCamHandMode
-                           ? "按住拖动展台画面（不落墨）；点画笔/橡皮即可继续批注"
-                           : "点一下开启手掌：按住拖动展台画面，滚轮缩放细节")
-                    : _host != null && _host.State.DocOpen
-                    ? ("手掌（拖页）", "H / 空格",
-                       _host.State.DocPanMode
-                           ? "拖动画布上下看页；再点一次回到工具（H 也能关）"
-                           : "点一下开手掌：拖动上下看页（不落墨）；H 开关、按住空格临时用")
+                    : _host != null && (_host.State.DocOpen || _host.State.Board || _host.State.DocCamActive)
+                    ? ("拖动", "", "拖动画布 / 翻页（不落墨）")
                     : (_host != null && _host.State.ClearOnArrowActive ? "清屏并穿透" : c.Tip,
                        Key(KeyAction.TogglePassThrough),
                        _host != null && _host.State.ClearOnArrowActive
@@ -1617,12 +1694,14 @@ public sealed partial class FullUi
     internal RectF MoreRowRectForTest(int i) => SettingsRowRectFor(Rows[i].Kind);
     internal RectF MoreProfileRectForTest(int i) => MoreProfileRect(i);
     internal RectF MoreChipRectForTest(int cell) => MoreChipRect(cell);
-    /// <summary>自检用：启动器格子的矩形（按**全局编号**，各分组自动展开；越界返回空）。</summary>
+    /// <summary>自检用：启动器格子的矩形（主格 8 码 + 系统栏的组件/使用说明；其余返回空）。</summary>
     internal RectF HubTileRectForTest(int code)
     {
-        for (int s = 0; s < 2; s++)
-            for (int i = 0; i < HubCount(s); i++)
-                if (HubTileCode(s, i) == code) return HubTileRect(s, i);
+        var codes = HomeGridCodes;
+        for (int i = 0; i < codes.Length; i++)
+            if (codes[i] == code) return HubGridTileRect(i);
+        if (code == PluginsTileCode) return HubPrimarySysRect(1);
+        if (code == HelpTileCode) return HubPrimarySysRect(2);
         return RectF.Empty;
     }
     internal bool HubTileEnabledForTest(int code) => HubTileInfo(code).Enabled;
@@ -1756,6 +1835,7 @@ public sealed partial class FullUi
         _host?.Commands.CloseLibraryPanel();
         _host?.Commands.RefreshAutoStart();
         _host?.Commands.RefreshFileOpenWith();
+        _host?.Commands.RefreshDesktopShortcuts();
         EnsurePageHost();
         _moreOpen = true;
         SetMorePage(MorePage.Settings, push: false);
@@ -1886,6 +1966,7 @@ public sealed partial class FullUi
     internal void SelectSettingsCategoryForTest(int i)
     {
         _settingsCat = (SettingsCategory)Math.Clamp(i, 0, SettingsCatNames.Length - 1);
+        SyncPageBarPreview();
         _moreHover = MoreHitNone;
         _moreH.Jump(MoreTargetH());
         Invalidate();
@@ -2066,6 +2147,7 @@ public sealed partial class FullUi
     /// <summary>自检用：这一档显示几格 / 现在是第几档 / 某一格钉着没有。</summary>
     internal int VisibleCountForTest => VisibleCells().Length;
     internal int ProfileForTest => (int)_profile;
+    internal string ProfileIdForTest => _profileSnapshot?.Id ?? "";
     internal bool PinnedForTest(int cell) => _pinned[cell];
     internal bool CanUnpinForTest(int cell) => CanUnpin(cell);
     internal int DensityForTest => (int)Density;
@@ -2076,10 +2158,40 @@ public sealed partial class FullUi
     internal RectF WidthButtonRectForTest => WidthButtonRect();
 
     internal void TogglePinForTest(int cell) => TogglePin(cell);
+    internal string OrderKeyAtForTest(int i)
+    {
+        var order = _order.Order;
+        return i >= 0 && i < order.Length && order[i] >= 0 && order[i] < CellKeys.Length
+            ? CellKeys[order[i]] : null;
+    }
+    internal string VisibleKeyAtForTest(int i)
+    {
+        var vis = VisibleCells();
+        return i >= 0 && i < vis.Length && vis[i] >= 0 && vis[i] < CellKeys.Length
+            ? CellKeys[vis[i]] : null;
+    }
     internal void SetPinForTest(int cell, bool pinned)
     {
         if (cell <= 0 || cell >= Cells.Length || !CanUnpin(cell)) return;
         _pinned[cell] = pinned;
+        // 同步到 Profile 快照里的 mainBar.Items，避免自检先走 CycleToolbarChipZone 改快照、
+        // 后用 SetPinForTest 复原时两者失步导致下一次点宫格反向操作。
+        string aid = ToolbarSettingsLayout.ActionIdForCell(cell);
+        if (!string.IsNullOrEmpty(aid) && _profileSnapshot != null
+            && _profileSnapshot.Surfaces.TryGetValue("mainBar", out var mb) && mb?.Items != null)
+        {
+            if (pinned)
+            {
+                if (!mb.Items.Contains(aid)) InsertToolbarMainItem(mb.Items, aid);
+            }
+            else
+            {
+                mb.Items.Remove(aid);
+            }
+            _activeMainBarItems = mb.Items.ToArray();
+            _barPlan.Valid = false;
+            _toolbarUi.Invalidate();
+        }
     }
 
     /// <summary>自检用：档位条第 i 段、钉住栏第 cell 格的矩形（与产品同一处：更多面板里）。</summary>
@@ -2126,6 +2238,18 @@ public sealed partial class FullUi
         _frameShiftValid = false;
     }
 
+    /// <summary>自检/出图用：贴边隐藏动画的目标值（1 = 展开，0 = 收起）。</summary>
+    internal float PeekTargetForTest => _peek.Target;
+
+    /// <summary>自检用：清掉离开延迟，让 UpdatePeek 立即按"已离开很久"判定。</summary>
+    internal void ExpirePeekHoldForTest()
+    {
+        _hoverInside = false;
+        _peekHoldUntilMs = double.NegativeInfinity;
+        _peekIgnoreHoverUntilMs = 0;
+        _leftAtMs = double.NegativeInfinity;
+    }
+
     /// <summary>自检用：露头色带这一刻该不该画。</summary>
     internal bool PeekTabShownForTest => PeekTabShown;
 
@@ -2159,6 +2283,12 @@ public sealed partial class FullUi
     /// 默认位置（"展开后那条带子居中"）按它算，自检要按同一个数反推球该在哪儿。
     /// </summary>
     internal float ExpandedWidthForTest => ExpandedWidth();
+    internal float ExpandedHeightForTest => ExpandedHeight();
+    internal bool MainBarVerticalForTest { get { EnsureBarPlan(); return _barPlan.IsVertical; } }
+    internal bool MainBarShowLabelsForTest { get { EnsureBarPlan(); return _barPlan.ShowLabels; } }
+    internal bool SecondaryShowLabelsForTest => _secondaryConfig?.ShowLabels ?? false;
+    internal int HitCellForTest(float x, float y) => HitCell(x, y);
+    internal bool HasAnchorForTest => _anchor != null;
 
     /// <summary>自检用：上带这一刻多高（6 = 色线，34 = 完整设置条）。</summary>
     internal float BandHeightForTest => BandRect().MaxY - BandRect().MinY;
@@ -2656,4 +2786,809 @@ public sealed partial class FullUi
                           Brush(ctx, active ? Tokens.AccentInk : InkCol));
         }
     }
+
+
+    internal const int ExpandSlot = 100;
+    private const int SecondaryHoverBase = -100;
+
+    private bool _secondaryEnabled;
+    private bool _secondaryTestOverride;
+    private UiSurfaceConfig _secondaryConfig;
+    private string[] _secondaryItems = Array.Empty<string>();
+    private bool _secondaryOpen;
+
+    private sealed class SecondaryPanelCache
+    {
+        public bool Valid;
+        public int Signature;
+        public RectF Rect;
+        public int Count;
+        public readonly RectF[] Tiles = new RectF[32];
+    }
+
+    private readonly SecondaryPanelCache _secondaryCache = new();
+
+    private bool SecondaryAvailable => _secondaryEnabled && _secondaryConfig != null && _secondaryItems.Length > 0;
+
+    /// <summary>P3.4c-part2：把当前 mode 解析后的 secondaryBar Surface 落到运行时字段（重复配置也克隆隔离）。</summary>
+    private void LoadSecondaryFromConfig(UiSurfaceConfig cfg)
+    {
+        bool available = cfg != null && cfg.Enabled && cfg.Items != null && cfg.Items.Count > 0;
+        if (available)
+        {
+            _secondaryEnabled = true;
+            _secondaryConfig = cfg.Clone();
+            _secondaryItems = cfg.Items.ToArray();
+        }
+        else
+        {
+            _secondaryEnabled = false;
+            _secondaryConfig = null;
+            _secondaryItems = Array.Empty<string>();
+        }
+        if (!available) _secondaryOpen = false;
+        _secondaryCache.Valid = false;
+    }
+
+    /// <summary>自检/出图用：不写 Profile 地在本次运行启用副栏（产品由 Profile.secondaryBar 驱动）。</summary>
+    internal void EnableSecondaryForTest(int count, string side = "auto", bool showLabels = true)
+    {
+        string[] pool =
+        {
+            UiActionIds.ToolHighlighter, UiActionIds.ToolLaser, UiActionIds.ToolText, UiActionIds.ToolSelect,
+            UiActionIds.ActionCapture, UiActionIds.PanelShapes, UiActionIds.PanelLibrary, UiActionIds.ActionRedo,
+            UiActionIds.PageClear, UiActionIds.BoardToggle, UiActionIds.FreezeToggle,
+        };
+        int n = Math.Clamp(count, 0, 20);
+        var items = new List<string>(n);
+        for (int i = 0; i < n; i++) items.Add(pool[i % pool.Length]);
+        _secondaryTestOverride = true;
+        _secondaryEnabled = n > 0;
+        _secondaryConfig = new UiSurfaceConfig
+        {
+            Id = "secondaryBar",
+            Enabled = n > 0,
+            AutoColumns = true,
+            Columns = 5,
+            TileStyle = "iconAboveText",
+            ShowLabels = showLabels,
+            Placement = new UiPlacement { AttachTo = "mainBar", Side = side ?? "auto", Gap = 8f, WorkArea = true },
+            Items = items,
+        };
+        _secondaryItems = items.ToArray();
+        _secondaryOpen = false;
+        _secondaryCache.Valid = false;
+    }
+
+    internal void OpenSecondaryForTest()
+    {
+        if (!SecondaryAvailable) return;
+        _secondaryOpen = true;
+        _secondaryCache.Valid = false;
+    }
+
+    internal RectF SecondaryRectForTest()
+    {
+        if (!SecondaryAvailable) return RectF.Empty;
+        var old = _secondaryOpen;
+        _secondaryOpen = true;
+        var r = SecondaryPanelRect();
+        _secondaryOpen = old;
+        return r;
+    }
+
+    internal int SecondaryItemCountForTest => _secondaryItems.Length;
+    internal string[] SecondaryItemsForTest => (string[])_secondaryItems.Clone();
+    internal bool SecondaryAvailableForTest => SecondaryAvailable;
+    internal bool SecondaryOpenForTest => _secondaryOpen;
+
+    private void ToggleSecondary()
+    {
+        if (!SecondaryAvailable || _expand.Value < 0.5f) return;
+        _secondaryOpen = !_secondaryOpen;
+        Invalidate();
+    }
+
+    private bool SecondaryPanelVisible()
+        => _secondaryOpen && SecondaryAvailable && _expand.Value > 0.95f
+           && !_moreOpen && !_aiOpen && !IsDocCamMode && !BandSuppressed && !ToolbarHidden;
+
+    private int SecondarySignature(RectF parent)
+    {
+        unchecked
+        {
+            int h = 17;
+            h = h * 31 + _work.MinX.GetHashCode();
+            h = h * 31 + _work.MinY.GetHashCode();
+            h = h * 31 + _work.MaxX.GetHashCode();
+            h = h * 31 + _work.MaxY.GetHashCode();
+            h = h * 31 + parent.MinX.GetHashCode();
+            h = h * 31 + parent.MinY.GetHashCode();
+            h = h * 31 + parent.MaxX.GetHashCode();
+            h = h * 31 + parent.MaxY.GetHashCode();
+            h = h * 31 + _secondaryItems.Length;
+            foreach (var id in _secondaryItems) h = h * 31 + (id?.GetHashCode() ?? 0);
+            if (_secondaryConfig != null)
+            {
+                h = h * 31 + (_secondaryConfig.AutoColumns ? 1 : 0);
+                h = h * 31 + _secondaryConfig.Columns;
+                h = h * 31 + (_secondaryConfig.ShowLabels ? 1 : 0);
+                var pl = _secondaryConfig.Placement;
+                if (pl != null)
+                {
+                    h = h * 31 + (pl.AttachTo?.GetHashCode() ?? 0);
+                    h = h * 31 + (pl.Follow ? 1 : 0);
+                    h = h * 31 + (pl.Side?.GetHashCode() ?? 0);
+                    h = h * 31 + pl.Gap.GetHashCode();
+                    h = h * 31 + pl.OffsetX.GetHashCode();
+                    h = h * 31 + pl.OffsetY.GetHashCode();
+                }
+                h = h * 31 + (_barPlan.IsVertical ? 1 : 0);
+            }
+            return h;
+        }
+    }
+
+    private RectF SecondaryPanelRect()
+    {
+        if (!SecondaryAvailable) return RectF.Empty;
+        var bar = BarRect();
+        var parent = new RectF
+        {
+            MinX = bar.MinX, MinY = bar.MinY,
+            MaxX = bar.MinX + ExpandedWidth(), MaxY = bar.MinY + ExpandedHeight(),
+        };
+        int sig = SecondarySignature(parent);
+        var c = _secondaryCache;
+        if (c.Valid && c.Signature == sig) return c.Rect;
+
+        bool labels = _secondaryConfig?.ShowLabels ?? true;
+        float ww = MathF.Max(1f, _work.MaxX - _work.MinX), wh = MathF.Max(1f, _work.MaxY - _work.MinY);
+        var ctx = new UiLayoutContext
+        {
+            WorkWidth = ww,
+            WorkHeight = wh,
+            MainBarHeight = Tokens.BarHeight,
+            TileWidth = labels ? 52f : Tokens.Button,
+            TileHeight = labels ? 48f : 44f,
+            Gap = Tokens.GapInGroup,
+            GridPad = Tokens.BarPad,
+        };
+        UiLayoutSolver.SecondaryTileSize(_secondaryConfig, ctx, out float tileW, out float tileH);
+        var parentRel = new UiRect(parent.MinX - _work.MinX, parent.MinY - _work.MinY,
+                                   parent.MaxX - _work.MinX, parent.MaxY - _work.MinY);
+        var secPl = _secondaryConfig.Placement;
+        bool hasParent = !string.IsNullOrEmpty(secPl?.AttachTo) && (secPl?.Follow ?? false);
+        var solved = UiLayoutSolver.SolveSecondaryRect(_secondaryConfig, parentRel, ctx, hasParent);
+        var ur = solved?.Rect ?? default;
+        var rect = default(RectF);
+        if (!ur.IsEmpty)
+        {
+            rect = new RectF
+            {
+                MinX = ur.MinX + _work.MinX, MinY = ur.MinY + _work.MinY,
+                MaxX = ur.MaxX + _work.MinX, MaxY = ur.MaxY + _work.MinY,
+            };
+        }
+        c.Rect = rect;
+        c.Count = Math.Min(_secondaryItems.Length, 20);
+        int cols = Math.Max(1, solved?.Columns ?? 1);
+        for (int i = 0; i < c.Count; i++)
+        {
+            int col = i % cols, row = i / cols;
+            float x = rect.MinX + ctx.GridPad + col * (tileW + ctx.Gap);
+            float y = rect.MinY + ctx.GridPad + row * (tileH + ctx.Gap);
+            c.Tiles[i] = new RectF { MinX = x, MinY = y, MaxX = x + tileW, MaxY = y + tileH };
+        }
+        c.Signature = sig;
+        c.Valid = true;
+        return rect;
+    }
+
+    private void DrawSecondaryBar(ID2D1DeviceContext ctx, in UiState st)
+    {
+        if (!SecondaryPanelVisible()) return;
+        var rect = SecondaryPanelRect();
+        if (rect.IsEmpty) return;
+        DrawCard(ctx, rect, 14f);
+        var c = _secondaryCache;
+        bool labels = _secondaryConfig?.ShowLabels ?? true;
+        for (int i = 0; i < c.Count; i++)
+        {
+            var tile = c.Tiles[i];
+            string id = _secondaryItems[i];
+            UiCatalog.TryGet(id, out var action);
+            bool hasCell = TryMapActionToCell(id, out int cell);
+            bool active = hasCell && cell > 0 && IsActive(cell, st);
+            bool hover = _hover == SecondaryHoverBase - i;
+            // 与主栏同款：平时无底无框，仅选中蓝块 / 悬停灰底（8px 圆角）。
+            if (active || hover)
+            {
+                var bg = new Vortice.RawRectF(tile.MinX + 2f, tile.MinY + 2f,
+                                              tile.MaxX - 2f, tile.MaxY - 2f);
+                ctx.FillRoundedRectangle(new RoundedRectangle(bg, 8f, 8f),
+                    Brush(ctx, active ? Tokens.Accent : HoverCol));
+            }
+            var ink = active ? Tokens.AccentInk : InkCol;
+            if (!labels)
+            {
+                if (hasCell) DrawCellIcon(ctx, cell, tile, Tokens.Icon, ink, active, st);
+                continue;
+            }
+            float midY = (tile.MinY + tile.MaxY) * 0.5f;
+            if (hasCell)
+            {
+                var ir = new RectF { MinX = tile.MinX, MinY = midY - 19f, MaxX = tile.MaxX, MaxY = midY + 1f };
+                DrawCellIcon(ctx, cell, ir, 19f, ink, active, st);
+            }
+            string label = action?.Label ?? id;
+            var lr = new RectF { MinX = tile.MinX + 1f, MinY = midY + 4f, MaxX = tile.MaxX - 1f, MaxY = midY + 19f };
+            _widgets.TextSemiBold(ctx, label, lr, 10.5f, Brush(ctx, ink));
+        }
+    }
+
+    private int SecondaryHitTile(float x, float y)
+    {
+        if (!SecondaryPanelVisible()) return -1;
+        var rect = SecondaryPanelRect();
+        if (!rect.Contains(x, y)) return -1;
+        var c = _secondaryCache;
+        for (int i = 0; i < c.Count; i++)
+            if (c.Tiles[i].Contains(x, y)) return i;
+        return -2; // 面板空白：吃掉
+    }
+
+    private bool SecondaryPointerDown(float x, float y)
+    {
+        if (!SecondaryPanelVisible()) return false;
+        var rect = SecondaryPanelRect();
+        if (!rect.Contains(x, y)) return false;
+        int tile = SecondaryHitTile(x, y);
+        if (tile >= 0) ActivateSecondaryItem(tile);
+        return true;
+    }
+
+    private void ActivateSecondaryItem(int i)
+    {
+        if (i < 0 || i >= _secondaryItems.Length) return;
+        string id = _secondaryItems[i];
+        if (id == UiActionIds.BarExpand) { ToggleSecondary(); return; }
+        if (id == UiActionIds.BarBall) { Toggle(); return; }
+        if (!TryMapActionToCell(id, out int cell)) return;
+        Activate(cell);
+        if (id == UiActionIds.PanelMore) _secondaryOpen = false;
+        Invalidate();
+    }
+
+    private static bool TryMapActionToCell(string id, out int cell)
+    {
+        cell = -1;
+        if (!UiCatalog.TryGet(id, out var d) || string.IsNullOrEmpty(d.LegacyKey)) return false;
+        cell = Array.IndexOf(CellKeys, d.LegacyKey);
+        return cell >= 0 && cell < Cells.Length;
+    }
+
+    /// <summary>二级栏相对主栏的实际展开方向：0=上 / 1=下 / 2=左 / 3=右。</summary>
+    private int SecondaryExpandSideCode()
+    {
+        EnsureBarPlan();
+        var bar = BarRect();
+        if (_barPlan.IsVertical)
+        {
+            float cx = (bar.MinX + bar.MaxX) * 0.5f;
+            float scx = (_screen.MinX + _screen.MaxX) * 0.5f;
+            return cx < scx ? 3 : 2;
+        }
+        return BandAbove() ? 0 : 1;
+    }
+
+    internal string ExpandIconNameForTest()
+    {
+        bool active = _secondaryOpen && SecondaryAvailable;
+        return SecondaryExpandSideCode() switch
+        {
+            0 => active ? "chevronDown" : "chevronUp",
+            1 => active ? "chevronUp" : "chevronDown",
+            2 => active ? "chevronRight" : "chevronLeft",
+            _ => active ? "chevronLeft" : "chevronRight",
+        };
+    }
+
+    private bool TrySecondaryTileRectForCell(int cell, out RectF tile)
+    {
+        tile = RectF.Empty;
+        if (!SecondaryPanelVisible() || cell < 0 || cell >= CellKeys.Length) return false;
+        _ = SecondaryPanelRect();
+        var c = _secondaryCache;
+        string want = UiCatalog.MapLegacyKey(CellKeys[cell]);
+        if (string.IsNullOrEmpty(want)) return false;
+        for (int i = 0; i < c.Count && i < _secondaryItems.Length; i++)
+        {
+            if (string.Equals(_secondaryItems[i], want, StringComparison.Ordinal))
+            {
+                tile = c.Tiles[i];
+                return !tile.IsEmpty;
+            }
+        }
+        return false;
+    }
+
+    private void DrawExpandCell(ID2D1DeviceContext ctx, int pos, in UiState st)
+    {
+        var r = CellRect(pos);
+        if (r.IsEmpty) return;
+        bool active = _secondaryOpen && SecondaryAvailable;
+        bool hover = _hover == ExpandSlot || _press == ExpandSlot;
+        if (active)
+        {
+            var bg = new Vortice.RawRectF(r.MinX + 2, r.MinY + 4, r.MaxX - 2, r.MaxY - 4);
+            ctx.FillRoundedRectangle(new RoundedRectangle(bg, 8f, 8f), Brush(ctx, Tokens.Accent));
+        }
+        else if (hover)
+        {
+            var bg = new Vortice.RawRectF(r.MinX + 2, r.MinY + 4, r.MaxX - 2, r.MaxY - 4);
+            ctx.FillRoundedRectangle(new RoundedRectangle(bg, 8f, 8f), Brush(ctx, HoverCol));
+        }
+        if (PerfSkipIcons) return;
+        string icon = ExpandIconNameForTest();
+        if (_barPlan.ShowLabels)
+        {
+            float midY = (r.MinY + r.MaxY) * 0.5f;
+            var ir = new RectF { MinX = r.MinX, MinY = midY - 19f, MaxX = r.MaxX, MaxY = midY + 1f };
+            var ink = active ? Tokens.AccentInk : InkCol;
+            IconAtlas.DrawCentered(ctx, icon, ir, 19f, Brush(ctx, ink));
+            var lr = new RectF { MinX = r.MinX + 1f, MinY = midY + 4f, MaxX = r.MaxX - 1f, MaxY = midY + 19f };
+            _widgets.TextSemiBold(ctx, active ? "收起" : "展开", lr, 10.5f, Brush(ctx, ink));
+            return;
+        }
+        IconAtlas.DrawCentered(ctx, icon, r, Tokens.Icon, Brush(ctx, active ? Tokens.AccentInk : InkCol));
+    }
+
+    /// <summary>零输入自检（--secondarytest）：开合/命中/占用区/动作映射/点击收起规则。</summary>
+    internal int SecondarySelfTest()
+    {
+        int pass = 0, fail = 0;
+        void Ok(bool cond, string name)
+        {
+            if (cond) { pass++; Console.WriteLine("PASS " + name); }
+            else { fail++; Console.WriteLine("FAIL " + name); }
+        }
+
+        EnableSecondaryForTest(7);
+        OpenSecondaryForTest();
+        EnsureBarPlan();
+        Ok(SecondaryAvailable, "secondary.available");
+        Ok(_barPlan.HasExpand, "secondary.expand-chip-in-plan");
+        var rect = SecondaryPanelRect();
+        Ok(!rect.IsEmpty, "secondary.rect-not-empty");
+        var c = _secondaryCache;
+        Ok(c.Count == 7, "secondary.7-tiles");
+        var t0 = c.Tiles[0];
+        float cx = (t0.MinX + t0.MaxX) * 0.5f, cy = (t0.MinY + t0.MaxY) * 0.5f;
+        Ok(SecondaryHitTile(cx, cy) == 0, "secondary.hit-tile-0");
+        Ok(SecondaryHitTile(rect.MinX + 1f, rect.MinY + 1f) == -2, "secondary.hit-blank-panel");
+        Ok(SecondaryHitTile(rect.MaxX + 50f, rect.MaxY + 50f) == -1, "secondary.hit-outside");
+        var qb = QueryBounds();
+        Ok(qb.Contains(cx, cy), "secondary.query-bounds-includes-panel");
+
+        var vis = VisibleCells();
+        var er = CellRect(vis.Length);
+        float ex = (er.MinX + er.MaxX) * 0.5f, ey = (er.MinY + er.MaxY) * 0.5f;
+        Ok(HitCell(ex, ey) == ExpandSlot, "secondary.expand-chip-hit");
+
+        ToggleSecondary();
+        Ok(!_secondaryOpen, "secondary.toggle-close");
+        string closedIcon = ExpandIconNameForTest();
+        ToggleSecondary();
+        Ok(_secondaryOpen, "secondary.toggle-open");
+        string openIcon = ExpandIconNameForTest();
+        Ok(closedIcon != openIcon && openIcon == (closedIcon switch
+            {
+                "chevronUp" => "chevronDown",
+                "chevronDown" => "chevronUp",
+                "chevronLeft" => "chevronRight",
+                "chevronRight" => "chevronLeft",
+                _ => "",
+            }),
+           "secondary.expand-icon-flips");
+        SecondaryPointerDown(cx, cy);      // 第 1 项=荧光笔（Tool）：点击后保持展开
+        Ok(_secondaryOpen, "secondary.tool-click-keeps-open");
+        OpenSecondaryForTest();
+        ActivateSecondaryItem(5);          // 第 6 项=图形（Toggle）：保持展开
+        Ok(_secondaryOpen, "secondary.toggle-click-keeps-open");
+
+        // 二级栏与主栏同构：点第 1 项（荧光笔）完整 PointerDown 入口 =
+        // 切工具（不开卡）→ 再点开卡 → 再点关卡，且二级栏保持展开。
+        _host.Commands.SetTool(Tool.Pen);
+        CardResetForTest();
+        var sh = Shift();
+        var ev = new UiPointerEvent(cx + sh.X, cy + sh.Y, 1f, false, false);
+        PointerDown(ev);
+        Ok(_host.State.Tool == Tool.Highlighter && !CardOpenForCellForTest(4),
+           "secondary.click-highlighter-switches-no-card");
+        PointerDown(ev);
+        Ok(CardOpenForCellForTest(4), "secondary.click-highlighter-opens-card");
+        PointerDown(ev);
+        Ok(!CardOpenForCellForTest(4) && SecondaryOpenForTest,
+           "secondary.click-highlighter-closes-card-keeps-open");
+        Console.WriteLine($"secondarytest: {pass} passed / {fail} failed");
+        return fail == 0 ? 0 : 1;
+    }
+
+    // ---- 快捷圆盘（P3.4b）：Profile quickDisc 运行时 ---------------------------
+    //
+    // 参考：项目既有 secondaryBar（P2.4b）的运行时状态机 + Windows 11 快捷圆盘/径向菜单
+    // 的常规交互（小圆钮展开/收起、点外部关闭并吞掉这一下）。照搬其：
+    //   · Profile surface 配置加载 => 可用性判定（enabled && items>0）；
+    //   · 几何按签名缓存（工作区/placement/items 变化才重建，帧内零分配）；
+    //   · 动作走 TryMapActionToCell + Activate(Cell)，Tool/Command 点击后收起，
+    //     Toggle 保持展开；
+    //   · QueryBounds 并入可见圆盘，不参与贴边隐藏。
+    // 差异：quickDisc 上限 8 项（Validator QuickDiscMaxItems + 运行时 clamp）；
+    //   折叠态是锚点上的 48px 小圆钮，展开态是 240px 圆盘上均布 ≤8 个 60px 图标+文字格；
+    //   不支持的 ActionId 压暗并忽略点击；打开时点圆盘外关闭并吃掉点击不落墨。
+
+    private const float QuickDiscPanelSize = 240f;
+    private const float QuickDiscButtonSize = 48f;
+    private const float QuickDiscTileSize = 60f;
+
+    private bool _quickDiscEnabled;
+    private bool _quickDiscTestOverride;
+    private UiSurfaceConfig _quickDiscConfig;
+    private string[] _quickDiscItems = Array.Empty<string>();
+    private bool _quickDiscOpen;
+
+    private sealed class QuickDiscCache
+    {
+        public bool Valid;
+        public int Signature;
+        public RectF Button;
+        public RectF Panel;
+        public int Count;
+        public readonly RectF[] Tiles = new RectF[8];
+    }
+
+    private readonly QuickDiscCache _quickDiscCache = new();
+
+    private bool QuickDiscAvailable
+        => _quickDiscEnabled && _quickDiscConfig != null && _quickDiscItems.Length > 0;
+
+    /// <summary>P3.4c-part2：把当前 mode 解析后的 quickDisc Surface 落到运行时字段（AddItems 已由 ResolveSurface 合并）。</summary>
+    private void LoadQuickDiscFromConfig(UiSurfaceConfig disc)
+    {
+        bool available = disc != null && disc.Enabled && disc.Items != null && disc.Items.Count > 0;
+        if (available)
+        {
+            _quickDiscEnabled = true;
+            _quickDiscConfig = disc.Clone();
+            int n = Math.Min(disc.Items.Count, UiProfileValidator.QuickDiscMaxItems);
+            var items = new string[n];
+            for (int i = 0; i < n; i++) items[i] = disc.Items[i];
+            _quickDiscConfig.Items = new List<string>(items);
+            _quickDiscItems = items;
+        }
+        else
+        {
+            _quickDiscEnabled = false;
+            _quickDiscConfig = null;
+            _quickDiscItems = Array.Empty<string>();
+        }
+        if (!available) _quickDiscOpen = false;
+        _quickDiscCache.Valid = false;
+    }
+
+    /// <summary>自检/出图用：不写 Profile 地启用圆盘（产品由 Profile.quickDisc 驱动）。</summary>
+    internal void EnableQuickDiscForTest(int count)
+    {
+        string[] pool =
+        {
+            UiActionIds.ToolPen, UiActionIds.ToolEraser, UiActionIds.ActionUndo, UiActionIds.ActionCapture,
+            UiActionIds.ToolHighlighter, UiActionIds.BoardToggle, "page.next", UiActionIds.PageClear,
+        };
+        int n = Math.Clamp(count, 0, UiProfileValidator.QuickDiscMaxItems);
+        var items = new string[n];
+        for (int i = 0; i < n; i++) items[i] = pool[i % pool.Length];
+        _quickDiscTestOverride = true;
+        _quickDiscEnabled = n > 0;
+        _quickDiscConfig = new UiSurfaceConfig
+        {
+            Id = "quickDisc",
+            Enabled = n > 0,
+            Template = "radial",
+            Placement = new UiPlacement { Anchor = "bottomRight", OffsetX = 16f, OffsetY = 96f, WorkArea = true },
+            Items = new List<string>(items),
+        };
+        _quickDiscItems = items;
+        _quickDiscOpen = false;
+        _quickDiscCache.Valid = false;
+    }
+
+    internal void OpenQuickDiscForTest()
+    {
+        if (!QuickDiscAvailable) return;
+        _quickDiscOpen = true;
+    }
+
+    internal bool QuickDiscOpenForTest => _quickDiscOpen;
+    internal int QuickDiscItemCountForTest => _quickDiscItems.Length;
+    internal string[] QuickDiscItemsForTest => (string[])_quickDiscItems.Clone();
+    internal bool QuickDiscAvailableForTest => QuickDiscAvailable;
+
+    private bool QuickDiscVisible()
+        => QuickDiscAvailable && !_moreOpen && !_aiOpen && !IsDocCamMode && !BandSuppressed
+           && !ToolbarHidden;
+
+    private int QuickDiscSignature()
+    {
+        unchecked
+        {
+            int h = 23;
+            h = h * 31 + _work.MinX.GetHashCode();
+            h = h * 31 + _work.MinY.GetHashCode();
+            h = h * 31 + _work.MaxX.GetHashCode();
+            h = h * 31 + _work.MaxY.GetHashCode();
+            h = h * 31 + _quickDiscItems.Length;
+            foreach (var id in _quickDiscItems) h = h * 31 + (id?.GetHashCode() ?? 0);
+            var p1 = _quickDiscConfig?.Placement;
+            if (p1 != null)
+            {
+                h = h * 31 + (p1.Anchor?.GetHashCode() ?? 0);
+                h = h * 31 + (p1.AttachTo?.GetHashCode() ?? 0);
+                h = h * 31 + (p1.Side?.GetHashCode() ?? 0);
+                h = h * 31 + p1.OffsetX.GetHashCode();
+                h = h * 31 + p1.OffsetY.GetHashCode();
+                h = h * 31 + (p1.WorkArea ? 1 : 0);
+            }
+            return h;
+        }
+    }
+
+    private void EnsureQuickDiscLayout()
+    {
+        int sig = QuickDiscSignature();
+        var c = _quickDiscCache;
+        if (c.Valid && c.Signature == sig) return;
+
+        float ww = MathF.Max(1f, _work.MaxX - _work.MinX);
+        float wh = MathF.Max(1f, _work.MaxY - _work.MinY);
+        var ctx = new UiLayoutContext
+        {
+            WorkWidth = ww,
+            WorkHeight = wh,
+            MainBarHeight = Tokens.BarHeight,
+            TileWidth = 80f,
+            TileHeight = 82f,
+            Gap = 8f,
+            GridPad = 8f,
+        };
+        var pl = _quickDiscConfig?.Placement ?? new UiPlacement();
+        if (!UiLayoutSolver.PlaceByAnchor(pl, QuickDiscPanelSize, QuickDiscPanelSize, ctx, out var ur))
+        {
+            var fb = new UiPlacement { Anchor = "bottomRight", OffsetX = 16f, OffsetY = 96f, WorkArea = true };
+            UiLayoutSolver.PlaceByAnchor(fb, QuickDiscPanelSize, QuickDiscPanelSize, ctx, out ur);
+        }
+        if (!UiLayoutSolver.PlaceByAnchor(pl, QuickDiscButtonSize, QuickDiscButtonSize, ctx, out var br))
+        {
+            var fb = new UiPlacement { Anchor = "bottomRight", OffsetX = 16f, OffsetY = 96f, WorkArea = true };
+            UiLayoutSolver.PlaceByAnchor(fb, QuickDiscButtonSize, QuickDiscButtonSize, ctx, out br);
+        }
+        var panel = new RectF
+        {
+            MinX = ur.MinX + _work.MinX, MinY = ur.MinY + _work.MinY,
+            MaxX = ur.MaxX + _work.MinX, MaxY = ur.MaxY + _work.MinY,
+        };
+        var button = new RectF
+        {
+            MinX = br.MinX + _work.MinX, MinY = br.MinY + _work.MinY,
+            MaxX = br.MaxX + _work.MinX, MaxY = br.MaxY + _work.MinY,
+        };
+        c.Panel = panel;
+        c.Button = button;
+        c.Count = Math.Min(_quickDiscItems.Length, UiProfileValidator.QuickDiscMaxItems);
+        float cx = (panel.MinX + panel.MaxX) * 0.5f;
+        float cy = (panel.MinY + panel.MaxY) * 0.5f;
+        if (c.Count == 1)
+        {
+            c.Tiles[0] = new RectF
+            {
+                MinX = cx - QuickDiscTileSize * 0.5f, MinY = cy - QuickDiscTileSize * 0.5f,
+                MaxX = cx + QuickDiscTileSize * 0.5f, MaxY = cy + QuickDiscTileSize * 0.5f,
+            };
+        }
+        else
+        {
+            for (int i = 0; i < c.Count; i++)
+            {
+                float ang = -MathF.PI * 0.5f + i * (MathF.PI * 2f / c.Count);
+                float tx = cx + MathF.Cos(ang) * 80f;
+                float ty = cy + MathF.Sin(ang) * 80f;
+                c.Tiles[i] = new RectF
+                {
+                    MinX = tx - QuickDiscTileSize * 0.5f, MinY = ty - QuickDiscTileSize * 0.5f,
+                    MaxX = tx + QuickDiscTileSize * 0.5f, MaxY = ty + QuickDiscTileSize * 0.5f,
+                };
+            }
+        }
+        c.Signature = sig;
+        c.Valid = true;
+    }
+
+    private void DrawQuickDisc(ID2D1DeviceContext ctx, in UiState st)
+    {
+        if (!QuickDiscVisible()) return;
+        EnsureQuickDiscLayout();
+        var c = _quickDiscCache;
+        if (!_quickDiscOpen)
+        {
+            DrawQuickDiscButton(ctx);
+            return;
+        }
+        DrawCard(ctx, c.Panel, QuickDiscPanelSize * 0.5f);
+        for (int i = 0; i < c.Count; i++)
+        {
+            var tile = c.Tiles[i];
+            DrawQuickDiscTile(ctx, i, tile, st);
+        }
+        DrawQuickDiscButton(ctx);
+    }
+
+    private void DrawQuickDiscButton(ID2D1DeviceContext ctx)
+    {
+        var r = _quickDiscCache.Button;
+        DrawCard(ctx, r, QuickDiscButtonSize * 0.5f, _quickDiscOpen ? Tokens.Accent : (Color4?)null);
+        if (PerfSkipIcons) return;
+        var ink = _quickDiscOpen ? Tokens.AccentInk : InkCol;
+        IconAtlas.DrawCentered(ctx, "more", r, Tokens.Icon, Brush(ctx, ink));
+    }
+
+    private void DrawQuickDiscTile(ID2D1DeviceContext ctx, int index, in RectF tile, in UiState st)
+    {
+        if (index < 0 || index >= _quickDiscItems.Length) return;
+        string id = _quickDiscItems[index];
+        bool hasAction = UiCatalog.TryGet(id, out var action);
+        bool hasCell = TryMapActionToCell(id, out int cell);
+        bool active = hasCell && cell > 0 && cell < Cells.Length && IsActive(cell, st);
+        var box = new RectF
+        {
+            MinX = tile.MinX + 3f, MinY = tile.MinY + 3f,
+            MaxX = tile.MaxX - 3f, MaxY = tile.MaxY - 3f,
+        };
+        var rr = new RoundedRectangle(new Vortice.RawRectF(box.MinX, box.MinY, box.MaxX, box.MaxY), 10f, 10f);
+        ctx.FillRoundedRectangle(rr, Brush(ctx, active ? Tokens.Accent : HoverCol));
+        if (!active) ctx.DrawRoundedRectangle(rr, Brush(ctx, BorderCol), 1f);
+        var ink = active ? Tokens.AccentInk
+                : hasCell ? InkCol
+                : new Color4(InkCol.R, InkCol.G, InkCol.B, 0.35f);
+        var ir = new RectF
+        {
+            MinX = tile.MinX + 14f, MinY = tile.MinY + 5f,
+            MaxX = tile.MaxX - 14f, MaxY = tile.MinY + 35f,
+        };
+        if (!PerfSkipIcons)
+        {
+            if (hasCell) DrawCellIcon(ctx, cell, ir, 20f, ink, active, st);
+            else IconAtlas.DrawCentered(ctx, "more", ir, 20f, Brush(ctx, ink));
+        }
+        string label = hasAction ? action.Label : id;
+        if (!string.IsNullOrEmpty(label))
+        {
+            var lr = new RectF
+            {
+                MinX = tile.MinX + 2f, MinY = tile.MinY + 34f,
+                MaxX = tile.MaxX - 2f, MaxY = tile.MaxY - 4f,
+            };
+            _widgets.Text(ctx, label, lr, 10.5f, Brush(ctx, ink));
+        }
+    }
+
+    private bool QuickDiscPointerDown(float x, float y)
+    {
+        if (!QuickDiscVisible()) return false;
+        EnsureQuickDiscLayout();
+        var c = _quickDiscCache;
+        if (c.Button.Contains(x, y))
+        {
+            _quickDiscOpen = !_quickDiscOpen;
+            Invalidate();
+            return true;
+        }
+        if (!_quickDiscOpen) return false;
+        if (!c.Panel.Contains(x, y))
+        {
+            _quickDiscOpen = false;
+            Invalidate();
+            return true;
+        }
+        for (int i = 0; i < c.Count; i++)
+        {
+            if (c.Tiles[i].Contains(x, y))
+            {
+                ActivateQuickDiscItem(i);
+                return true;
+            }
+        }
+        return true;
+    }
+
+    private void ActivateQuickDiscItem(int index)
+    {
+        if (index < 0 || index >= _quickDiscItems.Length) return;
+        string id = _quickDiscItems[index];
+        if (!UiCatalog.TryGet(id, out var action)) return;
+        if (!TryMapActionToCell(id, out int cell)) return;
+        if (cell < 0 || cell >= Cells.Length) return;
+        Activate(cell);
+        bool keep = action.Kind == UiCatalogActionKind.Toggle && id != UiActionIds.PanelMore;
+        if (!keep) _quickDiscOpen = false;
+        Invalidate();
+    }
+
+    /// <summary>零输入自检（--quickdisctest）：开关/容量/命中/QueryBounds/开合/点击规则。</summary>
+    internal int QuickDiscSelfTest()
+    {
+        int pass = 0, fail = 0;
+        void Ok(bool cond, string name)
+        {
+            if (cond) { pass++; Console.WriteLine("PASS " + name); }
+            else { fail++; Console.WriteLine("FAIL " + name); }
+        }
+        void Click(float lx, float ly)
+        {
+            var s = Shift();
+            var ev = new UiPointerEvent(lx + s.X, ly + s.Y, 1f, false, false);
+            PointerDown(ev);
+            PointerUp(ev);
+        }
+
+        Ok(!QuickDiscAvailable && !QuickDiscVisible(), "quickdisc.legacy-disabled-hidden");
+        EnableQuickDiscForTest(0);
+        Ok(!QuickDiscVisible(), "quickdisc.disabled-hidden");
+        EnableQuickDiscForTest(12);
+        Ok(QuickDiscAvailable && _quickDiscItems.Length == UiProfileValidator.QuickDiscMaxItems,
+            "quickdisc.clamp-8");
+        EnsureQuickDiscLayout();
+        var c = _quickDiscCache;
+        Ok(c.Count == 8 && !c.Tiles[7].IsEmpty, "quickdisc.tile-count");
+        var btn = c.Button;
+        float bcx = (btn.MinX + btn.MaxX) * 0.5f, bcy = (btn.MinY + btn.MaxY) * 0.5f;
+        Ok(QueryBounds().Contains(bcx, bcy), "quickdisc.query-bounds-collapsed");
+        Click(bcx, bcy);
+        Ok(_quickDiscOpen, "quickdisc.click-button-opens");
+        var t0 = c.Tiles[0];
+        float t0x = (t0.MinX + t0.MaxX) * 0.5f, t0y = (t0.MinY + t0.MaxY) * 0.5f;
+        Ok(QueryBounds().Contains(t0x, t0y), "quickdisc.query-bounds-open");
+        var t6 = c.Tiles[6];
+        Click((t6.MinX + t6.MaxX) * 0.5f, (t6.MinY + t6.MaxY) * 0.5f);
+        Ok(_quickDiscOpen, "quickdisc.unsupported-ignored");
+        var t5 = c.Tiles[5];
+        Click((t5.MinX + t5.MaxX) * 0.5f, (t5.MinY + t5.MaxY) * 0.5f);
+        Ok(_quickDiscOpen, "quickdisc.toggle-keeps-open");
+        Click(t0x, t0y);
+        Ok(!_quickDiscOpen, "quickdisc.tool-click-closes");
+        Click(bcx, bcy);
+        var t2 = c.Tiles[2];
+        Click((t2.MinX + t2.MaxX) * 0.5f, (t2.MinY + t2.MaxY) * 0.5f);
+        Ok(!_quickDiscOpen, "quickdisc.command-click-closes");
+        Click(bcx, bcy);
+        float ox = _work.MinX + 10f, oy = _work.MinY + 10f;
+        var outside = new UiPointerEvent(ox + Shift().X, oy + Shift().Y, 1f, false, false);
+        bool consumed = PointerDown(outside);
+        PointerUp(outside);
+        Ok(consumed && !_quickDiscOpen, "quickdisc.outside-closes-eats");
+        Click(bcx, bcy);
+        Ok(_quickDiscOpen, "quickdisc.reopen");
+        Toggle();
+        Ok(!_quickDiscOpen, "quickdisc.collapse-closes");
+        SetExpandForTest(1f);
+        Click(bcx, bcy);
+        Ok(_quickDiscOpen, "quickdisc.reopen-before-more");
+        OpenMore();
+        Ok(!_quickDiscOpen && _moreOpen, "quickdisc.more-modal-closes");
+        CloseMoreForTest();
+        EnableQuickDiscForTest(0);
+        Ok(!QuickDiscVisible(), "quickdisc.restore-disabled");
+        Console.WriteLine($"quickdisctest: {pass} passed / {fail} failed");
+        return fail == 0 ? 0 : 1;
+    }
+
 }

@@ -1,6 +1,6 @@
 # 段落地图（自动生成，勿手改）
 
-> 生成：2026-12-15 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
+> 生成：2026-12-19 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
 > 用法：``Read`` 大文件前先在这里找段落标题，再只读那一段（行号漂移后重跑脚本即可）。
 
 ## src/InkEngine/Ai/AiCard.cs（2,761 行）
@@ -94,50 +94,50 @@
 | 541 | 底行：名单 / 学号范围 |
 | 567 | 绘制小工具 |
 
-## src/InkEngine/Core/Engine.cs（3,151 行）
+## src/InkEngine/Core/Engine.cs（3,198 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 20 | `public enum SelectMode` |
 | 28 | `internal enum PassThroughMode` |
 | 45 | `public partial class InkEngine` |
-| 653 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
-| 2442 | `internal enum VertexReadoutKind` |
-| 2572 | `internal enum AlignSnapKind` |
-| 2581 | `private enum AlignLineRole` |
-| 2588 | `private struct AlignAxisCandidate` |
-| 2693 | `private enum FrameDrive` |
+| 661 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
+| 2489 | `internal enum VertexReadoutKind` |
+| 2619 | `internal enum AlignSnapKind` |
+| 2628 | `private enum AlignLineRole` |
+| 2635 | `private struct AlignAxisCandidate` |
+| 2740 | `private enum FrameDrive` |
 
 | 行 | 段落 |
 | --- | --- |
 | 47 | document / interaction state |
-| 133 | 自动存档（崩溃恢复） |
-| 183 | 板书历史（**白板槽**的快照；见 BoardHistory，2026-10-14 加、10-16 改槽） |
-| 347 | 历史清理（墨迹 B）：启动后**首个空闲帧**做一次 |
-| 460 | 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛） |
-| 721 | 白板底纹（方格 / 横线） |
-| 788 | 「非课件时工具栏」（沿用 "barOnlyPpt" 落盘键，默认 Off） |
-| 1308 | 选择手势（框选工具 = 选择工具） |
-| 1402 | 停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。 |
-| 1446 | armed（幽灵期）"按住拖动"的两件事（**只给直线用**，见 ArmedStrokeMove） |
-| 1524 | `--clean N`：入笔前的净化 |
-| 1539 | 湿墨档位（2026-10-13 新增；2026-10-15 精简为两档：应用湿墨层撤除） |
-| 1613 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
-| 1701 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
-| 1948 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
-| 2255 | 交互矢量图的参数滑杆（v2.1） |
-| 2303 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
-| 2561 | 对象吸附（2026-10-18） |
-| 2719 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
-| 2742 | 书写期间的分配 / GC 仪表（低配机排查用） |
-| 2825 | perf accounting |
-| 2838 | 界面接入口 |
-| 2861 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
-| 2892 | 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8） |
-| 2916 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
-| 2997 | 延时探针（见 Latency.cs） |
+| 139 | 自动存档（崩溃恢复） |
+| 189 | 板书历史（**白板槽**的快照；见 BoardHistory，2026-10-14 加、10-16 改槽） |
+| 353 | 历史清理（墨迹 B）：启动后**首个空闲帧**做一次 |
+| 468 | 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛） |
+| 729 | 白板底纹（方格 / 横线） |
+| 796 | 「非课件时工具栏」（沿用 "barOnlyPpt" 落盘键，默认 Off） |
+| 1316 | 选择手势（框选工具 = 选择工具） |
+| 1410 | 停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。 |
+| 1454 | armed（幽灵期）"按住拖动"的两件事（**只给直线用**，见 ArmedStrokeMove） |
+| 1532 | `--clean N`：入笔前的净化 |
+| 1547 | 湿墨档位（2026-10-13 新增；2026-10-15 精简为两档：应用湿墨层撤除） |
+| 1621 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
+| 1709 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
+| 1970 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
+| 2302 | 交互矢量图的参数滑杆（v2.1） |
+| 2350 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
+| 2608 | 对象吸附（2026-10-18） |
+| 2766 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
+| 2789 | 书写期间的分配 / GC 仪表（低配机排查用） |
+| 2872 | perf accounting |
+| 2885 | 界面接入口 |
+| 2908 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
+| 2939 | 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8） |
+| 2963 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
+| 3044 | 延时探针（见 Latency.cs） |
 
-## src/InkEngine/Core/Engine.Host.cs（2,870 行）
+## src/InkEngine/Core/Engine.Host.cs（3,420 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -146,26 +146,26 @@
 | 行 | 段落 |
 | --- | --- |
 | 19 | Startup |
-| 240 | 委托墨迹轨迹（笔 / 鼠标 / 触摸都喂） |
-| 250 | 湿墨档位（0..1） |
-| 290 | 笔迹预测：三档收口（2026-10-15） |
-| 296 | 书写期间的 GC 低延迟档 |
-| 309 | 压感 → 粗细 |
-| 352 | 用户开关：压感粗细（2026-10-01，「更多 → 设置 → 书写」） |
-| 362 | 精细笔迹（2026-10-07 加开关；**2026-10-09 晚用户定：开关撤掉、常开**） |
-| 371 | 模拟压力与笔锋：**已全部停用**（2026-10-05，代码保留） |
-| 381 | 收笔笔锋（速度尖尾，仿 ClassIn） |
-| 401 | 中心线曲线化（过点 Catmull-Rom ＋ 角点保护） |
-| 426 | 笔迹运动模型（2026-10-03 对照台 → 2026-10-05 收敛） |
-| 558 | D1：亚像素输入（默认开；`--nohimetric` 退回 D0 对照） |
-| 567 | 呈现节奏 |
-| 692 | 荧光笔的 8 个色位 + 5 档浓度（旧配置 5 个会自动补后 3 个默认） |
-| 1122 | 原始输入"被哪道门挡住的"分项计数（诊断，2026-10-07 加） |
-| 1137 | "到底有没有中间点可捞"的自适应判据（2026-10-07 加） |
-| 1377 | 放映期间的"临时全局热键"（2026-09-30 用户定方案①） |
-| 1458 | Message loop |
-| 1741 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
-| 2335 | Window procedure |
+| 256 | 委托墨迹轨迹（笔 / 鼠标 / 触摸都喂） |
+| 266 | 湿墨档位（0..1） |
+| 306 | 笔迹预测：三档收口（2026-10-15） |
+| 312 | 书写期间的 GC 低延迟档 |
+| 325 | 压感 → 粗细 |
+| 368 | 用户开关：压感粗细（2026-10-01，「更多 → 设置 → 书写」） |
+| 378 | 精细笔迹（2026-10-07 加开关；**2026-10-09 晚用户定：开关撤掉、常开**） |
+| 387 | 模拟压力与笔锋：**已全部停用**（2026-10-05，代码保留） |
+| 397 | 收笔笔锋（速度尖尾，仿 ClassIn） |
+| 417 | 中心线曲线化（过点 Catmull-Rom ＋ 角点保护） |
+| 442 | 笔迹运动模型（2026-10-03 对照台 → 2026-10-05 收敛） |
+| 574 | D1：亚像素输入（默认开；`--nohimetric` 退回 D0 对照） |
+| 583 | 呈现节奏 |
+| 708 | 荧光笔的 8 个色位 + 5 档浓度（旧配置 5 个会自动补后 3 个默认） |
+| 1161 | 原始输入"被哪道门挡住的"分项计数（诊断，2026-10-07 加） |
+| 1176 | "到底有没有中间点可捞"的自适应判据（2026-10-07 加） |
+| 1416 | 放映期间的"临时全局热键"（2026-09-30 用户定方案①） |
+| 1541 | Message loop |
+| 1928 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
+| 2527 | Window procedure |
 
 ## src/InkEngine/Core/Engine.Selection.Gesture.cs（1,504 行）
 
@@ -277,7 +277,7 @@
 | 805 | `internal sealed class SetStrokeGeometryAction : EditAction` |
 | 889 | `internal sealed class SetFigureParamsAction : EditAction` |
 
-## src/InkEngine/Core/Model.InkDocument.cs（2,162 行）
+## src/InkEngine/Core/Model.InkDocument.cs（2,168 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -290,7 +290,7 @@
 | 160 | 页（每页一套内容） |
 | 401 | mutation primitives (no history; the actions below drive these) |
 | 504 | user operations |
-| 1751 | 属性编辑（颜色 / 粗细 / 锁定）与层级 |
+| 1757 | 属性编辑（颜色 / 粗细 / 锁定）与层级 |
 
 ## src/InkEngine/Core/Model.Stroke.cs（1,139 行）
 
@@ -391,7 +391,7 @@
 | 2669 | 自定义取色板（8.2.0，色相条 + 饱和度/明度方块）的尺寸（逻辑像素） |
 | 3330 | 选中条弹层（AI / `⋯` 共用一套几何，2026-11-08） |
 
-## src/InkEngine/Doc/DocImport.cs（971 行）
+## src/InkEngine/Doc/DocImport.cs（980 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -400,26 +400,26 @@
 | 行 | 段落 |
 | --- | --- |
 | 78 | 底部页码条（"像打开 PPT 一样"——2026-10-07 用户定，见 计划-文档模式-状态模型.md） |
-| 192 | 文档页空间（墨迹和桌面板书 / PPT 批注互不污染；相机各自记忆） |
+| 197 | 文档页空间（墨迹和桌面板书 / PPT 批注互不污染；相机各自记忆） |
 
-## src/InkEngine/Doc/DocImport.Pan.cs（800 行）
+## src/InkEngine/Doc/DocImport.Pan.cs（790 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 9 | `public partial class InkEngine` |
-| 236 | `internal sealed class DocTouchState` |
-| 267 | `internal sealed class DocPadGestureState` |
+| 240 | `internal sealed class DocTouchState` |
+| 271 | `internal sealed class DocPadGestureState` |
 
 | 行 | 段落 |
 | --- | --- |
 | 11 | 文档「手掌」平移（2026-11-15：PDF 模式像放映） |
-| 161 | 真实指针接进来的入口（引擎只看"这一串消息归不归手掌"） |
-| 182 | 自检钩子（--doctest / --zoomtest）：拖动 / 抬手直接喂给同一套方法 |
-| 222 | 双指：文档捏合缩放 / 放大后平移（2026-11-16） |
-| 415 | 触控板捏合缩放（WM_GESTURE / GID_ZOOM，2026-11-16） |
-| 526 | 键盘：`H` = 手掌开关；按住 `空格` = 临时手掌（2026-11-16） |
-| 568 | 自检钩子（--touchtest）：H / 空格走同一条判据，不另写一套 |
-| 572 | 左右边缘整页翻页条（2026-11-25，自研；几何/状态见 Ppt/PageEdge.cs、PageEdgeBar.cs） |
+| 164 | 真实指针接进来的入口（引擎只看"这一串消息归不归手掌"） |
+| 185 | 自检钩子（--doctest / --zoomtest）：拖动 / 抬手直接喂给同一套方法 |
+| 226 | 双指：文档捏合缩放 / 放大后平移（2026-11-16） |
+| 419 | 触控板捏合缩放（WM_GESTURE / GID_ZOOM，2026-11-16） |
+| 530 | 键盘：`H` = 手掌开关；按住 `空格` = 临时手掌（2026-11-16） |
+| 573 | 自检钩子（--touchtest）：H / 空格走同一条判据，不另写一套 |
+| 577 | 左右边缘整页翻页条（2026-11-25，自研；几何/状态见 Ppt/PageEdge.cs、PageEdgeBar.cs） |
 
 ## src/InkEngine/Doc/DocPages.cs（690 行）
 
@@ -466,7 +466,7 @@
 | --- | --- |
 | 937 | COM Vtable Helpers |
 
-## src/InkEngine/DocCam/DocCamRender.cs（1,430 行）
+## src/InkEngine/DocCam/DocCamRender.cs（1,434 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -482,7 +482,7 @@
 | 893 | 列表：从下往上，**最新的贴底**；列表上方留出「导入」那一条 |
 | 929 | 列表底部：＋ 导入本地图片（始终在动作条上方，不随列表滚走） |
 
-## src/InkEngine/DocCam/DocCamSession.cs（1,632 行）
+## src/InkEngine/DocCam/DocCamSession.cs（1,653 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -494,24 +494,24 @@
 | --- | --- |
 | 96 | 双指手势（2026-12-07）：主触摸层在 DocCam 激活时转进来 |
 
-## src/InkEngine/Export/Export.cs（1,305 行）
+## src/InkEngine/Export/Export.cs（1,379 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 26 | `internal static class ExportFormats` |
 | 88 | `internal static class ExportImages` |
-| 118 | `internal static class BmpWriter` |
-| 172 | `internal static class JpegWriter` |
-| 228 | `internal static class PngWriter` |
-| 364 | `internal static class ExportFileDialog` |
-| 367 | `private class OpenFileName` |
-| 465 | `private struct CREATESTRUCT_W` |
+| 136 | `internal static class BmpWriter` |
+| 190 | `internal static class JpegWriter` |
+| 246 | `internal static class PngWriter` |
+| 382 | `internal static class ExportFileDialog` |
+| 385 | `private class OpenFileName` |
+| 483 | `private struct CREATESTRUCT_W` |
 
 | 行 | 段落 |
 | --- | --- |
-| 444 | 对话框"第一帧就在中间"：WH_CBT 钩子 |
-| 904 | 墨迹文件（.inkb）的保存 / 打开（墨迹 A，2026-10-01） |
-| 1236 | "打开文档…"（图片批量 / PDF；2026-10-07，图片与 PDF 导入第一步） |
+| 462 | 对话框"第一帧就在中间"：WH_CBT 钩子 |
+| 922 | 墨迹文件（.inkb）的保存 / 打开（墨迹 A，2026-10-01） |
+| 1310 | "打开文档…"（图片批量 / PDF；2026-10-07，图片与 PDF 导入第一步） |
 
 ## src/InkEngine/Export/PdfExport.cs（729 行）
 
@@ -520,7 +520,7 @@
 | 17 | `public partial class InkEngine` |
 | 248 | `private sealed class PdfPagePlan` |
 
-## src/InkEngine/Input/Engine.Capture.cs（739 行）
+## src/InkEngine/Input/Engine.Capture.cs（740 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -529,9 +529,9 @@
 | 行 | 段落 |
 | --- | --- |
 | 20 | 截图 |
-| 521 | 调整阶段 |
+| 522 | 调整阶段 |
 
-## src/InkEngine/Input/Engine.Input.cs（2,308 行）
+## src/InkEngine/Input/Engine.Input.cs（2,393 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -540,13 +540,13 @@
 | 行 | 段落 |
 | --- | --- |
 | 18 | Pointer input |
-| 251 | 手掌擦统一入口（2026-12-15） |
-| 826 | 停顿成型：计时 / 触发 / 按住调整 / 定型（规格见 计划-图形工具.md §四十二） |
-| 1255 | 自检入口（`--dwelltest` 用；四条都是"薄封装"，不含任何逻辑） |
-| 1287 | 黑匣子（`--reclive` / `--replayinput`）用的薄钩子 |
-| 1591 | 多指擦会话（三指 / 手掌）走 TouchMoveDispatch 的 Erase 分支（在更前面） |
+| 279 | 手掌擦统一入口（2026-12-15） |
+| 864 | 停顿成型：计时 / 触发 / 按住调整 / 定型（规格见 计划-图形工具.md §四十二） |
+| 1293 | 自检入口（`--dwelltest` 用；四条都是"薄封装"，不含任何逻辑） |
+| 1325 | 黑匣子（`--reclive` / `--replayinput`）用的薄钩子 |
+| 1662 | 多指擦会话（三指 / 手掌）走 TouchMoveDispatch 的 Erase 分支（在更前面） |
 
-## src/InkEngine/Input/Engine.TouchGestures.cs（873 行）
+## src/InkEngine/Input/Engine.TouchGestures.cs（895 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -557,7 +557,7 @@
 | 19 | 触摸手势（8.4.0）——规格与调研见 调研-触摸手势-学校大屏.md |
 | 44 | 文档捏合 / 放大后平移（2026-11-16） |
 | 51 | 双指纵滑的惯性（2026-10-28） |
-| 850 | 自检用：直接驱动共享擦除会话（不依赖窗口/合成输入） |
+| 872 | 自检用：直接驱动共享擦除会话（不依赖窗口/合成输入） |
 
 ## src/InkEngine/Input/GoogleInkSlidingWindow.cs（670 行）
 
@@ -635,7 +635,7 @@
 | 982 | internal/prediction/input_predictor.h + stroke_end_predictor.h / .cc |
 | 1030 | stroke_modeler.h / .cc（总装） |
 
-## src/InkEngine/Input/StrokeMotion.cs（844 行）
+## src/InkEngine/Input/StrokeMotion.cs（846 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -655,13 +655,13 @@
 | 319 | M4：1€ 滤波 |
 | 371 | M5：固定窗口算术平均（Xournal++/GIMP 思路的自实现） |
 | 391 | M5+（mean2）：距离窗平均 + 收笔追赶 |
-| 477 | 速度：最近 ~6 点的路径速度（px/ms）→ σ、λ 的目标值 |
-| 508 | 高斯权平均 |
-| 522 | 可选：向原始末点混一点（λ 随速度） |
-| 531 | M7：Xournal++ VelocityGaussian（速度高斯权重平均 + 收笔二次样条） |
-| 702 | 输出缓冲与时间轴 |
-| 781 | 命令行 |
-| 796 | M6g（2026-10-08）：高斯权 + 速度自适应 |
+| 479 | 速度：最近 ~6 点的路径速度（px/ms）→ σ、λ 的目标值 |
+| 510 | 高斯权平均 |
+| 524 | 可选：向原始末点混一点（λ 随速度） |
+| 533 | M7：Xournal++ VelocityGaussian（速度高斯权重平均 + 收笔二次样条） |
+| 704 | 输出缓冲与时间轴 |
+| 783 | 命令行 |
+| 798 | M6g（2026-10-08）：高斯权 + 速度自适应 |
 
 ## src/InkEngine/Platform/DiagLog.cs（1,270 行）
 
@@ -687,7 +687,7 @@
 | 975 | 异步上传（2026-10-17）：点「日志」时界面绝不能被网络卡住 |
 | 1041 | 日志上云（2026-10-17 用户定） |
 
-## src/InkEngine/Platform/Engine.Hotkey.cs（679 行）
+## src/InkEngine/Platform/Engine.Hotkey.cs（691 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -698,35 +698,35 @@
 | 18 | Hotkeys |
 | 188 | 连续微调会话（2026-10-05） |
 
-## src/InkEngine/Platform/Engine.Keyboard.cs（690 行）
+## src/InkEngine/Platform/Engine.Keyboard.cs（700 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 16 | `public partial class InkEngine` |
-| 129 | `private sealed class KeyGesture` |
+| 139 | `private sealed class KeyGesture` |
 
 | 行 | 段落 |
 | --- | --- |
 | 18 | 批注键盘模式 |
-| 113 | 工具键的"手势"状态机 |
-| 298 | 荧光笔的 5 个色位 / 5 档浓度（2026-10-28） |
-| 371 | 笔的 8 个色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成可改色位） |
-| 424 | 激光自己的 8 个色位（2026-12-11 用户要"激光也有自己的色板"） |
-| 533 | 滚轮 / ↑↓：同一类"阅读视野"输入（放在键盘这一份，避免再开 partial） |
+| 123 | 工具键的"手势"状态机 |
+| 308 | 荧光笔的 5 个色位 / 5 档浓度（2026-10-28） |
+| 381 | 笔的 8 个色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成可改色位） |
+| 434 | 激光自己的 8 个色位（2026-12-11 用户要"激光也有自己的色板"） |
+| 543 | 滚轮 / ↑↓：同一类"阅读视野"输入（放在键盘这一份，避免再开 partial） |
 
-## src/InkEngine/Platform/Engine.Radial.cs（794 行）
+## src/InkEngine/Platform/Engine.Radial.cs（799 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
-| 16 | `public partial class InkEngine` |
+| 15 | `public partial class InkEngine` |
 
 | 行 | 段落 |
 | --- | --- |
-| 18 | 呼出盘（Ctrl+Alt+Shift+Q）：按住 → 划向扇区 → 松手 |
-| 20 | 来龙去脉：《调研-笔键方案.md》附录 C/D（键盘呼出版；笔身键版留待真机实测硬件）。 |
-| 465 | 呼出盘自检钩子（--radialtest / --radialshow） |
+| 17 | 呼出盘（Ctrl+Alt+Shift+Q）：按住 → 划向扇区 → 松手 |
+| 19 | 来龙去脉：《调研-笔键方案.md》附录 C/D（键盘呼出版；笔身键版留待真机实测硬件）。 |
+| 534 | 呼出盘自检钩子（--radialtest / --radialshow） |
 
-## src/InkEngine/Platform/Engine.Update.cs（1,369 行）
+## src/InkEngine/Platform/Engine.Update.cs（1,547 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -736,77 +736,77 @@
 | --- | --- |
 | 18 | 自动更新（2026-09-29） |
 | 20 | 分工：**网络全在后台线程**，主线程只做两件事——把结果变成状态文字、 |
-| 908 | 面板的"接输入小窗"（方案 B） |
-| 910 | 界面回调的统一入口：**都是防弹的** |
+| 1057 | 面板的"接输入小窗"（方案 B） |
+| 1059 | 界面回调的统一入口：**都是防弹的** |
 
-## src/InkEngine/Platform/Native.cs（1,741 行）
+## src/InkEngine/Platform/Native.cs（1,765 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 8 | `internal static class Native` |
-| 170 | `public struct TRACKMOUSEEVENT` |
-| 179 | `public struct ICONINFO` |
-| 233 | `public struct DEVMODE` |
-| 255 | `public struct CHARFORMAT2W` |
-| 281 | `public struct PARAFORMAT2` |
-| 311 | `public struct RECT` |
-| 319 | `public struct POINT` |
-| 325 | `public struct CHARRANGE` |
-| 334 | `public struct MONITORINFO` |
-| 343 | `public struct WNDCLASSEX` |
-| 360 | `public struct MSG` |
-| 371 | `public struct POINTER_INFO` |
-| 392 | `public struct POINTER_PEN_INFO` |
-| 413 | `public struct POINTER_TOUCH_INFO` |
-| 715 | `public struct GESTURECONFIG` |
-| 728 | `public struct POINTS` |
-| 737 | `public struct GESTUREINFO` |
-| 838 | `public struct RAWINPUTDEVICE` |
-| 865 | `public struct RAWINPUTHEADER` |
-| 874 | `public struct RAWMOUSE` |
-| 892 | `public struct RAWINPUT` |
-| 956 | `public struct PROCESS_MEMORY_COUNTERS_EX2` |
-| 994 | `public struct COPYDATASTRUCT` |
-| 1025 | `public struct NOTIFYICONDATA` |
-| 1215 | `public struct PAINTSTRUCT` |
-| 1449 | `public struct POINTER_TYPE_INFO` |
-| 1617 | `public struct POINTER_DEVICE_INFO` |
-| 1663 | `public struct MOUSEINPUT` |
-| 1671 | `public struct INPUT` |
-| 1693 | `public struct KEYBDINPUT` |
-| 1701 | `public struct INPUT_KBD` |
-| 1720 | `public struct BITMAPINFOHEADER` |
-| 1736 | `public struct BITMAPINFO` |
+| 174 | `public struct TRACKMOUSEEVENT` |
+| 183 | `public struct ICONINFO` |
+| 237 | `public struct DEVMODE` |
+| 259 | `public struct CHARFORMAT2W` |
+| 285 | `public struct PARAFORMAT2` |
+| 315 | `public struct RECT` |
+| 323 | `public struct POINT` |
+| 329 | `public struct CHARRANGE` |
+| 338 | `public struct MONITORINFO` |
+| 347 | `public struct WNDCLASSEX` |
+| 364 | `public struct MSG` |
+| 375 | `public struct POINTER_INFO` |
+| 396 | `public struct POINTER_PEN_INFO` |
+| 417 | `public struct POINTER_TOUCH_INFO` |
+| 719 | `public struct GESTURECONFIG` |
+| 732 | `public struct POINTS` |
+| 741 | `public struct GESTUREINFO` |
+| 842 | `public struct RAWINPUTDEVICE` |
+| 869 | `public struct RAWINPUTHEADER` |
+| 878 | `public struct RAWMOUSE` |
+| 896 | `public struct RAWINPUT` |
+| 966 | `public struct PROCESS_MEMORY_COUNTERS_EX2` |
+| 1008 | `public struct COPYDATASTRUCT` |
+| 1039 | `public struct NOTIFYICONDATA` |
+| 1239 | `public struct PAINTSTRUCT` |
+| 1473 | `public struct POINTER_TYPE_INFO` |
+| 1641 | `public struct POINTER_DEVICE_INFO` |
+| 1687 | `public struct MOUSEINPUT` |
+| 1695 | `public struct INPUT` |
+| 1717 | `public struct KEYBDINPUT` |
+| 1725 | `public struct INPUT_KBD` |
+| 1744 | `public struct BITMAPINFOHEADER` |
+| 1760 | `public struct BITMAPINFO` |
 
 | 行 | 段落 |
 | --- | --- |
 | 10 | window messages |
-| 103 | window styles |
-| 125 | hotkey modifiers |
-| 131 | pointer |
-| 249 | dpi |
-| 252 | structs |
-| 427 | user32 |
-| 590 | 系统手势：在本窗口内关掉"按住不动 = 右键" |
-| 623 | 系统触摸反馈圈（2026-12-12） |
-| 679 | 系统手势：WM_GESTURE / GID_* / GC_* |
-| 823 | pointer input |
-| 828 | 原始输入（Raw Input）：`--rawprobe` 用来数"设备到底报了多少条" |
-| 924 | kernel32 |
-| 980 | keyboard/mouse state (used for modifier checks) |
-| 1001 | 系统托盘（Shell_NotifyIcon；「仅 PPT 显示」桌面零痕迹时的兜底入口） |
-| 1113 | 线程消息（PPT 轮询线程 → 主线程的唤醒） |
-| 1125 | 子窗口排查（导出对话框探针用） |
-| 1212 | painting |
-| 1231 | screen capture (verification only) |
-| 1320 | 剪贴板（截图落到剪贴板、粘贴图片） |
-| 1381 | DWM：合成配速 |
-| 1409 | 合成笔输入（仅开发期实验用） |
-| 1411 | 目的：验证"委托墨迹轨迹"（IDCompositionDelegatedInkTrail）这条通道到底 |
-| 1468 | 真实触摸注入（只给自检用；产品不走这条路） |
-| 1500 | 注册表（只读，用来诊断"系统笔设置"） |
-| 1653 | synthetic input (used by the automated input-path test) |
-| 1680 | 合成键盘输入（自检用：验证全局热键真的能"按"出来） |
+| 105 | window styles |
+| 129 | hotkey modifiers |
+| 135 | pointer |
+| 253 | dpi |
+| 256 | structs |
+| 431 | user32 |
+| 594 | 系统手势：在本窗口内关掉"按住不动 = 右键" |
+| 627 | 系统触摸反馈圈（2026-12-12） |
+| 683 | 系统手势：WM_GESTURE / GID_* / GC_* |
+| 827 | pointer input |
+| 832 | 原始输入（Raw Input）：`--rawprobe` 用来数"设备到底报了多少条" |
+| 928 | kernel32 |
+| 990 | keyboard/mouse state (used for modifier checks) |
+| 1015 | 系统托盘（Shell_NotifyIcon；「仅 PPT 显示」桌面零痕迹时的兜底入口） |
+| 1131 | 线程消息（PPT 轮询线程 → 主线程的唤醒） |
+| 1143 | 子窗口排查（导出对话框探针用） |
+| 1236 | painting |
+| 1255 | screen capture (verification only) |
+| 1344 | 剪贴板（截图落到剪贴板、粘贴图片） |
+| 1405 | DWM：合成配速 |
+| 1433 | 合成笔输入（仅开发期实验用） |
+| 1435 | 目的：验证"委托墨迹轨迹"（IDCompositionDelegatedInkTrail）这条通道到底 |
+| 1492 | 真实触摸注入（只给自检用；产品不走这条路） |
+| 1524 | 注册表（只读，用来诊断"系统笔设置"） |
+| 1677 | synthetic input (used by the automated input-path test) |
+| 1704 | 合成键盘输入（自检用：验证全局热键真的能"按"出来） |
 
 ## src/InkEngine/Platform/Update.cs（1,175 行）
 
@@ -826,7 +826,7 @@
 | 670 | 取清单 |
 | 769 | 下载与校验 |
 
-## src/InkEngine/Plugins/PluginHost.cs（692 行）
+## src/InkEngine/Plugins/PluginHost.cs（716 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -838,65 +838,102 @@
 | --- | --- |
 | 12 | `internal static class PluginRegistry` |
 
-## src/InkEngine/Ppt/Ppt.cs（2,756 行）
+## src/InkEngine/Ppt/BarLayout.cs（635 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
-| 42 | `internal static class PptStore` |
-| 273 | `public partial class InkEngine` |
+| 11 | `public enum UiBarAnchor` |
+| 25 | `public enum PageZoomBarPosition` |
+| 40 | `public enum UiBarItem` |
+| 59 | `public sealed class UiBarSurfaceLayout` |
+| 72 | `public sealed class UiBarLayoutProfile` |
+| 84 | `public static class UiBarLayout` |
+| 403 | `internal sealed class BarLayoutRuntime` |
+| 473 | `public partial class InkEngine` |
+
+## src/InkEngine/Ppt/Ppt.cs（3,300 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 43 | `internal static class PptStore` |
+| 274 | `public partial class InkEngine` |
 
 | 行 | 段落 |
 | --- | --- |
-| 11 | PPT 模式：引擎侧的状态机与存取 |
-| 336 | 聚焦放大（2026-11-30 用户定：点「聚焦」→ 直接截整个屏幕 → 滚轮 / 双指缩放） |
-| 657 | PPT 直映（2026-10-09）：「打开文档…」里选了 PPT → 借一次前台 → 让系统里现成的 |
-| 683 | "上线保障"：启动放映后的 8 秒里，放映窗起来了却没在前台 → 提一把 |
-| 1053 | 存取（参考 ICC：进入读回、退出写盘；我们多一条"翻页就先存上一页"） |
-| 1161 | 翻页命令（给底部那条 + 菜单用） |
-| 1191 | 底部那一条（PptBar）：翻页 / 页码 / 菜单 |
-| 1203 | ---- 位置（可拖动 + 持久化） |
-| 1205 | 位置（可拖动 + 持久化） |
-| 1257 | 交互状态 |
-| 1298 | 穿透模式下的"接输入小窗"（条那一块） |
-| 1327 | 菜单里的开关与确认 |
-| 1404 | 文档缩放档位浮层（2026-11-16）：点百分比格弹出来 |
-| 1735 | 白板背景二级浮层（2026-12-10） |
-| 2062 | 按下之后移动够了 = **直接拖动**（不用先长按——用户 2026-09-26 定的 |
-| 2078 | 拖动中：条跟着指针走 |
-| 2087 | 缩放条：同一套"点击 vs 拖动"（百分比格按住拖 = 挪缩放条） |
-| 2090 | 悬停高亮（给绘制用） |
-| 2267 | 穿透模式下"PPT 条那一块"的接输入小窗 |
-| 2696 | 位置的持久化 |
+| 12 | PPT 模式：引擎侧的状态机与存取 |
+| 337 | 聚焦放大（2026-11-30 用户定：点「聚焦」→ 直接截整个屏幕 → 滚轮 / 双指缩放） |
+| 547 | PPT 无感聚焦统一缩放（阶段 3A）：与 PDF 共用同一个 [-][100%▾][+] 组 |
+| 779 | PPT 直映（2026-10-09）：「打开文档…」里选了 PPT → 借一次前台 → 让系统里现成的 |
+| 805 | "上线保障"：启动放映后的 8 秒里，放映窗起来了却没在前台 → 提一把 |
+| 1177 | 存取（参考 ICC：进入读回、退出写盘；我们多一条"翻页就先存上一页"） |
+| 1285 | 翻页命令（给底部那条 + 菜单用） |
+| 1320 | 底部那一条（PptBar）：翻页 / 页码 / 菜单 |
+| 1332 | ---- 位置（可拖动 + 持久化） |
+| 1334 | 位置（可拖动 + 持久化） |
+| 1394 | 交互状态 |
+| 1535 | 穿透模式下的"接输入小窗"（条那一块） |
+| 1564 | 菜单里的开关与确认 |
+| 1641 | 文档缩放档位浮层（2026-11-16）：点百分比格弹出来 |
+| 2219 | 白板背景二级浮层（2026-12-10） |
+| 2572 | 按下之后移动够了 = **直接拖动**（不用先长按——用户 2026-09-26 定的 |
+| 2589 | 拖动中：条跟着指针走 |
+| 2599 | 缩放条：同一套"点击 vs 拖动"（百分比格按住拖 = 挪缩放条） |
+| 2602 | 悬停高亮（给绘制用） |
+| 2807 | 穿透模式下"PPT 条那一块"的接输入小窗 |
+| 3236 | 位置的持久化 |
 
-## src/InkEngine/Ppt/PptComSource.cs（823 行）
+## src/InkEngine/Ppt/PptBar.cs（661 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 11 | `internal enum PptBarZone` |
+| 62 | `internal static class PptBar` |
+| 653 | `internal sealed class ZoomBarState` |
+
+| 行 | 段落 |
+| --- | --- |
+| 19 | 下面三档只在文档模式（PDF / 图片）那条**独立的缩放条**里有 |
+| 64 | 尺度（逻辑像素） |
+| 81 | 文档模式的缩放条（2026-11-16）：`[−] [100% ▾] [+]`，独立一条 |
+| 93 | 页号面板（点页码格直接进来） |
+| 100 | 菜单（**点最右 ☰** 弹出来的那张） |
+| 112 | 缩放档位浮层（点百分比弹出来的那张） |
+| 251 | 文档模式的缩放条（`bar` 参数一律是**它自己的矩形**，不是翻页条） |
+| 366 | 合并翻页 + 缩放条（阶段 3A）：☰ 在翻页组与缩放组正中间，两端各 1px 分隔线 |
+| 537 | 菜单（**点 ☰** 弹出来的那张） |
+| 591 | 页号面板 |
+
+## src/InkEngine/Ppt/PptComSource.cs（953 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 28 | `internal sealed class PptComSource : IPptSource` |
-| 140 | `private enum ShowViewState { Unknown, NotShowing, Showing }` |
+| 146 | `private enum ShowViewState { Unknown, NotShowing, Showing }` |
+| 506 | `private enum InvokeOutcome { Ok, Busy, NoTarget, Failed }` |
 
 | 行 | 段落 |
 | --- | --- |
 | 3 | PPT 放映联动：真实 COM 源（AOT 安全版） |
-| 38 | 身份 / 页号缓存（2026-11-23：削减 200ms 轮询的跨进程 RPC） |
-| 550 | 连接自愈（2026-10-09 真机实测所加，见文件头） |
-| 631 | ROT 扫描（和原版同一套优先级：ActivePresentation=1 ＜ 有 SlideShowWindow=2 |
-| 816 | 只留一个纯 Win32 的 P/Invoke（CLSID 查询是 blittable 的，AOT 直接支持） |
+| 38 | 命令回执（2026-12-16）：每次命令尝试/兜底/最终失败都留痕，不再静默 |
+| 44 | 身份 / 页号缓存（2026-11-23：削减 200ms 轮询的跨进程 RPC） |
+| 698 | 连接自愈（2026-10-09 真机实测所加，见文件头） |
+| 761 | ROT 扫描（和原版同一套优先级：ActivePresentation=1 ＜ 有 SlideShowWindow=2 |
+| 946 | 只留一个纯 Win32 的 P/Invoke（CLSID 查询是 blittable 的，AOT 直接支持） |
 
-## src/InkEngine/Rendering/CanvasTiles.cs（732 行）
+## src/InkEngine/Rendering/CanvasTiles.cs（737 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 43 | `internal sealed class CanvasTileCache : IDisposable` |
-| 141 | `internal sealed class Tile` |
+| 146 | `internal sealed class Tile` |
 
 | 行 | 段落 |
 | --- | --- |
-| 168 | 诊断用（性能面板 / 自检） |
-| 186 | 分帧时间预算（2026-11-25） |
-| 241 | 视口外一圈的预取（诊断 / 调度） |
+| 173 | 诊断用（性能面板 / 自检） |
+| 191 | 分帧时间预算（2026-11-25） |
+| 246 | 视口外一圈的预取（诊断 / 调度） |
 
-## src/InkEngine/Rendering/Engine.Cursor.cs（811 行）
+## src/InkEngine/Rendering/Engine.Cursor.cs（817 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -907,9 +944,9 @@
 | --- | --- |
 | 18 | 指针形状（光标） |
 | 506 | 滚动条（拖动 + 悬停） |
-| 534 | 整屏翻页（"一屏 = 一页"） |
+| 540 | 整屏翻页（"一屏 = 一页"） |
 
-## src/InkEngine/Rendering/Engine.UiBridge.cs（1,234 行）
+## src/InkEngine/Rendering/Engine.UiBridge.cs（1,241 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -918,11 +955,11 @@
 | 行 | 段落 |
 | --- | --- |
 | 18 | 界面接入（引擎边界） |
-| 328 | 自检钩子（测试要驱动"换工具/操作条按钮/拖动中移动"这些私有路径） |
-| 993 | 浮层主题（选中操作条 / 小面板用它画） |
-| 1011 | 界面偏好的存取（引擎只当仓库，不解释内容） |
+| 310 | 自检钩子（测试要驱动"换工具/操作条按钮/拖动中移动"这些私有路径） |
+| 975 | 浮层主题（选中操作条 / 小面板用它画） |
+| 993 | 界面偏好的存取（引擎只当仓库，不解释内容） |
 
-## src/InkEngine/Rendering/Overlay.Capture.cs（885 行）
+## src/InkEngine/Rendering/Overlay.Capture.cs（887 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -944,18 +981,18 @@
 | 568 | 触点诊断浮层（8.3.3，默认关） |
 | 619 | 橡皮读数浮层（8.3.7，默认关；调参用） |
 
-## src/InkEngine/Rendering/Overlay.Content.cs（778 行）
+## src/InkEngine/Rendering/Overlay.Content.cs（787 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 21 | `internal sealed partial class OverlayWindow` |
-| 642 | `private enum PillPlace` |
+| 651 | `private enum PillPlace` |
 
 | 行 | 段落 |
 | --- | --- |
 | 23 | Content layer |
 
-## src/InkEngine/Rendering/Overlay.cs（1,505 行）
+## src/InkEngine/Rendering/Overlay.cs（1,515 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -971,9 +1008,9 @@
 | 475 | 界面缓存 |
 | 490 | 脏区上屏状态 |
 | 814 | 延时探针 |
-| 869 | 委托墨迹轨迹（微软的低延迟湿墨通道） |
+| 879 | 委托墨迹轨迹（微软的低延迟湿墨通道） |
 
-## src/InkEngine/Rendering/Overlay.Frame.cs（2,069 行）
+## src/InkEngine/Rendering/Overlay.Frame.cs（2,122 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -983,7 +1020,7 @@
 | --- | --- |
 | 23 | Frame |
 
-## src/InkEngine/Rendering/Overlay.PptBar.cs（798 行）
+## src/InkEngine/Rendering/Overlay.PptBar.cs（789 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -991,20 +1028,20 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 374 | 回放（墨迹 C） |
+| 365 | 回放（墨迹 C） |
 
-## src/InkEngine/Rendering/Overlay.Radial.cs（652 行）
+## src/InkEngine/Rendering/Overlay.Radial.cs（800 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
-| 21 | `internal sealed partial class OverlayWindow` |
+| 20 | `internal sealed partial class OverlayWindow` |
 
 | 行 | 段落 |
 | --- | --- |
-| 23 | 呼出盘（Ctrl+Q）：按住 → 划向扇区 → 松手 |
-| 25 | 和落点反馈一样画在**浮动层**、坐标和指针同源（画布坐标 + CanvasToWindow）， |
+| 22 | 呼出盘（Ctrl+Q）：按住 → 划向扇区 → 松手 |
+| 24 | 和落点反馈一样画在**浮动层**、坐标和指针同源（画布坐标 + CanvasToWindow）， |
 
-## src/InkEngine/Rendering/Overlay.Readout.cs（1,692 行）
+## src/InkEngine/Rendering/Overlay.Readout.cs（1,725 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1015,7 +1052,7 @@
 | 23 | 多边形读数（规格 9.7）：三角形的三个内角 / 平行四边形的两个夹角 |
 | 1464 | 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头） |
 
-## src/InkEngine/Rendering/Overlay.SelectionBar.cs（1,064 行）
+## src/InkEngine/Rendering/Overlay.SelectionBar.cs（1,081 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1023,15 +1060,15 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 472 | ① 粗细滑条（连续；拖动实时数值；右端笔尖预览） |
-| 547 | ②③ 线型：实线 / 虚线 / 点线 |
-| 588 | ④ 色板 |
-| 689 | ① 饱和度（横）／明度（纵）方块 |
-| 704 | ② 竖直色相条 |
-| 721 | ③ 当前色预览 |
-| 737 | 取色板两张缓存位图（色相/尺寸变了才重画） |
+| 489 | ① 粗细滑条（连续；拖动实时数值；右端笔尖预览） |
+| 564 | ②③ 线型：实线 / 虚线 / 点线 |
+| 605 | ④ 色板 |
+| 706 | ① 饱和度（横）／明度（纵）方块 |
+| 721 | ② 竖直色相条 |
+| 738 | ③ 当前色预览 |
+| 754 | 取色板两张缓存位图（色相/尺寸变了才重画） |
 
-## src/InkEngine/Rendering/Overlay.Ui.cs（1,612 行）
+## src/InkEngine/Rendering/Overlay.Ui.cs（1,650 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1041,27 +1078,27 @@
 | --- | --- |
 | 23 | 界面层 |
 
-## src/InkEngine/Rendering/Ui.cs（2,025 行）
+## src/InkEngine/Rendering/Ui.cs（2,135 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 23 | `public interface IOverlayUi` |
-| 189 | `public interface IUiHost` |
-| 335 | `public enum TimerMode` |
-| 348 | `public interface IEngineCommands` |
-| 952 | `public static class InkPalette` |
-| 1190 | `public static class Hsv` |
-| 1242 | `public static class ShapeSpec` |
-| 1432 | `public static class LibraryCategoryIds` |
-| 1440 | `public enum BarIdleMode { Off = 0, StowEdge = 1, PptOnlyTray = 2 }` |
-| 1835 | `public sealed class PluginUiItem` |
-| 1888 | `public enum UiTouchScrollPhase` |
-| 1924 | `public static class UiTouchFling` |
-| 2011 | `public sealed class NullUi : IOverlayUi` |
+| 201 | `public interface IUiHost` |
+| 365 | `public enum TimerMode` |
+| 378 | `public interface IEngineCommands` |
+| 1038 | `public static class InkPalette` |
+| 1276 | `public static class Hsv` |
+| 1328 | `public static class ShapeSpec` |
+| 1518 | `public static class LibraryCategoryIds` |
+| 1526 | `public enum BarIdleMode { Off = 0, StowEdge = 1, PptOnlyTray = 2 }` |
+| 1940 | `public sealed class PluginUiItem` |
+| 1993 | `public enum UiTouchScrollPhase` |
+| 2029 | `public static class UiTouchFling` |
+| 2121 | `public sealed class NullUi : IOverlayUi` |
 
 | 行 | 段落 |
 | --- | --- |
-| 1368 | 正多边形（2026-12-12） |
+| 1454 | 正多边形（2026-12-12） |
 
 ## src/InkEngine/Shapes/Engine.Library.cs（1,137 行）
 
@@ -1223,7 +1260,7 @@
 | 466 | laser cost on top of 10k cached strokes |
 | 504 | pass-through rendering check |
 
-## src/InkTeach/DevTools/App.Dev.PageShow.cs（781 行）
+## src/InkTeach/DevTools/App.Dev.PageShow.cs（862 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1235,7 +1272,7 @@
 | --- | --- |
 | 17 | `internal sealed partial class App` |
 
-## src/InkTeach/DevTools/DwellProbe.cs（809 行）
+## src/InkTeach/DevTools/DwellProbe.cs（817 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1262,19 +1299,19 @@
 | --- | --- |
 | 15 | `internal sealed partial class App` |
 
-## src/InkTeach/Host/App.Modes.Sys.cs（610 行）
+## src/InkTeach/Host/App.Modes.Sys.cs（621 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 15 | `internal sealed partial class App` |
 
-## src/InkTeach/Host/Program.cs（637 行）
+## src/InkTeach/Host/Program.cs（665 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 19 | `internal static class ScreenProbe` |
 | 263 | `internal static class Program` |
-| 393 | `private sealed class ConsoleWideWriter : TextWriter` |
+| 402 | `private sealed class ConsoleWideWriter : TextWriter` |
 
 ## src/InkTeach/SelfTests/E2E/AppClassroomTests.cs（813 行）
 
@@ -1536,7 +1573,7 @@
 | 974 | 下一笔 B：默认从 A 的左上斜穿到右下；左侧场景在 A 左边再竖写一条 |
 | 1078 | 滚动阶段（--left）：内容垫够两屏 → 滚 5 格，按"S 像素整体平移"逐行对； |
 
-## src/InkTeach/SelfTests/E2E/PanelAndKeys.cs（6,152 行）
+## src/InkTeach/SelfTests/E2E/PanelAndKeys.cs（6,204 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1549,9 +1586,9 @@
 | 136 | 露头状态下"写一笔"：面板**不许自己蹦回来**（用户 2026-09-18 报的） |
 | 160 | 反过来那一半也要钉住：**面板开着的时候写字，不许它自己收** |
 | 196 | 贴边隐藏**只认底边**（用户 2026-09-30："只要拖动到底边或者离底边很近才贴边隐"） |
-| 332 | ① 启动默认态：**展开 ＋ 贴在工作区底边、水平居中**（用户 2026-09-27 定） |
-| 367 | ①b 收起态：球真的在屏幕上，而且是个 Tokens.Ball 的方（圆） |
-| 374 | 收起球里那两个比例：**笔图标不许碰到色圈** |
+| 332 | ① 启动默认态：**展开 ＋ 贴屏幕底边、水平居中** |
+| 366 | ①b 收起态：球真的在屏幕上，而且是个 Tokens.Ball 的方（圆） |
+| 373 | 收起球里那两个比例：**笔图标不许碰到色圈** |
 | 409 | ② 点球展开：动画期间必须连续出帧 |
 | 433 | ③ 展开后的尺寸：算出来的宽，不是一个拍脑袋的数 |
 | 460 | ④ 点"笔"那一格：引擎状态真的变了（走的是命令通道） |
@@ -1575,86 +1612,86 @@
 | 1577 | ⑥.7c 穿透模式下工具键一律不响应（2026-09-30 用户拍板） |
 | 1644 | ⑥.6 放映时白板那一格**仍然只管白板**（用户 2026-09-26 更正： |
 | 1650 | ⑥.5 进放映那一刻：面板**自动展开 ＋ 回到默认位置**（用户 2026-09-27 定） |
-| 1734 | ⑦ 「更多」面板：开合、页签、深色主题、贴边隐藏 |
-| 1766 | 启动器：格子/底栏逐格点得通（"加一格漏一处"用这条兜住） |
-| 1809 | 「最近文档」：主页那条已删除，改成第 7 格的独立页 |
-| 1914 | 分类 + 每组最多 4 条 + 行命中 |
-| 1963 | 板书组：点一行 = 关面板并打开那份 .inkb |
-| 2230 | ⑦.1 模态的收口：点面板外＝关、这一下**不落墨**；关掉后画布立刻能画 |
-| 2281 | ⑦.15 球贴左/右边：那里**藏不动**，所以必须还是球（不是纯色把手） |
-| 2336 | ⑦.5 界面档位与钉住 |
-| 2554 | ⑥ 收起来，然后空闲必须 0 帧 |
-| 2574 | ⑥.6 悬停提示（Tooltip；2026-10-02） |
-| 2613 | 收窄后的清单不变量：该有的有、该没有的没有（2026-10-02 第二轮） |
-| 2658 | 触摸长按（2026-10-02 第二轮）：主流四步手势 |
-| 2723 | ⑦ 拖动**不吸附**（用户 2026-09-30："拖到任务栏下面自动靠底边这种不用了"） |
-| 2748 | ⑦.2 锚点：**球不动、带子往右长**；顶到右边就整条夹回屏幕内 |
-| 2824 | ⑧ 「更多」面板里的「重启软件」：先暂存板书，再拉起新进程（这里只记一笔，不真拉） |
-| 2828 | ⑨ 偏好落盘：改过的写进 settings.json，重开界面读得回来 |
-| 3136 | AI 出题：入口开发中置灰；面板本身仍从自检入口直接打开 |
-| 3223 | 文本工具：橡皮前入口、点画布输入、自动换行、空框清理、更多兜底 |
-| 3889 | A. 每一段都点得到 |
-| 3966 | 指针停在**任何一行**上，带子都得留得住（不许收） |
-| 4047 | 名单一致性：三份"图形"判据必须一一对应 |
-| 4122 | A2. 抛物线那格：**再点一次 = 换一档（上下 / 左右）** |
-| 4167 | A3. 直线那一段：**再点一次 = 换一档线型** |
-| 4267 | A4. 双曲线 / 椭圆（带焦点）那两格：**再点一次换一档** |
-| 4419 | 椭圆（带焦点）：两档 = 有 / 无焦点三角形 |
-| 4487 | A5. 坐标系那格：**再点一次 = 换一档（带网格 / 不带网格）** |
-| 4580 | B. 图形**一个热键都没有**（用户 2026-09-19 定） |
-| 4615 | C. **每一个有入口的图形**都真拖一笔，画出来就是那一种 |
-| 4669 | D. 主条那一格的图标跟着种类变 |
-| 4687 | D2. 没选中图形工具时，这一格画的是**通用图标** |
-| 4824 | ① 悬停要能到界面 |
-| 4831 | ② 悬停坐标必须是"逻辑屏幕"，不能是画布坐标 |
-| 4848 | ③ 不穿透：面板内点击归界面，且不许画出一笔 |
-| 4862 | ④ 不穿透：界面"看见了但不吃"的那一半也不该落墨 |
-| 4869 | ⑤ 不穿透：面板外照常画线 |
-| 4878 | ⑥ 穿透：面板内点击必须由界面收下（这就是这次要修的那条） |
-| 4898 | ⑥.5 重新武装（2026-10-09 收编老红） |
-| 4907 | ⑦ 穿透：面板是界面的地盘，"看见但不吃"也不许漏给下层 |
-| 4918 | ⑧ 穿透：面板外交下层 |
-| 4927 | ⑨ 界面驱动的动画必须拿到连续帧，停下之后必须回到零帧 |
-| 4958 | ⑩ 命令通道：新加的三条命令走一遍，状态读得回来 |
-| 4985 | ⑪ 界面看到的"屏幕"必须和 IUiHost.Screen 是同一个 |
-| 4996 | ⑫ 界面抛异常不许留死局：重建 → 重启 → 兜底，而且板书不许丢 |
-| 5060 | 诊断（不计红绿）：穿透的两种实现方式各自牺牲了什么 |
-| 5140 | 1. 默认表 |
-| 5165 | 1.5 2026-10-05 新增键位：白板开关 / 选中缩放 / 重做别名 |
-| 5184 | 截图键 2026-10-16 用户定：`Ctrl+S`（全世界的"保存"）→ `Ctrl+Shift+A` |
-| 5237 | 2. 按键解析 |
-| 5250 | 3. 冲突检测 |
-| 5274 | 4. 落盘 / 读回 / 坏文件 |
-| 5315 | 5. 真机注册结果 |
-| 5320 | 6. 快捷键总表：文档不许落后于代码 |
-| 5332 | 6. 动作路由：id ↔ 动作 ↔ 键 一一对应 |
-| 5349 | 7. 批注内真按一次键（走窗口消息 → 键盘模式 → 动作） |
-| 5385 | 8. 白板开关 Ctrl+B：和点白板格同一条命令（含"开板顺手退穿透"） |
-| 5507 | ① 基线：还没截图，键盘在我们这儿 |
-| 5512 | ② 隐藏窗口截图：进屋那一瞬藏过窗口（漏要前台的正是这一步） |
-| 5524 | ③ 隐藏窗口截图：拖框 + 真按 Enter 确认 |
-| 5540 | ④ 截图（连批注）：同一套 |
-| 5551 | ⑤ 焦点被抢走 → 回到批注态要得回来 |
-| 5571 | ⑥ 真按 Ctrl+=：OEM 等号键 + 选中缩放（2026-10-05 新增） |
-| 5733 | ① 打开：盘心 = 按下那一刻的指针 |
-| 5740 | ② 死区（没移动）松手 = 取消 |
-| 5750 | ③ 划向正东 =「下一色」：红 → 蓝 |
-| 5763 | ④ 在别的工具上点北（常用色，默认 = 红）= 切回笔 + 那个颜色 |
-| 5775 | ⑤ 北格 = 常用色：已经是它时再点，还是这个色（不循环） |
-| 5784 | ⑥ 其余扇区（v3：东北=荧光、南=橡皮、西=上一色、东南=框选、西北=撤销） |
-| 5812 | ⑥.1 西北 = 撤销一步 |
-| 5833 | ⑥.2 西南 = 清屏：单击即清（不再要按住 0.8s；只清当前页、一步可撤销） |
-| 5879 | ⑥.5 v3 排序与扇面几何（2026-10-25 定稿；2026-11-16 北格改名常用色） |
-| 5895 | ⑥.6 活色带（2026-11-16）：盘上的颜色格跟主条那排色片走 |
-| 5940 | ⑦ 跨扇区滞回：出界 9° 以内不跳扇区 |
-| 5954 | ⑧ 穿透里照样能呼出：这是"把笔从下层抢回来"的入口（2026-10-04 用户定） |
-| 5994 | ⑨ 写字中（笔尖在屏上）不响应 |
-| 6001 | ⑩ 松键轮询：放映那条路没有 KeyUp，靠每帧 GetAsyncKeyState |
-| 6009 | ⑪ 呼出盘现在是常驻全局键（Ctrl+Alt+Shift+Q），放映临时表里不重复挂 |
-| 6022 | ⑫ 真键盘 + 真鼠标：全局热键那条路（RegisterHotKey → WM_HOTKEY → 打开） |
-| 6058 | ⑬ 真键盘：先松修饰键（盘还在）→ 松开 Alt/Shift 后按 Esc 取消 |
-| 6083 | ⑭ 真键盘 + 穿透：开着穿透按 Ctrl+Alt+Shift+Q 也能调出笔来 |
-| 6105 | ⑮ 真键盘：西南清屏，松手即清（2026-11-16：不再要按住 0.8 秒） |
+| 1735 | ⑦ 「更多」面板：开合、页签、深色主题、贴边隐藏 |
+| 1767 | 启动器：格子/底栏逐格点得通（"加一格漏一处"用这条兜住） |
+| 1814 | 「最近文档」：主页那条已删除，改成第 7 格的独立页 |
+| 1920 | 分类 + 每组最多 4 条 + 行命中 |
+| 1969 | 板书组：点一行 = 关面板并打开那份 .inkb |
+| 2254 | ⑦.1 模态的收口：新版设置页点面板外不关闭（方便预览/拖动）， |
+| 2314 | ⑦.15 球贴左/右边：那里**藏不动**，所以必须还是球（不是纯色把手） |
+| 2372 | ⑦.5 界面档位与钉住 |
+| 2597 | ⑥ 收起来，然后空闲必须 0 帧 |
+| 2617 | ⑥.6 悬停提示（Tooltip；2026-10-02） |
+| 2656 | 收窄后的清单不变量：该有的有、该没有的没有（2026-10-02 第二轮） |
+| 2701 | 触摸长按（2026-10-02 第二轮）：主流四步手势 |
+| 2766 | ⑦ 拖动**不吸附**（用户 2026-09-30："拖到任务栏下面自动靠底边这种不用了"） |
+| 2791 | ⑦.2 锚点：**球不动、带子往右长**；顶到右边就整条夹回屏幕内 |
+| 2873 | ⑧ 「更多」面板里的「重启软件」：先暂存板书，再拉起新进程（这里只记一笔，不真拉） |
+| 2877 | ⑨ 偏好落盘：改过的写进 settings.json，重开界面读得回来 |
+| 3188 | AI 出题：入口开发中置灰；面板本身仍从自检入口直接打开 |
+| 3275 | 文本工具：橡皮前入口、点画布输入、自动换行、空框清理、更多兜底 |
+| 3941 | A. 每一段都点得到 |
+| 4018 | 指针停在**任何一行**上，带子都得留得住（不许收） |
+| 4099 | 名单一致性：三份"图形"判据必须一一对应 |
+| 4174 | A2. 抛物线那格：**再点一次 = 换一档（上下 / 左右）** |
+| 4219 | A3. 直线那一段：**再点一次 = 换一档线型** |
+| 4319 | A4. 双曲线 / 椭圆（带焦点）那两格：**再点一次换一档** |
+| 4471 | 椭圆（带焦点）：两档 = 有 / 无焦点三角形 |
+| 4539 | A5. 坐标系那格：**再点一次 = 换一档（带网格 / 不带网格）** |
+| 4632 | B. 图形**一个热键都没有**（用户 2026-09-19 定） |
+| 4667 | C. **每一个有入口的图形**都真拖一笔，画出来就是那一种 |
+| 4721 | D. 主条那一格的图标跟着种类变 |
+| 4739 | D2. 没选中图形工具时，这一格画的是**通用图标** |
+| 4876 | ① 悬停要能到界面 |
+| 4883 | ② 悬停坐标必须是"逻辑屏幕"，不能是画布坐标 |
+| 4900 | ③ 不穿透：面板内点击归界面，且不许画出一笔 |
+| 4914 | ④ 不穿透：界面"看见了但不吃"的那一半也不该落墨 |
+| 4921 | ⑤ 不穿透：面板外照常画线 |
+| 4930 | ⑥ 穿透：面板内点击必须由界面收下（这就是这次要修的那条） |
+| 4950 | ⑥.5 重新武装（2026-10-09 收编老红） |
+| 4959 | ⑦ 穿透：面板是界面的地盘，"看见但不吃"也不许漏给下层 |
+| 4970 | ⑧ 穿透：面板外交下层 |
+| 4979 | ⑨ 界面驱动的动画必须拿到连续帧，停下之后必须回到零帧 |
+| 5010 | ⑩ 命令通道：新加的三条命令走一遍，状态读得回来 |
+| 5037 | ⑪ 界面看到的"屏幕"必须和 IUiHost.Screen 是同一个 |
+| 5048 | ⑫ 界面抛异常不许留死局：重建 → 重启 → 兜底，而且板书不许丢 |
+| 5112 | 诊断（不计红绿）：穿透的两种实现方式各自牺牲了什么 |
+| 5192 | 1. 默认表 |
+| 5217 | 1.5 2026-10-05 新增键位：白板开关 / 选中缩放 / 重做别名 |
+| 5236 | 截图键 2026-10-16 用户定：`Ctrl+S`（全世界的"保存"）→ `Ctrl+Shift+A` |
+| 5289 | 2. 按键解析 |
+| 5302 | 3. 冲突检测 |
+| 5326 | 4. 落盘 / 读回 / 坏文件 |
+| 5367 | 5. 真机注册结果 |
+| 5372 | 6. 快捷键总表：文档不许落后于代码 |
+| 5384 | 6. 动作路由：id ↔ 动作 ↔ 键 一一对应 |
+| 5401 | 7. 批注内真按一次键（走窗口消息 → 键盘模式 → 动作） |
+| 5437 | 8. 白板开关 Ctrl+B：和点白板格同一条命令（含"开板顺手退穿透"） |
+| 5559 | ① 基线：还没截图，键盘在我们这儿 |
+| 5564 | ② 隐藏窗口截图：进屋那一瞬藏过窗口（漏要前台的正是这一步） |
+| 5576 | ③ 隐藏窗口截图：拖框 + 真按 Enter 确认 |
+| 5592 | ④ 截图（连批注）：同一套 |
+| 5603 | ⑤ 焦点被抢走 → 回到批注态要得回来 |
+| 5623 | ⑥ 真按 Ctrl+=：OEM 等号键 + 选中缩放（2026-10-05 新增） |
+| 5785 | ① 打开：盘心 = 按下那一刻的指针 |
+| 5792 | ② 死区（没移动）松手 = 取消 |
+| 5802 | ③ 划向正东 =「下一色」：红 → 蓝 |
+| 5815 | ④ 在别的工具上点北（常用色，默认 = 红）= 切回笔 + 那个颜色 |
+| 5827 | ⑤ 北格 = 常用色：已经是它时再点，还是这个色（不循环） |
+| 5836 | ⑥ 其余扇区（v3：东北=荧光、南=橡皮、西=上一色、东南=框选、西北=撤销） |
+| 5864 | ⑥.1 西北 = 撤销一步 |
+| 5885 | ⑥.2 西南 = 清屏：单击即清（不再要按住 0.8s；只清当前页、一步可撤销） |
+| 5931 | ⑥.5 v3 排序与扇面几何（2026-10-25 定稿；2026-11-16 北格改名常用色） |
+| 5947 | ⑥.6 活色带（2026-11-16）：盘上的颜色格跟主条那排色片走 |
+| 5992 | ⑦ 跨扇区滞回：出界 9° 以内不跳扇区 |
+| 6006 | ⑧ 穿透里照样能呼出：这是"把笔从下层抢回来"的入口（2026-10-04 用户定） |
+| 6046 | ⑨ 写字中（笔尖在屏上）不响应 |
+| 6053 | ⑩ 松键轮询：放映那条路没有 KeyUp，靠每帧 GetAsyncKeyState |
+| 6061 | ⑪ 呼出盘现在是常驻全局键（Ctrl+Alt+Shift+Q），放映临时表里不重复挂 |
+| 6074 | ⑫ 真键盘 + 真鼠标：全局热键那条路（RegisterHotKey → WM_HOTKEY → 打开） |
+| 6110 | ⑬ 真键盘：先松修饰键（盘还在）→ 松开 Alt/Shift 后按 Esc 取消 |
+| 6135 | ⑭ 真键盘 + 穿透：开着穿透按 Ctrl+Alt+Shift+Q 也能调出笔来 |
+| 6157 | ⑮ 真键盘：西南清屏，松手即清（2026-11-16：不再要按住 0.8 秒） |
 
 ## src/InkTeach/SelfTests/E2E/PdfExportTest.cs（794 行）
 
@@ -1662,7 +1699,7 @@
 | --- | --- |
 | 15 | `internal sealed partial class App` |
 
-## src/InkTeach/SelfTests/E2E/PptStorage.cs（2,374 行）
+## src/InkTeach/SelfTests/E2E/PptStorage.cs（2,563 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1674,39 +1711,56 @@
 | 465 | ①.1 空页翻页：**一次盘都不碰**（2026-11-23 卡顿收口） |
 | 480 | ①.2 危险顺序：**面板先开着，PptMode 才打开**——第一次定位不许被顶走 |
 | 515 | ①.5 放映临时全局键 × 穿透：穿透期间让给下层（用户 2026-09-30 定） |
-| 534 | ①.6 悬停提示：页码格 / ◀ / ☰ / 菜单（2026-10-02，2026-11-15 加 ☰） |
-| 587 | ② 每页一套 + 页内滚动 |
-| 612 | ③b 橡皮「清空墨迹」= 只清**当前页**（2026-10-25 用户定） |
-| 635 | ④ 清除全部墨迹 = 清掉**所有页** + 一步撤销（2026-10-14 用户定的统一口径） |
-| 648 | 撤销栈仍按页（参考 InkClass 的 TimeMachineHistories[页]） |
-| 669 | ⑥ 退出放映：写盘 + 回桌面 |
-| 684 | ⑨ 没有 PPT 时：一个字都不发生 |
-| 696 | ⑦ 再进放映：从盘里读回（模拟关掉软件再打开） |
-| 707 | ⑧ 界面按钮那条路：命令走 PPT、页跟着变 |
-| 717 | ⑧.2 放映 + 未开白板：**↑↓←→ 全部给 PPT 翻页**（兼容翻页笔，2026-11-23） |
-| 743 | ⑧.5 PPT 控件条（PptBar）：2026-09-26 定形态，2026-11-15 拆出 ☰ |
-| 878 | 页号面板：**每一个格子的悬停都要准**（用户 2026-09-27 报的） |
-| 1051 | **拖起来了，松手就不许弹菜单**（用户 2026-09-27 报过"拖页码时弹菜单"） |
-| 1067 | PPT 浮层（条 / 菜单 / 页号面板）上的光标：一律箭头 |
-| 1088 | 菜单：**点最右 ☰ 开**（2026-11-15）；四项逐项点一遍 |
-| 1124 | 穿透开着时，条仍然归我们 |
-| 1293 | ⑦.1 主条外面的「结束放映」独立尾按钮（2026-12-13） |
-| 1324 | 兜底：读不到 SlideID 时用负页码当键（参考 Ultra 的 GetStrokeCacheKey） |
-| 1331 | 白板独立纸 × PPT：背景翻页 / 结束放映都不打断白板 |
-| 1515 | ⑩ 左右边缘翻页条（2026-11-25，默认关） |
-| 1649 | 聚焦放大：开 = 冻结整屏 + 相机 1:1；缩放/平移夹在冻结图里；退出 = 相机还原 |
-| 1799 | 放映期间笔 / 手指按下不抢前台 |
-| 1819 | WPS 读空期：放映窗还在就绝不收工具栏 |
-| 1846 | 放映中换了一份演示文稿（COM 的 Key 变了） |
-| 1883 | 白板背景二级浮层必须进脏区 |
-| 2048 | 老文件兼容：v2（每条笔画多一个"笔锋预设"字节）必须还能打开 |
-| 2171 | 0. 没选中时不该动剪贴板 |
-| 2177 | 1. 造三条要复制的东西 |
-| 2204 | 2. 复制 → 读回对象 |
-| 2236 | 3. 同一份剪贴板里那张图（给外部程序的兜底） |
-| 2259 | 4. 智能粘贴：有对象 → 粘成对象 |
-| 2301 | 4.5 翻到别处再粘：落在当前屏，不把人拽回原件（2026-11-03） |
-| 2319 | 5. 只有图（没有对象格式）→ 退回"当图粘" |
+| 544 | ①.6 悬停提示：页码格 / ◀ / ☰ / 菜单（2026-10-02，2026-11-15 加 ☰） |
+| 597 | ② 每页一套 + 页内滚动 |
+| 622 | ③b 橡皮「清空墨迹」= 只清**当前页**（2026-10-25 用户定） |
+| 645 | ④ 清除全部墨迹 = 清掉**所有页** + 一步撤销（2026-10-14 用户定的统一口径） |
+| 658 | 撤销栈仍按页（参考 InkClass 的 TimeMachineHistories[页]） |
+| 679 | ⑥ 退出放映：写盘 + 回桌面 |
+| 694 | ⑨ 没有 PPT 时：一个字都不发生 |
+| 706 | ⑦ 再进放映：从盘里读回（模拟关掉软件再打开） |
+| 717 | ⑧ 界面按钮那条路：命令走 PPT、页跟着变 |
+| 727 | ⑧.2 放映 + 未开白板：**↑↓←→ 全部给 PPT 翻页**（兼容翻页笔，2026-11-23） |
+| 783 | ⑧.5 PPT 控件条（PptBar）：2026-09-26 定形态，2026-11-15 拆出 ☰ |
+| 874 | P3.4c Profile 锚点 opt-in（pptPageBar）：锚点/偏移/items(focus) 驱动几何， |
+| 986 | 页号面板：**每一个格子的悬停都要准**（用户 2026-09-27 报的） |
+| 1163 | **拖起来了，松手就不许弹菜单**（用户 2026-09-27 报过"拖页码时弹菜单"） |
+| 1179 | PPT 浮层（条 / 菜单 / 页号面板）上的光标：一律箭头 |
+| 1200 | 菜单：**点最右 ☰ 开**（2026-11-15）；四项逐项点一遍 |
+| 1236 | 穿透开着时，条仍然归我们 |
+| 1405 | ⑦.1 主条外面的「结束放映」独立尾按钮（2026-12-13） |
+| 1436 | 兜底：读不到 SlideID 时用负页码当键（参考 Ultra 的 GetStrokeCacheKey） |
+| 1443 | 白板独立纸 × PPT：背景翻页 / 结束放映都不打断白板 |
+| 1627 | ⑩ 左右边缘翻页条（2026-12-16 起出厂默认开；PDF 文档不加） |
+| 1659 | P3.4c Profile 锚点 opt-in（pageEdge）：左右镜像贴边 + 纵向锚点；清空恢复旧几何 |
+| 1833 | 聚焦放大：开 = 冻结整屏 + 相机 1:1；缩放/平移夹在冻结图里；退出 = 相机还原 |
+| 1983 | 放映期间笔 / 手指按下不抢前台 |
+| 2003 | WPS 读空期：放映窗还在就绝不收工具栏 |
+| 2030 | 放映中换了一份演示文稿（COM 的 Key 变了） |
+| 2067 | 白板背景二级浮层必须进脏区 |
+| 2232 | 老文件兼容：v2（每条笔画多一个"笔锋预设"字节）必须还能打开 |
+| 2355 | 0. 没选中时不该动剪贴板 |
+| 2361 | 1. 造三条要复制的东西 |
+| 2388 | 2. 复制 → 读回对象 |
+| 2420 | 3. 同一份剪贴板里那张图（给外部程序的兜底） |
+| 2448 | 4. 智能粘贴：有对象 → 粘成对象 |
+| 2490 | 4.5 翻到别处再粘：落在当前屏，不把人拽回原件（2026-11-03） |
+| 2508 | 5. 只有图（没有对象格式）→ 退回"当图粘" |
+
+## src/InkTeach/SelfTests/E2E/ProfileTest.cs（855 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 13 | `internal static class ProfileTest` |
+| 754 | `internal sealed class ProfileTestHost : IUiHost` |
+
+| 行 | 段落 |
+| --- | --- |
+| 86 | P3.3b2：active.txt 驱动启动主条/副栏；保存时保留 Profile 其它表面/偏好 |
+| 88 | P4a：Profile Preferences 承载界面偏好（优先/回退/写回/legacy 守卫） |
+| 90 | P3.4c-part2：三区运行时 override（mode 切换/覆盖合并/回退/禁用/持久化） |
+| 92 | S1 收尾：竖条/主栏文字/副栏纯图标/拖动后切档回锚点/mode override 还原 |
+| 94 | R5 P2：新老用户分流默认界面（全新用户黄金默认 / 老用户 100% legacy） |
 
 ## src/InkTeach/SelfTests/E2E/Selection.cs（2,998 行）
 
@@ -1911,7 +1965,7 @@
 | 1767 | ④ 第二根手指按下：正在写的那一笔不许被换掉 |
 | 1792 | 收尾：两根一起抬，交进文档 |
 
-## src/InkTeach/SelfTests/E2E/Zoom.cs（797 行）
+## src/InkTeach/SelfTests/E2E/Zoom.cs（792 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1928,7 +1982,7 @@
 | 310 | J 组：高清补丁（PDF >100% 的可见区设备分辨率小图） |
 | 556 | J2 组：驱动窗口 / 换倍率不闪 / 渲到一半关文档（2026-11-16 评审 P0/P1） |
 
-## src/InkTeach/SelfTests/Unit/UnitTests.Core.cs（610 行）
+## src/InkTeach/SelfTests/Unit/UnitTests.Core.cs（659 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1951,6 +2005,13 @@
 | 490 | 收藏贴图落点：顶部工具条 / 竖排工具条 / 超高内容 / 高DPI 都不许把顶部推出屏幕 |
 | 542 | 原子写盘 + 杀软/句柄瞬态占用重试（2026-12-04） |
 | 576 | 扇形包围盒：圆弧必须算进来（2026-12-13） |
+| 611 | 设置落盘：排期 + 失败可见（2026-12-16） |
+
+## src/InkTeach/SelfTests/Unit/UnitTests.UiProfile.cs（830 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 9 | `internal static class UnitTestsUiProfile` |
 
 ## src/InkUi/Ai/FullUi.ApiSettings.cs（757 行）
 
@@ -1963,7 +2024,7 @@
 | 15 | AI 服务页（A2.1） |
 | 729 | A2.1 自检钩子 |
 
-## src/InkUi/Design/IconAtlas.cs（2,092 行）
+## src/InkUi/Design/IconAtlas.cs（2,305 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1971,11 +2032,11 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 650 | 四种曲线的图标（2026-09-20 第五批，全部自绘） |
-| 1276 | 2026-09-26 定稿（用户挑的 A′）：**一支大笔 ＋ 两道明显断开的虚线 ＋ 一个点** |
-| 1292 | 2026-09-27：照 ClassIn 的"**笔头 ＋ 一个发光提示**" |
+| 863 | 四种曲线的图标（2026-09-20 第五批，全部自绘） |
+| 1489 | 2026-09-26 定稿（用户挑的 A′）：**一支大笔 ＋ 两道明显断开的虚线 ＋ 一个点** |
+| 1505 | 2026-09-27：照 ClassIn 的"**笔头 ＋ 一个发光提示**" |
 
-## src/InkUi/Panels/FullUi.BandCard.cs（806 行）
+## src/InkUi/Panels/FullUi.BandCard.cs（852 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1984,9 +2045,9 @@
 | 行 | 段落 |
 | --- | --- |
 | 70 | 命中码（避开 _hover 已有的 100+/200+/300+ 段） |
-| 301 | 命中（实现在 FullUi.BandCard.Hit.cs） |
+| 345 | 命中（实现在 FullUi.BandCard.Hit.cs） |
 
-## src/InkUi/Panels/FullUi.BandCard.Test.cs（764 行）
+## src/InkUi/Panels/FullUi.BandCard.Test.cs（682 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2006,58 +2067,58 @@
 | 141 | 其余工具卡片（激光 / 文本 / 橡皮 / 选择 / 截屏 / 荧光笔） |
 | 198 | 命中分区 |
 | 214 | 布局：4×2 网格 / 48 见方 / 内容不出卡片 |
-| 548 | 正常态：贴边隐藏关着，工具条完整，顶部不许出色带 |
-| 559 | 展开态贴底 + peek 0：只剩露头，色带整条宽 |
-| 579 | 关掉贴边隐藏：立刻回到正常态，色带消失 |
-| 588 | 球收起态：仍是 56px 把手，宽度不变 |
 
-## src/InkUi/Panels/FullUi.MorePanel.cs（2,659 行）
+## src/InkUi/Panels/FullUi.MorePanel.cs（3,594 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 27 | `public sealed partial class FullUi` |
+| 2800 | `private sealed class SecondaryPanelCache` |
+| 3241 | `private sealed class QuickDiscCache` |
 
 | 行 | 段落 |
 | --- | --- |
-| 101 | 内容是**两段式**的：形状先长，内容再交叉换 |
-| 208 | 颜色（深色主题只是一整套换过来，形状一个都不动） |
-| 1065 | 悬停提示（Tooltip；2026-10-02） |
-| 1221 | 「更多」面板（编号 = 1000 + 命中码；2026-10-02 第二批） |
-| 1469 | 自检钩子（开发期用；产品代码不碰） |
-| 1646 | A0 动作表/稳定命中的自检钩子（2026-11-08） |
-| 1681 | A1 PageHost 自检钩子（2026-11-08） |
-| 1812 | 设置页连续滚动的自检钩子（2026-11-07） |
-| 1986 | 自检用：悬停提示 |
-| 2166 | 「最近文档」页（2026-11-16：原主页那一条 ＋ 「历史板书」格合并成一个有名字的页） |
-| 2552 | 「最近文档」页自检 / 出图钩子 |
+| 104 | 内容是**两段式**的：形状先长，内容再交叉换 |
+| 210 | 颜色（深色主题只是一整套换过来，形状一个都不动） |
+| 1137 | 悬停提示（Tooltip；2026-10-02） |
+| 1303 | 「更多」面板（编号 = 1000 + 命中码；2026-10-02 第二批） |
+| 1546 | 自检钩子（开发期用；产品代码不碰） |
+| 1725 | A0 动作表/稳定命中的自检钩子（2026-11-08） |
+| 1760 | A1 PageHost 自检钩子（2026-11-08） |
+| 1892 | 设置页连续滚动的自检钩子（2026-11-07） |
+| 2067 | 自检用：悬停提示 |
+| 2296 | 「最近文档」页（2026-11-16：原主页那一条 ＋ 「历史板书」格合并成一个有名字的页） |
+| 2682 | 「最近文档」页自检 / 出图钩子 |
+| 3218 | 快捷圆盘（P3.4b）：Profile quickDisc 运行时 |
 
-## src/InkUi/Panels/FullUi.Pages.cs（748 行）
+## src/InkUi/Panels/FullUi.Pages.cs（670 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 11 | `public sealed partial class FullUi` |
 | 67 | `private abstract class MorePageBase : IPage` |
 | 113 | `private sealed class MoreHomePage : MorePageBase` |
-| 173 | `private sealed class SettingsPage : MorePageBase` |
-| 310 | `private sealed class HelpPage : MorePageBase` |
-| 368 | `private sealed class LogPage : MorePageBase` |
-| 478 | `private sealed class ApiPage : MorePageBase` |
-| 494 | `private sealed class RecentPage : MorePageBase` |
-| 734 | `private sealed class PressurePage : MorePageBase` |
+| 152 | `private sealed class SettingsPage : MorePageBase` |
+| 232 | `private sealed class HelpPage : MorePageBase` |
+| 290 | `private sealed class LogPage : MorePageBase` |
+| 400 | `private sealed class ApiPage : MorePageBase` |
+| 416 | `private sealed class RecentPage : MorePageBase` |
+| 656 | `private sealed class PressurePage : MorePageBase` |
 
 | 行 | 段落 |
 | --- | --- |
 | 62 | 「最近文档」（2026-11-15 主页那一条）已删除 |
-| 517 | 压感曲线子页（2026-12-12） |
+| 439 | 压感曲线子页（2026-12-12） |
 
-## src/InkUi/Panels/FullUi.Settings.cs（2,473 行）
+## src/InkUi/Panels/FullUi.Settings.cs（3,834 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 26 | `public sealed partial class FullUi` |
 | 40 | `private enum BandAction { None = 0, SelectAll, Copy, Paste, PasteImage, AiMenu }` |
-| 1633 | `private enum SettingsCategory { Toolbar = 0, General = 1, Writing = 2, Ink = 3, Ai = 4, Backup = 5 }` |
-| 1709 | `private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6, Pressure = 7 }` |
+| 1681 | `private enum SettingsCategory` |
+| 1759 | `private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6, Pressure = 7 }` |
+| 2618 | `private sealed class ToolbarSettingsUiState` |
 
 | 行 | 段落 |
 | --- | --- |
@@ -2067,12 +2128,14 @@
 | 815 | 设置页键盘焦点（A0，2026-11-08） |
 | 1027 | 右栏：常用色 + 最近（荧光笔再多一段 5 档浓度） |
 | 1207 | 档位与钉住（「更多」面板「工具条」那一组在用） |
-| 1275 | UI 动作表：设置行（A0） |
-| 1654 | UI 动作表（A0，2026-11-08） |
-| 1697 | 语言下拉（2026-11-13） |
-| 1826 | A1：PageHost 适配（现有绘制/命中仍读 _morePage） |
-| 1909 | 日志与反馈页 |
-| 2289 | 设置页双指纵滑（UI 自己记两根手指；见字段注释） |
+| 1276 | UI 动作表：设置行（A0） |
+| 1705 | UI 动作表（A0，2026-11-08） |
+| 1747 | 语言下拉（2026-11-13） |
+| 1879 | A1：PageHost 适配（现有绘制/命中仍读 _morePage） |
+| 1967 | 日志与反馈页 |
+| 2406 | 设置页双指纵滑（UI 自己记两根手指；见字段注释） |
+| 2598 | 原生「设置 → 工具栏」：状态 / 布局缓存 / 交互 / 绘制 |
+| 3785 | 自检钩子 |
 
 ## src/InkUi/Panels/FullUi.Settings.PenPicker.cs（692 行）
 
@@ -2084,33 +2147,39 @@
 | --- | --- |
 | 449 | 卡片外：先看是不是色片，再关 |
 
-## src/InkUi/Shell/FullUi.cs（1,968 行）
+## src/InkUi/Shell/FullUi.cs（3,105 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
-| 25 | `public sealed partial class FullUi : IOverlayUi` |
-| 42 | `private enum Cell` |
-| 139 | `private enum Profile { Mini = 0, Custom = 1, Full = 2 }` |
-| 181 | `private sealed class ToolbarOrderState` |
-| 296 | `private enum BandDensity { Minimal = 0, Compact = 1, Regular = 2, Full = 3 }` |
-| 518 | `private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, AutoStart, FileOpenWith, AiApi, WindowOpacity, PageEdge, BarOnlyPpt }` |
+| 26 | `public sealed partial class FullUi : IOverlayUi` |
+| 45 | `private enum Cell` |
+| 135 | `private enum Profile { Mini = 0, Custom = 1, Full = 2 }` |
+| 171 | `private sealed class ToolbarOrderState` |
+| 184 | `private sealed class BarPlanCache` |
+| 240 | `private sealed class ResolvedModeSurfaces` |
+| 361 | `private enum BandDensity { Minimal = 0, Compact = 1, Regular = 2, Full = 3 }` |
+| 583 | `private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost }` |
+| 1060 | `private sealed class ProfileStartupContext` |
+| 2016 | `private enum DockEdge { None = 0, Bottom = 1, Top = 2, Left = 3, Right = 4 }` |
 
 | 行 | 段落 |
 | --- | --- |
-| 27 | 性能归因开关（开发期） |
-| 36 | 按钮表 |
-| 129 | 界面档位 |
-| 364 | 悬停提示（Tooltip；2026-10-02） |
-| 385 | 工具带自定义色取色板（2026-10-23） |
-| 460 | 笔的虚实线切换（用户 2026-09-19 第 2 件） |
-| 614 | 静态底缓存：**想清楚了再做，现在没做** |
-| 793 | 界面自己的偏好（存哪儿、怎么存由引擎负责，这里只管键的含义） |
-| 1148 | 主条外面的「结束放映」独立尾按钮 |
-| 1395 | 上带（当前工具的设置条） |
-| 1563 | 白板那一格的色带（2026-09-27 重排） |
-| 1625 | 字号菜单（点按钮弹出） |
+| 28 | 性能归因开关（开发期） |
+| 39 | 按钮表 |
+| 125 | 界面档位 |
+| 229 | P3.4c-part2：三区运行时 override 缓存 |
+| 429 | 悬停提示（Tooltip；2026-10-02） |
+| 450 | 工具带自定义色取色板（2026-10-23） |
+| 525 | 笔的虚实线切换（用户 2026-09-19 第 2 件） |
+| 687 | 静态底缓存：**想清楚了再做，现在没做** |
+| 882 | 界面自己的偏好（存哪儿、怎么存由引擎负责，这里只管键的含义） |
+| 1319 | P3.4c-part2：三区运行时 override 解析/缓存/应用 |
+| 2092 | 主条外面的统一退出尾按钮（白板 / PPT / PDF 共用） |
+| 2532 | 上带（当前工具的设置条） |
+| 2700 | 白板那一格的色带（2026-09-27 重排） |
+| 2762 | 字号菜单（点按钮弹出） |
 
-## src/InkUi/Shell/FullUi.Interaction.cs（2,708 行）
+## src/InkUi/Shell/FullUi.Interaction.cs（3,028 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2118,21 +2187,21 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 28 | 启动器几何 |
-| 118 | 设置子页几何 |
-| 217 | 语言下拉（几何 / 命中 / 开合） |
-| 388 | 稳定命中目标（A0，2026-11-08） |
-| 549 | 开/关与换页 |
-| 769 | 启动器绘制 |
-| 920 | 设置子页绘制 |
-| 1205 | 贴边隐藏 |
-| 1592 | 触摸/笔长按（2026-10-02 第二轮） |
-| 2163 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
-| 2578 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
-| 2590 | 收藏弹窗开合：**不切换、不展开色带** |
-| 2601 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
-| 2625 | 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定） |
+| 33 | 启动器几何（方案 B：紧凑壳 + 4×2 图标格 + 底部系统栏） |
+| 131 | 设置子页几何 |
+| 242 | 语言下拉（几何 / 命中 / 开合） |
+| 418 | 稳定命中目标（A0，2026-11-08） |
+| 582 | 开/关与换页 |
+| 807 | 启动器绘制 |
+| 1113 | 设置子页绘制 |
+| 1399 | 贴边隐藏 |
+| 1853 | 触摸/笔长按（2026-10-02 第二轮） |
+| 2464 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
+| 2898 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
+| 2910 | 收藏弹窗开合：**不切换、不展开色带** |
+| 2921 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
+| 2945 | 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定） |
 
 ---
 
-共 107 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`
+共 111 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`

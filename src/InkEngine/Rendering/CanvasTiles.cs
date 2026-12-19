@@ -134,8 +134,13 @@ internal sealed class CanvasTileCache : IDisposable
     /// </summary>
     public const int ScrollBackBytes = 8 * 1024 * 1024;
 
-    /// <summary>留给"往回滚"的额外块数（按当前倍率的块大小算）。</summary>
-    public int ScrollBackMargin => Math.Max(8, ScrollBackBytes / TileBytes);
+    /// <summary>4GB/6GB 省内存档留给"往回滚"的额外显存（字节）：2MB，足够回滚一小段又不白占。</summary>
+    public const int LowRamScrollBackBytes = 2 * 1024 * 1024;
+
+    /// <summary>留给"往回滚"的额外块数（按当前倍率的块大小算）；省内存档收紧到 4 块/2MB。</summary>
+    public int ScrollBackMargin => DocMemory.Low
+        ? Math.Max(4, LowRamScrollBackBytes / TileBytes)
+        : Math.Max(8, ScrollBackBytes / TileBytes);
 
     /// <summary>一块内容层。持有者：<see cref="CanvasTileCache"/>。</summary>
     internal sealed class Tile

@@ -17,7 +17,6 @@ namespace InkEngine;
 
 /// <summary>Process memory sampling, used to attribute the footprint to each
 /// stage of start-up rather than quoting a single number.</summary>
-
 internal sealed partial class OverlayWindow
 {
     // =====================================================================
@@ -28,105 +27,187 @@ internal sealed partial class OverlayWindow
     // 所以相机一滚它不会漂。配色**用界面推上来的 FloatingTheme**：浅色/深色主题
     // 各一套，和面板/操作条同一个观感（"界面逻辑跟主程序走"那条要求的落点）。
     //
-    // 视觉规格（2026-09-30 v4 定稿：方案 S「全扇面」+ 主条同款图标 + 排序 V-a；
-    // 见《调研-呼出盘-扇面与比例.md》与 design/呼出盘-设计稿v4-定稿方向.html）：
-    //   · 盘半径 96（直径 192）、环带 内 40 → 外 96、缝 2°、投影照旧层叠胀法；
-    //   · 图标 24 居中在 R68（内外各留 16）——输入判据一个没动（死区 24 / 锁定 36）；
-    //   · 工具格：常态 regular、选中 filled 白图标（路径 = 主条同款，见 IconPaths）；
-    //   · 颜色格：`penFilled` 上色（黑/红/蓝）——"这支颜色的笔"；选中保持原色；
-    //   · **没有常显标签**：名字只出现在中央读数；悬停时盘下"浮一行字"。
-    internal const float RadialPlateRadiusLogical = 96f;
-    // 2026-10-25 定稿（方案 A，后续不再调）：
-    // 盘 96 / 扇格 40~96 / 图标环 68 固定；色环 36~40（线宽 4）、中央 72、图标 30。
-    internal const float RadialInnerRadiusLogical = 40f;
-    internal const float RadialIconRingLogical = 68f;
-    internal const float RadialCenterLogical = 36f;
-    internal const float RadialSeamDeg = 2f;          // 扇格之间的缝（每边 1°）
-
-    /// <summary>
-    /// 第 i 个扇区是不是"彩笔"（画彩色 `penFilled`、选中用淡强调底）。
-    /// 2026-10-25 v3：只有北（常用色）和东/西（下一色/上一色）是彩笔。
-    /// 2026-11-16 起这三格的颜色读主条活色带（见 `InkEngine.LivePenBand`）。
-    /// </summary>
-    private static readonly bool[] RadialSectorIsColor =
-        { true, false, true, false, false, false, true, false };
+    // 视觉规格（R9-B 现代浮雕双环）：盘 108 / 外扇环 46→108 / 图标环 76 / 中央徽章 40；
+    // 判位仍是死区 24 / 锁定 36 不动；默认纯图标，设置项可开启短文字。
+    internal const float RadialPlateRadiusLogical = 108f; // 与 InkEngine.RadialRadiusLogical 一致
+    internal const float RadialInnerRadiusLogical = 46f;  // 外扇环内沿（中央徽章 40 + 6dp 呼吸缝）
+    internal const float RadialIconRingLogical = 76f;     // 76-12=64 > 46 > 36, 76+12=88 < 108
+    internal const float RadialCenterLogical = 40f;       // 中央悬浮圆徽章半径
+    internal const float RadialSeamDeg = 3.2f;            // 选中弧面留缝，更轻盈现代
 
     // "0 号扇格"的几何缓存（以盘心为原点、北朝上）；dpi 变了才重建。
     private ID2D1PathGeometry _radialWedgeGeo;
     private float _radialWedgeDpi = -1f;
 
+    /// <summary>极简纯色半透明小白圆点（无同心多环，靠柔和投影与细微边界保证白底/深底均清晰）。</summary>
+    private void DrawAssistiveDot(InkEngine app)
+    {
+        if (!app.AssistiveDotVisible || app.RadialPaletteActive) return;
+        var screen = app.AssistiveDotScreenRect();
+        var cs = app.AssistiveDot.Center(screen, app.UiUnit);
+        float dpi = app.UiUnit / app.ViewScaleSafe;
+        var c = new Vector2(app.ScreenToCanvasX(cs.X), app.ScreenToCanvasY(cs.Y));
+        var theme = app.FloatingTheme;
+        bool active = app.AssistiveDot.Hovering || app.AssistiveDot.Pressed
+                      || app.AssistiveDot.Dragging || app.RadialPaletteActive;
+        float a = active ? AssistiveDotBar.ActiveAlpha : AssistiveDotBar.IdleAlpha;
+        float r = 19f * dpi;
+        // 柔和环境投影：确保在纯白 PPT / 白板上也有清晰立体悬浮感
+        _ctx.FillEllipse(new Ellipse(new Vector2(c.X, c.Y + 2f * dpi), r + 2.2f * dpi, r + 2.2f * dpi),
+            Brush(new Color4(0f, 0f, 0f, 0.08f * a)));
+        _ctx.FillEllipse(new Ellipse(new Vector2(c.X, c.Y + 1f * dpi), r + 0.8f * dpi, r + 0.8f * dpi),
+            Brush(new Color4(0f, 0f, 0f, 0.11f * a)));
+        // 单层纯净半透明实心白圆点（待机更通透，悬停/拖动立刻清晰实白）
+        float fillAlpha = active ? 0.92f : 0.42f;
+        _ctx.FillEllipse(new Ellipse(c, r, r), Brush(new Color4(1f, 1f, 1f, fillAlpha)));
+        // 极克制的中性细描边：白底不融背景、深底无突兀白环；悬停/拖动切换品牌色高亮
+        if (active)
+        {
+            _scratch.Color = new Color4(theme.ActiveBg.R, theme.ActiveBg.G, theme.ActiveBg.B, 0.72f);
+            _ctx.DrawEllipse(new Ellipse(c, r - 0.8f * dpi, r - 0.8f * dpi), _scratch, 1.8f * dpi);
+        }
+        else
+        {
+            _scratch.Color = new Color4(0.12f, 0.15f, 0.20f, 0.16f);
+            _ctx.DrawEllipse(new Ellipse(c, r - 0.5f * dpi, r - 0.5f * dpi), _scratch, 1.0f * dpi);
+        }
+    }
     private void DrawRadialPalette(InkEngine app)
     {
         if (!app.RadialPaletteActive || !app.RadialPaletteVisible) return;
-
+        DrawRadialDiscCore(app, new Vector2(app.RadialCenterX, app.RadialCenterY),
+            app.RadialPaletteSector, drawPointerLine: true);
+    }
+    // 真实呼出盘与设置→快捷呼出实时预览 100% 共用同一套盘体绘制。
+    private void DrawRadialDiscCore(InkEngine app, Vector2 c, int sel, bool drawPointerLine)
+    {
+        float dpi = Dpi / 96f, R = RadialPlateRadiusLogical * dpi;
+        float r0 = RadialInnerRadiusLogical * dpi, ring = RadialIconRingLogical * dpi;
+        var theme = app.FloatingTheme;
+        bool dark = (0.299f * theme.Panel.R + 0.587f * theme.Panel.G + 0.114f * theme.Panel.B) < 0.5f;
+        DrawDiscShadow(app, c, R);
+        if (drawPointerLine)
+        {
+            var ptr = new Vector2(app.PointerX, app.PointerY);
+            if (Vector2.Distance(c, ptr) > 20f * dpi)
+            {
+                _scratch.Color = new Color4(theme.TextMuted.R, theme.TextMuted.G, theme.TextMuted.B, 0.28f);
+                _ctx.DrawLine(c, ptr, _scratch, 1.6f * dpi, Gfx.Dotted);
+            }
+        }
+        _scratch.Color = dark ? new Color4(0.145f, 0.157f, 0.184f, 0.96f)
+                             : new Color4(0.985f, 0.990f, 0.998f, 0.96f);
+        _ctx.FillEllipse(new Ellipse(c, R, R), _scratch);
+        DrawRadialWedges(app, c, dpi, r0, R, theme, sel, dark);
+        _scratch.Color = dark ? new Color4(1f, 1f, 1f, 0.06f) : new Color4(1f, 1f, 1f, 0.75f);
+        _ctx.DrawEllipse(new Ellipse(c, R - 1.2f * dpi, R - 1.2f * dpi), _scratch, 1f * dpi);
+        _scratch.Color = dark ? new Color4(1f, 1f, 1f, 0.13f)
+                              : new Color4(15f / 255f, 23f / 255f, 42f / 255f, 0.12f);
+        _ctx.DrawEllipse(new Ellipse(c, R, R), _scratch, 1f * dpi);
+        EnsureRadialTextFormats(dpi);
+        DrawRadialSectors(app, c, dpi, ring, theme, sel, dark);
+        DrawRadialHub(app, c, dpi, theme, sel, dark);
+    }
+    private void DrawRadialPreview(InkEngine app)
+    {
+        if (!app.RadialPreviewActive) return;
         float dpi = Dpi / 96f;
         float R = RadialPlateRadiusLogical * dpi;
-        float r0 = RadialInnerRadiusLogical * dpi;
-        float ring = RadialIconRingLogical * dpi;
-        var c = new Vector2(app.RadialCenterX, app.RadialCenterY);
-        var theme = app.FloatingTheme;
-        int sel = app.RadialPaletteSector;
+        var screen = app.AssistiveDotScreenRect();
+        float panelRight = (screen.MinX + screen.MaxX) * 0.5f + 320f * dpi;
+        float maxX = screen.MaxX - R - 20f * dpi;
+        float px = MathF.Min(maxX, MathF.Max(panelRight + R * 0.4f,
+            (panelRight + screen.MaxX) * 0.5f));
+        float py = (screen.MinY + screen.MaxY) * 0.5f;
+        DrawRadialDiscCore(app, new Vector2(app.ScreenToCanvasX(px), app.ScreenToCanvasY(py)),
+            app.RadialPreviewSector, drawPointerLine: false);
+    }
 
-        // 投影：照面板那套"层叠胀法"（由大到小叠、贴着形状最暗）
-        DrawDiscShadow(app, c, R);
+    /// <summary>八格图标 + 可选短文字 + 深/浅色彩笔高对比托底（热点 0 分配）。</summary>
+    private void DrawRadialSectors(InkEngine app, Vector2 c, float dpi, float ring,
+        UiTheme theme, int sel, bool dark)
+    {
+        bool showLabels = app.RadialLabelsOn;
+        float sz = (showLabels ? 18f : 22f) * dpi;
 
-        // 指针 → 盘心：点线（让"我在划"这件事有个因果）
-        var ptr = new Vector2(app.PointerX, app.PointerY);
-        if (Vector2.Distance(c, ptr) > 8f * dpi)
-        {
-            _scratch.Color = new Color4(theme.TextMuted.R, theme.TextMuted.G,
-                                        theme.TextMuted.B, 0.55f);
-            _ctx.DrawLine(c, ptr, _scratch, 2.4f * dpi, Gfx.Dotted);
-        }
-
-        // 底盘 → 八扇格 → 盘边（盘边最后画，压在扇格外沿上，线才利落）
-        _ctx.FillEllipse(new Ellipse(c, R, R), Brush(theme.Panel));
-        // 中央实心区直接用盘底 Panel：原图就是“里面一块更深的内盘”。
-        // 不再额外填 Hover，否则中央会和扇格糊成一片、丢掉三层层次。
-        DrawRadialWedges(c, dpi, r0, R, theme, sel);
-        _scratch.Color = theme.PanelBorder;
-        _ctx.DrawEllipse(new Ellipse(c, R, R), _scratch, 1f * dpi);
-
-        // 八格图标（主条同款 Fluent 路径）。
-        // v3：北 = 常用色；东/西 = “下一支/上一支笔”的实时颜色 + 小箭头；其余 = 工具图标。
-        // 2026-11-16：颜色格全部读主条活色带（用户改过色位后盘上跟着变）。
-        float sz = 24f * dpi;
         for (int i = 0; i < 8; i++)
         {
             var bp = OnCircle(c, ring, -90f + 45f * i);
             bool on = i == sel;
-            if (RadialSectorIsColor[i])
+            string aid = app.RadialActionAt(i);
+            var ic = showLabels ? new Vector2(bp.X, bp.Y - 6f * dpi) : bp;
+            bool isColor = RadialCatalog.IsColorAction(aid);
+            if (isColor)
             {
-                // **彩笔不转白**：选中也要看得见“这是哪个颜色”（压实心蓝底会发闷）
-                _scratch.Color = i switch
+                Color4 penCol = aid switch
                 {
-                    0 => app.RadialCommonPenColor,           // 北：常用色（活色带第 2 格）
-                    2 => app.RadialNextPenColor,             // 东：下一色
-                    _ => app.RadialPrevPenColor,             // 西：上一色
+                    "color.common" => app.RadialCommonPenColor,  // 北：常用色（活色带第 2 格）
+                    "color.next" => app.RadialNextPenColor,      // 下一色
+                    _ => app.RadialPrevPenColor,                 // 上一色
                 };
-                DrawIcon(IconPaths.penFilled, bp.X - sz * 0.5f, bp.Y - sz * 0.5f, sz, _scratch);
-                if (i == 2 || i == 6) DrawCycleArrow(bp, i == 2 ? +1 : -1, dpi, theme);
+                float lum = 0.299f * penCol.R + 0.587f * penCol.G + 0.114f * penCol.B;
+                bool hasBackingPill = (dark && lum < 0.24f) || (!dark && lum > 0.84f);
+                if (dark && lum < 0.24f)
+                {
+                    _scratch.Color = new Color4(1f, 1f, 1f, 0.88f);
+                    float br = sz * 0.56f;
+                    _ctx.FillEllipse(new Ellipse(ic, br, br), _scratch);
+                }
+                else if (!dark && lum > 0.84f)
+                {
+                    _scratch.Color = new Color4(15f / 255f, 23f / 255f, 42f / 255f, 0.16f);
+                    float br = sz * 0.56f;
+                    _ctx.FillEllipse(new Ellipse(ic, br, br), _scratch);
+                }
+                _scratch.Color = penCol;
+                DrawIcon(IconPaths.penFilled, ic.X - sz * 0.5f, ic.Y - sz * 0.5f, sz, _scratch);
+                if (aid == "color.next" || aid == "color.prev")
+                    DrawCycleArrow(ic, aid == "color.next" ? +1 : -1, dpi, theme, hasBackingPill);
             }
             else
             {
                 _scratch.Color = on ? theme.ActiveText : theme.Text;
-                DrawIcon(RadialIconFor(i, on), bp.X - sz * 0.5f, bp.Y - sz * 0.5f, sz, _scratch);
+                DrawRadialActionIcon(aid, on, ic.X - sz * 0.5f, ic.Y - sz * 0.5f, sz, _scratch);
+            }
+
+            if (showLabels)
+            {
+                string label = RadialCatalog.ShortLabelOf(aid);
+                _scratch.Color = on && !isColor
+                    ? theme.ActiveText
+                    : new Color4(theme.Text.R, theme.Text.G, theme.Text.B, 0.78f);
+                float lw = 46f * dpi, lh = 14f * dpi;
+                _ctx.DrawText(label, _radialSectorFmt,
+                    new Rect(bp.X - lw * 0.5f, bp.Y + 10.5f * dpi - lh * 0.5f, lw, lh), _scratch);
             }
         }
+    }
 
-        // 清屏格单击即清（可撤销），不再有 0.8s 进度弧。
+    /// <summary>中央悬浮圆心徽章 + 细色环 + 内置实时功能名（取消盘外底部大黑条）。</summary>
+    private void DrawRadialHub(InkEngine app, Vector2 c, float dpi, UiTheme theme, int sel, bool dark)
+    {
+        float rCenter = RadialCenterLogical * dpi;
+        float grooveR = rCenter + 4f * dpi;
+        _scratch.Color = dark
+            ? new Color4(0f, 0f, 0f, 0.24f)
+            : new Color4(15f / 255f, 23f / 255f, 42f / 255f, 0.05f);
+        _ctx.DrawEllipse(new Ellipse(c, grooveR, grooveR), _scratch, 2f * dpi);
 
-        // 中央：空心色环 + 当前功能图标（2026-10-25 用户定，替代 v3 的实心色圆）。
-        // 色环外径 23.5、内沿 19：整个环都在 24 的中央死区里，
-        // “看着还在圈里”就等于“还没选中扇区”，视觉和判位一致。
-        // 图标 20px：没划到扇区时 = 当前实际工具；划到扇区时 = 该扇区（实时预览）。
-        string centerIcon = sel >= 0 ? RadialSectorIcon(sel) : RadialToolIcon(app.Tool);
+        _scratch.Color = new Color4(0f, 0f, 0f, dark ? 0.28f : 0.08f);
+        _ctx.FillEllipse(new Ellipse(new Vector2(c.X, c.Y + 1.5f * dpi),
+            rCenter + 1.5f * dpi, rCenter + 1.5f * dpi), _scratch);
+        _scratch.Color = dark
+            ? new Color4(0.185f, 0.200f, 0.235f, 1f)
+            : new Color4(1f, 1f, 1f, 1f);
+        _ctx.FillEllipse(new Ellipse(c, rCenter, rCenter), _scratch);
 
+        string selAid = sel >= 0 ? app.RadialActionAt(sel) : "";
+        string centerAid = sel >= 0 ? selAid : InkEngine.RadialToolActionId(app.Tool, app.BoardOn);
         Color4 ringCol;
-        if (sel == 2) ringCol = app.RadialNextPenColor;              // 东：预览下一色
-        else if (sel == 6) ringCol = app.RadialPrevPenColor;         // 西：预览上一色
-        else if (sel == 0) ringCol = app.RadialCommonPenColor;      // 北：常用色（活色带）
-        else if (sel == 1)                                          // 荧光笔：荧光色
+        if (selAid == "color.next") ringCol = app.RadialNextPenColor;
+        else if (selAid == "color.prev") ringCol = app.RadialPrevPenColor;
+        else if (selAid == "color.common") ringCol = app.RadialCommonPenColor;
+        else if (selAid == "tool.highlighter")
             ringCol = new Color4(app.HighlighterCurrent.R, app.HighlighterCurrent.G,
                                  app.HighlighterCurrent.B, 1f);
         else
@@ -140,37 +221,33 @@ internal sealed partial class OverlayWindow
                 ringCol = new Color4(ringCol.R, ringCol.G, ringCol.B, 0.45f);
         }
 
-        // 方案 A：色环 36~40、线宽 4；扇格内沿固定 40，色环不再挤扇格。
-        float ringMid = 38f * dpi;         // 彩环中心线：内沿 36、外沿 40
-        float ringW = 4f * dpi;
-
-        // 底环比彩环宽 2px：白笔/浅色在浅色盘面上也有轮廓（外沿 41）。
-        _scratch.Color = theme.PanelBorder;
-        _ctx.DrawEllipse(new Ellipse(c, ringMid, ringMid), _scratch, ringW + 2f * dpi);
+        // 精致 2.2px 细色环；仅当对比度过低时在外缘补 0.8px 中性细描边。
+        float ringMid = rCenter - 1.5f * dpi;
         _scratch.Color = ringCol;
-        _ctx.DrawEllipse(new Ellipse(c, ringMid, ringMid), _scratch, ringW);
-
-        // 中心功能图标：30px 外接圆 21.2，离色环内沿 36 还有 14.8——不碰环。
-        float iconSz = 30f * dpi;
-        _scratch.Color = theme.Text;
-        DrawIcon(centerIcon, c.X - iconSz * 0.5f, c.Y - iconSz * 0.5f, iconSz, _scratch);
-
-        // 悬停时"浮一行字"：盘外下方的小白条，给一句人话
-        if (sel >= 0)
+        _ctx.DrawEllipse(new Ellipse(c, ringMid, ringMid), _scratch, 2.2f * dpi);
+        float ringLum = 0.299f * ringCol.R + 0.587f * ringCol.G + 0.114f * ringCol.B;
+        if ((dark && ringLum < 0.22f) || (!dark && ringLum > 0.84f))
         {
-            string hint = RadialHintFor(app, sel);
-            var fmt = RadialHintFormat(dpi);
-            float tw = MeasureTextWidth(hint, fmt) + 30f * dpi;
-            float hh = 26f * dpi;
-            float top = c.Y + R + 12f * dpi;
-            DrawPanelCard(app, new RectF
-            {
-                MinX = c.X - tw * 0.5f, MinY = top,
-                MaxX = c.X + tw * 0.5f, MaxY = top + hh,
-            }, hh * 0.5f);
-            _scratch.Color = theme.Text;
-            _ctx.DrawText(hint, fmt, new Rect(c.X - tw * 0.5f, top, tw, hh), _scratch);
+            _scratch.Color = dark
+                ? new Color4(1f, 1f, 1f, 0.28f)
+                : new Color4(15f / 255f, 23f / 255f, 42f / 255f, 0.28f);
+            float edgeR = ringMid + 1.4f * dpi;
+            _ctx.DrawEllipse(new Ellipse(c, edgeR, edgeR), _scratch, 0.8f * dpi);
         }
+
+        // 中央图标 + 实时功能名。
+        float iconSz = 22f * dpi;
+        var hubIcon = new Vector2(c.X, c.Y - 7f * dpi);
+        _scratch.Color = theme.Text;
+        DrawRadialActionIcon(centerAid, false, hubIcon.X - iconSz * 0.5f, hubIcon.Y - iconSz * 0.5f, iconSz, _scratch);
+
+        string hubLabel = sel >= 0
+            ? RadialCatalog.ShortLabelOf(selAid)
+            : RadialToolName(app.Tool);
+        _scratch.Color = theme.Text;
+        float hw = 68f * dpi, hh = 16f * dpi;
+        _ctx.DrawText(hubLabel, _radialHubFmt,
+            new Rect(c.X - hw * 0.5f, c.Y + 12f * dpi - hh * 0.5f, hw, hh), _scratch);
     }
 
     /// <summary>圆盘投影：照面板的"层叠胀法"（主题推上来几层就画几层，由大到小）。</summary>
@@ -190,24 +267,37 @@ internal sealed partial class OverlayWindow
     /// <summary>悬停那一行字：一句人话（"已经是笔：换下一色"这种）。</summary>
     private static string RadialHintFor(InkEngine app, int i)
     {
-        bool already = i switch
+        string aid = app.RadialActionAt(i);
+        bool already = aid switch
         {
-            0 => app.Tool == Tool.Pen,
-            1 => app.Tool == Tool.Highlighter,
-            3 => app.Tool == Tool.Marquee,
-            4 => app.Tool == Tool.Eraser || app.Tool == Tool.PixelEraser,
+            "color.common" or "tool.pen" => app.Tool == Tool.Pen,
+            "tool.highlighter" => app.Tool == Tool.Highlighter,
+            "tool.marquee" => app.Tool == Tool.Marquee,
+            "tool.eraser" => app.Tool == Tool.Eraser || app.Tool == Tool.PixelEraser,
             _ => false,
         };
-        return i switch
+        return aid switch
         {
-            0 => already ? "已经是常用色" : $"常用色：{app.RadialCommonPenName}",
-            1 => already ? "已经是荧光笔：换下一个色" : "切到荧光笔",
-            2 => $"下一色：{app.RadialNextPenName}",
-            3 => already ? "矩形 ⇄ 套索" : "切到框选",
-            4 => already ? "整笔擦 ⇄ 面积擦" : "切到橡皮",
-            5 => "清屏：单击清空本页（可撤销）",
-            6 => $"上一色：{app.RadialPrevPenName}",
-            _ => "撤销一步",
+            "color.common" => already ? "已经是常用色" : $"常用色：{app.RadialCommonPenName}",
+            "color.next" => $"下一色：{app.RadialNextPenName}",
+            "color.prev" => $"上一色：{app.RadialPrevPenName}",
+            "tool.pen" => already ? "已经是画笔" : "切到画笔",
+            "tool.highlighter" => already ? "已经是荧光笔：换下一个色" : "切到荧光笔",
+            "tool.laser" => app.Tool == Tool.Laser ? "已经是激光笔" : "切到激光笔",
+            "tool.eraser" => already ? "整笔擦 ⇄ 面积擦" : "切到橡皮",
+            "tool.marquee" => already ? "矩形 ⇄ 套索" : "切到框选",
+            "tool.shapes" => "打开图形面板",
+            "tool.text" => "文本：在点击处输入",
+            "tool.capture" => "截屏：拖一个框抓成图片",
+            "mode.board" => app.BoardOn ? "退出白板" : "切到白板",
+            "mode.freeze" => app.FreezeOn ? "取消定格" : "定格当前画面",
+            "mode.passthrough" => app.PassThrough ? "退出鼠标穿透" : "开启鼠标穿透",
+            "edit.undo" => "撤销一步",
+            "edit.redo" => "重做一步",
+            "edit.clear" => "清屏：单击清空本页（可撤销）",
+            "page.prev" => "上一页",
+            "page.next" => "下一页",
+            _ => "呼出盘动作",
         };
     }
 
@@ -215,34 +305,42 @@ internal sealed partial class OverlayWindow
     /// 八个扇格：0 号在北（-90°），一格 45°，格与格之间留 <see cref="RadialSeamDeg"/> 的缝。
     /// 先铺未选中的格、再描格缝、最后把选中格盖上去。
     /// </summary>
-    private void DrawRadialWedges(Vector2 c, float dpi, float r0, float r1, UiTheme theme, int sel)
+    private void DrawRadialWedges(InkEngine app, Vector2 c, float dpi, float r0, float r1,
+        UiTheme theme, int sel, bool dark)
     {
-        EnsureRadialWedgeGeo(dpi, r0, r1);
+        float wedgeIn = r0 + 2.5f * dpi;
+        float wedgeOut = r1 - 4.5f * dpi;
+        EnsureRadialWedgeGeo(dpi, wedgeIn, wedgeOut);
 
-        // 未选中：浅底（深色主题里它就是"比盘底亮一档"的格）
-        for (int i = 0; i < 8; i++)
-        {
-            if (i == sel) continue;
-            FillRotatedWedge(c, i, Brush(theme.Hover));
-        }
-
-        // 格缝：8 条边界线（细、淡——把"一格一格"说清楚，别画成切蛋糕）
-        _scratch.Color = new Color4(theme.PanelBorder.R, theme.PanelBorder.G,
-                                    theme.PanelBorder.B, 0.7f);
+        // 未选中扇区不再铺灰底：保留通透干净的一体外盘底；8 条分隔改为两端留白的极淡短刻度线。
+        _scratch.Color = dark
+            ? new Color4(1f, 1f, 1f, 0.10f)
+            : new Color4(15f / 255f, 23f / 255f, 42f / 255f, 0.10f);
+        float tickIn = r0 + 10f * dpi;
+        float tickOut = r1 - 12f * dpi;
         for (int i = 0; i < 8; i++)
         {
             float a = -90f + 45f * i - 22.5f;
-            _ctx.DrawLine(OnCircle(c, r0, a), OnCircle(c, r1, a), _scratch, 1f * dpi);
+            _ctx.DrawLine(OnCircle(c, tickIn, a), OnCircle(c, tickOut, a), _scratch, 1f * dpi);
         }
 
         if (sel < 0) return;
 
-        // 选中格：工具 = 实心强调色；颜色 = 淡强调色（彩笔保持原色，红蓝不压蓝底）
-        var fill = RadialSectorIsColor[sel]
-            ? new Color4(theme.ActiveBg.R, theme.ActiveBg.G, theme.ActiveBg.B, 0.14f)
-            : theme.ActiveBg;
-        FillRotatedWedge(c, sel, Brush(fill));
-        if (RadialSectorIsColor[sel]) StrokeSelectedWedge(c, sel, dpi, r0, r1, theme.ActiveBg);
+        bool isColor = RadialCatalog.IsColorAction(app.RadialActionAt(sel));
+        if (isColor)
+        {
+            // 颜色扇区选中：极柔和的品牌浅蓝底 + 精致外弧强调线，彩笔本色 100% 鲜明。
+            _scratch.Color = new Color4(theme.ActiveBg.R, theme.ActiveBg.G,
+                theme.ActiveBg.B, dark ? 0.24f : 0.14f);
+            FillRotatedWedge(c, sel, _scratch);
+            StrokeSelectedWedge(c, sel, dpi, wedgeIn, wedgeOut, theme.ActiveBg);
+        }
+        else
+        {
+            // 工具扇区选中：品牌强调色填充 + 纯白 filled 图标。
+            _scratch.Color = theme.ActiveBg;
+            FillRotatedWedge(c, sel, _scratch);
+        }
     }
 
     /// <summary>
@@ -290,7 +388,7 @@ internal sealed partial class OverlayWindow
         _ctx.Transform = saved;
     }
 
-    /// <summary>颜色格选中的强调描边：外弧 + 两条半径（内弧不描，中央读数那边干净）。</summary>
+    /// <summary>颜色格选中的强调描边：仅精致外弧强调线。</summary>
     private void StrokeSelectedWedge(Vector2 c, int i, float dpi, float r0, float r1, Color4 color)
     {
         float half = 22.5f - RadialSeamDeg * 0.5f;
@@ -303,45 +401,72 @@ internal sealed partial class OverlayWindow
             float a1 = mid - half + 2f * half * (t + 1) / 12f;
             _ctx.DrawLine(OnCircle(c, r1 - 1f * dpi, a0), OnCircle(c, r1 - 1f * dpi, a1), _scratch, w);
         }
-        _ctx.DrawLine(OnCircle(c, r0, mid - half), OnCircle(c, r1, mid - half), _scratch, w);
-        _ctx.DrawLine(OnCircle(c, r0, mid + half), OnCircle(c, r1, mid + half), _scratch, w);
+    }
+
+    private void DrawRadialActionIcon(string actionId, bool selected, float x, float y, float size,
+                                      ID2D1SolidColorBrush brush)
+    {
+        if (RadialIconHook.Painter?.Invoke(_ctx, actionId, selected, x, y, size, brush) == true) return;
+        DrawIcon(RadialIconFor(actionId, selected), x, y, size, brush);
     }
 
     /// <summary>
-    /// 呼出盘第 i 格的图标（主条同款 Fluent 路径）：常态 regular、选中 filled。
-    /// 彩笔格（0 北 / 2 东 / 6 西）不走这里——它们是 `penFilled` 上色，见 <see cref="DrawRadialPalette"/>。
-    /// 清屏（垃圾桶）和撤销（undo）没有 filled 版本，选中靠底下的淡强调扇格表达。
+    /// 呼出盘动作图标（主条同款 Fluent 路径）：常态 regular、选中 filled。
+    /// 彩笔格（常用色 / 下一色 / 上一色）另有实时颜色，走 `RadialCatalog.IsColorAction` 分支。
     /// </summary>
-    private static string RadialIconFor(int i, bool selected) => i switch
+    private static string RadialIconFor(string aid, bool selected) => aid switch
     {
-        1 => selected ? IconPaths.highlighterFilled : IconPaths.highlighter,
-        3 => selected ? IconPaths.selectFilled : IconPaths.select,
-        4 => selected ? IconPaths.eraserFilled : IconPaths.eraser,
-        5 => IconPaths.delete,
-        7 => IconPaths.undo,
+        "tool.highlighter" => selected ? IconPaths.highlighterFilled : IconPaths.highlighter,
+        "tool.marquee" => selected ? IconPaths.selectFilled : IconPaths.select,
+        "tool.eraser" => selected ? IconPaths.eraserFilled : IconPaths.eraser,
+        "edit.clear" => IconPaths.delete,
+        "edit.undo" => IconPaths.undo,
+        "tool.laser" => selected ? IconPaths.laserFilled : IconPaths.laser,
+        "tool.pen" => selected ? IconPaths.penFilled : IconPaths.pen,
+        "tool.shapes" => IconPaths.shapes,
+        "tool.text" => IconPaths.textBox,
+        "tool.capture" => IconPaths.capture,
+        "mode.board" => IconPaths.board,
+        "mode.freeze" => IconPaths.freeze,
+        "mode.passthrough" => IconPaths.mousePointer,
+        "edit.redo" => IconPaths.redo,
+        "page.prev" => IconPaths.chevronUp,
+        "page.next" => IconPaths.chevronDown,
+        "color.common" or "color.next" or "color.prev" => selected ? IconPaths.penFilled : IconPaths.pen,
         _ => selected ? IconPaths.penFilled : IconPaths.pen,
     };
 
-    /// <summary>
-    /// 中央预览用的扇区图标（regular 20px）。翻色格（2/6）显示笔。
-    /// 清屏格 2026-11-16 起用垃圾桶（和主条"清空本页"同一个图标，取代扫帚）。
-    /// </summary>
-    private static string RadialSectorIcon(int i) => i switch
+    /// <summary>中央预览用的扇区图标（regular 20px）。</summary>
+    private static string RadialSectorIcon(string aid) => aid switch
     {
-        1 => IconPaths.highlighter,
-        3 => IconPaths.select,
-        4 => IconPaths.eraser,
-        5 => IconPaths.delete,
-        7 => IconPaths.undo,
+        "tool.highlighter" => IconPaths.highlighter,
+        "tool.marquee" => IconPaths.select,
+        "tool.eraser" => IconPaths.eraser,
+        "tool.laser" => IconPaths.laser,
+        "edit.clear" => IconPaths.delete,
+        "edit.undo" => IconPaths.undo,
+        "tool.shapes" => IconPaths.shapes,
+        "tool.text" => IconPaths.textBox,
+        "tool.capture" => IconPaths.capture,
+        "mode.board" => IconPaths.board,
+        "mode.freeze" => IconPaths.freeze,
+        "mode.passthrough" => IconPaths.mousePointer,
+        "edit.redo" => IconPaths.redo,
+        "page.prev" => IconPaths.chevronUp,
+        "page.next" => IconPaths.chevronDown,
         _ => IconPaths.pen,
     };
 
     /// <summary>
-    /// 自检/摆样：第 i 格的（扇格图标, 中央预览图标）路径。
+    /// 自检/摆样：默认第 i 格的（扇格图标, 中央预览图标）路径。
     /// 单独开一个口子是给 `--radialtest` 钉"清屏格 = 垃圾桶"用的（绘制本体不对外）。
     /// </summary>
     internal static (string Wedge, string Center) RadialIconPathsForTest(int i)
-        => (RadialIconFor(i, false), RadialSectorIcon(i));
+    {
+        string aid = i >= 0 && i < RadialCatalog.SectorCount
+            ? RadialCatalog.DefaultSectorIds[i] : "tool.pen";
+        return (RadialIconFor(aid, false), RadialSectorIcon(aid));
+    }
 
     /// <summary>没划到扇区时，中央显示“当前实际工具”。</summary>
     private static string RadialToolIcon(Tool t) => t switch
@@ -353,16 +478,34 @@ internal sealed partial class OverlayWindow
         _ => IconPaths.pen,
     };
 
+    /// <summary>没划到扇区时，中央徽章里的当前工具短名（≤3 字，绝不换行溢出）。</summary>
+    private static string RadialToolName(Tool t) => t switch
+    {
+        Tool.Highlighter => "荧光笔",
+        Tool.Eraser or Tool.PixelEraser => "橡皮",
+        Tool.Marquee => "框选",
+        Tool.Laser => "激光笔",
+        Tool.Capture => "截屏",
+        Tool.Text => "文本",
+        Tool.Line => "直线",
+        Tool.Rectangle => "矩形",
+        Tool.Ellipse => "椭圆",
+        Tool.Circle => "圆",
+        Tool.Triangle => "三角",
+        Tool.Arrow => "箭头",
+        _ => "画笔",
+    };
+
     /// <summary>
     /// 东/西格的小箭头：告诉用户“往这个方向是下一色 / 上一色”。
     /// 画在彩笔图标下方 16 逻辑像素处，只占 8×8，不抢图标、也不加文字。
     /// </summary>
-    private void DrawCycleArrow(Vector2 iconCenter, int dir, float dpi, UiTheme theme)
+    private void DrawCycleArrow(Vector2 iconCenter, int dir, float dpi, UiTheme theme, bool hasBackingPill = false)
     {
         // 放到彩笔的“外侧”（东格在右、西格在左），不压笔杆；箭头本身朝外，
         // “› = 下一色 / ‹ = 上一色”比夹在图标下面更好读。
-        float s = 5f * dpi;
-        float x = iconCenter.X + dir * 14f * dpi;
+        float s = (hasBackingPill ? 4.5f : 5f) * dpi;
+        float x = iconCenter.X + dir * (hasBackingPill ? 17.5f : 14f) * dpi;
         float y = iconCenter.Y;
         float w = 2.2f * dpi;
         _scratch.Color = new Color4(theme.Text.R, theme.Text.G, theme.Text.B, 0.85f);
@@ -384,23 +527,28 @@ internal sealed partial class OverlayWindow
         return new Vector2(c.X + r * MathF.Cos(a), c.Y + r * MathF.Sin(a));
     }
 
-    private IDWriteTextFormat _radialHintFmt;
-    private float _radialHintPx;
+    private IDWriteTextFormat _radialHubFmt;
+    private IDWriteTextFormat _radialSectorFmt;
+    private float _radialFmtDpi = -1f;
 
-    /// <summary>悬停那一行字的格式（12px，塞在盘下的小白条里）。</summary>
-    private IDWriteTextFormat RadialHintFormat(float dpi)
+    /// <summary>按 DPI 缓存的中央功能名 / 扇区短标签格式（每帧 0 分配）。</summary>
+    private void EnsureRadialTextFormats(float dpi)
     {
-        float px = MathF.Max(10f, MathF.Round(12f * dpi));
-        if (_radialHintFmt == null || _radialHintPx != px)
-        {
-            _radialHintFmt?.Dispose();
-            _radialHintFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
-                FontWeight.SemiBold, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
-            _radialHintFmt.TextAlignment = TextAlignment.Center;
-            _radialHintFmt.ParagraphAlignment = ParagraphAlignment.Center;
-            _radialHintPx = px;
-        }
-        return _radialHintFmt;
+        if (_radialHubFmt != null && _radialSectorFmt != null
+            && MathF.Abs(_radialFmtDpi - dpi) < 0.001f) return;
+        _radialHubFmt?.Dispose();
+        _radialSectorFmt?.Dispose();
+        _radialFmtDpi = dpi;
+        _radialHubFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
+            FontWeight.SemiBold, FontStyle.Normal, FontStretch.Normal,
+            MathF.Max(10f, 10.5f * dpi), Loc.LocaleName);
+        _radialHubFmt.TextAlignment = TextAlignment.Center;
+        _radialHubFmt.ParagraphAlignment = ParagraphAlignment.Center;
+        _radialSectorFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
+            FontWeight.SemiBold, FontStyle.Normal, FontStretch.Normal,
+            MathF.Max(9f, 9.5f * dpi), Loc.LocaleName);
+        _radialSectorFmt.TextAlignment = TextAlignment.Center;
+        _radialSectorFmt.ParagraphAlignment = ParagraphAlignment.Center;
     }
 
     /// <summary>

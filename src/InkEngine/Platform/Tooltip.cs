@@ -74,7 +74,7 @@ public partial class InkEngine
         }
 
         // ---- ① 页码条 / 长按菜单 / 页号面板（白板和 PPT/文档共用同一块）----
-        if ((PptMode || BoardOn || DocZoomBar) && PptBarHover >= 0)
+        if ((PptMode || BoardOn || DocView.IsOpen) && PptBarHover >= 0)
         {
             if (PptBarHover >= 100 && PptBarHover < 100 + PptMenuItemCount)
             {
@@ -91,7 +91,12 @@ public partial class InkEngine
                 return;
             }
             var bar = PptBarRect();
-            var mid = PptBar.MidCell(bar, DpiScale);
+            bool vert = PptBarVertical;
+            bool hasZoom = PageBarHasInlineZoom;
+            bool zoomSplit = DocZoomBar;
+            bool zoomVert = DocZoomBarVertical;
+            var zoomBar = zoomSplit ? DocZoomBarRect() : bar;
+            var mid = PptBar.MergedPageCell(bar, DpiScale, vert);
             // ◀ ▶ 不配提示：箭头一看就知道，而且放映时它们**按下即翻页**（收窄后的判据：
             // 点一下就知道结果、没有代价 → 不配）。页码格和 ☰ 需要（它们各开一层浮层）。
             if ((PptBarZone)PptBarHover == PptBarZone.Page)
@@ -115,26 +120,30 @@ public partial class InkEngine
                     BoardOn ? "播放本屏 / 清空白板 / 历史板书 / 退出白板"
                             : (!PptMode && DocView.IsOpen
                                 ? "自动保存 / 深色护眼 / 回放 / 清空 / 退出"
-                                : "自动保存 / 回放 / 清空 / 退出"), PptBar.MenuCell(bar, DpiScale));
+                                : "自动保存 / 回放 / 清空 / 退出"),
+                    PptBar.MergedMenuCell(bar, DpiScale, hasZoom, vert));
                 return;
             }
             if ((PptBarZone)PptBarHover == PptBarZone.ZoomOut)
             {
                 EngineTooltipHover(14, "缩小", "Ctrl+滚轮", "上一档（最小 50%）",
-                    PptBar.ZoomOutCell(DocZoomBarRect(), DpiScale));
+                    zoomSplit ? PptBar.ZoomOutCell(zoomBar, DpiScale, zoomVert)
+                              : PptBar.MergedZoomOutCell(bar, DpiScale, vert));
                 return;
             }
             if ((PptBarZone)PptBarHover == PptBarZone.ZoomIn)
             {
                 EngineTooltipHover(15, "放大", "Ctrl+滚轮", "下一档（最大 300%）",
-                    PptBar.ZoomInCell(DocZoomBarRect(), DpiScale));
+                    zoomSplit ? PptBar.ZoomInCell(zoomBar, DpiScale, zoomVert)
+                              : PptBar.MergedZoomInCell(bar, DpiScale, vert));
                 return;
             }
             if ((PptBarZone)PptBarHover == PptBarZone.ZoomPct)
             {
                 EngineTooltipHover(16, "缩放", null,
                     "点 = 档位表（适合宽度 / 适合整页 / 50%~300%）；按住拖可挪条",
-                    PptBar.ZoomPctCell(DocZoomBarRect(), DpiScale));
+                    zoomSplit ? PptBar.ZoomPctCell(zoomBar, DpiScale, zoomVert)
+                              : PptBar.MergedZoomPctCell(bar, DpiScale, vert));
                 return;
             }
         }

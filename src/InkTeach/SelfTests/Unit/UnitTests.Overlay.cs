@@ -81,4 +81,28 @@ internal static class UnitTestsOverlay
         RectNear(R(0, 5, 100, H), OverlayCoords.ClipToWindow(R(-10, 5, 100, 2000), W, H), "越界夹取");
         Check.True(OverlayCoords.ScreenToWindow(RectF.Empty, OX, OY).IsEmpty, "空矩形换算后仍为空");
     }
+
+    [UnitTest]
+    internal static void WindowZOrderPolicy_BoardPdfNotTopmostByDefault_DesktopPptTopmost()
+    {
+        // 桌面批注：必须置顶（点 PPT 翻页不能被幻灯片盖住）
+        Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, false, false, false, false), "桌面批注应置顶");
+        // PPT 放映（非白板）：必须置顶
+        Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, false, false, true, false), "PPT 放映应置顶");
+        // 白板 / PDF / 展台：默认降普通窗口层礼让会议/录屏置顶窗
+        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(true, false, false, false, false), "白板默认不置顶");
+        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(false, true, false, false, false), "PDF 默认不置顶");
+        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(false, false, true, false, false), "展台默认不置顶");
+        // 显式开启「白板/PDF 窗口置顶」才强制置顶
+        Check.True(WindowZOrderPolicy.ShouldUseTopmost(true, false, false, false, true), "白板开启置顶");
+        Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, true, false, false, true), "PDF 开启置顶");
+
+        // PPT / WPS 放映窗类名绝不可礼让
+        Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("screenClass"), "screenClass 是放映窗");
+        Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("PP10FrameClass"), "PP10FrameClass 是放映窗");
+        Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("WPP123"), "WPP 开头是 WPS 放映窗");
+        Check.True(!WindowZOrderPolicy.IsSlideshowWindowClass("Chrome_WidgetWin_1"), "普通窗口不是放映窗");
+        Check.True(!WindowZOrderPolicy.IsSlideshowWindowClass("TXGuiFoundation"), "腾讯会议窗不是放映窗");
+        Check.True(!WindowZOrderPolicy.IsSlideshowWindowClass(null), "空类名安全");
+    }
 }

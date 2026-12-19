@@ -67,11 +67,12 @@ internal readonly struct PptSnapshot
 internal interface IPptSource
 {
     PptSnapshot Poll();
-    void Next();
-    void Prev();
+    /// <summary>执行命令；返回 false = 这次没送出去（调用方要重试 / 兜底，2026-12-16）。</summary>
+    bool Next();
+    bool Prev();
     /// <summary>跳到第 <paramref name="slide"/> 页（1 起）——底部那条进度条松手时用。</summary>
-    void GotoSlide(int slide);
-    void ExitShow();
+    bool GotoSlide(int slide);
+    bool ExitShow();
 }
 
 /// <summary>
@@ -106,6 +107,19 @@ internal sealed class PptWatcher
     /// <summary>这轮轮询真的跑了几次（自检用：证明线程活着、不是"设了就忘了"）。</summary>
     public int PollCount;
 
+    /// <summary>命令没送达 / 异常的次数（自检 / 日志排查用，2026-12-16）。</summary>
+    public int CommandFailureCount => _cmdFailures;
+    private int _cmdFailures;
+
+    /// <summary>结束放映“发出去但没生效”后的复核重试次数（自检 / 日志排查用）。</summary>
+    public int ExitRetryTotal => _exitRetryTotal;
+    private int _exitRetryTotal;
+    private const int ExitRetryDelayMs = 500;
+    private const int ExitMaxRetries = 3;
+    private bool _exitPending;
+    private double _exitNextCheckMs;
+    private int _exitRetries;
+
     public PptWatcher(IPptSource src, uint wakeThreadId, int intervalMs = 200)
     {
         _src = src;
@@ -136,14 +150,31 @@ internal sealed class PptWatcher
             bool paged = false;
             while (_cmds.TryDequeue(out var c))
             {
+                bool ok = false;
                 try
                 {
-                    if (c.cmd == 0) { _src.Next(); paged = true; }
-                    else if (c.cmd == 1) { _src.Prev(); paged = true; }
-                    else if (c.cmd == 2) _src.ExitShow();
-                    else if (c.cmd == 3) { _src.GotoSlide(c.arg); paged = true; }
+                    if (c.cmd == 0) ok = _src.Next();
+                    else if (c.cmd == 1) ok = _src.Prev();
+                    else if (c.cmd == 2) ok = _src.ExitShow();
+                    else if (c.cmd == 3) ok = _src.GotoSlide(c.arg);
                 }
-                catch { /* 命令失败不许把轮询线程带走 */ }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[PPT] 命令 {c.cmd} 异常：{ex.Message}");
+                    ok = false;
+                }
+                if (!ok)
+                {
+                    Interlocked.Increment(ref _cmdFailures);
+                    Console.WriteLine($"[PPT] 命令 {c.cmd} 未送达（源内部已重试/兜底）");
+                }
+                if (c.cmd == 2)
+                {
+                    _exitPending = true;
+                    _exitRetries = 0;
+                    _exitNextCheckMs = Environment.TickCount64 + ExitRetryDelayMs;
+                }
+                if (ok && (c.cmd == 0 || c.cmd == 1 || c.cmd == 3)) paged = true;
             }
 
             // ①.5 翻页/跳页之后**先让 PPT 主线程画动画**（2026-11-23）：
@@ -154,9 +185,10 @@ internal sealed class PptWatcher
 
             // ② 读一次状态；变了就存快照 + 唤醒主循环
             bool showing = false;
+            PptSnapshot s = default;
             try
             {
-                var s = _src.Poll();
+                s = _src.Poll();
                 PollCount++;
                 bool changed;
                 lock (_sync)
@@ -172,10 +204,37 @@ internal sealed class PptWatcher
                 if (changed && _wakeThreadId != 0)
                     Native.PostThreadMessage(_wakeThreadId, WakeMessage, IntPtr.Zero, IntPtr.Zero);
             }
-            catch { /* 读失败当"没连上"处理：下一次轮询再试 */ }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[PPT] 状态轮询异常：{ex.Message}");
+            }
+
+            // ②.5 结束放映不是“发出去就算”：到点复核，COM 失败/打空时最多重试 3 次。
+            if (_exitPending && !_stop) CheckExitDelivered(s);
 
             _wake.WaitOne(showing ? ShowingIntervalMs : _intervalMs);
         }
+    }
+
+    private void CheckExitDelivered(in PptSnapshot s)
+    {
+        long now = Environment.TickCount64;
+        if (now < _exitNextCheckMs) return;
+        bool stillThere = s.Showing || PptLaunch.FindShowWindow(out _) != IntPtr.Zero;
+        if (!stillThere) { _exitPending = false; return; }
+        if (_exitRetries >= ExitMaxRetries)
+        {
+            _exitPending = false;
+            Console.WriteLine($"[PPT] 结束放映重试 {ExitMaxRetries} 次仍未生效（放映窗还在）");
+            return;
+        }
+        _exitRetries++;
+        Interlocked.Increment(ref _exitRetryTotal);
+        bool ok = false;
+        try { ok = _src.ExitShow(); }
+        catch (Exception ex) { Console.WriteLine($"[PPT] 结束放映重试异常：{ex.Message}"); }
+        Console.WriteLine($"[PPT] 结束放映第 {_exitRetries}/{ExitMaxRetries} 次重试（{(ok ? "已发送" : "发送失败")}）");
+        _exitNextCheckMs = now + ExitRetryDelayMs;
     }
 }
 
@@ -198,6 +257,8 @@ internal sealed class PptFakeSource : IPptSource
     public int NextCalls, PrevCalls, ExitCalls, GotoCalls;
     /// <summary>自检用：最近一次跳页跳到了第几页。</summary>
     public int GotoTarget;
+    /// <summary>自检用：前 N 次 ExitShow 故意返回 false（测 watcher 的复核重试）。</summary>
+    public int ExitFailsRemaining;
 
     public PptSnapshot Poll() => new()
     {
@@ -205,17 +266,24 @@ internal sealed class PptFakeSource : IPptSource
         SlideId = SlideId, Key = Key, FullName = FullName,
     };
 
-    public void Next() { NextCalls++; if (Slide < Total) { Slide++; SlideId += 1; } }
-    public void Prev() { PrevCalls++; if (Slide > 1) { Slide--; SlideId -= 1; } }
-    public void ExitShow() { ExitCalls++; Showing = false; }
+    public bool Next() { NextCalls++; if (Slide < Total) { Slide++; SlideId += 1; } return true; }
+    public bool Prev() { PrevCalls++; if (Slide > 1) { Slide--; SlideId -= 1; } return true; }
+    public bool ExitShow()
+    {
+        ExitCalls++;
+        if (ExitFailsRemaining > 0) { ExitFailsRemaining--; return false; }
+        Showing = false;
+        return true;
+    }
 
-    public void GotoSlide(int slide)
+    public bool GotoSlide(int slide)
     {
         GotoCalls++;
         GotoTarget = slide;
         int want = Math.Clamp(slide, 1, Math.Max(1, Total));
         SlideId += want - Slide;      // 保持"SlideId 跟着页码走"（和 Next/Prev 同一条规则）
         Slide = want;
+        return true;
     }
 }
 

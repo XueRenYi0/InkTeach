@@ -22,6 +22,7 @@ public partial class InkEngine
     private void OnPointerDown(IntPtr hWnd, IntPtr wParam)
     {
         StampInput();
+        BringOverlayToTopOfNormalLayer();
         EnsureOverlayLayers();           // A4.1：注册浮层适配器（影子路由/后续切换；不产生输入副作用）
         // 反馈群 / 赞赏码是全屏覆盖层：任何一点都先关它，这一下不再落到画布/界面。
         if (FeedbackQrVisible) { HideFeedbackQr(); return; }
@@ -46,6 +47,10 @@ public partial class InkEngine
         float screenX = sx, screenY = sy;
         float x = sx, y = sy;
         ScreenToCanvas(ref x, ref y);
+
+        // 焦点自愈：只要老师一落笔/点画布，键盘与手写板快捷键立刻把焦点拉回批注层。
+        if (!PassThrough && (!PptMode || BoardOn))
+            EnsureAnnotationFocus();
 
         // 触摸接触面积提前读：手掌擦 / 展台 / 手势共用一份（ReadTouchSize 只对 PT_TOUCH 有效）。
         int touchW = 0, touchH = 0;
@@ -234,6 +239,29 @@ public partial class InkEngine
             return;
         }
 
+        // 设置页打开期间：悬浮圆球与翻页/缩放条预览控件仍允许直接拖动体验位置（界面遮罩不吞它们）。
+        if (UiOverlayOpen)
+        {
+            if (AssistiveDotPress(screenX, screenY))
+            {
+                _drawing = false;
+                Native.SetCapture(hWnd);
+                _dirty = true;
+                ApplyCursor();
+                return;
+            }
+            if (PageBarPreviewActive
+                && OverlayLayers.PointerDown(screenX, screenY, id, ptype, 500, 500))
+            {
+                _drawing = false;
+                _pptCapturing = true;
+                Native.SetCapture(hWnd);
+                _dirty = true;
+                ApplyCursor();
+                return;
+            }
+        }
+
         // 落在界面画的那一块里、但界面没吃这一下：这一下就算了。
         // ① 不落墨——面板底下的墨看不见，面板一挪又冒出来，属于"看不见却被记下来"；
         // ② 不透给下层——界面声明占用的区域（QueryBounds）就是它的地盘，
@@ -349,6 +377,16 @@ public partial class InkEngine
             return;
         }
 
+        // 常驻小白点（呼出盘入口）：点 = 弹盘、拖 = 移动停靠。排在翻页条之前。
+        if (AssistiveDotPress(screenX, screenY))
+        {
+            _drawing = false;
+            Native.SetCapture(hWnd);
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
+
         // 左右边缘的整页翻页条（2026-11-25，默认关）：同上——排在界面之后、穿透之前。
         // **必须在穿透之前**：PET 模式下老师照样得能左右翻页（穿透时有接输入小窗撑着）。
         // 顺序放在 PPT 条之后：两条在屏幕上的位置完全不搭边（底部 vs 左右中部），
@@ -403,7 +441,7 @@ public partial class InkEngine
         // 文档「手掌」（2026-11-15：PDF 像放映）：文档模式里手掌开着时，**画布按下 = 拖页**——
         // 不落墨、不选中、不进文本/图形。排在穿透之后（穿透下根本收不到这一下）、
         // 工具分流之前（它要压住这一整下的工具语义）。触摸 / 笔 / 鼠标同一套。
-        if (DocPanMode && DocView.IsOpen && TryBeginDocPanPress(screenX, screenY))
+        if (DocPanMode && (DocView.IsOpen || BoardOn) && TryBeginDocPanPress(screenX, screenY))
         {
             _activePointer = id;
             _activePointerType = ptype;
@@ -1492,6 +1530,31 @@ public partial class InkEngine
             if (inside) { ApplyCursor(); return; }     // 面板里：吃掉，别让底下的内容跟着动
         }
 
+        // 设置页打开期间：预览控件（小白点 / 翻页缩放条）的拖动排在界面遮罩之前。
+        if (UiOverlayOpen)
+        {
+            if (AssistiveDot.Pressed || AssistiveDot.Dragging)
+            {
+                if (AssistiveDotPointerMove(screenX, screenY))
+                {
+                    ClearEngineTooltip();
+                    ApplyCursor();
+                    _dirty = true;
+                    return;
+                }
+            }
+            if (PageBarPreviewActive && OverlayLayers.CaptureLayer?.Id == "ppt")
+            {
+                if (OverlayLayers.PointerMove(screenX, screenY, id))
+                {
+                    ClearEngineTooltip();
+                    ApplyCursor();
+                    _dirty = true;
+                    return;
+                }
+            }
+        }
+
         // 界面捕获了指针（例如按下按钮后滑出去），消息全归界面。
         if (UiCapturing)
         {
@@ -1561,6 +1624,14 @@ public partial class InkEngine
         if (!_drawing && PptBarPointerMove(screenX, screenY))
         {
             UpdateEngineTooltip();                // 条上的悬停提示（页码/箭头/菜单）
+            ApplyCursor();
+            _dirty = true;
+            return;
+        }
+
+        // 常驻小白点：悬停高亮 / 拖动移动（排在翻页条之前，同按下顺序）。
+        if (!_drawing && AssistiveDotPointerMove(screenX, screenY))
+        {
             ApplyCursor();
             _dirty = true;
             return;
@@ -1922,6 +1993,20 @@ public partial class InkEngine
             return;
         }
 
+        // 常驻小白点：按下归过它就由它收尾（未拖动 = 弹盘；拖动 = 吸附停靠并落盘）。
+        if (AssistiveDot.Pressed || AssistiveDot.Dragging)
+        {
+            if (ReadPointer(id, out float adx, out float ady, out _, out _, out _))
+                AssistiveDotRelease(adx, ady);
+            else
+                AssistiveDotRelease(CanvasToScreenX(PointerX), CanvasToScreenY(PointerY));
+            Native.ReleaseCapture();
+            _drawing = false;
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
+
         // 边缘翻页条（默认关）：按下归过它就由它收尾（翻页在按下那一刻已经走了）。
         if (_pageEdge.Capturing)
         {
@@ -2115,7 +2200,7 @@ public partial class InkEngine
         if (_drawing) return false;                        // 正在写/擦的那一笔不被晚到的掌根抢走
         if (ptype != Native.PT_TOUCH) return false;
         if (touchSize <= 0f) return false;              // 面积不可信 → 这台屏不支持
-        if (DocCam.Active && !TouchGesturesOn) return false; // 展台只在手势档启用（旧口径）
+        if (!_touch.Enabled || !_touch.PalmErase) return false; // 单指档 / Profile 关手掌擦：不触发（含展台旧口径）
 
         if (_penDownForPalm || Environment.TickCount64 - _lastPenContactTick < PenPalmGuardMs) return false;
 

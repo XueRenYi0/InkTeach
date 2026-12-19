@@ -137,24 +137,68 @@ public sealed partial class FullUi
         }
         else
         {
-            // 没拖过：锚到触发格。偏移按"当前显示顺序"算，只在档位 / 钉住 / 展台模式 / 当前格变化时重算；
-            // 面板拖动、贴边、展开动画只改 Anchor，不动这个相对偏移。
-            float cellOff = CardCellOffXFromAnchor();
-            if (!float.IsNaN(cellOff))
+            EnsureBarPlan();
+            if (_barPlan.IsVertical)
             {
-                float left = Anchor().X + cellOff;
-                x = left;
-                // 右边放不下：翻成"右边缘对齐"向左铺（和 Windows 下拉菜单同一条规则）
-                if (x + w > _screen.MaxX - 4f) x = left + Tokens.Button - w;
+                int cpos = PosOf(CardCell);
+                float triggerY = cpos >= 0 ? CellRect(cpos).MinY : bar.MinY;
+                bool leftHalf = (bar.MinX + bar.MaxX) * 0.5f < (_screen.MinX + _screen.MaxX) * 0.5f;
+                x = leftHalf ? bar.MaxX + Tokens.CardGap : bar.MinX - Tokens.CardGap - w;
+                y = triggerY;
             }
             else
             {
-                x = (bar.MinX + bar.MaxX) * 0.5f - w * 0.5f;
+                // 没拖过：锚到触发格。偏移按"当前显示顺序"算，只在档位 / 钉住 / 展台模式 / 当前格变化时重算；
+                // 面板拖动、贴边、展开动画只改 Anchor，不动这个相对偏移。
+                float cellOff = CardCellOffXFromAnchor();
+                if (!float.IsNaN(cellOff))
+                {
+                    float left = Anchor().X + cellOff;
+                    x = left;
+                    // 右边放不下：翻成"右边缘对齐"向左铺（和 Windows 下拉菜单同一条规则）
+                    if (x + w > _screen.MaxX - 4f) x = left + Tokens.Button - w;
+                }
+                else
+                {
+                    x = (bar.MinX + bar.MaxX) * 0.5f - w * 0.5f;
+                }
+                // 贴**主条外沿**：普通工具没有上带，卡片落在 56px 药丸上方（留 8px 缝）。
+                var band = BandRect();
+                y = BandAbove() ? band.MinY - Tokens.CardGap - h
+                                : band.MaxY + Tokens.CardGap;
             }
-            // 贴**主条外沿**：普通工具没有上带，卡片落在 56px 药丸上方（留 8px 缝）。
-            var band = BandRect();
-            y = BandAbove() ? band.MinY - Tokens.CardGap - h
-                            : band.MaxY + Tokens.CardGap;
+
+            if (SecondaryPanelVisible())
+            {
+                var sec = SecondaryPanelRect();
+                if (!sec.IsEmpty)
+                {
+                    bool fromSec = TrySecondaryTileRectForCell(CardCell, out var secTile);
+                    bool overlaps = x < sec.MaxX && sec.MinX < x + w && y < sec.MaxY && sec.MinY < y + h;
+                    if (fromSec || overlaps)
+                    {
+                        switch (SecondaryExpandSideCode())
+                        {
+                            case 0:
+                                y = sec.MinY - Tokens.CardGap - h;
+                                if (fromSec) x = secTile.MinX;
+                                break;
+                            case 1:
+                                y = sec.MaxY + Tokens.CardGap;
+                                if (fromSec) x = secTile.MinX;
+                                break;
+                            case 2:
+                                x = sec.MinX - Tokens.CardGap - w;
+                                if (fromSec) y = secTile.MinY;
+                                break;
+                            default:
+                                x = sec.MaxX + Tokens.CardGap;
+                                if (fromSec) y = secTile.MinY;
+                                break;
+                        }
+                    }
+                }
+            }
         }
 
         // 夹进屏幕（真是屏幕、不是工作区：卡片可以盖任务栏，但绝不能出屏）
@@ -365,7 +409,9 @@ public sealed partial class FullUi
         //
         // ⚠ 点在**面板自己身上**（主条 / 色线）不算"外面"：那里是工具格，
         //   交给下面的逻辑处理（点同一个笔格 = 关卡片，由 Activate 的 toggle 做）。
-        if (!UnionRect().Contains(x, y)) CloseUnpinnedCards();
+        bool onToolbar = UnionRect().Contains(x, y)
+                         || (SecondaryPanelVisible() && SecondaryPanelRect().Contains(x, y));
+        if (!onToolbar) CloseUnpinnedCards();
         return false;
     }
 

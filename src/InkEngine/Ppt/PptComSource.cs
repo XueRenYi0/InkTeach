@@ -35,6 +35,12 @@ internal sealed class PptComSource : IPptSource
     private long _nextRotRescanMs;            // 下一次允许"不在放映 → 看别家是否在放映"的时刻
     private int _lastShowingSlide;            // 上次读到的放映页号（COM 读空时兜底用）
 
+    // ---- 命令回执（2026-12-16）：每次命令尝试/兜底/最终失败都留痕，不再静默 ----
+    internal int CommandCalls { get; private set; }
+    internal int CommandFallbacks { get; private set; }
+    internal int CommandFailures { get; private set; }
+    internal string LastCommandNote { get; private set; } = "";
+
     // ---- 身份 / 页号缓存（2026-11-23：削减 200ms 轮询的跨进程 RPC）----
     // 同一个 pres 下，1 秒内重复读 Name/FullName/Slides.Count 没有意义（只会卡动画）；
     // 页号缓存按 (pres, CurrentShowPosition) 命中，位置变了立即重读。
@@ -428,77 +434,219 @@ internal sealed class PptComSource : IPptSource
         _idPres = IntPtr.Zero; _idUntilMs = 0;
     }
 
-    public void Next() => InvokeView("Next");
-    public void Prev() => InvokeView("Previous");
-    public void ExitShow() => InvokeView("Exit");
+    public bool Next() => InvokeView("Next");
+    public bool Prev() => InvokeView("Previous");
+    public bool ExitShow() => InvokeView("Exit");
 
     /// <summary>跳到第 n 页（进度条松手时用）。越界由 PowerPoint 自己抛，我们吞掉。</summary>
-    public void GotoSlide(int slide)
+    public bool GotoSlide(int slide)
+    {
+        CommandCalls++;
+        bool ok = TryGotoCore(slide);
+        if (!ok && ForceReacquireForCommand()) ok = TryGotoCore(slide);
+        if (!ok)
+        {
+            CommandFailures++;
+            LastCommandNote = $"GotoSlide({slide}) 失败";
+            Console.WriteLine("[PPT] " + LastCommandNote);
+            return false;
+        }
+        LastCommandNote = $"GotoSlide({slide}) 成功";
+        return true;
+    }
+
+    private bool TryGotoCore(int slide)
     {
         ComLate.EnsureCom();
         try
         {
-            if (_app == IntPtr.Zero || slide < 1) return;
+            if (_app == IntPtr.Zero || slide < 1) return false;
             var pres = ComLate.GetObject(_app, "ActivePresentation");
-            if (pres == IntPtr.Zero) return;
+            if (pres == IntPtr.Zero) return false;
             try
             {
                 var ssw = ShowWindowOf(_app, pres);
                 IntPtr view = IntPtr.Zero;
                 if (ssw == IntPtr.Zero)
                 {
-                    if (ReadShowView(_app, out view, out _, out _) != ShowViewState.Showing) return;
+                    if (ReadShowView(_app, out view, out _, out _) != ShowViewState.Showing) return false;
                 }
                 else
                 {
                     try { view = ComLate.GetObject(ssw, "View"); }
                     finally { ComLate.Release(ssw); }
                 }
-                if (view == IntPtr.Zero) return;
+                if (view == IntPtr.Zero) return false;
                 // 带 ResetSlide = msoTrue：从页号面板跳回已播过的页时，动画会重新播放。
-                try { ComLate.Invoke2Int(view, "GotoSlide", slide, ComLate.MsoTrue); }
+                try { return ComLate.Invoke2Int(view, "GotoSlide", slide, ComLate.MsoTrue); }
                 finally { ComLate.Release(view); }
             }
             finally { ComLate.Release(pres); }
         }
-        catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
+        catch (Exception ex)
+        {
+            D($"GotoSlide({slide}) 异常：{ex.Message}");
+            return false;
+        }
     }
 
-    /// <summary>控制放映视图：Next / Previous / Exit（抛错不带走轮询线程）。</summary>
-    private void InvokeView(string what)
+    /// <summary>Office 忙 / 拒绝调用：这类 HRESULT 值得隔一会儿重试，不是连接坏了。</summary>
+    internal static bool IsPptBusyHr(int hr)
+        => hr == unchecked((int)0x80010001) || hr == unchecked((int)0x8001010A);
+
+    /// <summary>窗口消息兜底用：命令对应的按键（PageDown / PageUp / Esc）。</summary>
+    internal static int NativeFallbackVk(string what) => what switch
     {
-        ComLate.EnsureCom();
+        "Next" => 0x22,       // PageDown
+        "Previous" => 0x21,   // PageUp
+        "Exit" => 0x1B,       // Esc
+        _ => 0,
+    };
+
+    private enum InvokeOutcome { Ok, Busy, NoTarget, Failed }
+
+    /// <summary>控制放映视图：Next / Previous / Exit。
+    /// 2026-12-16 重写：COM 有回执、忙重试、目标失效强制重绑、仍失败用窗口消息兜底。</summary>
+    private bool InvokeView(string what)
+    {
+        CommandCalls++;
+        string detail = "";
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            InvokeOutcome outcome;
+            int hr;
+            try { outcome = InvokeViewCore(what, out hr, out detail); }
+            catch (Exception ex)
+            {
+                hr = 0;
+                detail = "异常：" + ex.Message;
+                outcome = InvokeOutcome.Failed;
+            }
+            if (outcome == InvokeOutcome.Ok)
+            {
+                if (attempt > 0) Console.WriteLine($"[PPT] {what} 重连后成功（{detail}）");
+                LastCommandNote = detail;
+                return true;
+            }
+            if (outcome == InvokeOutcome.Busy && attempt == 0)
+            {
+                D($"InvokeView({what}): 忙（hr=0x{hr:X8}），60ms 后重试");
+                System.Threading.Thread.Sleep(60);
+                continue;
+            }
+            if (attempt == 0)
+            {
+                D($"InvokeView({what}): 第一次失败（{detail}），强制重绑");
+                try { ForceReacquireForCommand(); }
+                catch (Exception ex) { D($"InvokeView({what}): 强制重绑异常：{ex.Message}"); }
+                continue;
+            }
+            break;
+        }
+        if (TryNativeFallback(what, out string note))
+        {
+            CommandFallbacks++;
+            LastCommandNote = note;
+            Console.WriteLine($"[PPT] 命令 {what} COM 未成功，已走窗口消息兜底：{note}");
+            return true;
+        }
+        CommandFailures++;
+        LastCommandNote = $"命令 {what} 失败：{detail}";
+        Console.WriteLine("[PPT] " + LastCommandNote);
+        return false;
+    }
+
+    private InvokeOutcome InvokeViewCore(string what, out int hr, out string detail)
+    {
+        hr = 0; detail = "";
+        if (_app == IntPtr.Zero) { detail = "app 空"; return InvokeOutcome.NoTarget; }
+        var pres = ComLate.GetObject(_app, "ActivePresentation");
+        if (pres == IntPtr.Zero) { detail = "pres 空"; return InvokeOutcome.NoTarget; }
         try
         {
-            if (_app == IntPtr.Zero) { D($"InvokeView({what}): app 空"); return; }
-            var pres = ComLate.GetObject(_app, "ActivePresentation");
-            if (pres == IntPtr.Zero) { D($"InvokeView({what}): pres 空"); return; }
-            try
+            var ssw = ShowWindowOf(_app, pres);
+            if (ssw != IntPtr.Zero)
             {
-                var ssw = ShowWindowOf(_app, pres);
-                if (ssw == IntPtr.Zero)
-                {
-                    // WPS 12：没有 SlideShowWindow，但 ActiveWindow.View 能拿到。
-                    if (ReadShowView(_app, out var av, out _, out _) == ShowViewState.Showing)
-                    {
-                        try { D($"InvokeView({what}): 调用（ActiveWindow.View）"); ComLate.Invoke0(av, what); }
-                        finally { ComLate.Release(av); }
-                    }
-                    else D($"InvokeView({what}): ssw 空");
-                    return;
-                }
                 try
                 {
                     var view = ComLate.GetObject(ssw, "View");
-                    if (view == IntPtr.Zero) { D($"InvokeView({what}): view 空"); return; }
-                    try { D($"InvokeView({what}): 调用"); ComLate.Invoke0(view, what); }
+                    if (view == IntPtr.Zero) { detail = "view 空"; return InvokeOutcome.NoTarget; }
+                    try
+                    {
+                        bool ok = ComLate.Invoke0Ex(view, what, out hr);
+                        detail = ok ? "ssw.View" : $"ssw.View hr=0x{hr:X8}";
+                        return ok ? InvokeOutcome.Ok : ClassifyOutcome(hr);
+                    }
                     finally { ComLate.Release(view); }
                 }
                 finally { ComLate.Release(ssw); }
             }
-            finally { ComLate.Release(pres); }
+            // WPS 12：没有 SlideShowWindow，但 ActiveWindow.View 能拿到。
+            if (ReadShowView(_app, out var av, out _, out _) == ShowViewState.Showing)
+            {
+                try
+                {
+                    bool ok = ComLate.Invoke0Ex(av, what, out hr);
+                    detail = ok ? "ActiveWindow.View" : $"ActiveWindow.View hr=0x{hr:X8}";
+                    return ok ? InvokeOutcome.Ok : ClassifyOutcome(hr);
+                }
+                finally { ComLate.Release(av); }
+            }
+            detail = "ssw 空且 ActiveWindow 不在放映";
+            return InvokeOutcome.NoTarget;
         }
-        catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
+        finally
+        {
+            ComLate.Release(pres);
+        }
+    }
+
+    private static InvokeOutcome ClassifyOutcome(int hr)
+        => IsPptBusyHr(hr) ? InvokeOutcome.Busy : InvokeOutcome.Failed;
+
+    private bool ForceReacquireForCommand()
+    {
+        PptLaunch.ReleaseHeldRefs();
+        ComLate.Release(_app);
+        _app = IntPtr.Zero;
+        _appProgId = "";
+        InvalidateCaches();
+        _app = RotFindApplication(out _appProgId);
+        if (_app != IntPtr.Zero) { D($"命令重绑成功：ROT {_appProgId}"); return true; }
+        if (TryAttachActiveObject()) { D("命令重绑成功：GetActiveObject"); return true; }
+        bool showOnScreen = PptLaunch.FindShowWindow(out uint showPid) != IntPtr.Zero
+                            && PptLaunch.IsPptShowProcess(showPid);
+        if ((showOnScreen || ProcRunning("wpp")) && TryAttach("KWPP.Application")) return true;
+        if ((showOnScreen || ProcRunning("POWERPNT")) && TryAttach("PowerPoint.Application")) return true;
+        return false;
+    }
+
+    private bool TryNativeFallback(string what, out string detail)
+    {
+        detail = "";
+        int vk = NativeFallbackVk(what);
+        if (vk == 0) { detail = "无对应按键"; return false; }
+        var show = PptLaunch.FindShowWindow(out uint pid);
+        if (show == IntPtr.Zero || !PptLaunch.IsPptShowProcess(pid))
+        {
+            detail = "找不到放映窗";
+            return false;
+        }
+        bool ok = PostKeyToWindow(show, vk);
+        detail = ok ? $"show=0x{show.ToInt64():X} vk=0x{vk:X2}" : $"PostMessage 失败 show=0x{show.ToInt64():X}";
+        return ok;
+    }
+
+    /// <summary>直接给放映窗投一记 WM_KEYDOWN + WM_KEYUP（不依赖前台窗口，也不会反触全局热键）。</summary>
+    internal static bool PostKeyToWindow(IntPtr hWnd, int vk)
+    {
+        if (hWnd == IntPtr.Zero || vk == 0) return false;
+        uint scan = Native.MapVirtualKeyW((uint)vk, 0) & 0xFF;
+        var down = new IntPtr(1L | ((long)scan << 16));
+        var up = new IntPtr(0xC0000001L | ((long)scan << 16));
+        bool kd = Native.PostMessage(hWnd, (uint)Native.WM_KEYDOWN, new IntPtr(vk), down);
+        bool ku = Native.PostMessage(hWnd, (uint)Native.WM_KEYUP, new IntPtr(vk), up);
+        return kd && ku;
     }
 
     /// <summary>拿到 PowerPoint.Application（缓存；缓存失效时重新扫 ROT）。</summary>
@@ -568,28 +716,10 @@ internal sealed class PptComSource : IPptSource
         if (PptLaunch.FindShowWindow(out _) == IntPtr.Zero) return false;   // 放映窗都不在 = 真没在放
         D("连接失效但放映窗还在：重连");
 
-        PptLaunch.ReleaseHeldRefs();
-        ComLate.Release(_app);
-        _app = IntPtr.Zero;
-        _appProgId = "";
-        InvalidateCaches();
-
         // **先连系统里已经在跑的那一家**：ROT 扫描不经过注册表，不会被 WPS 的
         // `PowerPoint.Application` 劫持带偏（先开 WPS 再关、再开 PowerPoint 的场景）。
-        _app = RotFindApplication(out _appProgId);
-        if (_app != IntPtr.Zero) { D($"ROT 重连成功：{_appProgId}"); return true; }
-
-        // ROT 枚举失败（EnumRunning 读空）→ GetActiveObject；它和 ROT 是两条独立的路。
-        if (TryAttachActiveObject()) { D($"GetActiveObject 重连成功：{_appProgId}"); return true; }
-
-        // ROT 里没有（自动化实例没注册）：才退回 CoCreateInstance。
-        // ⚠ 不能靠 `ProcRunning` 当门槛：本机进程枚举会漏（见 AnyProcessRunning），
-        // 有放映窗就直接试，失败很快返回。
-        bool showOnScreen = PptLaunch.FindShowWindow(out uint showPid) != IntPtr.Zero
-                            && PptLaunch.IsPptShowProcess(showPid);
-        if ((showOnScreen || ProcRunning("wpp")) && TryAttach("KWPP.Application")) return true;
-        if ((showOnScreen || ProcRunning("POWERPNT")) && TryAttach("PowerPoint.Application")) return true;
-        return false;
+        // 具体顺序与失败分支见 ForceReacquireForCommand（命令链共用同一条重绑）。
+        return ForceReacquireForCommand();
     }
 
     /// <summary>重连一家：建对象 + 试读 ActivePresentation；读得到才认（引用留在 `_app`）。</summary>

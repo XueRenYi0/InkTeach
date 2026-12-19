@@ -140,6 +140,16 @@ public sealed partial class FullUi
         }
     }
 
+    /// <summary>是否有未锁定（临时浮层态）的卡片正开着：UpdatePeek 用来锁住主栏贴边隐藏。</summary>
+    private bool HasUnpinnedOpenCard
+    {
+        get
+        {
+            foreach (var s in _cards.Values) if (s.Open && !s.Pinned) return true;
+            return false;
+        }
+    }
+
     private List<BandCardState> OpenCardsByZ(bool desc)
     {
         var list = new List<BandCardState>();
@@ -197,7 +207,7 @@ public sealed partial class FullUi
     private bool CardsHidden
         => ToolbarHidden || BandSuppressed || IsDocCamMode || _moreOpen || _aiOpen
            || (_host != null && (_host.State.PassThrough || _host.State.TextBoxEditing))
-           || (EffectiveAutoHide && DockNearBottom && PeekTabShown);
+           || (EffectiveAutoHide && DockNearAnyEdge && PeekTabShown);
 
     /// <summary>点锁定卡里的内容控件：先切回这张卡的工具（拖动 / 图钉 / 关闭不切）。</summary>
     private void ActivateCardTool()

@@ -103,6 +103,24 @@ internal static class ExportImages
         }
         return outBytes;
     }
+
+    /// <summary>把预乘 BGRA 合成到指定不透明底色上（供剪贴板 CF_DIB 兜底：浅底用白、深色黑/绿板用板色）。</summary>
+    public static byte[] OverColorBgra(byte[] bgra, int w, int h, byte bgB, byte bgG, byte bgR)
+    {
+        if (bgra == null || w <= 0 || h <= 0 || bgra.Length < (long)w * h * 4) return null;
+        int n = w * h * 4;
+        var dst = new byte[n];
+        for (int i = 0; i < n; i += 4)
+        {
+            int a = bgra[i + 3];
+            int inv = 255 - a;
+            dst[i]     = (byte)Math.Min(255, bgra[i]     + (bgB * inv + 127) / 255);
+            dst[i + 1] = (byte)Math.Min(255, bgra[i + 1] + (bgG * inv + 127) / 255);
+            dst[i + 2] = (byte)Math.Min(255, bgra[i + 2] + (bgR * inv + 127) / 255);
+            dst[i + 3] = 255;
+        }
+        return dst;
+    }
 }
 
 /// <summary>
@@ -1007,6 +1025,62 @@ internal static class ExportFileDialog
             lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
             lpstrTitle = Loc.Tr("从备份恢复"),
             lpstrDefExt = "zip",
+            Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST,
+        };
+        bool ok;
+        try { ok = GetOpenFileNameW(ofn); }
+        finally { RemoveDialogPositionHook(); }
+        if (!ok) return null;
+        var path = (ofn.lpstrFile ?? "").Trim().TrimEnd('\0');
+        return string.IsNullOrEmpty(path) ? null : path;
+    }
+
+    internal static string ConfigFilter =>
+        Loc.Tr("InkTeach 配置文件 (*.inkconfig.json)") + "\0*.inkconfig.json\0"
+        + Loc.Tr("JSON 文件 (*.json)") + "\0*.json\0\0";
+
+    /// <summary>「导出配置」：弹另存为（.inkconfig.json）。返回 null = 取消。</summary>
+    public static string AskForConfigSave(IntPtr owner, string suggestedName, string initialDir)
+    {
+        StartDialogWatcher();
+        InstallDialogPositionHook();
+        var ofn = new OpenFileName
+        {
+            lStructSize = SizeOfOpenFileName,
+            hwndOwner = owner,
+            lpstrFilter = ConfigFilter,
+            nFilterIndex = 1,
+            lpstrFile = suggestedName + new string('\0', Math.Max(0, 512 - suggestedName.Length)),
+            nMaxFile = 512,
+            lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
+            lpstrTitle = Loc.Tr("导出配置"),
+            lpstrDefExt = "json",
+            Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST,
+        };
+        bool ok;
+        try { ok = GetSaveFileNameW(ofn); }
+        finally { RemoveDialogPositionHook(); }
+        if (!ok) return null;
+        var path = (ofn.lpstrFile ?? "").Trim().TrimEnd('\0');
+        return string.IsNullOrEmpty(path) ? null : path;
+    }
+
+    /// <summary>「导入配置」：弹打开（.inkconfig.json）。返回 null = 取消。</summary>
+    public static string AskForConfigOpen(IntPtr owner, string initialDir)
+    {
+        StartDialogWatcher();
+        InstallDialogPositionHook();
+        var ofn = new OpenFileName
+        {
+            lStructSize = SizeOfOpenFileName,
+            hwndOwner = owner,
+            lpstrFilter = ConfigFilter,
+            nFilterIndex = 1,
+            lpstrFile = new string('\0', 512),
+            nMaxFile = 512,
+            lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
+            lpstrTitle = Loc.Tr("导入配置"),
+            lpstrDefExt = "json",
             Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST,
         };
         bool ok;

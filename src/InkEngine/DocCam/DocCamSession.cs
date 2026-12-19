@@ -463,6 +463,7 @@ internal sealed class DocCamSession : IDisposable
             engine.SetToolFromUi(Tool.Pen);
 
         MarkDirty();
+        engine.SyncOverlayZOrder();
         engine.NotifyDocCamStateChanged();
         engine.InvalidateDocCamFrame();
 
@@ -529,6 +530,15 @@ internal sealed class DocCamSession : IDisposable
     /// 注意**不动相册**（Snapshots / PickedSnapshots）：用户是"退出展台回白板接着讲"，
     /// 再点进来还要看到刚才拍的几张；相册本身每张只有 1440 长边，24 张封顶。
     /// </summary>
+    /// <summary>退出重模式归还内存时用：把相册每张原图压实成 JPEG，释放数 MB 原始像素数组；返回压实张数。</summary>
+    public int CompactSnapshotsForIdle()
+    {
+        int compacted = 0;
+        foreach (var snap in Snapshots)
+            if (snap != null && snap.CompactToCompressed() > 0) compacted++;
+        return compacted;
+    }
+
     private void ReleaseMemory()
     {
         LiveRawBgra = null;
@@ -537,6 +547,7 @@ internal sealed class DocCamSession : IDisposable
         FrozenW = 0; FrozenH = 0;
         _render.DiscardDeviceResources();
         Camera.ReleaseBuffers();
+        CompactSnapshotsForIdle();     // 相册原图压实（缩略图 ThumbBgra 仍保留，列表秒开无感）
         FirstFrameFade = 1f;
         _firstFrameAtMs = -1;
     }
@@ -591,6 +602,7 @@ internal sealed class DocCamSession : IDisposable
                     engine.Doc.SwitchPage(_returnPageKey);
             }
             NeedsFullRedraw = true;
+            engine.SyncOverlayZOrder();
             engine.NotifyDocCamStateChanged();
             engine.InvalidateDocCamFrame();
 
@@ -603,6 +615,9 @@ internal sealed class DocCamSession : IDisposable
                 && engine.Doc.PageKey != InkDocument.BoardPageKey
                 && !engine.DocView.IsOpen)
                 engine.SetPassThroughFromUi(true, toPen: false);
+
+            // 退出展台 = 退出重模式：1.5s 后延迟归还内存（相册已压实 / 帧缓冲与 GPU 资源已释放）。
+            engine.RequestPostModeMemoryReclaim("关展台");
         }
     }
 
@@ -1031,7 +1046,9 @@ internal sealed class DocCamSession : IDisposable
         var imgs = new List<ImageData>(picked.Count);
         foreach (var s in picked)
         {
-            var img = ImageData.Adopt(s.Width, s.Height, (byte[])s.Bgra.Clone(), hasAlpha: false);
+            var bgra = s.EnsureBgra();
+            if (bgra == null) continue;
+            var img = ImageData.Adopt(s.Width, s.Height, (byte[])bgra.Clone(), hasAlpha: false);
             if (img != null) imgs.Add(img);
         }
         if (imgs.Count == 0) { engine.ShowToast("图像转换失败", 2000); return; }
@@ -1059,7 +1076,7 @@ internal sealed class DocCamSession : IDisposable
     /// 单拆出来给单元测试直接验证顺序（引擎落图那段要真窗口，测不了）。
     /// </summary>
     internal List<DocCamSnapshot> PickedInAlbumOrder()
-        => Snapshots.Where(s => PickedSnapshots.Contains(s.Id) && s.Bgra != null).Reverse().ToList();
+        => Snapshots.Where(s => PickedSnapshots.Contains(s.Id) && s.HasImage).Reverse().ToList();
 
     /// <summary>
     /// **多选保存到磁盘**（2026-12-07）：底栏「保存」→ 勾选 → 弹系统另存为 → 写 PNG。
@@ -1117,8 +1134,10 @@ internal sealed class DocCamSession : IDisposable
                     ? Path.Combine(folder, stem + ".png")
                     : Path.Combine(folder, $"{stem}_{i + 1}.png");
                 // 预乘 alpha → 铺白底再编码（导入的 PNG 有透明边缘时不会发灰发黑）
-                var flat = ExportImages.OverWhiteBgra(picked[i].Bgra, picked[i].Width, picked[i].Height)
-                           ?? picked[i].Bgra;
+                var bgra = picked[i].EnsureBgra();
+                if (bgra == null) continue;
+                var flat = ExportImages.OverWhiteBgra(bgra, picked[i].Width, picked[i].Height)
+                           ?? bgra;
                 var png = DocCamFilters.EncodePng(flat, picked[i].Width, picked[i].Height);
                 if (png.Length == 0) continue;
                 File.WriteAllBytes(file, png);
@@ -1150,7 +1169,7 @@ internal sealed class DocCamSession : IDisposable
         PickedSnapshots.Clear();
         ComparePickIds.Clear();
         // 列表最新在前：取两张再倒过来 = 老的左、新的右（和相册"从上到下"一致）
-        foreach (var s in Snapshots.Where(x => x.Bgra != null).Take(2).Reverse())
+        foreach (var s in Snapshots.Where(x => x.HasImage).Take(2).Reverse())
             ComparePickIds.Add(s.Id);
 
         Layout = DocCamLayout.Split2;
@@ -1359,9 +1378,10 @@ internal sealed class DocCamSession : IDisposable
     {
         if (engine == null) return;
         byte[] bgra; int w, h;
-        if (singleSnap?.Bgra != null)
+        var singleBgra = singleSnap?.EnsureBgra();
+        if (singleBgra != null)
         {
-            bgra = (byte[])singleSnap.Bgra.Clone();
+            bgra = (byte[])singleBgra.Clone();
             w = singleSnap.Width;
             h = singleSnap.Height;
         }
@@ -1403,7 +1423,8 @@ internal sealed class DocCamSession : IDisposable
         if (pane.SnapshotId.HasValue)
         {
             var snap = Snapshots.FirstOrDefault(s => s.Id == pane.SnapshotId.Value);
-            if (snap?.Bgra != null) { bgra = snap.Bgra; w = snap.Width; h = snap.Height; return true; }
+            var snapBgra = snap?.EnsureBgra();
+            if (snapBgra != null) { bgra = snapBgra; w = snap.Width; h = snap.Height; return true; }
             pane.SnapshotId = null;
         }
         if (Frozen && FrozenBgra != null && FrozenW > 0 && FrozenH > 0)

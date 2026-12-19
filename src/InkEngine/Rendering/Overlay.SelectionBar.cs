@@ -397,8 +397,11 @@ internal sealed partial class OverlayWindow
     /// 所以浮层和工具条永远是一套，不会再出现"工具条换了投影、操作条还是老样子"。
     /// 没有界面挂上来时用 `UiTheme.Default` 兜底（自检宿主）。
     /// </summary>
+    private static Color4 MulAlpha(in Color4 c, float a)
+        => a < 0.995f ? new Color4(c.R, c.G, c.B, c.A * a) : c;
+
     private void DrawPanelCard(InkEngine app, in RectF r, float radius, float? uiUnit = null,
-                               bool opaque = false)
+                               bool opaque = false, float opacity = 1f)
     {
         float dpi = uiUnit ?? Dpi / 96f;
         var th = app?.FloatingTheme ?? UiTheme.Default;
@@ -415,32 +418,46 @@ internal sealed partial class OverlayWindow
             var layer = th.Shadow[i];
             float inf = layer.Inflate * dpi * shadowK;
             float dy = layer.Dy * dpi * shadowK;
-            _scratch.Color = layer.Color;
+            _scratch.Color = MulAlpha(layer.Color, opacity);
             _ctx.FillRoundedRectangle(new RoundedRectangle(
                 new Vortice.RawRectF(r.MinX - inf, r.MinY - inf + dy, r.MaxX + inf, r.MaxY + inf + dy),
                 radius + inf, radius + inf), _scratch);
         }
 
         // 菜单类浮层必须不透明：半透明会让下面的选中框/手柄透出来（2026-11-08 截图）。
-        _scratch.Color = opaque
+        _scratch.Color = MulAlpha(opaque
             ? new Color4(th.Panel.R, th.Panel.G, th.Panel.B, 1f)
-            : th.Panel;
+            : th.Panel, opacity);
         _ctx.FillRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch);
-        _scratch.Color = th.PanelBorder;
-        _ctx.DrawRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch, 1f * dpi);
+        _scratch.Color = MulAlpha(th.PanelBorder, opacity);
+        _ctx.DrawRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch, 1.5f * dpi);
+
+        // 方案 A 实体浮雕：顶部内高光（裁一条横带、顺着圆角收进两端）。
+        if (th.TopSheen.A > 0.001f)
+        {
+            float inset = 0.75f * dpi;
+            float rad = MathF.Max(0f, radius - inset);
+            _ctx.PushAxisAlignedClip(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MinY + 1.75f * dpi),
+                                     AntialiasMode.Aliased);
+            var edge = new Vortice.RawRectF(r.MinX + inset, r.MinY + inset,
+                                            r.MaxX - inset, r.MaxY - inset);
+            _scratch.Color = MulAlpha(th.TopSheen, opacity);
+            _ctx.DrawRoundedRectangle(new RoundedRectangle(edge, rad, rad), _scratch, 1f * dpi);
+            _ctx.PopAxisAlignedClip();
+        }
 
         // 底沿那道"卷边"（和工具条同一个做法：裁一条横带、在带子里描一遍圆角矩形，
-        // 这样两端顺着圆角收进去，不会戳出轮廓外）。深色主题这个是全透明的，等于不画。
+        // 这样两端顺着圆角收进去，不会戳出轮廓外）。浅色 10% / 深色 30%。
         if (th.EdgeBottom.A > 0.001f)
         {
-            float y = r.MaxY - 1f * dpi;
-            _ctx.PushAxisAlignedClip(new Vortice.RawRectF(r.MinX, y - 0.75f * dpi, r.MaxX, y + 0.75f * dpi),
+            float inset = 0.75f * dpi;
+            float rad = MathF.Max(0f, radius - inset);
+            _ctx.PushAxisAlignedClip(new Vortice.RawRectF(r.MinX, r.MaxY - 1.75f * dpi, r.MaxX, r.MaxY),
                                      AntialiasMode.Aliased);
-            var edge = new Vortice.RawRectF(r.MinX + 0.5f * dpi, r.MinY + 0.5f * dpi,
-                                            r.MaxX - 0.5f * dpi, r.MaxY - 0.5f * dpi);
-            _scratch.Color = th.EdgeBottom;
-            _ctx.DrawRoundedRectangle(new RoundedRectangle(edge, radius - 0.5f * dpi, radius - 0.5f * dpi),
-                                      _scratch, 1f * dpi);
+            var edge = new Vortice.RawRectF(r.MinX + inset, r.MinY + inset,
+                                            r.MaxX - inset, r.MaxY - inset);
+            _scratch.Color = MulAlpha(th.EdgeBottom, opacity);
+            _ctx.DrawRoundedRectangle(new RoundedRectangle(edge, rad, rad), _scratch, 1.2f * dpi);
             _ctx.PopAxisAlignedClip();
         }
     }

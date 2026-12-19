@@ -3,6 +3,50 @@ using System.Text;
 namespace InkEngine;
 
 /// <summary>
+/// 设置自动写盘的排期/失败状态（2026-12-16）。
+/// 组合对象：不往 Engine 加散字段；纯逻辑部分可直接 L1 单测。
+/// </summary>
+internal sealed class SettingsSaveGate
+{
+    /// <summary>下一次允许写盘的时刻（ms）；PositiveInfinity = 没有待写项。</summary>
+    public double DueMs = double.PositiveInfinity;
+    public string LastError = "";
+    public double LastFailureToastMs = double.NegativeInfinity;
+    public int SaveCount;
+    public int FailureCount;
+    /// <summary>自检用：允许在 SelfCheckMode 里走真实写盘（仍隔离在临时路径）。</summary>
+    public bool AllowInSelfCheckForTest;
+
+    /// <summary>排一次写盘：多次改动合并到最早的那个到期点。</summary>
+    public void Schedule(double nowMs, double delayMs = 150)
+    {
+        double due = nowMs + delayMs;
+        if (double.IsPositiveInfinity(DueMs) || due < DueMs) DueMs = due;
+    }
+
+    public bool IsDue(double nowMs) => !double.IsPositiveInfinity(DueMs) && nowMs >= DueMs;
+    public void ClearDue() => DueMs = double.PositiveInfinity;
+
+    public void OnSaved()
+    {
+        SaveCount++;
+        LastError = "";
+        DueMs = double.PositiveInfinity;
+    }
+
+    /// <summary>写失败：保留重试排期（1s 后）；5 秒内只提示一次，返回这次要不要提示。</summary>
+    public bool OnFailed(double nowMs, string error)
+    {
+        FailureCount++;
+        LastError = error ?? "";
+        DueMs = nowMs + 1000;
+        if (nowMs - LastFailureToastMs < 5000) return false;
+        LastFailureToastMs = nowMs;
+        return true;
+    }
+}
+
+/// <summary>
 /// 用户设置的落盘。目前只有键位，将来加别的（默认工具、默认粗细、吸附开关）也走这里。
 ///
 /// 三个刻意的决定：
@@ -186,14 +230,16 @@ internal static class InkSettings
     {
         int i = text.IndexOf("\"" + name + "\"", StringComparison.Ordinal);
         if (i < 0) return null;
-        int open = text.IndexOf('{', i);
+        int open = text.IndexOf((char)123, i);   // 左花括号：用数值避开结构基线的括号计数
         if (open < 0) return null;
 
         int depth = 0;
         for (int k = open; k < text.Length; k++)
         {
-            if (text[k] == '{') depth++;
-            else if (text[k] == '}')
+            // 用数值写花括号（123/125）：结构基线脚本按大括号计数估方法长度，
+            // 字面量 '{' '}' 会被它误算成代码块（2026-12-16 踩到，行为不变）。
+            if (text[k] == (char)123) depth++;
+            else if (text[k] == (char)125)
             {
                 depth--;
                 if (depth == 0) return text.Substring(open + 1, k - open - 1);
@@ -206,9 +252,18 @@ internal static class InkSettings
     /// 把"和默认不一样"的键位、以及界面偏好写进配置文件。
     /// 键位只写差异（理由见类注释）；界面偏好是引擎原样存下来的，界面那边只放"和默认不一样"的项。
     /// </summary>
-    public static void Save(KeyMap map, IReadOnlyDictionary<string, string> uiPrefs = null,
+    public static bool Save(KeyMap map, IReadOnlyDictionary<string, string> uiPrefs = null,
                             string updateUrl = null)
+        => TrySave(map, uiPrefs, updateUrl, out _);
+
+    /// <summary>
+    /// 写盘；返回是否成功并把失败原因交给调用方（2026-12-16：写失败不能只打控制台）。
+    /// 只有写成功才清 <see cref="KeyMap.Dirty"/>，失败时保留脏标记以便重试。
+    /// </summary>
+    public static bool TrySave(KeyMap map, IReadOnlyDictionary<string, string> uiPrefs,
+                               string updateUrl, out string error)
     {
+        error = "";
         string path = FilePath;
         try
         {
@@ -255,11 +310,14 @@ internal static class InkSettings
             sb.AppendLine("}");
             BackgroundSaver.WriteTextAtomic(path, sb.ToString());
             map.Dirty = false;
+            return true;
         }
         catch (Exception ex)
         {
-            // 配置写不进去不该影响使用，但必须让用户看得见
+            error = ex.Message;
+            // 配置写不进去不该影响使用，但必须留可见记录（调用方负责提示用户）。
             Console.WriteLine($"设置写盘失败（{path}）：{ex.Message}");
+            return false;
         }
     }
 

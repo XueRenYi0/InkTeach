@@ -322,6 +322,7 @@ internal sealed partial class App
     private void ZoomTestBarAndPan(Action<string, bool, string> check)
     {
         ZoomTestBarZones(check);
+        ZoomTestProfileBarLayout(check);
         ZoomTestZoomMenu(check);
         ZoomTestPresets(check);
         ZoomTestPan(check);
@@ -332,132 +333,126 @@ internal sealed partial class App
     /// <summary>点一下缩放条的百分比格（按下 + 抬起 = 开 / 收档位浮层）。</summary>
     private void ClickZoomPct()
     {
-        var c = PptBar.ZoomPctCell(DocZoomBarRect(), DpiScale);
+        var c = PptBar.MergedZoomPctCell(DocZoomBarRect(), DpiScale, PptBarVertical);
         float x = (c.MinX + c.MaxX) * 0.5f, y = (c.MinY + c.MaxY) * 0.5f;
         PptBarPointerDown(x, y);
         PptBarPointerUp(x, y);
     }
 
-    /// <summary>G1：两条的尺寸 / 默认位置 / 热区 / 互不重叠 / 拖动落盘。</summary>
+    /// <summary>G1：合并条的尺寸 / 默认位置 / 热区 / 拖动落盘。</summary>
     private void ZoomTestBarZones(Action<string, bool, string> check)
     {
-        Console.WriteLine("  -- G 文档两条：翻页条 219 / 缩放条 ≈150 / 浮层 / 横向拖页 / Ctrl+滚轮 --");
+        Console.WriteLine("  -- G 文档合并条：翻页 + 菜单 + 缩放组 / 浮层 / 横向拖页 / Ctrl+滚轮 --");
 
         // 干净起点：100%、无菜单、无手掌、无穿透
         SetDocZoomFromUi(1f);
         PptBarPointerDown(_virtualX + 4f, _virtualY + 4f);   // 点别处：收掉任何浮层
         if (DocPanMode) ToggleDocPanFromUi();
-        // 两条的位置清回默认（上一次真机跑可能把位置存进偏好；不清理这条会飘）
         SetUiPref("pptBarX", null); SetUiPref("pptBarY", null);
         SetUiPref("docZoomBarX", null); SetUiPref("docZoomBarY", null);
         ResetPptBarPosForTest(); ResetDocZoomBarPosForTest();
         SettleFrames(120);
 
         // ------------------------------------------------------------------
-        Console.WriteLine("  -- G1 两条：翻页条 219 ＋ 右下缩放条 ≈150，各自热区、互不重叠 --");
+        Console.WriteLine("  -- G1 合并条：翻页 40+90.6+40 / ☰ 40 / 缩放 36+66+36，共 371.1 × 60 --");
         // ------------------------------------------------------------------
         var bar = PptBarRect();
-        var zb = DocZoomBarRect();
-        check("条宽常量：翻页条 = 219（三种模式一致）、缩放条 ≈150",
-              MathF.Abs(PptBar.BarW - 218.6f) < 0.6f
-              && MathF.Abs(PptBar.ZoomBarW - 152f) < 0.6f
-              && MathF.Abs(PptBar.ZoomBarW - (PptBar.ZoomBtnW * 2f + PptBar.ZoomPctW)) < 0.01f,
-              $"BarW={PptBar.BarW:F0}，ZoomBarW={PptBar.ZoomBarW:F0}");
-        check("文档模式：DocZoomBar = true，两条都看得见", DocZoomBar && PageBarVisible,
-              $"DocZoomBar={DocZoomBar} 可见={PageBarVisible}");
-        check("实测宽：翻页条 219、缩放条 152（都按 DPI 缩放）",
-              MathF.Abs((bar.MaxX - bar.MinX) - PptBar.BarW * DpiScale) < 1f
-              && MathF.Abs((zb.MaxX - zb.MinX) - PptBar.ZoomBarW * DpiScale) < 1f,
-              $"{bar.MaxX - bar.MinX:F1}px / {zb.MaxX - zb.MinX:F1}px");
-        check("默认位置：左条贴左底、右条贴右底（边距镜像对称、同一条底边）",
-              MathF.Abs(bar.MinX - (_virtualX + PptBar.EdgeMargin * DpiScale)) < 1f
-              && MathF.Abs(zb.MaxX - (_virtualX + _virtualW - PptBar.EdgeMargin * DpiScale)) < 1f
-              && MathF.Abs(bar.MaxY - zb.MaxY) < 1f,
-              $"左 x{bar.MinX:F0}，右条 x{zb.MinX:F0}..{zb.MaxX:F0}（屏右 {_virtualX + _virtualW:F0}）");
+        var (mw, mh) = PptBar.MergedSize(hasZoom: true, vertical: PptBarVertical);
+        check("合并条尺寸：带缩放组 = 371.1 × 60",
+              MathF.Abs(PptBar.MergedSize(true, false).W - 371.1f) < 0.5f
+              && MathF.Abs(PptBar.MergedSize(true, false).H - PptBar.BarH) < 0.2f
+              && MathF.Abs((bar.MaxX - bar.MinX) - mw * DpiScale) < 1f,
+              $"合并条 {mw:F1}×{mh:F1}，实测 {bar.MaxX - bar.MinX:F1}×{bar.MaxY - bar.MinY:F1}");
+        check("文档模式：合并条带缩放组、可见、无独立第二条",
+              BarHasZoom && PageBarVisible && !DocZoomBar,
+              $"hasZoom={BarHasZoom} 可见={PageBarVisible} 独立条={DocZoomBar}");
+        float defX = _virtualX + PptBar.EdgeMargin * DpiScale;
+        float defY = _virtualY + _virtualH - PptBar.EdgeMargin * DpiScale - PptBar.BarH * DpiScale;
+        var uiB0 = CurrentUi?.QueryBounds() ?? default;
+        float uiTop0 = uiB0.IsEmpty ? float.NaN : uiB0.MinY * DpiScale;
+        bool atDef0 = MathF.Abs(bar.MinX - defX) < 1f && MathF.Abs(bar.MinY - defY) < 1f;
+        bool lifted0 = !float.IsNaN(uiTop0) && MathF.Abs(bar.MinX - defX) < 1f
+            && MathF.Abs(bar.MaxY - (uiTop0 - 8f * DpiScale)) < 1.5f;
+        check("默认位置：左下角（或避让主工具条上移）",
+              atDef0 || lifted0,
+              $"条 x{bar.MinX:F0}..{bar.MaxX:F0} y{bar.MinY:F0}..{bar.MaxY:F0}，期望 ({defX:F0},{defY:F0})");
 
         float midY = (bar.MinY + bar.MaxY) * 0.5f;
-        var zo = PptBar.ZoomOutCell(zb, DpiScale);
-        var zp = PptBar.ZoomPctCell(zb, DpiScale);
-        var zi = PptBar.ZoomInCell(zb, DpiScale);
-        PptBarZone Left(float x) => PptBar.ZoneAt(bar, x, midY, DpiScale);
-        PptBarZone Zoom(float x) => PptBar.ZoomBarZoneAt(zb, x, midY, DpiScale);
-        PptBarZone ZL(RectF r) => Left((r.MinX + r.MaxX) * 0.5f);
-        PptBarZone ZZ(RectF r) => Zoom((r.MinX + r.MaxX) * 0.5f);
-        check("热区顺序：翻页条 ◀ 页码 ▶ ☰；缩放条 − 百分比 ＋",
-              Left(bar.MinX + 2f) == PptBarZone.LeftArrow
-              && ZL(PptBar.MidCell(bar, DpiScale)) == PptBarZone.Page
-              && ZL(PptBar.ArrowCell(bar, left: false, DpiScale)) == PptBarZone.RightArrow
-              && Left(bar.MaxX - 2f) == PptBarZone.Menu
-              && ZZ(zo) == PptBarZone.ZoomOut && ZZ(zp) == PptBarZone.ZoomPct
-              && ZZ(zi) == PptBarZone.ZoomIn,
-              $"翻页 {Left(bar.MinX + 2f)}/{ZL(PptBar.MidCell(bar, DpiScale))}/"
-              + $"{ZL(PptBar.ArrowCell(bar, false, DpiScale))}/{Left(bar.MaxX - 2f)}；"
-              + $"缩放 {ZZ(zo)}/{ZZ(zp)}/{ZZ(zi)}");
-        check("缩放三格首尾相接、整条 ≈150",
+        bool vert = PptBarVertical;
+        var prev = PptBar.MergedArrowCell(bar, prev: true, DpiScale, vert);
+        var page = PptBar.MergedPageCell(bar, DpiScale, vert);
+        var next = PptBar.MergedArrowCell(bar, prev: false, DpiScale, vert);
+        var menu = PptBar.MergedMenuCell(bar, DpiScale, hasZoom: true, vert);
+        var zo = PptBar.MergedZoomOutCell(bar, DpiScale, vert);
+        var zp = PptBar.MergedZoomPctCell(bar, DpiScale, vert);
+        var zi = PptBar.MergedZoomInCell(bar, DpiScale, vert);
+        PptBarZone ZoneAtPt(float x, float y)
+            => PptBar.MergedZoneAt(bar, x, y, DpiScale, BarHasZoom, vert);
+        PptBarZone ZC(RectF r) => ZoneAtPt((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+        check("热区顺序：◀ 页码 ▶ │ ☰ │ − 百分比 ＋",
+              ZoneAtPt(prev.MinX + 2f, midY) == PptBarZone.LeftArrow
+              && ZC(page) == PptBarZone.Page
+              && ZC(next) == PptBarZone.RightArrow
+              && ZC(menu) == PptBarZone.Menu
+              && ZC(zo) == PptBarZone.ZoomOut && ZC(zp) == PptBarZone.ZoomPct
+              && ZC(zi) == PptBarZone.ZoomIn,
+              $"翻页 {ZC(prev)}/{ZC(page)}/{ZC(next)}/菜单{ZC(menu)}/缩放 {ZC(zo)}/{ZC(zp)}/{ZC(zi)}");
+        check("缩放三格首尾相接、− 不压 ＋、整组在条内",
               MathF.Abs(zo.MaxX - zp.MinX) < 0.01f && MathF.Abs(zp.MaxX - zi.MinX) < 0.01f
-              && MathF.Abs(zi.MaxX - zo.MinX - PptBar.ZoomBarW * DpiScale) < 0.5f,
-              $"− {zo.MinX:F0}..{zi.MaxX:F0}");
-
-        bool apart = !(bar.MinX < zb.MaxX && zb.MinX < bar.MaxX
-                       && bar.MinY < zb.MaxY && zb.MinY < bar.MaxY);
-        var uiB = CurrentUi.QueryBounds();
-        bool uiOk = uiB.IsEmpty
-            || (!(bar.MinX < uiB.MaxX * DpiScale && uiB.MinX * DpiScale < bar.MaxX
-                  && bar.MinY < uiB.MaxY * DpiScale && uiB.MinY * DpiScale < bar.MaxY)
-                && !(zb.MinX < uiB.MaxX * DpiScale && uiB.MinX * DpiScale < zb.MaxX
-                  && zb.MinY < uiB.MaxY * DpiScale && uiB.MinY * DpiScale < zb.MaxY));
-        float midX = _virtualX + _virtualW * 0.5f;
-        bool centerFree = _virtualW < 900f * DpiScale
-            || (bar.MaxX < midX - 100f * DpiScale && zb.MinX > midX + 100f * DpiScale);
-        check("两条互不重叠、也不压主工具条（中间留空）", apart && uiOk && centerFree,
-              $"互不重叠={apart} 工具条={uiOk} 中间留空={centerFree}");
+              && MathF.Abs(zi.MaxX - zo.MinX - (PptBar.MergedZoomBtnW * 2f
+                  + PptBar.MergedZoomPctW) * DpiScale) < 0.5f
+              && zi.MaxX <= bar.MaxX + 0.01f,
+              $"− {zo.MinX:F0}..{zo.MaxX:F0} 百分比 {zp.MinX:F0}..{zp.MaxX:F0} ＋ {zi.MinX:F0}..{zi.MaxX:F0} 条右 {bar.MaxX:F0}");
 
         // 分隔带不是热区、但必须吃掉；拖动不能从分隔带开始
-        float dr = PptBar.DividerX(bar, DpiScale);
-        check("翻页条分隔带不是热区", Left(dr) == PptBarZone.None, $"{Left(dr)}");
-        bool ate = PptBarPointerDown(dr, midY);
+        float d1 = PptBar.MergedDivider1Pos(bar, DpiScale, vert);
+        float d2 = PptBar.MergedDivider2Pos(bar, DpiScale, vert);
+        check("合并条两条分隔带不是热区",
+              ZoneAtPt(d1, midY) == PptBarZone.None && ZoneAtPt(d2, midY) == PptBarZone.None,
+              $"d1={ZoneAtPt(d1, midY)} d2={ZoneAtPt(d2, midY)}");
+        bool ate = PptBarPointerDown(d1, midY);
         check("点在分隔带上：归条吃掉（不漏成笔画）、也不开始拖条",
               ate && !PptBarDragging && !PptMenuOpen && !PptZoomMenuOpen,
               $"吃掉={ate} 拖动={PptBarDragging}");
 
         // ☰ 在文档模式下仍然可用
-        var mc = PptBar.MenuCell(bar, DpiScale);
-        PptBarPointerDown((mc.MinX + mc.MaxX) * 0.5f, midY);
+        PptBarPointerDown((menu.MinX + menu.MaxX) * 0.5f, midY);
         check("文档模式 ☰ 仍开菜单", PptMenuOpen && !PptZoomMenuOpen,
               $"菜单={PptMenuOpen} 浮层={PptZoomMenuOpen}");
-        PptBarPointerDown((mc.MinX + mc.MaxX) * 0.5f, midY);
+        PptBarPointerDown((menu.MinX + menu.MaxX) * 0.5f, midY);
         check("再点 ☰ 收起", !PptMenuOpen, $"菜单={PptMenuOpen}");
 
-        // 缩放条拖动 + 落盘 + "重启后读回"
+        // 合并条拖动 + 落盘 + "重启后读回"
         float px = (zp.MinX + zp.MaxX) * 0.5f;
         PptBarPointerDown(px, midY);
-        PptBarPointerMove(px - 120f * DpiScale, midY - 80f * DpiScale);
-        check("缩放条：按住百分比格拖 = 进入拖动", DocZoomBarDragging, $"拖动={DocZoomBarDragging}");
-        PptBarPointerUp(px - 120f * DpiScale, midY - 80f * DpiScale);
-        var movedZb = DocZoomBarRect();
-        check("缩放条拖动落盘：docZoomBarX/Y 有值、位置真的变了",
-              GetUiPref("docZoomBarX") != null && GetUiPref("docZoomBarY") != null
-              && movedZb.MinX < zb.MinX - 50f,
-              $"x {zb.MinX:F0} → {movedZb.MinX:F0}，docZoomBarX={GetUiPref("docZoomBarX")}");
-        float keptX = movedZb.MinX, keptY = movedZb.MinY;
-        ResetDocZoomBarPosForTest();
-        LoadDocZoomBarPos();
-        var back = DocZoomBarRect();
-        check("缩放条：重启（清内存 + 读偏好）后位置还在",
+        PptBarPointerMove(px + 160f * DpiScale, midY - 80f * DpiScale);
+        check("合并条：按住百分比格拖 = 进入拖动", PptBarDragging, $"拖动={PptBarDragging}");
+        PptBarPointerUp(px + 160f * DpiScale, midY - 80f * DpiScale);
+        var movedBar = PptBarRect();
+        check("合并条拖动落盘：pptBarX/Y 有值、位置真的变了",
+              GetUiPref("pptBarX") != null && GetUiPref("pptBarY") != null
+              && movedBar.MinX > bar.MinX + 100f,
+              $"x {bar.MinX:F0} → {movedBar.MinX:F0}，pptBarX={GetUiPref("pptBarX")}");
+        float keptX = movedBar.MinX, keptY = movedBar.MinY;
+        ResetPptBarPosForTest();
+        LoadPptBarPos();
+        var back = PptBarRect();
+        check("合并条：重启（清内存 + 读偏好）后位置还在",
               MathF.Abs(back.MinX - keptX) < 2f && MathF.Abs(back.MinY - keptY) < 2f,
               $"记的是 ({keptX:F0},{keptY:F0})，读回来 ({back.MinX:F0},{back.MinY:F0})");
 
-        // 收尾：清偏好、回默认（后面的组和下一次真机跑都不受这次拖动影响）
-        SetUiPref("docZoomBarX", null); SetUiPref("docZoomBarY", null);
-        ResetDocZoomBarPosForTest();
-        DocZoomBarRect();
+        // 收尾：清偏好、回默认
+        SetUiPref("pptBarX", null); SetUiPref("pptBarY", null);
+        ResetPptBarPosForTest();
+        PptBarRect();
     }
 
     /// <summary>G2：百分比格弹出档位浮层（9 项、含 300%、锚在缩放条上、768 屏也装得下）。</summary>
     private void ZoomTestZoomMenu(Action<string, bool, string> check)
     {
         var bar = DocZoomBarRect();
-        var zp = PptBar.ZoomPctCell(bar, DpiScale);
+        bool vert = PptBarVertical;
+        var zp = PptBar.MergedZoomPctCell(bar, DpiScale, vert);
         // ------------------------------------------------------------------
         Console.WriteLine("  -- G2 档位浮层：9 项、含 300%、锚在缩放条百分比格上方、点外面关 --");
         // ------------------------------------------------------------------
@@ -472,10 +467,10 @@ internal sealed partial class App
               && DocZoomPresetText(8) == "300%",
               $"{DocZoomPresetText(2)} … {DocZoomPresetText(7)} / {DocZoomPresetText(8)}");
         var screen768 = new RectF { MinX = 0f, MinY = 0f, MaxX = 1366f, MaxY = 768f };
-        var bar768 = PptBar.RectAt(16f, 768f - 16f - PptBar.BarH, 1f);
+        var bar768 = PptBar.MergedRectAt(16f, 768f - 16f - PptBar.BarH, 1f, hasZoom: true, vertical: false);
         var m768 = PptBar.ZoomMenuRect(bar768, DocZoomPresetCount, 1f, screen768);
         float need768 = DocZoomPresetCount * PptBar.ZoomMenuItemH + PptBar.ZoomMenuPad * 2f;
-        check("768 高屏：9 行浮层开在条上方、完整在屏内、末行不裁",
+        check("768 高屏：9 行浮层锚在合并条百分比格上方、完整在屏内、末行不裁",
               m768.MaxY <= bar768.MinY - 1f && m768.MinY >= 11.5f
               && m768.MaxY <= 768f - 11.5f && (m768.MaxY - m768.MinY) >= need768,
               $"y {m768.MinY:F0}..{m768.MaxY:F0}（条顶 {bar768.MinY:F0}，需要 {need768:F0}）");

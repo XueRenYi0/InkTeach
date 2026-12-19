@@ -229,6 +229,7 @@
     "再点一次，将永久删除选中的 {0} 个": "Cliquer à nouveau pour supprimer définitivement les {0} éléments sélectionnés",
     "未知原因": "Raison inconnue",
     "截图 {0}×{1} 已落图并选中": "Capture {0}×{1} placée et sélectionnée",
+    "已贴到白板第 {0} 页（可直接批注，Ctrl+B 返回）": "Collé sur la page {0} du tableau blanc (annotez directement, Ctrl+B pour revenir)",
     "已选中「{0}」：点画布落下，Esc 返回": "«{0}» sélectionné : cliquez sur le canevas pour placer, Échap pour revenir",
     "已恢复「{0}」": "«{0}» restauré",
     "再点一次：永久删除选中的 {0} 项": "Cliquer à nouveau : supprimer définitivement les {0} éléments sélectionnés",
@@ -282,7 +283,12 @@
     "锁定 / 解锁": "Verrouiller / déverrouiller",
     "颜色": "Couleur",
     "美化": "Améliorer",
-    "参数：{0}": "Paramètres : {0}"
+    "参数：{0}": "Paramètres : {0}",
+    "界面配置编辑器…": "Éditeur de profils d’interface…",
+    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Ouvrir l’éditeur de profils d’interface autonome pour modifier la barre principale / la barre secondaire / le menu radial et les préférences ; les modifications sont enregistrées dans le dossier profiles de l’application"
+,
+    "翻页条待机半透明": "Barre de pages translucide au repos",
+    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Les barres de page et de zoom deviennent translucides au repos pour ne pas masquer le texte dessous ; le survol ou un clic les rend immédiatement opaques et le premier clic change de page"
   }
 }
 

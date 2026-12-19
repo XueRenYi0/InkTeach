@@ -106,11 +106,16 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     /// <summary>当前界面缩放档（见 <see cref="UiScalePresets"/>；设置页显示用）。</summary>
     public float UiScale => _engine.UiScale;
 
+    public bool UiScaleFromArg => _engine.UiScaleArgOverride;
+
     /// <summary>
     /// true 表示这是"换回同一个界面"，不是首次接入。界面据此决定要不要
     /// 重新采纳引擎给的屏幕尺寸——重新采纳会把界面摆到按另一套坐标算的位置上。
     /// </summary>
     public bool IsReattach { get; }
+
+    /// <summary>当前是否处于自检/离屏出图模式（仅 Attach 启动时读一次，不进每帧）。</summary>
+    public bool IsSelfCheck => _engine.SelfCheckMode;
 
     /// <summary>本次进程由 `--startup` 拉起时，界面首次 Attach 进入后台待命形态。</summary>
     public bool StartupMode => _engine.StartupMode;
@@ -148,6 +153,8 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     // ---- 界面自己的偏好（引擎只存不解释，落在 settings.json 的 ui 段）----
 
     public string GetPref(string key) => _engine.GetUiPref(key);
+    public string SettingsPath => InkSettings.FilePath;
+    public string RequestedProfileId => _engine.ProfileSwitch.RequestedId ?? "";
     public string GetClipboardText() => ClipboardText.Get();
     public void SetPref(string key, string value) => _engine.SetUiPref(key, value);
 
@@ -234,6 +241,8 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void RefreshAutoStart() => _engine.RefreshAutoStartFromUi();
     public void SetFileOpenWith(bool on) => _engine.SetFileOpenWithFromUi(on);
     public void RefreshFileOpenWith() => _engine.RefreshFileOpenWithFromUi();
+    public void SetDesktopShortcuts(bool on) => _engine.SetDesktopShortcutsFromUi(on);
+    public void RefreshDesktopShortcuts() => _engine.RefreshDesktopShortcutsFromUi();
     public void SetBoard(bool on) => _engine.SetBoardFromUi(on);
     public void SetBoardColor(Color4 color) => _engine.SetBoardColorFromUi(color);
     public void SetSelectMode(SelectMode mode) => _engine.SetSelectModeFromUi(mode);
@@ -249,10 +258,27 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void SetPredict(bool on) => _engine.SetPredictFromUi(on);
     /// <summary>触摸手势总开关（默认开；关掉只剩单指书写）。</summary>
     public void SetTouchGestures(bool on) => _engine.SetTouchGesturesFromUi(on);
+    /// <summary>Profile 手势偏好：启动 / 切换 Profile 时应用（纯映射与状态更新在引擎侧）。</summary>
+    public void ApplyGesturePrefs(string mode, string threeFingerErase, string palmErase)
+        => _engine.ApplyTouchGesturePrefs(mode, threeFingerErase, palmErase);
+    /// <summary>Profile 浮动条布局契约：启动 / 切换 Profile 时推一次（无每帧成本）。</summary>
+    public void ApplyBarLayout(UiBarLayoutProfile layout) => _engine.ApplyBarLayoutFromUi(layout);
     public void SetPrivacyConsent(bool on) => _engine.SetPrivacyConsentFromUi(on);
     public void BackupAllData() => _engine.BackupAllDataFromUi();
     public void RestoreFromBackup() => _engine.RestoreAllDataFromUi();
+    public void ExportConfig() => _engine.ExportConfigFromUi();
+    public void ImportConfig() => _engine.ImportConfigFromUi();
+
+    /// <summary>「设置 → 通用 → 界面配置编辑器…」：拉起同目录独立编辑器并指向产品 profiles 根目录。</summary>
+    public void OpenProfileEditor()
+    {
+        string profilesRoot = ProfileEditorLauncher.ResolveProfilesRoot(SettingsPath);
+        string exePath = ProfileEditorLauncher.ResolveExePath();
+        ProfileEditorLauncher.TryLaunch(exePath, profilesRoot, out _, msg => Console.WriteLine(msg));
+    }
     public void SetUiOverlay(bool open) => _engine.SetUiOverlayFromUi(open);
+    public void SetPageBarPreview(bool on) => _engine.SetPageBarPreviewFromUi(on);
+    public void SetRadialPreview(bool on, int sector = -1) => _engine.SetRadialPreviewFromUi(on, sector);
     public int ToggleCoordGrid() => _engine.ToggleSelectionGrid();
 
     public void SetBoardPattern(int pattern, float stepLogical)
@@ -269,6 +295,14 @@ internal sealed class UiHost : IUiHost, IEngineCommands
 
     public void SetWindowOpacity(float opacity) => _engine.SetWindowOpacityFromUi(opacity);
     public void SetPageEdge(bool on) => _engine.PageEdgeOn = on;
+    public void SetCanvasTopmost(bool on) => _engine.SetCanvasTopmostFromUi(on);
+    public void SetPageBarIdleFade(bool on) => _engine.SetPageBarIdleFadeFromUi(on);
+    public void SetPageBarEnabled(bool on) => _engine.PageBarEnabled = on;
+    public void SetPageBarPosition(PageZoomBarPosition pos) => _engine.PageBarPosition = pos;
+    public void SetAssistiveDot(bool on) => _engine.AssistiveDotOn = on;
+    public void SetRadialLabels(bool on) => _engine.RadialLabelsOn = on;
+    public void SetRadialSector(int index, string actionId) => _engine.SetRadialSectorFromUi(index, actionId);
+    public void ResetRadialSectors() => _engine.ResetRadialSectorsFromUi();
     public void SetBarIdleMode(BarIdleMode mode) => _engine.SetBarIdleModeFromUi(mode);
 
     /// <summary>结束放映（主条外面的独立尾按钮 / 翻页条菜单）：同一条命令。</summary>

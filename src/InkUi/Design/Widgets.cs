@@ -20,28 +20,31 @@ internal sealed class Widgets
 {
     private readonly IUiHost _host;
     private readonly Dictionary<(float Size, bool Center, int LangVer), IDWriteTextFormat> _formats = new();
+    private readonly Dictionary<(float Size, bool Center, int LangVer), IDWriteTextFormat> _semiFormats = new();
 
     public Widgets(IUiHost host) => _host = host;
 
     // ---- 文字 ---------------------------------------------------------------
 
-    private IDWriteTextFormat Format(float sizeLogical, bool center)
+    private IDWriteTextFormat Format(float sizeLogical, bool center, bool semibold = false)
     {
+        var formats = semibold ? _semiFormats : _formats;
         var key = (sizeLogical, center, Loc.Version);
-        if (_formats.TryGetValue(key, out var f)) return f;
+        if (formats.TryGetValue(key, out var f)) return f;
 
         // **字号就是逻辑像素，不要再乘 DPI**：引擎画界面时已经把整个上下文按 DPI 缩放过
         // 一次（Overlay.DrawUi 里的 CreateScale(dpiScale)），再乘一次等于放大两遍——
         // 症状是"标签大得离谱、三个字的按钮标题被挤成两行"（这一版就是这么被看出来的）。
         float px = MathF.Max(9f, sizeLogical);
         f = _host.TextFactory.CreateTextFormat(Loc.FontFamily, null,
-            FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
+            semibold ? FontWeight.SemiBold : FontWeight.Normal,
+            FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
         if (center)
         {
             f.TextAlignment = TextAlignment.Center;
             f.ParagraphAlignment = ParagraphAlignment.Center;
         }
-        _formats[key] = f;
+        formats[key] = f;
         return f;
     }
 
@@ -59,6 +62,17 @@ internal sealed class Widgets
     }
 
     /// <summary>
+    /// 工具栏标签用的半粗体（方案 A 实体厚重质感）：按字号缓存 TextFormat，热路径零分配。
+    /// </summary>
+    public void TextSemiBold(ID2D1DeviceContext ctx, string text, RectF box, float size,
+                             ID2D1Brush brush, bool center = true)
+    {
+        ctx.DrawText(Loc.Tr(text), Format(size, center, semibold: true),
+                     new Rect(box.MinX, box.MinY, box.MaxX - box.MinX, box.MaxY - box.MinY),
+                     brush);
+    }
+
+    /// <summary>
     /// 量一段文字有多宽（逻辑像素）。**量和画用同一个 Format**——悬停提示的卡片
     /// 要"按文字量宽"（照引擎侧呼出盘提示卡的做法），量盒子和画字不同源就会裁字或留白。
     /// 量不出来返回 0（调用方退回一个最小宽），绝不因为量个宽度把渲染搞挂。
@@ -69,6 +83,18 @@ internal sealed class Widgets
         try
         {
             using var layout = _host.TextFactory.CreateTextLayout(Loc.Tr(text), Format(size, false), 4096f, 1024f);
+            return layout.Metrics.Width;
+        }
+        catch { return 0f; }
+    }
+
+    /// <summary>半粗体的实测宽度（和 TextSemiBold 用同一个 Format）。</summary>
+    public float MeasureSemiBold(string text, float size)
+    {
+        if (string.IsNullOrEmpty(text)) return 0f;
+        try
+        {
+            using var layout = _host.TextFactory.CreateTextLayout(Loc.Tr(text), Format(size, false, semibold: true), 4096f, 1024f);
             return layout.Metrics.Width;
         }
         catch { return 0f; }

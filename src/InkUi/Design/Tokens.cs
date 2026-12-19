@@ -18,8 +18,8 @@ internal static class Tokens
     /// <summary>所有间距都是 4 的倍数（对齐系统控件的节奏）。</summary>
     public const float Grid = 4f;
 
-    /// <summary>展开后按钮带的高。＝ 按钮 48 ＋ 上下各 4。</summary>
-    public const float BarHeight = 56f;
+    /// <summary>展开后按钮带的高。＝ 按钮 48 ＋ 上下各 6（方案 A 实体厚重留白）。</summary>
+    public const float BarHeight = 60f;
 
     /// <summary>按钮命中区。48：教室大屏上手指/笔一次点得准，也给图标留出上下呼吸。</summary>
     public const float Button = 48f;
@@ -36,10 +36,10 @@ internal static class Tokens
     /// <summary>条两端的内边距：胶囊首尾要透气。</summary>
     public const float BarPad = 8f;
 
-    /// <summary>收起态那个球。56 = 和主条同高，展开时是"球摊开成一格"。</summary>
-    public const float Ball = 56f;
-    public const float BallHover = 60f;
-    public const float BallPress = 54f;
+    /// <summary>收起态那个球。60 = 和主条同高，展开时是"球摊开成一格"。</summary>
+    public const float Ball = 60f;
+    public const float BallHover = 64f;
+    public const float BallPress = 58f;
 
     /// <summary>
     /// 收起态球里那圈笔色：**半径 = 球的半径 × 这个比例**，线宽 2.5。
@@ -79,6 +79,9 @@ internal static class Tokens
     /// </summary>
     public const float EdgeMargin = 4f;
 
+    /// <summary>主栏底部默认贴屏幕底边留白（不再以工作区/任务栏上方为锚）。</summary>
+    public const float BottomScreenMargin = 10f;
+
     /// <summary>贴边之后几乎贴着屏幕（不是 12——12 是"浮着"的留白）。</summary>
     public const float DockGap = 2f;
 
@@ -115,7 +118,7 @@ internal static class Tokens
     /// 本机任务栏 48 高，默认位置离屏幕底 52，52 > 10；要收起来得把面板**拖到屏幕最底下**
     /// （压过任务栏那一段）附近。用户要的就是这个"要藏必须明确拖到底"的手感。
     /// </summary>
-    public const float DockHideDistance = 10f;
+    public const float DockHideDistance = 4f;
 
     /// <summary>拖动的判定阈值：超过它才算"拖动"，否则算"点了一下"。</summary>
     public const float DragThreshold = 4f;
@@ -270,23 +273,24 @@ internal static class Tokens
     ///   ② 面板和亮背景的明度几乎一样，只能靠 1 像素描边定形，看着就是"贴上去的"。
     /// 现在改成**近实心、带一点冷调的近白**（留 6% 透明是为了还知道"后面有东西"）。
     /// </summary>
-    public static readonly Color4 PanelLight = new(0.984f, 0.984f, 0.992f, 0.94f);
-    public static readonly Color4 PanelDark = new(0.125f, 0.125f, 0.125f, 0.80f);
+    /// <summary>方案 A 实体温润瓷灰白（#F2F4F8），近实心保留一点悬浮材质感。</summary>
+    public static readonly Color4 PanelLight = new(0.949f, 0.957f, 0.973f, 0.985f);
+    public static readonly Color4 PanelDark = new(0.110f, 0.122f, 0.149f, 0.97f);
 
     /// <summary>
     /// 「更多」这类大浮层的近实心面板：留约 1.5% / 6% 的透光，保留一点悬浮材质感，
     /// 但不再让背后的图标和文字影响可读性。独立功能窗（计时器 / 点名）则直接用
     /// 主题面板的 RGB、alpha 拉满（见 ClassroomDraw.PalFor），不另存一份颜色。
     /// </summary>
-    public static readonly Color4 PopoverPanelLight = new(0.984f, 0.984f, 0.992f, 0.985f);
-    public static readonly Color4 PopoverPanelDark = new(0.125f, 0.125f, 0.125f, 0.94f);
+    public static readonly Color4 PopoverPanelLight = new(0.965f, 0.970f, 0.982f, 0.99f);
+    public static readonly Color4 PopoverPanelDark = new(0.118f, 0.130f, 0.158f, 0.96f);
 
     /// <summary>
     /// 1px 描边。**它比透明度更影响"立不立得住"**：没有这道边，圆角会糊进背景里。
     /// 浅色带冷调：纯黑描边会发脏，也容易和暖色的课件底子打架。
     /// </summary>
-    public static readonly Color4 BorderLight = new(0.09f, 0.10f, 0.13f, 0.14f);
-    public static readonly Color4 BorderDark = new(1f, 1f, 1f, 0.12f);
+    public static readonly Color4 BorderLight = new(0.08f, 0.10f, 0.14f, 0.22f);
+    public static readonly Color4 BorderDark = new(1f, 1f, 1f, 0.18f);
 
     /// <summary>图标：#1B1B1F。白 80% 底上压到彩色背景，最差也守得住 3:1。</summary>
     public static readonly Color4 InkLight = new(0.106f, 0.106f, 0.122f, 1f);
@@ -352,7 +356,9 @@ internal static class Tokens
     /// 面板**顶沿**那道 1 像素的内高光（照假面板：Windows 11 的层次感靠它）。
     /// **只有深色能用**——见下面 <see cref="EdgeLightBottom"/>。
     /// </summary>
-    public static readonly Color4 TopSheenDark = new(1f, 1f, 1f, 0.08f);
+    public static readonly Color4 TopSheenDark = new(1f, 1f, 1f, 0.14f);
+    /// <summary>浅色面板顶沿内高光（方案 A 实体浮雕：浅色也用顶部高光 + 底沿暗线读厚度）。</summary>
+    public static readonly Color4 TopSheenLight = new(1f, 1f, 1f, 0.80f);
 
     /// <summary>
     /// 浅色主题面板**底沿**那道 1 像素的内阴影（"卷边"）。
@@ -361,7 +367,9 @@ internal static class Tokens
     /// 白 94% 的面板上等于没画（老值 `TopSheenLight` 就是这样，一直在白画一次）。
     /// 浅色要的是**反过来**那一条：把底沿压暗一点，面板才像"一块有厚度的板"。
     /// </summary>
-    public static readonly Color4 EdgeLightBottom = new(0.09f, 0.10f, 0.13f, 0.06f);
+    public static readonly Color4 EdgeLightBottom = new(0.08f, 0.10f, 0.14f, 0.10f);
+    /// <summary>深色面板底沿内暗线（方案 A 实体浮雕）。</summary>
+    public static readonly Color4 EdgeDarkBottom = new(0f, 0f, 0f, 0.30f);
 
     /// <summary>
     /// 一层投影：**往外胀多少**（<paramref name="Inflate"/>，四边同时胀）、**往下挪多少**
@@ -388,9 +396,9 @@ internal static class Tokens
     /// </summary>
     public static readonly ShadowLayer[] ShadowLight =
     {
-        new(1.0f,  0.5f, new(0.09f, 0.10f, 0.13f, 0.0240f)),
-        new(2.0f,  1.0f, new(0.09f, 0.10f, 0.13f, 0.0230f)),
-        new(3.5f,  1.8f, new(0.09f, 0.10f, 0.13f, 0.0210f)),
+        new(1.0f,  0.5f, new(0.09f, 0.10f, 0.13f, 0.0360f)),
+        new(2.0f,  1.0f, new(0.09f, 0.10f, 0.13f, 0.0330f)),
+        new(3.5f,  1.8f, new(0.09f, 0.10f, 0.13f, 0.0290f)),
         new(5.5f,  2.7f, new(0.09f, 0.10f, 0.13f, 0.0190f)),
         new(8.0f,  4.0f, new(0.09f, 0.10f, 0.13f, 0.0165f)),
         new(11.0f, 5.5f, new(0.09f, 0.10f, 0.13f, 0.0140f)),
@@ -407,9 +415,9 @@ internal static class Tokens
     /// </summary>
     public static readonly ShadowLayer[] ShadowDark =
     {
-        new(1.0f,  0.5f, new(0f, 0f, 0f, 0.0240f)),
-        new(2.0f,  1.0f, new(0f, 0f, 0f, 0.0230f)),
-        new(3.5f,  1.8f, new(0f, 0f, 0f, 0.0210f)),
+        new(1.0f,  0.5f, new(0f, 0f, 0f, 0.0360f)),
+        new(2.0f,  1.0f, new(0f, 0f, 0f, 0.0330f)),
+        new(3.5f,  1.8f, new(0f, 0f, 0f, 0.0290f)),
         new(5.5f,  2.7f, new(0f, 0f, 0f, 0.0190f)),
         new(8.0f,  4.0f, new(0f, 0f, 0f, 0.0165f)),
         new(11.0f, 5.5f, new(0f, 0f, 0f, 0.0140f)),

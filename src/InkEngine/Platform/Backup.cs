@@ -31,7 +31,7 @@ internal static class AppBackup
     public static string LocalRoot => LocalRootOverride ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InkTeach");
 
-    private static readonly string[] RoamingItems = { "Library", "settings.json", "Names.txt" };
+    private static readonly string[] RoamingItems = { "Library", "settings.json", "Names.txt", "profiles" };
     private static readonly string[] LocalItems = { "History", "Ppt", "Doc" };
 
     /// <summary>备份到 <paramref name="zipPath"/>。返回 false 时 <paramref name="error"/> 是原因。</summary>

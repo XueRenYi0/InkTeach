@@ -41,18 +41,21 @@ public partial class InkEngine
     internal void ToggleDocPanFromUi()
     {
         if (FreezeOn) ExitFreeze();
-        if (!DocView.IsOpen) return;
+        if (!DocView.IsOpen && !BoardOn) return;
         SetDocPan(!DocPanMode);
     }
 
-    /// <summary>手掌真正的开关（那一格 / `H` / 按住空格都走这里：状态与提示只有一份）。</summary>
+    /// <summary>拖动真正的开关（那一格 / `H` / 按住空格都走这里：状态与提示只有一份）。</summary>
     private void SetDocPan(bool on)
     {
         if (DocPanMode == on) return;
         DocPanMode = on;
         if (!on) { EndDocPan(allowFling: false); StopDocPanFling(); }
-        SetInkStatus(on ? "手掌：拖动画布上下看页（再点一次回到工具）" : "手掌已关：回到工具");
-        Console.WriteLine($"[文档] 手掌{(on ? "开" : "关")}");
+        SetInkStatus(on
+            ? (BoardOn ? "拖动：自由拖移白板画布（再点一次回到工具）"
+                       : "拖动：拖动画布上下看页（再点一次回到工具）")
+            : "拖动已关：回到工具");
+        Console.WriteLine($"[文档] 拖动{(on ? "开" : "关")}");
         _dirty = true;
         ApplyCursor();
         NotifyUiStateChanged();
@@ -106,15 +109,15 @@ public partial class InkEngine
         float dy = screenY - _docPanLastScreenY;
         _docPanLastScreenX = screenX;
         _docPanLastScreenY = screenY;
-        if (MathF.Abs(dx) < 0.01f && MathF.Abs(dy) < 0.01f) return;
+        if (BoardPanBounds.IsSubpixel(dx, dy)) return;
         _docTouch.PanFling.Sample(dx / DpiScale, dy / DpiScale, NowMs);
 
         // 手指/笔往下拖 = 内容跟着往下走 = 相机偏移变大（screen = canvas + ViewOffsetY）。
-        if (MathF.Abs(dy) >= 0.01f) ViewOffsetY = ClampOffset(ViewOffsetY + dy);
-        if (ViewScale > 1.0005f && MathF.Abs(dx) >= 0.01f)
-            ViewOffsetX = ClampOffsetX(ViewOffsetX + dx);
+        // 白板与文档共用：纵滑始终允许；横向 100% 锁死为 0，放大 >100% 后再自由平移。
+        if (BoardPanBounds.CanPanY(dy)) ViewOffsetY = ClampOffset(ViewOffsetY + dy);
+        if (BoardPanBounds.CanPanX(dx, ViewScale)) ViewOffsetX = ClampOffsetX(ViewOffsetX + dx);
         _dirty = true;
-        NoteDocResumeChange();
+        if (!BoardOn) NoteDocResumeChange();
 
         // 页码条跟着换页（页号变了才重建界面状态）。
         int page = BarPageNow;
@@ -135,7 +138,7 @@ public partial class InkEngine
             return;
         }
         _docPanDragging = false;
-        if (allowFling && DocView.IsOpen && !PassThrough)
+        if (allowFling && (DocView.IsOpen || BoardOn) && !PassThrough)
             _docTouch.PanFling.Release(NowMs, allowX: ViewScale > 1.0005f);
         else
             StopDocPanFling();
@@ -152,7 +155,7 @@ public partial class InkEngine
 
     internal bool TryBeginDocPanPress(float screenX, float screenY)
     {
-        if (!DocPanMode || !DocView.IsOpen || PassThrough) return false;
+        if (!DocPanMode || (!DocView.IsOpen && !BoardOn) || PassThrough) return false;
         // 只给 Y 的老入口（自检 / 旧调用）：横向起点用"当前值"，那一拍只有纵向位移。
         BeginDocPan(float.IsNaN(screenX) ? _docPanLastScreenX : screenX, screenY);
         return true;
@@ -196,21 +199,22 @@ public partial class InkEngine
     private void StepDocPanFling()
     {
         if (!DocPanFlingActive) return;
-        if (!DocView.IsOpen || PassThrough || BoardOn) { StopDocPanFling(); return; }
+        if ((!DocView.IsOpen && !BoardOn) || PassThrough) { StopDocPanFling(); return; }
         if (!_docTouch.PanFling.Step(NowMs, out float stepX, out float stepY))
         {
             NotifyUiStateChanged();
             return;
         }
-        if (MathF.Abs(stepX) < 1e-4f && MathF.Abs(stepY) < 1e-4f) return;
+        if (BoardPanBounds.IsFlingStepZero(stepX, stepY)) return;
         float beforeX = ViewOffsetX, beforeY = ViewOffsetY;
         ViewOffsetY = ClampOffset(ViewOffsetY + stepY * DpiScale);
-        if (ViewScale > 1.0005f) ViewOffsetX = ClampOffsetX(ViewOffsetX + stepX * DpiScale);
-        bool stopY = MathF.Abs(stepY) > 1e-4f && MathF.Abs(ViewOffsetY - beforeY) < 0.01f;
-        bool stopX = ViewScale <= 1.0005f || (MathF.Abs(stepX) > 1e-4f && MathF.Abs(ViewOffsetX - beforeX) < 0.01f);
+        bool allowX = BoardPanBounds.HorizontalAllowed(ViewScale);
+        if (allowX) ViewOffsetX = ClampOffsetX(ViewOffsetX + stepX * DpiScale);
+        bool stopY = BoardPanBounds.AxisClampStopped(beforeY, ViewOffsetY, stepY, true);
+        bool stopX = BoardPanBounds.AxisClampStopped(beforeX, ViewOffsetX, stepX, allowX);
         _docTouch.PanFling.ClampStoppedAxes(stopX, stopY);
         _dirty = true;
-        NoteDocResumeChange();
+        if (!BoardOn) NoteDocResumeChange();
         int page = BarPageNow;
         if (page != _docPanLastPage || !DocPanFlingActive)
         {
@@ -289,7 +293,7 @@ public partial class InkEngine
     /// </summary>
     internal bool DocPinchPanEligible =>
         (FocusActive && !UiOverlayOpen && !_textBoxEditing && Doc.Selected.Count == 0)
-        || (DocView.IsOpen && !PptMode && !BoardOn && !UiOverlayOpen
+        || ((BoardOn || (DocView.IsOpen && !PptMode)) && !UiOverlayOpen && !PassThrough
             && Doc.Selected.Count == 0 && !_textBoxEditing);
 
     /// <summary>
@@ -434,8 +438,8 @@ public partial class InkEngine
     /// </summary>
     internal bool DocGestureZoomEligible =>
         (FocusActive && !_textBoxEditing && !UiOverlayOpen && _touchMode == TouchMode.None)
-        || (DocView.IsOpen && !PptMode && !BoardOn && !_textBoxEditing
-            && !UiOverlayOpen && _touchMode == TouchMode.None);
+        || ((BoardOn || (DocView.IsOpen && !PptMode)) && !_textBoxEditing
+            && !UiOverlayOpen && !PassThrough && _touchMode == TouchMode.None);
 
     /// <summary>
     /// 处理一条 `WM_GESTURE`。**只吃 GID_ZOOM**（SetGestureConfig 也只放行了这一条）。
@@ -533,7 +537,8 @@ public partial class InkEngine
 
     /// <summary>文档模式才吃这些键：文档开着、不在放映 / 穿透、不在文本编辑。
     /// （穿透 = 键盘和指针都让给下层，那时画布本来就收不到点击，手掌也没有意义。）</summary>
-    private bool DocKeyModeAllowed => DocView.IsOpen && !PptMode && !PassThrough && !_textBoxEditing;
+    private bool DocKeyModeAllowed =>
+        (BoardOn || (DocView.IsOpen && !PptMode)) && !PassThrough && !_textBoxEditing;
 
     /// <summary>
     /// 文档模式的 `H` / `空格`（按下）。返回 true = 这个键归我们（调用方直接 return）。
@@ -584,50 +589,23 @@ public partial class InkEngine
     /// <summary>边缘翻页条的运行期状态（悬停 / 两块接输入小窗）。</summary>
     internal readonly PageEdgeBar _pageEdge = new();
 
-    /// <summary>设置页那个开关（"ui.pageEdge"；**默认关**，所以默认值不落盘）。</summary>
-    internal bool PageEdgeOn
-    {
-        get => _pageEdge.Enabled;
-        set
-        {
-            if (_pageEdge.Enabled == value) return;
-            _pageEdge.Enabled = value;
-            SetUiPref("pageEdge", value ? "1" : null);
-            if (!value) _pageEdge.HideInputWindows();
-            _dirty = true;
-            NotifyUiStateChanged();
-        }
-    }
-
-    /// <summary>
-    /// 条这一刻该不该画 / 该不该点得到。判据写一处，绘制 / 命中 / 脏区 / 输入小窗全读它。
-    ///
-    /// **PPT 放映 + 白板**；以下一律没有：
-    ///   · 文档（PDF / 图片）——理由见上面第 2 条；
-    ///   · 回放 / 截图 / 吸管 / 收藏落点 / 反馈二维码 / 文本框编辑——这些是**整屏模态**
-    ///     或正在占用指针，屏幕上不该有第二个能被点的东西（同 MultiMonitorSkip 的判据）；
-    ///   · 穿透：**PPT 放映例外**——那时有条的接输入小窗撑着，老师仍然要能左右翻页
-    ///     （和底部 PPT 条同一条口径）；其他模式穿透 = 全让开。
-    /// </summary>
-    internal bool PageEdgeVisible =>
-        _pageEdge.Enabled
-        && (BoardOn || (PptMode && !DocView.IsOpen))
-        && !ReplayActive && !CaptureActive && !ColorPickActive
-        && !LibraryPlacementMode && !FeedbackQrVisible && !_textBoxEditing
-        && (PptMode || !PassThrough)
-        && !UiLooksFullscreen(UiRectPhysical(), ScreenRectPhysical());
-
     /// <summary>翻页条所在屏幕物理矩形（多屏下跟随放映窗或主屏）。</summary>
     private RectF PageEdgeScreenRect()
         => _pageEdge.ResolveScreenRect(NowMs, PptMode, _windows, _primaryW, _primaryH, ScreenRectPhysical());
 
     /// <summary>某一边的整组矩形（物理屏幕坐标；绘制 / 命中 / 脏区都读它）。</summary>
     internal RectF PageEdgeGroupRect(bool left)
-        => PageEdge.GroupRect(PageEdgeScreenRect(), left, UiUnit);
+    {
+        SyncPageEdgeSideMask();
+        return PageEdgeGroupRectAt(PageEdgeScreenRect(), left);
+    }
 
     /// <summary>某一边第 <paramref name="index"/> 格（0 上翻 / 1 页码 / 2 下翻）。</summary>
     internal RectF PageEdgeCellRect(bool left, int index)
-        => PageEdge.CellRect(PageEdgeScreenRect(), left, index, UiUnit);
+    {
+        SyncPageEdgeSideMask();
+        return PageEdgeCellRectAt(PageEdgeScreenRect(), left, index);
+    }
 
     /// <summary>
     /// 两边的整组**外接矩形**（物理屏幕坐标）。⚠ 它横跨整屏，**只能用于诊断/报告**，
@@ -644,7 +622,10 @@ public partial class InkEngine
 
     /// <summary>这一下点在某一边的整组上吗（**只有看得见的那一块算**——同 PptBarContains）。</summary>
     internal bool PageEdgeContains(float x, float y)
-        => PageEdgeVisible && PageEdge.SideAt(x, y, PageEdgeScreenRect(), UiUnit) != 0;
+    {
+        SyncPageEdgeSideMask();
+        return PageEdgeContainsAt(x, y);
+    }
 
     /// <summary>
     /// 按下：返回 true = 这一下归翻页条（引擎别再当笔画 / 别漏给下层）。
@@ -656,15 +637,16 @@ public partial class InkEngine
     internal bool PageEdgePress(float x, float y)
     {
         if (!PageEdgeVisible) return false;
-        var screen = PageEdgeScreenRect();
-        float dpi = UiUnit;
-        int side = PageEdge.SideAt(x, y, screen, dpi);
+        var (left, right) = PageEdgeOrigins(PageEdgeScreenRect());
+        int side = 0;
+        if (PageEdgeSideHit(x, y, left, true)) side = -1;
+        else if (PageEdgeSideHit(x, y, right, false)) side = 1;
         if (side == 0) return false;
 
-        _pageEdge.Press(x, y, screen, dpi);
-        int cell = PageEdge.CellAt(x, y, screen, left: side < 0, dpi);
-        if (cell == 0) { if (BarPageNow > 1) BarPrev(); }
-        else if (cell == 2) BarNext();
+        _pageEdge.Press(x, y, left, right, UiUnit);
+        PageBarFade.Host.NotifyInteraction(NowMs, fromTap: true);
+        int cell = PageEdge.CellAt(x, y, side < 0 ? left : right, UiUnit);
+        if (cell == 0) { if (BarPageNow > 1) BarPrev(); } else if (cell == 2) BarNext();
         _dirty = true;
         return true;
     }
@@ -673,15 +655,21 @@ public partial class InkEngine
     internal bool PageEdgePointerMove(float x, float y)
     {
         if (!_pageEdge.Enabled) return false;
-        var screen = PageEdgeScreenRect();
-        _pageEdge.Track(x, y, screen, UiUnit);
-        return PageEdgeVisible && PageEdge.SideAt(x, y, screen, UiUnit) != 0;
+        SyncPageEdgeSideMask();
+        var (left, right) = PageEdgeOrigins(PageEdgeScreenRect());
+        _pageEdge.Track(x, y, left, right, UiUnit);
+        bool hit = PageEdgeVisible && (PageEdgeSideHit(x, y, left, true) || PageEdgeSideHit(x, y, right, false));
+        if (hit || _pageEdge.HoverCell >= 0)
+            PageBarFade.Host.NotifyInteraction(NowMs, fromTap: false);
+        return hit;
     }
 
     /// <summary>指针离开覆盖层：不再算"靠近"（条自己会淡回去）。</summary>
     internal void PageEdgePointerLeft()
     {
         if (!_pageEdge.Enabled) return;
+        if (_pageEdge.HoverCell >= 0 || _pageEdge.Capturing)
+            PageBarFade.Host.NotifyInteraction(NowMs, fromTap: false);
         _pageEdge.PointerLeft();
         _dirty = true;
     }
@@ -693,16 +681,19 @@ public partial class InkEngine
     /// </summary>
     internal void StepPageEdge()
     {
-        var screen = PageEdgeScreenRect();
+        SyncPageEdgeSideMask();
+        var (left, right) = PageEdgeOrigins(PageEdgeScreenRect());
         bool vis = PageEdgeVisible;
         int hoverBefore = _pageEdge.HoverCell;
-        _pageEdge.Step(vis, screen, UiUnit);
+        _pageEdge.Step(vis, left, right, UiUnit);
 
         // 穿透 + 放映：覆盖层收不到指针消息，靠这两块 1/255 的小窗接。
         // 不穿透时覆盖层自己就收得到，小窗一律收掉（别多一层吃点击）。
-        _pageEdge.SyncInputWindows(_hInstance, _className, screen, UiUnit, needed: vis && PassThrough);
+        _pageEdge.SyncInputWindows(_hInstance, _className, left, right, UiUnit, needed: vis && PassThrough);
 
         if (!vis) return;
+        if (_pageEdge.HoverCell >= 0 || hoverBefore >= 0)
+            PageBarFade.Host.NotifyInteraction(NowMs, fromTap: false);
         if (_pageEdge.HoverCell != hoverBefore) { _dirty = true; ApplyCursor(); }
     }
 
@@ -779,8 +770,7 @@ public partial class InkEngine
 
             // 指针滑出小窗：悬停收掉（条会淡回去）。
             case Native.WM_POINTERLEAVE:
-                _pageEdge.PointerLeft();
-                _dirty = true;
+                PageEdgePointerLeft();
                 return IntPtr.Zero;
 
             default:

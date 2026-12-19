@@ -101,15 +101,23 @@ internal static class DwellProbe
         Check("**直线**抬手后不选中（定的例外）",
               app.Doc.Selected.Count == 0 && !app.DwellSelectedForTest,
               $"选中 {app.Doc.Selected.Count} 条，_dwellSelected = {app.DwellSelectedForTest}");
-        Check("一步撤销（不是两步）", app.Doc.UndoDepth == undoBefore + 1,
+        Check("两步撤销（原迹 + 成型）", app.Doc.UndoDepth == undoBefore + 2,
               $"撤销栈 {undoBefore} → {app.Doc.UndoDepth}");
 
-        // ── E/F. 撤销 → 回**手绘原迹**；重做 → 又变回图形 ─────────────────
+        // ── E/F. 撤销两次 → 回**手绘原迹**再清原迹；重做两次 → 又变回图形 ──
         app.RunActionForTest(KeyAction.Undo);
         var back = app.Doc.Strokes.Count > 0 ? app.Doc.Strokes[^1] : null;
         Check("撤销一步回到手绘原迹", back != null && back.Kind == StrokeKind.Freehand
                                      && back.Points.Count > 3,
               back == null ? "文档空了" : $"{KindName(back)}／{back.Points.Count} 个点");
+        app.RunActionForTest(KeyAction.Undo);
+        Check("二次撤销彻底清除手绘原迹",
+              app.Doc.Strokes.Count == nBefore && app.Doc.UndoDepth == undoBefore,
+              $"条数 {nBefore} → {app.Doc.Strokes.Count}，撤销栈 {undoBefore} → {app.Doc.UndoDepth}");
+        app.RunActionForTest(KeyAction.Redo);
+        var redoInk = app.Doc.Strokes.Count > 0 ? app.Doc.Strokes[^1] : null;
+        Check("重做一步恢复手绘原迹", redoInk != null && redoInk.Kind == StrokeKind.Freehand,
+              redoInk == null ? "文档空了" : KindName(redoInk));
         app.RunActionForTest(KeyAction.Redo);
         var again = app.Doc.Strokes.Count > 0 ? app.Doc.Strokes[^1] : null;
         Check("重做又变回图形", again != null && again.Kind == StrokeKind.Line,
@@ -228,7 +236,7 @@ internal static class DwellProbe
         //      "墨必须原样留下"正是在这个状态下验的（没有这条豁免，它会被当成"点一下"抹掉）。
         double t4d = app.NowMs = 38000;
         int nBeforeSmall = app.Doc.Strokes.Count;    // ⚠ 账要记在**整笔之前**（识别到就定型，tick 里就进文档）
-        Drive(app, Circle(2600f, 400f, 15f), 200);   // 半径 15 画布单位 = 7.5 逻辑像素（周长 47 < 门槛 56）
+        Drive(app, Circle(2600f, 400f, 7.5f * app.DpiScale), 200);   // 半径 7.5 逻辑像素（周长 44 < 门槛 56）
         app.NowMs = t4d + 200 + DwellAssist.HoldMs;
         app.DwellTickForTest();
         app.DwellEndForTest();

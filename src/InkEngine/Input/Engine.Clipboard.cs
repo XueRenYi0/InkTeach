@@ -90,6 +90,18 @@ public partial class InkEngine
     }
 
     /// <summary>
+    /// 剪贴板 CF_DIB 的兜底底色：浅色/白板用纯白；黑色/墨绿等深色板用当前板色，
+    /// 保证白色板书粘进微信/QQ 后依然清晰、也不会出现黑底。
+    /// </summary>
+    private Color4? ClipboardDibBackground()
+    {
+        if (!BoardOn) return null;
+        var c = BoardColor;
+        float lum = 0.299f * c.R + 0.587f * c.G + 0.114f * c.B;
+        return lum < 0.45f ? c : null;
+    }
+
+    /// <summary>
     /// 复制选中对象到剪贴板：**对象字节 + 一张图**。
     ///
     /// 对象字节让"粘回来仍是可编辑对象"（跨页、跨窗口、跨程序实例都行）；
@@ -127,7 +139,7 @@ public partial class InkEngine
             else { w = h = 0; }
         }
 
-        bool ok = ClipboardInk.Set(objects, dib, w, h);
+        bool ok = ClipboardInk.Set(objects, dib, w, h, ClipboardDibBackground());
         Console.WriteLine(ok
             ? $"复制 {sel.Count} 个对象（同时放了一张 {w}×{h} 的图：外部程序也粘得上）"
             : "复制失败（剪贴板正被别的程序占着？）");

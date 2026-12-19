@@ -577,7 +577,7 @@ internal sealed partial class App
 
     /// <summary>Renders for a while so DirectComposition has definitely put the
     /// latest frame on screen before we grab pixels.</summary>
-    private void SettleFrames(int ms)
+    internal void SettleFrames(int ms)
     {
         var sw = Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < ms)

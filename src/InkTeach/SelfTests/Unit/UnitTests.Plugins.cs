@@ -228,6 +228,67 @@ internal static class UnitTestsPlugins
     }
 
     [UnitTest]
+    internal static void PluginHost_DocCam_IsBuiltinEvenWhenPluginDirsEmpty()
+    {
+        string root = NewTestRoot("doccam-builtin");
+        string userDir = Path.Combine(root, "user");
+        string portDir = Path.Combine(root, "portable");
+        Directory.CreateDirectory(userDir);
+        Directory.CreateDirectory(portDir);
+        string prevUser = PluginPaths.UserPluginsDirOverride;
+        string prevPort = PluginPaths.PortablePluginsDirOverride;
+        var prevOverride = PluginHost.Shared.IsInstalledOverride;
+        try
+        {
+            PluginPaths.UserPluginsDirOverride = userDir;
+            PluginPaths.PortablePluginsDirOverride = portDir;
+            PluginHost.Shared.IsInstalledOverride = null;
+            Check.True(PluginHost.Shared.IsInstalled("doccam"),
+                "便携/用户插件目录全空时，内置视频展台也应就绪");
+
+            var host = new PluginHost();
+            host.EnsureInitialized();
+            Check.True(host.IsInstalled("doccam"), "新宿主实例也应默认内置 doccam");
+            var items = host.SnapshotItems();
+            var docCam = items.Find(x => string.Equals(x.Id, "doccam", StringComparison.OrdinalIgnoreCase));
+            Check.True(docCam == null, "组件列表应隐藏内置 doccam，只显示真实外挂组件");
+        }
+        finally
+        {
+            PluginHost.Shared.IsInstalledOverride = prevOverride;
+            PluginPaths.UserPluginsDirOverride = prevUser;
+            PluginPaths.PortablePluginsDirOverride = prevPort;
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 有意忽略：清理临时目录 */ }
+        }
+    }
+
+    [UnitTest]
+    internal static void PluginClipboard_CompositeTransparentAndPngHeader()
+    {
+        var clear = new byte[] { 0, 0, 0, 0 };
+        var white = ExportImages.OverWhiteBgra(clear, 1, 1);
+        Check.True(white != null && white.Length == 4, "白底合成应输出 4 字节像素");
+        Check.Equal((byte)255, white[0], file: "OverWhite");
+        Check.Equal((byte)255, white[1], file: "OverWhite");
+        Check.Equal((byte)255, white[2], file: "OverWhite");
+        Check.Equal((byte)255, white[3], file: "OverWhite");
+
+        // 深绿底色合成：全透明像素应精确等于底色，alpha 必须不透明
+        var green = ExportImages.OverColorBgra(clear, 1, 1, 0x2E, 0x5C, 0x3B);
+        Check.True(green != null && green.Length == 4, "深绿底合成应输出 4 字节像素");
+        Check.Equal((byte)0x2E, green[0], file: "OverColor.B");
+        Check.Equal((byte)0x5C, green[1], file: "OverColor.G");
+        Check.Equal((byte)0x3B, green[2], file: "OverColor.R");
+        Check.Equal((byte)255, green[3], file: "OverColor.A");
+
+        var png = PngWriter.EncodeBgraPremultiplied(clear, 1, 1);
+        Check.True(png != null && png.Length > 8, "PNG 编码应输出有效字节");
+        byte[] sig = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        for (int i = 0; i < sig.Length; i++)
+            Check.Equal(sig[i], png[i], file: "PngHeader");
+    }
+
+    [UnitTest]
     internal static void PluginRegistry_BuiltinCatalog_ContainsPdfiumAndAi()
     {
         var cat = PluginRegistry.BuiltinCatalog();
@@ -348,7 +409,7 @@ internal static class UnitTestsPlugins
                 Entry = "InkTeach.exe",
             };
             string effective = PluginVersioning.EffectiveContentVersion(migrated, AppContext.BaseDirectory);
-            Check.True(effective.StartsWith("10.", StringComparison.Ordinal),
+            Check.True(Version.TryParse(effective, out var effVer) && effVer.Major >= 10,
                 "migrated 应读取入口文件的真实版本，实际=" + effective);
             var migratedInstalled = new InstalledPluginInfo
             {

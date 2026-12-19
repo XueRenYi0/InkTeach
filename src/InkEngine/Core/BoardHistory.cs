@@ -36,6 +36,10 @@ internal static class BoardHistory
     public static long MaxBytes = 1024L * 1024 * 1024;
 
     private static volatile string _sessionPath;   // 这一轮快照的文件（懒建；volatile：后台线程也会读）
+    private static volatile int _cachedCount = -1;
+    private static volatile string _cachedDir;
+
+    internal static void InvalidateCountCache() => _cachedCount = -1;
 
     /// <summary>这一轮已经写过快照吗（退出时判断"空板书要不要留一份空的"）。</summary>
     public static bool HasSession => _sessionPath != null;
@@ -54,7 +58,17 @@ internal static class BoardHistory
     {
         get
         {
-            try { return Directory.Exists(Dir) ? Directory.GetFiles(Dir, "*.inkb").Length : 0; }
+            string dir = Dir;
+            int cached = _cachedCount;
+            if (cached >= 0 && string.Equals(_cachedDir, dir, StringComparison.OrdinalIgnoreCase))
+                return cached;
+            try
+            {
+                int n = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.inkb").Length : 0;
+                _cachedDir = dir;
+                _cachedCount = n;
+                return n;
+            }
             catch { return 0; }
         }
     }
@@ -73,6 +87,7 @@ internal static class BoardHistory
             string path = EnsureSessionPath();
             if (!BackgroundSaver.WriteBlocking("板书历史", path, blob)) return null;
             Enforce();
+            InvalidateCountCache();
             return path;
         }
         catch (Exception ex)
@@ -93,7 +108,7 @@ internal static class BoardHistory
         try
         {
             string path = EnsureSessionPath();
-            BackgroundSaver.Post("板书历史", path, blob, Enforce);
+            BackgroundSaver.Post("板书历史", path, blob, () => { Enforce(); InvalidateCountCache(); });
             return path;
         }
         catch (Exception ex)
@@ -104,7 +119,11 @@ internal static class BoardHistory
     }
 
     /// <summary>下次运行另起一份（退出时调；自检也用它复位）。</summary>
-    public static void CloseSession() => _sessionPath = null;
+    public static void CloseSession()
+    {
+        _sessionPath = null;
+        InvalidateCountCache();
+    }
 
     /// <summary>
     /// 轮转：总量超过 <see cref="MaxBytes"/> 就从**最老的**开始删（份数不限）。
@@ -134,6 +153,7 @@ internal static class BoardHistory
             }
         }
         catch (Exception ex) { Console.WriteLine("板书历史轮转失败（不影响使用）：" + ex.Message); }
+        finally { InvalidateCountCache(); }
     }
 
     /// <summary>

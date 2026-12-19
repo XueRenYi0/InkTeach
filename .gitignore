@@ -56,3 +56,7 @@ tools/ai-bench/crops/
 
 # 竞品参考物（Inkeys 等）：下载解压用，不进库
 _refs/
+
+# 分层验证报告与原型实验目录（本地产物，不入库）
+reports/verify/
+spikes/

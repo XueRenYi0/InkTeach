@@ -1,5 +1,5 @@
-// [职责] 命令行参数解析：把 `string[] args` 变成一组**纯值结论**（mode / 开关 / 语言 / 路径覆盖）。
-// [测试] --unittest（UnitTests.Args，覆盖 mode 判定、开关白名单、--lang 取值、--nosettings）
+// [职责] 启动参数解析：把 `string[] args` 变成一组**纯值结论**（mode / 开关 / 语言 / Profile / 路径覆盖）。
+// [测试] --unittest（UnitTests.Args，覆盖 mode 判定、开关白名单、--lang/--profile 取值、--nosettings）
 
 namespace InkEngine;
 
@@ -56,11 +56,12 @@ internal static class StartupArgs
             or "--hud" or "--nohud" or "--fullpresent" or "--warp"
             or "--pdflowmem" or "--pdfhighmem"
             or "--recink" or "--recinkp" or "--reclive"
-            or "--doc" or "--startup" or "--board" or "--pptdebug" or "--pptcmd"
+            or "--doc" or "--startup" or "--board" or "--doccam" or "--pptdebug" or "--pptcmd"
             or "--nosmooth" or "--printersafe"
             or "--mean2gauss" or "--mean2guniform" or "--mean2gsigma" or "--mean2gfast"
             or "--mean2glo" or "--mean2ghi" or "--mean2gtip"
-            or "--predict2" or "--nopredict2" or "--syscursor" or "--nosyscursor" => true,
+            or "--predict2" or "--nopredict2" or "--syscursor" or "--nosyscursor"
+            or "--profile" or "--data-dir" => true,
         _ => false,
     };
 
@@ -86,6 +87,42 @@ internal static class StartupArgs
         return null;
     }
 
+    /// <summary>
+    /// 取 `--profile &lt;id&gt;` 的值（取**第一个**出现的；首尾空白裁掉，空白视为未给）。
+    /// 和 <see cref="GetLangArg"/> 同口径：最后一位没值时不越界。
+    /// </summary>
+    /// <returns>没给、给了空值、或后面没值时返回 null。</returns>
+    public static string GetProfileArg(string[] args)
+    {
+        if (args == null) return null;
+        for (int i = 0; i + 1 < args.Length; i++)
+            if (string.Equals(args[i], "--profile", StringComparison.Ordinal))
+            {
+                string value = (args[i + 1] ?? "").Trim();
+                // 后面紧跟另一个开关 = 忘了给值，别把 `--hud` 当成 Profile 名。
+                return value.Length > 0 && !value.StartsWith("--", StringComparison.Ordinal) ? value : null;
+            }
+        return null;
+    }
+
+    /// <summary>
+    /// 取 `--data-dir &lt;dir&gt;` 的值（取**第一个**出现的；首尾空白裁掉，空白视为未给）。
+    /// 和 <see cref="GetProfileArg"/> 同口径：最后一位没值时不越界。
+    /// </summary>
+    /// <returns>没给、给了空值、或后面没值时返回 null。</returns>
+    public static string GetDataDirArg(string[] args)
+    {
+        if (args == null) return null;
+        for (int i = 0; i + 1 < args.Length; i++)
+            if (string.Equals(args[i], "--data-dir", StringComparison.Ordinal))
+            {
+                string value = (args[i + 1] ?? "").Trim();
+                // 后面紧跟另一个开关 = 忘了给值，别把 `--hud` 当成数据目录。
+                return value.Length > 0 && !value.StartsWith("--", StringComparison.Ordinal) ? value : null;
+            }
+        return null;
+    }
+
     /// <summary>命令行里有没有某个开关（区分大小写，和原来的 `args.Contains` 一致）。</summary>
     public static bool HasFlag(string[] args, string flag)
     {
@@ -94,6 +131,17 @@ internal static class StartupArgs
             if (string.Equals(args[i], flag, StringComparison.Ordinal)) return true;
         return false;
     }
+
+    /// <summary>
+    /// 启动完成后是否应默认处于「箭头（穿透）」态：
+    ///   · 自检模式：保持原默认（不干扰现有自检）；
+    ///   · 开机自启（--startup）：穿透 + 收起小球；
+    ///   · 白板（--board）/ 视频展台（--doccam）/ 已打开文档（--doc）/ PPT 放映：直接可写/可用（不穿透）；
+    ///   · 普通双击主图标启动：默认箭头（穿透）+ 主栏展开，避免锁住桌面导致点不开 PPT / 浏览器。
+    /// </summary>
+    internal static bool ShouldStartInPassThrough(
+        bool selfCheckMode, bool startupMode, bool boardOn, bool docOpen, bool docCamActive, bool pptMode)
+        => !selfCheckMode && (startupMode || (!boardOn && !docOpen && !docCamActive && !pptMode));
 
     /// <summary>
     /// 开机自启拉起的后台待命模式。

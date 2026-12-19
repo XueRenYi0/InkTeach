@@ -72,49 +72,13 @@ internal sealed partial class App
 
         // 颜色与投影是界面推给引擎的（见 IUiHost.SetFloatingTheme）——
         // 不挂界面拿到的是 UiTheme.Default 那套兜底，出的图就不是产品里的样子。
-        SetUiFactory(() => new InkUi.FullUi());
-
-        var fake = new PptFakeSource { Showing = true, Slide = 3, SlideId = 258, Total = 12, Key = "摆样" };
-        AttachPptSource(fake, watch: false);
         var argv = Environment.GetCommandLineArgs();
+        PanelShowProfileHelper.ApplyDataDirOverride();
+        SetUiFactory(() => new InkUi.FullUi());
+        if (CurrentUi is InkUi.FullUi shotUi)
+            shotUi.SetDarkForTest(argv.Contains("--dark"));
 
-        ResetPptBarPosForTest();            // 从默认位置（左下角）起，出的图才是"第一眼"的样子
-        StepPpt();
-        SettleFrames(150);
-        // 引导那一行字**每次进放映都会出现**（2026-09-27 起），而它和菜单长在同一处、
-        // 会互相压着看不清——所以除了专门出它的 `--hint`，其余出图一律把它按下去。
-        // ⚠ 必须压在 `StepPpt()` **之后**：进放映那一刻它才被点起来，压早了没用。
-        if (!argv.Contains("--hint")) PptHintSuppressForTest();
-
-        // `--ink`：给当前页铺三笔（一长一短一点）——「回放本页墨迹」那一项
-        // 亮不亮、右侧"N 笔"对不对，出图时一眼就能看到。
-        if (argv.Contains("--ink"))
-        {
-            var s1 = new Stroke
-            {
-                Tool = Tool.Pen, Kind = StrokeKind.Freehand,
-                Color = new Color4(0.90f, 0.20f, 0.20f, 1f), Width = 8f,
-            };
-            for (int k = 0; k <= 4; k++)
-                s1.AddPoint(300f + 320f * k / 4f, 300f + 40f * k, 0.3f + 0.1f * k, k * 200f);
-            Doc.AddStroke(s1);
-            var s2 = new Stroke
-            {
-                Tool = Tool.Pen, Kind = StrokeKind.Freehand,
-                Color = new Color4(0.13f, 0.45f, 0.90f, 1f), Width = 8f,
-            };
-            for (int k = 0; k <= 4; k++)
-                s2.AddPoint(320f + 280f * k / 4f, 560f - 30f * k, 0.4f + 0.1f * k, 1200f + k * 180f);
-            Doc.AddStroke(s2);
-            var dot = new Stroke
-            {
-                Tool = Tool.Pen, Kind = StrokeKind.Freehand,
-                Color = new Color4(0.15f, 0.65f, 0.35f, 1f), Width = 8f,
-            };
-            dot.AddPoint(780f, 420f, 0.8f, 2200f);
-            Doc.AddStroke(dot);
-            SettleFrames(120);
-        }
+        PreparePptShowScene(argv);
 
         // `--pass`：诊断用——打开穿透，让"接输入小窗"铺上（代码注释说它是 1/255 的灰、
         // 肉眼看不见；这个开关就是拿来核对"到底看不看得见"的）。
@@ -151,7 +115,8 @@ internal sealed partial class App
         {
             // 悬停在**页码格**上：它才是条上的主角（点它出页号面板），顺便把悬停高亮
             // 出进图里——用户 2026-09-26 指出过"页码那里没有悬停指示"，这条图就是给那件事看的。
-            PptBarPointerMove(pageX, midY);
+            if (!argv.Contains("--clean"))
+                PptBarPointerMove(pageX, midY);
         }
         SettleFrames(200);
 
@@ -163,12 +128,25 @@ internal sealed partial class App
         if (PptPagePanelOpen) { PptPanelRect(out var p); box.Add(p.MinX, p.MinY); box.Add(p.MaxX, p.MaxY); }
         if (PptMenuOpen || PptHintVisible) { PptMenuRect(out var m); box.Add(m.MinX, m.MinY); box.Add(m.MaxX, m.MaxY); }
         if (PptMenuOpen && PptBoardBgOpen) { PptBoardBgRect(out var bg); box.Add(bg.MinX, bg.MinY); box.Add(bg.MaxX, bg.MaxY); }
+        if (argv.Contains("--edges"))
+        {
+            var el = PageEdgeGroupRect(true);
+            var er = PageEdgeGroupRect(false);
+            if (!el.IsEmpty) { box.Add(el.MinX, el.MinY); box.Add(el.MaxX, el.MaxY); }
+            if (!er.IsEmpty) { box.Add(er.MinX, er.MinY); box.Add(er.MaxX, er.MaxY); }
+        }
 
         // `--offscreen`：不抓桌面，直接离屏画浮动层（含主条外面的「结束放映」尾按钮）。
         // 用户 2026-12-13：验收优先离屏出图，不要长时间占用屏幕。
         if (argv.Contains("--offscreen"))
         {
-            PptOffscreenShot(path, box);
+            if (argv.Contains("--only"))
+            {
+                bool okOnly = OffscreenFloatingShot(path, box);
+                Console.WriteLine(okOnly ? $"  已离屏出图 {path}" : "  离屏出图失败");
+                ExitCode = okOnly ? 0 : 1;
+            }
+            else PptOffscreenShot(path, box);
             _quit = true;
             return;
         }
@@ -180,6 +158,80 @@ internal sealed partial class App
         bool ok = ScreenProbe.SaveBmp(path, sx, sy, sw, sh);
         Console.WriteLine(ok ? $"  已保存 {path}（{sw}×{sh}）" : "  截屏失败");
         _quit = true;
+    }
+
+    /// <summary>--pptshow 场景准备：PDF 文档 / PPT 放映、统一位置、可选的示例墨迹。</summary>
+    private void PreparePptShowScene(string[] argv)
+    {
+        bool docShot = argv.Contains("--pdf");
+        if (docShot)
+        {
+            if (DocView.IsOpen) CloseDocument();
+            BoardOn = false;
+            Tool = Tool.Pen;
+            Host.Commands.SetTool(Tool.Pen);
+            var specs = new List<DocPages.Spec>();
+            for (int i = 0; i < 3; i++)
+                specs.Add(new DocPages.Spec
+                {
+                    Kind = 0, Source = "示范讲义.png", SourceIndex = i,
+                    OutW = 1400, OutH = 1980,
+                });
+            DocPageWorker = false;
+            DocView.UseWorker = false;
+            StartDocViewForTest(specs, "示范讲义.pdf", "p3shot-pdf");
+            DocView.Generator = sp => FakeDocPageBgra(sp.OutW, sp.OutH, 246, 246, 248);
+            SettleFrames(500);
+        }
+        else
+        {
+            var fake = new PptFakeSource { Showing = true, Slide = 3, SlideId = 258, Total = 12, Key = "摆样" };
+            AttachPptSource(fake, watch: false);
+            ResetPptBarPosForTest();            // 从默认位置（左下角）起，出的图才是"第一眼"的样子
+            StepPpt();
+            SettleFrames(150);
+            // 引导那一行字**每次进放映都会出现**（2026-09-27 起），而它和菜单长在同一处、
+            // 会互相压着看不清——所以除了专门出它的 `--hint`，其余出图一律把它按下去。
+            // ⚠ 必须压在 `StepPpt()` **之后**：进放映那一刻它才被点起来，压早了没用。
+            if (!argv.Contains("--hint")) PptHintSuppressForTest();
+        }
+        int posAt = Array.IndexOf(argv, "--pos");
+        if (posAt >= 0 && posAt + 1 < argv.Length
+            && UiBarLayout.TryParsePageBarPosition(argv[posAt + 1], out var pageBarPos))
+        {
+            Host.Commands.SetPageBarPosition(pageBarPos);
+            SettleFrames(180);
+        }
+
+        // `--ink`：给当前页铺三笔（一长一短一点）——「回放本页墨迹」那一项
+        // 亮不亮、右侧"N 笔"对不对，出图时一眼就能看到。
+        if (argv.Contains("--ink"))
+        {
+            var s1 = new Stroke
+            {
+                Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+                Color = new Color4(0.90f, 0.20f, 0.20f, 1f), Width = 8f,
+            };
+            for (int k = 0; k <= 4; k++)
+                s1.AddPoint(300f + 320f * k / 4f, 300f + 40f * k, 0.3f + 0.1f * k, k * 200f);
+            Doc.AddStroke(s1);
+            var s2 = new Stroke
+            {
+                Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+                Color = new Color4(0.13f, 0.45f, 0.90f, 1f), Width = 8f,
+            };
+            for (int k = 0; k <= 4; k++)
+                s2.AddPoint(320f + 280f * k / 4f, 560f - 30f * k, 0.4f + 0.1f * k, 1200f + k * 180f);
+            Doc.AddStroke(s2);
+            var dot = new Stroke
+            {
+                Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+                Color = new Color4(0.15f, 0.65f, 0.35f, 1f), Width = 8f,
+            };
+            dot.AddPoint(780f, 420f, 0.8f, 2200f);
+            Doc.AddStroke(dot);
+            SettleFrames(120);
+        }
     }
 
     /// <summary>`--pptshow --offscreen`：离屏画浮动层（含主条外面的尾按钮），不抓桌面。</summary>
@@ -218,7 +270,11 @@ internal sealed partial class App
 
         // `--pptcmd`：连接上之后真的按一下 Next / Prev / GotoSlide，看页码跟不跟着动
         //（这条路径走的是 IDispatch::Invoke，和只读属性不是同一条调用）。
-        bool cmdTest = Array.Exists(Environment.GetCommandLineArgs(), a => a == "--pptcmd");
+        var argv = Environment.GetCommandLineArgs();
+        bool cmdTest = Array.Exists(argv, a => a == "--pptcmd" || a == "--pptexit" || a == "--pptfallback" || a == "--pptfallexit");
+        bool exitTest = Array.Exists(argv, a => a == "--pptexit" || a == "--pptfallexit");
+        bool escapeExit = Array.Exists(argv, a => a == "--pptfallexit");
+        bool fallbackKeys = Array.Exists(argv, a => a == "--pptfallback");
         bool cmdDone = !cmdTest;
 
         var showHwnd = PptLaunch.FindShowWindow(out uint showPid);
@@ -241,48 +297,7 @@ internal sealed partial class App
 
             if (!cmdDone && s.Showing && NowMs - t0 > 1500)
             {
-                // 命令后 PowerPoint 会忙一下，属性可能短暂读失败——轮询重试到恢复为止。
-                PptSnapshot WaitShow(int ms)
-                {
-                    var end = NowMs + ms; var last = default(PptSnapshot);
-                    while (NowMs < end) { last = src.Poll(); if (last.Showing) return last; SettleFrames(100); }
-                    return last;
-                }
-                PptSnapshot WaitSlide(int want, int ms)
-                {
-                    var end = NowMs + ms; var last = default(PptSnapshot);
-                    while (NowMs < end) { last = src.Poll(); if (last.Showing && last.Slide == want) return last; SettleFrames(100); }
-                    return last;
-                }
-
-                int before = s.Slide;
-
-                // ① GotoSlide：动画页也不影响，立刻能验。
-                src.GotoSlide(before + 1);
-                var sG1 = WaitSlide(before + 1, 2500);
-                src.GotoSlide(before);
-                var sG0 = WaitSlide(before, 2500);
-                bool okGoto = sG1.Showing && sG1.Slide == before + 1 && sG0.Showing && sG0.Slide == before;
-
-                // ② Next：**动画页上要按好几下才翻页**（每一下是一个动画步），
-                //    循环到页码变化为止，不是"按一下就必须翻"。
-                int nextPresses = 0;
-                var sNext = sG0;
-                while (nextPresses < 6 && (!sNext.Showing || sNext.Slide <= before))
-                { src.Next(); nextPresses++; sNext = WaitShow(1200); }
-                bool okNext = sNext.Showing && sNext.Slide > before;
-
-                // ③ Prev：同样循环回到原页；最后 Goto 对齐，防停在动画中间。
-                int prevPresses = 0;
-                var sPrev = sNext;
-                while (prevPresses < 8 && (!sPrev.Showing || sPrev.Slide > before))
-                { src.Prev(); prevPresses++; sPrev = WaitShow(1200); }
-                src.GotoSlide(before); WaitShow(1500);
-                bool okPrev = sPrev.Showing && sPrev.Slide <= before;
-
-                Console.WriteLine($"  命令自检: Goto {before}->{before + 1}->{before} {(okGoto ? "PASS" : "FAIL")}; "
-                                + $"Next x{nextPresses}->{sNext.Slide} {(okNext ? "PASS" : "FAIL")}; "
-                                + $"Prev x{prevPresses}->{sPrev.Slide} {(okPrev ? "PASS" : "FAIL")}");
+                PptProbeCommandSuite(src, s, exitTest, fallbackKeys, escapeExit);
                 cmdDone = true;
             }
 
@@ -298,6 +313,119 @@ internal sealed partial class App
                 ? $"  半通：连上了演示文稿（{connectedSamples} 次采样），但没读到放映状态——请确认按了 F5 全屏放映"
                 : "  不通：一次都没连上（没装桌面 Office / WPS、没有打开的演示文稿，或 COM 被安全软件挡住）");
         _quit = true;
+    }
+
+    private static string PptProbeMark(bool ok) => ok ? "PASS" : "FAIL";
+
+    /// <summary>
+    /// `--pptprobe --pptcmd` 的命令套件（2026-12-16 扩展）：
+    /// 页码跳转（首页/末页/中间/原地/回原页）、Next/Prev、窗口消息兜底（PageDown/PageUp）、
+    /// 结束放映（COM `ExitShow` 或 `--pptfallexit` 的 Esc 键兜底）。真实 WPS / PowerPoint 通用。
+    /// </summary>
+    private void PptProbeCommandSuite(PptComSource src, in PptSnapshot s,
+                                      bool exitTest, bool fallbackKeys, bool escapeExit)
+    {
+        PptSnapshot WaitShow(int ms)
+        {
+            var end = NowMs + ms; var last = default(PptSnapshot);
+            while (NowMs < end) { last = src.Poll(); if (last.Showing) return last; SettleFrames(100); }
+            return last;
+        }
+        PptSnapshot WaitSlide(int want, int ms)
+        {
+            var end = NowMs + ms; var last = default(PptSnapshot);
+            while (NowMs < end) { last = src.Poll(); if (last.Showing && last.Slide == want) return last; SettleFrames(100); }
+            return last;
+        }
+
+        int total = Math.Max(1, Math.Min(99, s.Total));
+        int before = Math.Clamp(s.Slide > 0 ? s.Slide : 1, 1, total);
+        int mid = Math.Clamp((total + 1) / 2, 1, total);
+
+        // ① GotoSlide：翻页条页号面板走的是同一条命令（PPT 的 View.GotoSlide）。
+        src.GotoSlide(1); var gFirst = WaitSlide(1, 2500);
+        src.GotoSlide(total); var gLast = WaitSlide(total, 2500);
+        src.GotoSlide(mid); var gMid = WaitSlide(mid, 2500);
+        src.GotoSlide(mid); var gSame = WaitSlide(mid, 2500);     // 原地再跳一次
+        src.GotoSlide(before); var gBack = WaitSlide(before, 2500);
+        bool okFirst = gFirst.Showing && gFirst.Slide == 1;
+        bool okLast = gLast.Showing && gLast.Slide == total;
+        bool okMid = gMid.Showing && gMid.Slide == mid;
+        bool okSame = gSame.Showing && gSame.Slide == mid;
+        bool okBack = gBack.Showing && gBack.Slide == before;
+
+        // ② Next / Prev（COM，和翻页条左右箭头同一条命令）。从第 1 页起，
+        //    动画页上 Next 一次可能只走一个动画步——按到页码真正变化为止。
+        int nextPresses = 0, prevPresses = 0;
+        bool okNext = false, okPrev = false;
+        var sAfter = gBack;
+        var sNextOut = gBack;
+        var sPrevOut = gBack;
+        if (total > 1)
+        {
+            src.GotoSlide(1); var start = WaitSlide(1, 2500);
+            var sNext = start;
+            while (nextPresses < 6 && (!sNext.Showing || sNext.Slide <= 1))
+            { src.Next(); nextPresses++; sNext = WaitShow(1200); }
+            okNext = sNext.Showing && sNext.Slide > 1;
+            sNextOut = sNext;
+            var sPrev = sNext;
+            while (prevPresses < 8 && (!sPrev.Showing || sPrev.Slide > 1))
+            { src.Prev(); prevPresses++; sPrev = WaitShow(1200); }
+            okPrev = sPrev.Showing && sPrev.Slide <= 1;
+            sPrevOut = sPrev;
+            if (before != 1) { src.GotoSlide(before); sAfter = WaitSlide(before, 2000); }
+            else sAfter = sPrev;
+        }
+        Console.WriteLine("  命令自检: Goto 首/末/中/原地/回原页 "
+            + $"{PptProbeMark(okFirst)}/{PptProbeMark(okLast)}/{PptProbeMark(okMid)}/{PptProbeMark(okSame)}/{PptProbeMark(okBack)}"
+            + $"（{total} 页，mid={mid}，before={before}）; "
+            + $"Next x{nextPresses}->{sNextOut.Slide} {PptProbeMark(okNext)}; Prev x{prevPresses}->{sPrevOut.Slide} {PptProbeMark(okPrev)}");
+
+        // ③ 窗口消息兜底：直接调产品用的 PostKeyToWindow（PageDown→下一页，PageUp→上一页）。
+        if (fallbackKeys)
+        {
+            var show = PptLaunch.FindShowWindow(out uint pid);
+            bool ok = false; string detail = "找不到放映窗";
+            if (show != IntPtr.Zero && PptLaunch.IsPptShowProcess(pid) && total > 1)
+            {
+                src.GotoSlide(1); WaitSlide(1, 2000);
+                bool kNext = PptComSource.PostKeyToWindow(show, PptComSource.NativeFallbackVk("Next"));
+                var fNext = WaitSlide(2, 2000);
+                bool kPrev = PptComSource.PostKeyToWindow(show, PptComSource.NativeFallbackVk("Previous"));
+                var fPrev = WaitSlide(1, 2000);
+                ok = kNext && kPrev && fNext.Showing && fNext.Slide == 2 && fPrev.Showing && fPrev.Slide == 1;
+                detail = $"hwnd=0x{show.ToInt64():X} PageDown→{fNext.Slide} PageUp→{fPrev.Slide}";
+                src.GotoSlide(before); WaitSlide(before, 1500);
+            }
+            Console.WriteLine($"  兜底按键自检: PageDown/PageUp {PptProbeMark(ok)}（{detail}）");
+        }
+
+        // ④ 结束放映：COM ExitShow（默认）或 --pptfallexit 的 Esc 窗口消息兜底。
+        if (exitTest)
+        {
+            bool sent;
+            if (escapeExit)
+            {
+                var show = PptLaunch.FindShowWindow(out _);
+                sent = PptComSource.PostKeyToWindow(show, PptComSource.NativeFallbackVk("Exit"));
+            }
+            else sent = src.ExitShow();
+            bool exited = false;
+            var sEnd = sAfter;
+            var exitEnd = NowMs + 3000;
+            while (NowMs < exitEnd)
+            {
+                sEnd = src.Poll();
+                var win = PptLaunch.FindShowWindow(out _);
+                if (!sEnd.Showing && win == IntPtr.Zero) { exited = true; break; }
+                SettleFrames(100);
+            }
+            var winAfter = PptLaunch.FindShowWindow(out _);
+            Console.WriteLine($"  退出自检({(escapeExit ? "Esc键兜底" : "COM ExitShow")}): "
+                + $"发送={PptProbeMark(sent)} 退场={PptProbeMark(exited)}"
+                + $"（放映中={sEnd.Showing} 窗=0x{winAfter.ToInt64():X}）");
+        }
     }
 
     private static double Median(List<double> v)

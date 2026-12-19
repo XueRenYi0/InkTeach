@@ -745,7 +745,7 @@ internal sealed partial class App
             // 同名分支里验过，这里不重复清文档。
             {
                 var dbar = PptBarRect();
-                var dmc = PptBar.MenuCell(dbar, DpiScale);
+                var dmc = PptBar.MergedMenuCell(dbar, UiUnit, PageBarHasInlineZoom, PptBarVertical);
                 float dmx = (dmc.MinX + dmc.MaxX) * 0.5f;
                 float dmy = (dbar.MinY + dbar.MaxY) * 0.5f;
                 PptBarPointerDown(dmx, dmy);
@@ -772,7 +772,7 @@ internal sealed partial class App
                 Check("（准备）护眼前第 1 页是纯红", before > 2000, $"{before}/2500 像素");
 
                 var dbar2 = PptBarRect();
-                var dmc2 = PptBar.MenuCell(dbar2, DpiScale);
+                var dmc2 = PptBar.MergedMenuCell(dbar2, UiUnit, PageBarHasInlineZoom, PptBarVertical);
                 PptBarPointerDown((dmc2.MinX + dmc2.MaxX) * 0.5f, (dbar2.MinY + dbar2.MaxY) * 0.5f);
                 PptMenuItemRectAt(1, out var darkItem);
                 PptBarPointerDown((darkItem.MinX + darkItem.MaxX) * 0.5f,
@@ -792,7 +792,7 @@ internal sealed partial class App
                 if (PptMenuOpen)
                 {
                     var dbar3 = PptBarRect();
-                    var dmc3 = PptBar.MenuCell(dbar3, DpiScale);
+                    var dmc3 = PptBar.MergedMenuCell(dbar3, UiUnit, PageBarHasInlineZoom, PptBarVertical);
                     PptBarPointerDown((dmc3.MinX + dmc3.MaxX) * 0.5f, (dbar3.MinY + dbar3.MaxY) * 0.5f);
                 }
                 int restored = ScreenProbe.CountNear(px, py, 50, 50, 255, 0, 0, 24);
@@ -1220,8 +1220,8 @@ internal sealed partial class App
                 Check("手掌：点那格 → 手掌开", DocPanMode, $"手掌={DocPanMode}");
                 if (CurrentUi is InkUi.FullUi fui)
                 {
-                    Check("手掌：主条那格画的是手（handRight/handRightFilled）",
-                          fui.CellIconForTest(1) is "handRight" or "handRightFilled",
+                    Check("拖动：主条那格画的是单指拖动图标（fingerPan/fingerPanFilled）",
+                          fui.CellIconForTest(1) is "fingerPan" or "fingerPanFilled",
                           $"画的是 {fui.CellIconForTest(1)}");
                     Check("手掌：那格在手掌开着时是亮着的", fui.CellActiveForTest(1),
                           $"亮={fui.CellActiveForTest(1)}");
@@ -1474,7 +1474,7 @@ internal sealed partial class App
     /// 合成一份**最小三页 PDF**（红/绿/蓝满页、不用字体、不用压缩）：自检不依赖外部素材，
     /// 改颜色/页数一眼能改。手写 PDF 的老规矩——xref 偏移在循环里现算，不会写歪。
     /// </summary>
-    private static string WriteTestPdf(string path)
+    internal static string WriteTestPdf(string path)
     {
         static string StreamObj(string content) => $"<< /Length {content.Length} >>\nstream\n{content}\nendstream";
         var objs = new List<string>

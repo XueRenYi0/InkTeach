@@ -446,10 +446,12 @@ internal static class StrokeMotion
         {
             var lastRaw = new Vector3(pts[^1].X, pts[^1].Y, s.HasPressure ? pts[^1].P : 0.5f);
             var lastOut = cache.Out[^1];
-            if (Vector2.Distance(new Vector2(lastOut.X, lastOut.Y),
-                                 new Vector2(lastRaw.X, lastRaw.Y)) > 1f)
+            float tailDist = Vector2.Distance(new Vector2(lastOut.X, lastOut.Y),
+                                              new Vector2(lastRaw.X, lastRaw.Y));
+            if (tailDist > 1f)
                 cache.Out.Add((lastOut + lastRaw) * 0.5f);
-            cache.Out.Add(lastRaw);
+            if (tailDist > 0.05f)
+                cache.Out.Add(lastRaw);
             cache.Mean2Ended = true;
         }
 

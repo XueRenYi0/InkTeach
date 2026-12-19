@@ -1,9 +1,10 @@
 // [职责] 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
 // [入口] 引擎 PageEdge* 系列（DocImport.Pan.cs）；绘制在 Overlay.Ui.cs 的 DrawPageEdges。
 // [读写状态] 无自己的状态——可见性读 PptMode/BoardOn/DocView，页码读 BarPageNow/BarTotal。
-// [落盘 Key] ui.pageEdge（"1" = 开；默认关，老用户无感）。
+// [落盘 Key] ui.pageEdge（默认开；关 = "0"，2026-12-16 改）。
 // [测试] --ppttest（几何 + 上/下翻各点一次看命令计数 + 默认关）
 
+using System.Numerics;
 using Vortice.Mathematics;
 
 namespace InkEngine;
@@ -49,27 +50,47 @@ internal static class PageEdge
     /// </summary>
     public const float RevealPad = 28f;
 
-    /// <summary>第 <paramref name="index"/> 格（0 = 上翻、1 = 页码、2 = 下翻）。</summary>
-    public static RectF CellRect(in RectF screen, bool left, int index, float dpi)
+    /// <summary>旧默认几何下每边整组的左上角（物理像素：垂直居中、贴屏幕左/右边）。</summary>
+    public static Vector2 LegacyTopLeft(in RectF screen, bool left, float dpi)
     {
-        float c = Cell * dpi, gap = Gap * dpi, m = EdgeMargin * dpi;
-        float h = GroupH * dpi;
+        float c = Cell * dpi, m = EdgeMargin * dpi, h = GroupH * dpi;
         float y0 = (screen.MinY + screen.MaxY) * 0.5f - h * 0.5f;
         float x = left ? screen.MinX + m : screen.MaxX - m - c;
-        float y = y0 + index * (c + gap);
-        return new RectF { MinX = x, MinY = y, MaxX = x + c, MaxY = y + c };
+        return new Vector2(x, y0);
     }
 
-    /// <summary>整组矩形（物理像素：垂直居中、贴屏幕左/右边）。</summary>
-    public static RectF GroupRect(in RectF screen, bool left, float dpi)
+    /// <summary>第 <paramref name="index"/> 格（以整组左上角为原点；0 = 上翻、1 = 页码、2 = 下翻）。</summary>
+    public static RectF CellRectAt(float x, float y, int index, float dpi)
     {
-        var top = CellRect(screen, left, 0, dpi);
-        var bottom = CellRect(screen, left, 2, dpi);
+        float c = Cell * dpi, gap = Gap * dpi;
+        float yy = y + index * (c + gap);
+        return new RectF { MinX = x, MinY = yy, MaxX = x + c, MaxY = yy + c };
+    }
+
+    /// <summary>整组矩形（以整组左上角为原点）。</summary>
+    public static RectF GroupRectAt(float x, float y, float dpi)
+    {
+        var top = CellRectAt(x, y, 0, dpi);
+        var bottom = CellRectAt(x, y, 2, dpi);
         return new RectF
         {
             MinX = top.MinX, MinY = top.MinY,
             MaxX = top.MaxX, MaxY = bottom.MaxY,
         };
+    }
+
+    /// <summary>第 <paramref name="index"/> 格（0 = 上翻、1 = 页码、2 = 下翻）。</summary>
+    public static RectF CellRect(in RectF screen, bool left, int index, float dpi)
+    {
+        var o = LegacyTopLeft(screen, left, dpi);
+        return CellRectAt(o.X, o.Y, index, dpi);
+    }
+
+    /// <summary>整组矩形（物理像素：垂直居中、贴屏幕左/右边）。</summary>
+    public static RectF GroupRect(in RectF screen, bool left, float dpi)
+    {
+        var o = LegacyTopLeft(screen, left, dpi);
+        return GroupRectAt(o.X, o.Y, dpi);
     }
 
     /// <summary>两边整组的并集（脏区 / 输入小窗 / 避让界面都用它，**只算一次**）。</summary>
@@ -108,8 +129,31 @@ internal static class PageEdge
     /// <summary>某一格里点的第几格：0 上翻 / 1 页码 / 2 下翻 / -1 落在缝里或组外。</summary>
     public static int CellAt(float x, float y, in RectF screen, bool left, float dpi)
     {
+        var o = LegacyTopLeft(screen, left, dpi);
+        return CellAt(x, y, o, dpi);
+    }
+
+    /// <summary>以整组左上角为原点的整组命中。</summary>
+    public static bool Contains(float x, float y, in Vector2 origin, float dpi)
+        => GroupRectAt(origin.X, origin.Y, dpi).Contains(x, y);
+
+    /// <summary>以整组左上角为原点的悬停判定区。</summary>
+    public static bool Near(float x, float y, in Vector2 origin, float dpi)
+        => GroupRectAt(origin.X, origin.Y, dpi).Inflate(RevealPad * dpi).Contains(x, y);
+
+    /// <summary>点在哪一边：-1 左、+1 右、0 都没点中（按两边整组左上角）。</summary>
+    public static int SideAt(float x, float y, in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi)
+    {
+        if (Contains(x, y, leftOrigin, dpi)) return -1;
+        if (Contains(x, y, rightOrigin, dpi)) return 1;
+        return 0;
+    }
+
+    /// <summary>某一格里点的第几格：0 上翻 / 1 页码 / 2 下翻 / -1 落在缝里或组外（按整组左上角）。</summary>
+    public static int CellAt(float x, float y, in Vector2 origin, float dpi)
+    {
         for (int i = 0; i < 3; i++)
-            if (CellRect(screen, left, i, dpi).Contains(x, y)) return i;
+            if (CellRectAt(origin.X, origin.Y, i, dpi).Contains(x, y)) return i;
         return -1;
     }
 }

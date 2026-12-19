@@ -607,4 +607,53 @@ internal static class UnitTestsCore
         Check.Near(world.MinY, preview.MinY, 1f, file: "扇形包围盒-MinY");
         Check.Near(world.MaxY, preview.MaxY, 1f, file: "扇形包围盒-MaxY");
     }
+
+    // ---- 设置落盘：排期 + 失败可见（2026-12-16）----
+
+    [UnitTest]
+    internal static void SettingsSaveGate_Schedule_Coalesces_AndFailureThrottlesToast()
+    {
+        var g = new SettingsSaveGate();
+        g.Schedule(1000);
+        Check.True(!g.IsDue(1149), "未到期不应写盘");
+        g.Schedule(1100); // 合成的到期点仍应是更早的 1150
+        Check.True(g.IsDue(1150), "第一次排期到点应写");
+        Check.True(g.OnFailed(1150, "磁盘已满"), "首次失败应提示");
+        Check.True(g.FailureCount == 1 && g.LastError == "磁盘已满" && g.IsDue(2150),
+            "失败应保留 1s 后重试并记原因");
+        Check.True(!g.OnFailed(1650, "磁盘已满"), "5 秒内同一错误不重复弹 toast");
+        g.OnSaved();
+        Check.True(g.SaveCount == 1 && g.LastError == "" && double.IsPositiveInfinity(g.DueMs),
+            "成功后清脏/清到期");
+    }
+
+    [UnitTest]
+    internal static void Settings_TrySave_FailureReturnsReason_SuccessRoundTrip()
+    {
+        string old = InkSettings.PathOverride;
+        string dir = Path.Combine(SelfTestTemp.Root, "inkteach-settings-ut-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            // 目标路径是目录 → 原子换名失败，TrySave 必须返回 false + 原因。
+            string blocked = Path.Combine(dir, "blocked-settings");
+            Directory.CreateDirectory(blocked);
+            InkSettings.PathOverride = blocked;
+            bool ok = InkSettings.TrySave(KeyMap.Default(), null, null, out string err);
+            Check.True(!ok && !string.IsNullOrEmpty(err), $"失败应返回 false + 原因，实得 ok={ok} err={err}");
+
+            InkSettings.PathOverride = Path.Combine(dir, "settings.json");
+            var prefs = new System.Collections.Generic.Dictionary<string, string> { ["pageEdge"] = "0" };
+            bool ok2 = InkSettings.TrySave(KeyMap.Default(), prefs, null, out err);
+            Check.True(ok2 && File.Exists(InkSettings.PathOverride), $"正常写盘失败：{err}");
+            string text = File.ReadAllText(InkSettings.PathOverride);
+            Check.True(text.Contains("\"pageEdge\": \"0\""), "写出的 settings.json 缺 ui.pageEdge");
+        }
+        finally
+        {
+            InkSettings.PathOverride = old;
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            catch { /* 有意忽略：清理临时测试目录失败不影响断言结果（ADR-005 D5） */ }
+        }
+    }
 }

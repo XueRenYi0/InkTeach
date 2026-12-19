@@ -10,7 +10,6 @@ using InkLocalization;
 using Vortice.Direct2D1;
 using Vortice.Mathematics;
 
-
 namespace InkEngine;
 
 public partial class InkEngine
@@ -37,23 +36,18 @@ public partial class InkEngine
     // 颜色格（北 / 东 / 西）**一律读主条活色带**（`PenSwatchColors`，2026-11-16 起）：
     // 北 = 色带第 2 格（老版本写死的"红"）；东西 = 当前色在活色带里的前后一格。
     // 用户在主条上改过色位之后，盘上的颜色/名字必须一起变（见 LivePenBand 那几个成员）。
-    // 尺寸与视觉规格对齐（2026-09-30 v4 定稿：方案 S「全扇面」、直径 192）：
-    // 盘半径 96、死区 24、锁定 36；环带 40→96、图标 24 居中在 R68（见 Overlay）。
-    // 判位一直是**按角度分 45° 扇区**，扇面化只换画法：死区/锁定/滞回一个字没动。
-    // internal（不是 private）：自检要拿它和 Overlay 的扇面几何对表——
-    // "图标环 ± 图标半径"必须落在（锁定距离, 盘半径）里，改单边忘另一边就会红。
-    internal const float RadialRadiusLogical = 96f;
+    // 尺寸（R9-B 双环）：盘 108 / 外扇环内沿 46（徽章 40+6dp 缝）/ 图标环 76；死区 24 / 锁定 36 不动。
+    internal const float RadialRadiusLogical = 108f;
     // 2026-10-25 定稿：死区 24、锁定 36 不变（原手感）。
     // 色环在 30~36，指针在中央圆里就可能已经选中扇区，这是原设计的行为。
     internal const float RadialDeadZoneLogical = 24f;
     internal const float RadialLockLogical = 36f;
     private const double RadialShowDelayMs = 120;     // 出盘延迟（熟手路：不等盘直接划）
-
     internal bool RadialPaletteActive { get; private set; }
     internal bool RadialPaletteVisible { get; private set; }
     internal int RadialPaletteSector { get; private set; } = -1;
     internal float RadialCenterX, RadialCenterY;      // 画布坐标（和 PointerX/Y 同源）
-
+    internal readonly AssistiveDotBar AssistiveDot = new();
     private double _radialOpenedAtMs;
     private bool _radialMoved;                        // 离开过锁定距离（中央文案用）
     private uint _radialVk = 0x51;                    // 呼出键的主键（松手轮询按它查）
@@ -74,6 +68,97 @@ public partial class InkEngine
 
     /// <summary>中央文案要用的"划过又回中心"判据（盘开着时才有意义）。</summary>
     internal bool RadialMovedForDraw => _radialMoved;
+
+    internal bool AssistiveDotOn
+    {
+        get => AssistiveDot.Enabled;
+        set
+        {
+            if (AssistiveDot.Enabled == value) return;
+            AssistiveDot.Enabled = value;
+            SetUiPref("assistiveDot", value ? "1" : null);
+            if (!value) { AssistiveDot.HideInputWindow(); AssistiveDot.CancelGesture(); }
+            _dirty = true;
+            NotifyUiStateChanged();
+        }
+    }
+    internal bool RadialLabelsOn
+    {
+        get => AssistiveDot.ShowRadialLabels;
+        set { if (AssistiveDot.ShowRadialLabels == value) return; AssistiveDot.ShowRadialLabels = value;
+              SetUiPref("radialLabels", value ? "1" : null); _dirty = true; NotifyUiStateChanged(); }
+    }
+    internal bool AssistiveDotVisible => AssistiveDot.IsVisible(this);
+    internal bool RadialStickyNow => _radialSticky;
+    internal RectF AssistiveDotScreenRect() => ScreenRectPhysical();
+    internal void SaveAssistiveDotPos()
+    {
+        SetUiPref("assistiveDotPos", AssistiveDot.SerializePos());
+        _dirty = true;
+    }
+    internal string[] RadialSectorsSnapshot() => (string[])AssistiveDot.Sectors.Clone();
+    internal string[] RadialSectors => AssistiveDot.Sectors;
+    internal string RadialActionAt(int sector)
+        => sector >= 0 && sector < RadialCatalog.SectorCount
+            ? AssistiveDot.Sectors[sector]
+            : RadialCatalog.DefaultSectorIds[0];
+    internal bool RadialPreviewActive => AssistiveDot.PreviewOn && !RadialPaletteActive;
+    internal int RadialPreviewSector => AssistiveDot.PreviewSector;
+    internal void SetRadialPreviewFromUi(bool on, int sector)
+    {
+        int next = on && sector >= 0 && sector < RadialCatalog.SectorCount ? sector : -1;
+        if (AssistiveDot.PreviewOn == on && AssistiveDot.PreviewSector == next) return;
+        AssistiveDot.PreviewOn = on; AssistiveDot.PreviewSector = next; _dirty = true;
+    }
+    internal static string RadialToolActionId(Tool t, bool boardOn = false) => boardOn ? "mode.board" : t switch
+    {
+        Tool.Highlighter => "tool.highlighter", Tool.Eraser or Tool.PixelEraser => "tool.eraser",
+        Tool.Marquee => "tool.marquee", Tool.Laser => "tool.laser",
+        Tool.Capture => "tool.capture", Tool.Text => "tool.text", _ => "tool.pen",
+    };
+    internal void SetRadialSectorFromUi(int idx, string actionId)
+    {
+        if (idx < 0 || idx >= RadialCatalog.SectorCount) return;
+        AssistiveDot.Sectors[idx] = RadialCatalog.NormalizeId(actionId, AssistiveDot.Sectors[idx]);
+        AssistiveDot.Sectors = RadialCatalog.ParseSectors(string.Join(",", AssistiveDot.Sectors));
+        AssistiveDot.SectorsRaw = RadialCatalog.SerializeSectors(AssistiveDot.Sectors);
+        SetUiPref("radialSectors", AssistiveDot.SectorsRaw);
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+    internal void ResetRadialSectorsFromUi()
+    {
+        AssistiveDot.Sectors = RadialCatalog.CloneDefault();
+        AssistiveDot.SectorsRaw = RadialCatalog.SerializeSectors(AssistiveDot.Sectors);
+        SetUiPref("radialSectors", null);
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+    internal void LoadRadialPrefs()
+    {
+        AssistiveDot.Enabled = GetUiPref("assistiveDot") == "1";
+        AssistiveDot.LoadPos(GetUiPref("assistiveDotPos"));
+        AssistiveDot.Sectors = RadialCatalog.ParseSectors(GetUiPref("radialSectors"));
+        AssistiveDot.SectorsRaw = RadialCatalog.SerializeSectors(AssistiveDot.Sectors);
+        AssistiveDot.ShowRadialLabels = GetUiPref("radialLabels") == "1";
+    }
+    internal void OpenRadialPaletteFromDot(float screenX, float screenY)
+    {
+        if (RadialPaletteActive || CaptureActive || _drawing) return;
+        var c = RadialCatalog.ClampRadialCenter(screenX, screenY, ScreenRectPhysical(), DpiScale);
+        RadialPaletteActive = true;
+        RadialPaletteVisible = true;
+        RadialPaletteSector = -1;
+        _radialTouchMode = true;
+        _radialSticky = true;
+        _radialMoved = false;
+        _radialOpenedAtMs = NowMs;
+        RadialCenterX = ScreenToCanvasX(c.X);
+        RadialCenterY = ScreenToCanvasY(c.Y);
+        PointerX = RadialCenterX;
+        PointerY = RadialCenterY;
+        _dirty = true;
+    }
 
     /// <summary>打开呼出盘（按住的那一刻）。条件不满足就静默不动。</summary>
     /// <remarks>
@@ -224,28 +309,9 @@ public partial class InkEngine
         }
         else
         {
-            // **穿透中选扇区 = "我现在就要写"：顺手退出穿透**（2026-10-04 用户定）。
-            // 和点面板工具格同一条路（`SwitchTool` 里那句 `if (PassThrough) SetPassThrough(false)`）。
-            // ⚠ 顺序不能反：工具键在穿透下"不响应"（2026-09-30 定的 8.5 那条），
-            // 不先退穿透的话 `ToolKeyPress` 会直接 return，按下去**悄无声息**——
-            // 正是用户报的那个现象。这里先退（板态不恢复：换了工具的意思是"我要在
-            // 眼前这片东西上写"，和 SwitchTool 的选择一致，见 SetPassThrough 的说明）。
-            if (PassThrough) SetPassThrough(false, restoreBoard: false);
-
-            Console.WriteLine($"呼出盘 → {RadialSectorNames[sec]}");
-            // v3（2026-10-25）：颜色格在北、东西=翻色、四角=撤销/荧光/清屏/框选。
-            // 2026-11-16：北格 = 「常用色」，颜色跟主条活色带走（不再是写死的红）。
-            switch (sec)
-            {
-                case 0: PickPenColorFromPalette(RadialCommonColorBandIndex); break;   // 常用色（活色带第 2 格）
-                case 1: ToolKeyPress(KeyAction.ToolHighlighter); break;
-                case 2: CyclePenColor(+1); break;               // 下一色
-                case 3: ToolKeyPress(KeyAction.ToolMarquee); break;
-                case 4: ToolKeyPress(KeyAction.ToolEraser); break;
-                case 5: ClearCurrentPageFromUi(); break;         // 清屏：只清当前页（一步可撤销）
-                case 6: CyclePenColor(-1); break;                // 上一色
-                case 7: UndoFromUi(); break;                     // 撤销
-            }
+            string action = RadialActionAt(sec);
+            Console.WriteLine($"呼出盘 → {RadialCatalog.LabelOf(action)}");
+            RadialCatalog.Execute(this, action);
         }
         ApplyCursor();
         _dirty = true;
@@ -359,6 +425,9 @@ public partial class InkEngine
         else SetColorFromUi(LivePenBand[ClampBandIndex(slot)]);
     }
 
+    internal void PickCommonPenColorFromRadial() => PickPenColorFromPalette(RadialCommonColorBandIndex);
+    internal void CyclePenColorFromRadial(int dir) => CyclePenColor(dir);
+
     private void CancelRadialPalette(string why)
     {
         if (!RadialPaletteActive) return;
@@ -463,26 +532,21 @@ public partial class InkEngine
     }
 
     // ---- 呼出盘自检钩子（--radialtest / --radialshow）----
-
     /// <summary>自检/摆样：跳过松手轮询与超时（状态断言与"定格出图"用）。</summary>
     internal bool RadialTestHold;
-
     internal void RadialOpenForTest(float canvasX, float canvasY)
     {
         PointerX = canvasX; PointerY = canvasY;
         OpenRadialPalette();
     }
-
     internal void RadialMoveForTest(float canvasX, float canvasY)
     {
         PointerX = canvasX; PointerY = canvasY;
         UpdateRadialSelection();
     }
-
     /// <summary>自检：模拟一次落点（触屏轻点 / 鼠标单击盘面走的是同一条路）。</summary>
     internal bool RadialClickForTest(float canvasX, float canvasY)
         => RadialPaletteTryPointerDown(canvasX, canvasY);
-
     internal void RadialPumpForTest() => PumpRadialPalette();
     internal void RadialCommitForTest() => CommitRadialPalette();
     internal void RadialCancelForTest(string why) => CancelRadialPalette(why);
@@ -490,7 +554,7 @@ public partial class InkEngine
     /// <summary>自检：放映临时全局键表里有没有某个动作（以及它的键）。</summary>
     internal static (uint Mod, uint Vk)? PptHotkeyEntryForTest(KeyAction a)
     {
-        foreach (var (mod, vk, act) in PptHotkeys)
+        foreach (var (mod, vk, act, _) in BuildPptHotkeys(KeyMap.Default()))
             if (act == a) return (mod, vk);
         return null;
     }
@@ -501,9 +565,9 @@ public partial class InkEngine
         // 查不到就**不吞这个键**（返回 false），交给系统/下层程序——吞掉所有按键
         // 会让批注键盘模式下连输入法都用不了。
         uint mods = 0;
-        if ((Native.GetAsyncKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0) mods |= KeyChord.ModCtrl;
-        if ((Native.GetAsyncKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0) mods |= KeyChord.ModAlt;
-        if ((Native.GetAsyncKeyState(0x10 /*VK_SHIFT*/) & 0x8000) != 0) mods |= KeyChord.ModShift;
+        if ((Native.GetKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0) mods |= KeyChord.ModCtrl;
+        if ((Native.GetKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0) mods |= KeyChord.ModAlt;
+        if ((Native.GetKeyState(0x10 /*VK_SHIFT*/) & 0x8000) != 0) mods |= KeyChord.ModShift;
 
         int vk = wParam.ToInt32();
         // 反馈群 / 赞赏码：Esc = 关掉（在说明页/面板之前，它是最上面那层）。
@@ -679,63 +743,6 @@ public partial class InkEngine
         return true;
     }
 
-    /// <summary>
-    /// 放映（且**没开白板**）时，把**属于 PPT 的那几颗键**转给放映程序：
-    /// `Esc` / `PageUp` / `PageDown` / `←→↑↓`。
-    ///
-    /// 为什么要有这一条（2026-11-26 用户原话："ppt 中如果有覆盖层比如画笔，如果检测到
-    /// ppt 特殊键位比如 esc、pgdown、pgup、左右键就传给 ppt 层"）：
-    /// 老师用笔在屏幕上写一下，覆盖层就会成为前台（触摸/笔的激活**不走**
-    /// WM_MOUSEACTIVATE，见 Host 里的 WM_POINTERACTIVATE），这些键于是落进我们的
-    /// WndProc。以前它们在批注内都有绑定（←→ 微调、PageUp/Down 翻屏、Esc 取消选择），
-    /// 结果就是"键盘被我们吃了、放映程序一个字也没收到"——翻页笔按了没反应，
-    /// 回穿透点一下 PPT 才好（那一下是换前台）。
-    ///
-    /// 统一走 COM（<see cref="PptNextFromUi"/> 等，和放映临时全局热键同一条路），
-    /// 不依赖谁在前台，也就不会被 WPS 的窗口层级问题卡住。
-    ///
-    /// 例外（这些时候键的语义还归我们）：
-    ///   · **白板开着**：PageUp/Down、←→ 是"翻板屏"，用户明确要的；
-    ///   · **有选中**：方向键微调、Esc 取消选择（编辑批注的手感优先）；
-    ///   · **界面浮层开着**（更多 / 设置 / 色板…）：Esc 留给他们关自己；
-    ///   · 正在编辑文本框：键盘归输入法。
-    /// </summary>
-    private bool TryForwardPptKey(int vk, bool isRepeat)
-    {
-        // ⚠ **不因为穿透就让路**（2026-12-02 用户报："刚进放映翻页笔翻不动，点一下 PPT
-        // 界面才能翻"）。这条路的入参是"按键**已经落到我们窗口上**"——说明下层程序本来
-        // 就没收到，再丢掉等于谁都没收到。穿透时"键盘归下层"由**不注册**放映全局键
-        // 来实现（见 PptHotkeysWanted 的注释）；窗口还能收到键的时候转给 PPT 才不丢键。
-        // 刚进放映那一刻覆盖层往往还握着前台（尤其「工具栏只在 PPT」被强制穿透时），
-        // 正是这条救回来的。
-        if (!PptMode || BoardOn || _textBoxEditing || UiOverlayOpen) return false;
-        if (Doc.Selected.Count > 0) return false;
-
-        bool paging = vk is 0x21 /*PageUp*/ or 0x22 /*PageDown*/
-                         or 0x25 /*←*/ or 0x27 /*→*/ or 0x26 /*↑*/ or 0x28 /*↓*/;
-        if (!paging && vk != 0x1B /*Esc*/) return false;
-        // 按住不放：只算一下（和临时全局键的 MOD_NOREPEAT 同一个手感，别一路连翻）。
-        if (isRepeat) return true;
-
-        if (vk == 0x1B)
-        {
-            // 放映条自己的浮层（菜单 / 页号墙 / 缩放档）没有键盘入口，Esc 先关它们。
-            if (PptMenuOpen || PptPagePanelOpen || PptZoomMenuOpen)
-            {
-                PptMenuOpen = false;
-                PptPagePanelOpen = false;
-                PptZoomMenuOpen = false;
-                _dirty = true;
-                return true;
-            }
-            PptExitFromUi();
-            return true;
-        }
-        if (vk is 0x22 or 0x27 or 0x28) PptNextFromUi();
-        else PptPrevFromUi();
-        return true;
-    }
-
     /// <summary>松键：只服务工具键的手势（长按/双击判定），其余键不看松键。</summary>
     private bool HandleKeyUp(IntPtr wParam)
     {
@@ -781,9 +788,7 @@ public partial class InkEngine
     /// 滚轮滚动画布。**只改相机偏移 ViewOffsetY，一个对象的数据都不动**——
     /// 这是滚动能做到 O(1) 的前提。绝不能像 InkClass 那样把平移烘焙进点坐标
     /// （那是 O(对象数)/次，一万笔滚一格要重写十万个点）。
-    ///
     /// 只做纵向。往下滚 = 内容上移 = 偏移变负。
-    ///
     /// 代价：**这里一个像素都不重画**。内容层是画布空间的分块缓存
     /// （CanvasTiles.cs），滚动只是换个位置把已经画好的块贴上去；只有在
     /// 新露出**没画过**的块时才会光栅化那一小块。所以滚一格的代价与文档

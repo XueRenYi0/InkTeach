@@ -329,12 +329,11 @@ internal sealed partial class App
             }
         }
 
-        // ---- ① 启动默认态：**展开 ＋ 贴在工作区底边、水平居中**（用户 2026-09-27 定）----
+        // ---- ① 启动默认态：**展开 ＋ 贴屏幕底边、水平居中** ----
         //
-        // 用户原话："打开后默认居中，高度大概在 Win11 系统任务栏的上面"，随后补了一句
-        // "和任务栏不重叠，在它上方一点点"。落成三条判据：
+        // 落成三条判据：
         //   ① 启动就是**展开**的（不是一颗球等人去点）；
-        //   ② 主条底边 = **工作区**底边 − 4（工作区 = 屏幕减掉任务栏）；
+        //   ② 主条底边 = **屏幕**底边 − BottomScreenMargin（不再以工作区/任务栏上方为锚）；
         //   ③ 水平在**工作区**里居中（不是虚拟桌面——多屏时那样会落在两块屏的缝上）。
         Check("启动即展开（不是一颗球等人去点）",
               ui.ExpandedForTest, $"展开 = {ui.ExpandedForTest}");
@@ -343,13 +342,13 @@ internal sealed partial class App
         {
             var b0 = ui.BarRectForTest;
             float screenBottom = VirtualScreen.MaxY / DpiScale;
-            Check("默认位置：主条底边 = 工作区底边 − 4（紧贴任务栏上方）",
-                  MathF.Abs(b0.MaxY - (work.MaxY - InkUi.Tokens.EdgeMargin)) < 1.5f,
-                  $"条底 {b0.MaxY:F0}，工作区底 {work.MaxY:F0}，屏幕底 {screenBottom:F0}"
+            Check("默认位置：主条底边 = 屏幕底边 − BottomScreenMargin",
+                  MathF.Abs(b0.MaxY - (screenBottom - InkUi.Tokens.BottomScreenMargin)) < 1.5f,
+                  $"条底 {b0.MaxY:F0}，屏幕底 {screenBottom:F0}，工作区底 {work.MaxY:F0}"
                   + $"（差 {screenBottom - work.MaxY:F0} = 任务栏那一条）");
-            Check("默认位置：**不压任务栏**（条底 ≤ 工作区底）",
-                  b0.MaxY <= work.MaxY + 0.5f,
-                  $"条底 {b0.MaxY:F0} ≤ 工作区底 {work.MaxY:F0}");
+            Check("默认位置：底边锚点基于 _screen（不再悬空在任务栏上方）",
+                  MathF.Abs(b0.MaxY - (screenBottom - InkUi.Tokens.BottomScreenMargin)) < 1.5f,
+                  $"条底 {b0.MaxY:F0}，屏幕底 − {InkUi.Tokens.BottomScreenMargin:F0} = {screenBottom - InkUi.Tokens.BottomScreenMargin:F0}");
             float wantCx = (work.MinX + work.MaxX) * 0.5f;
             Check("默认位置：整条带子在**工作区**里水平居中",
                   MathF.Abs((b0.MinX + b0.MaxX) * 0.5f - wantCx) < 2f,
@@ -387,13 +386,14 @@ internal sealed partial class App
                   + $"（BallIcon = {InkUi.Tokens.BallIcon:F2}R，留 {ringInner - iconHalf:F2} 的空）");
         }
 
-        // 球也贴**工作区**底边（和展开态同一个锚点：锚的是"展开后带子的左端"，
+        // 球也贴**屏幕**底边（和展开态同一个锚点：锚的是"展开后带子的左端"，
         // 所以收起/展开之间球一动不动，Y 自然也一样）。
-        // ⚠ 这里 2026-09-27 之前是按**屏幕**底边 + 离边 12 写的，还专门注了
-        //   "允许盖住任务栏"——用户改主意了：不盖、也不重叠，紧贴任务栏上方。
-        Check("球贴在**工作区**底边、离边 4（同样不压任务栏）",
-              MathF.Abs(ball.MaxY - (work.MaxY - InkUi.Tokens.EdgeMargin)) < 1.5f,
-              $"球底 {ball.MaxY:F0}，工作区底 {work.MaxY:F0}，屏幕底 {VirtualScreen.MaxY / DpiScale:F0}");
+        {
+            float screenBottom = VirtualScreen.MaxY / DpiScale;
+            Check("球贴在**屏幕**底边、离边 BottomScreenMargin",
+                  MathF.Abs(ball.MaxY - (screenBottom - InkUi.Tokens.BottomScreenMargin)) < 1.5f,
+                  $"球底 {ball.MaxY:F0}，屏幕底 {screenBottom:F0}，工作区底 {work.MaxY:F0}");
+        }
 
         // 没拖过时的横向位置：锚点是**展开后那条带子的左端**，而带子在**工作区**里居中，
         // 所以球停在"工作区中心 − 带子宽/2"（偏左半个带子）。
@@ -833,23 +833,23 @@ internal sealed partial class App
                 var handCell = ui.CellRectForTest(1);
                 float hcx = (handCell.MinX + handCell.MaxX) * 0.5f * DpiScale;
                 float hcy = (handCell.MinY + handCell.MaxY) * 0.5f * DpiScale;
-                Check("文档开着：那一格画的是手掌（不是穿透箭头）",
-                      ui.CellIconForTest(1) is "handRight" or "handRightFilled",
+                Check("文档开着：那一格画的是单指拖动图标（不是穿透箭头）",
+                      ui.CellIconForTest(1) is "fingerPan" or "fingerPanFilled",
                       $"画的是 {ui.CellIconForTest(1)}");
                 ClickPhysical(hcx, hcy);
                 SettleFrames(300);
-                Check("文档开着：点那一格 = 开手掌（不是穿透）",
+                Check("文档开着：点那一格 = 开拖动（不是穿透）",
                       DocPanMode && !PassThrough && ui.CellActiveForTest(1)
-                      && ui.CellIconForTest(1) == "handRightFilled",
-                      $"手掌={DocPanMode} 穿透={PassThrough} 格亮={ui.CellActiveForTest(1)} "
+                      && ui.CellIconForTest(1) == "fingerPanFilled",
+                      $"拖动={DocPanMode} 穿透={PassThrough} 格亮={ui.CellActiveForTest(1)} "
                       + $"图标={ui.CellIconForTest(1)}");
-                Check("手掌开着：工具格不亮（手里是拖页）", !ui.CellActiveForTest(3),
+                Check("拖动开着：工具格不亮（手里是拖页）", !ui.CellActiveForTest(3),
                       $"笔格亮={ui.CellActiveForTest(3)}");
                 ClickPhysical(hcx, hcy);
                 SettleFrames(300);
-                Check("再点一下：手掌关（回到工具）",
-                      !DocPanMode && ui.CellIconForTest(1) == "handRight",
-                      $"手掌={DocPanMode} 图标={ui.CellIconForTest(1)}");
+                Check("再点一下：拖动关（回到工具）",
+                      !DocPanMode && ui.CellIconForTest(1) == "fingerPan",
+                      $"拖动={DocPanMode} 图标={ui.CellIconForTest(1)}");
             }
 
             DocView.Close();
@@ -1189,7 +1189,7 @@ internal sealed partial class App
                   $"板开 = {BoardOn}，色带格 = {ui.BandCellForTest}");
 
             var barBg = PptBarRect();
-            var menuCell = PptBar.MenuCell(barBg, UiUnit);
+            var menuCell = PptBar.MergedMenuCell(barBg, UiUnit, BarHasZoom, PptBarVertical);
             PptBarPointerDown((menuCell.MinX + menuCell.MaxX) * 0.5f,
                               (menuCell.MinY + menuCell.MaxY) * 0.5f);
             SettleFrames(150);
@@ -1669,12 +1669,13 @@ internal sealed partial class App
 
         {
             var pb = ui.BarRectForTest;
+            float screenBottom = VirtualScreen.MaxY / DpiScale;
             Check("进放映：面板**自动展开**（一放片笔就出来）",
                   ui.ExpandedForTest, $"展开 = {ui.ExpandedForTest}");
-            Check("进放映：位置**归到工作区底边居中**（拖走过的也掰回来）",
-                  MathF.Abs(pb.MaxY - (work.MaxY - InkUi.Tokens.EdgeMargin)) < 1.5f
+            Check("进放映：位置**归到屏幕底边居中**（拖走过的也掰回来）",
+                  MathF.Abs(pb.MaxY - (screenBottom - InkUi.Tokens.BottomScreenMargin)) < 1.5f
                   && MathF.Abs((pb.MinX + pb.MaxX) * 0.5f - (work.MinX + work.MaxX) * 0.5f) < 2f,
-                  $"条底 {pb.MaxY:F0}（应 {work.MaxY - InkUi.Tokens.EdgeMargin:F0}），"
+                  $"条底 {pb.MaxY:F0}（应 {screenBottom - InkUi.Tokens.BottomScreenMargin:F0}），"
                   + $"带子中心 {(pb.MinX + pb.MaxX) * 0.5f:F0}"
                   + $"（应 {(work.MinX + work.MaxX) * 0.5f:F0}）");
         }
@@ -1767,22 +1768,26 @@ internal sealed partial class App
         {
             Check("启动器：打开面板默认停在主页", ui.MorePageForTest == 0, $"页 = {ui.MorePageForTest}");
             bool tilesOk = true;
-            // 课堂 5（计时 / 点名 / 随机一人 / AI 出题 / 使用说明；文本框已钉在主条，
-            // 这里不再重复）＋ 墨迹 5（保存 / 打开 / 回放 / 关文档 / 历史板书）。收藏不放这里。
-            for (int code = 0; code <= 9; code++)
+            // 课堂 5/6（计时 / 点名 / 随机一人 / AI 出题 / 使用说明，视频展台内置就绪）＋
+            // 墨迹 4（打开 / 回放 / 最近文档 / 组件）。收藏不放这里。
+            int[] hubCodes = { 0, 1, 2, 4, 5, 7, 8, 9, 12, 13 };
+            foreach (int code in hubCodes)
             {
                 var t = ui.HubTileRectForTest(code);
                 if (t.IsEmpty || t.MinX < moreRect.MinX || t.MaxX > moreRect.MaxX
                     || t.MinY < moreRect.MinY || t.MaxY > moreRect.MaxY) tilesOk = false;
             }
+            bool removedOk = ui.HubTileRectForTest(3).IsEmpty && ui.HubTileRectForTest(6).IsEmpty;
             bool bottomOk = true;
             for (int i = 0; i < 5; i++)
             {
                 var t = ui.HubBottomRectForTest(i);
                 if (t.IsEmpty || t.MaxX > moreRect.MaxX || t.MaxY > moreRect.MaxY) bottomOk = false;
             }
-            Check("启动器：十格（课堂 5 ＋ 墨迹 5）＋ 底栏五格都在面板内", tilesOk && bottomOk,
-                  $"面板 {moreRect.MaxX - moreRect.MinX:F0}×{moreRect.MaxY - moreRect.MinY:F0}");
+            Check("启动器：精简后格子（课堂＋墨迹 4：打开/回放/最近文档/组件）＋底栏五格都在面板内",
+                  tilesOk && removedOk && bottomOk,
+                  $"面板 {moreRect.MaxX - moreRect.MinX:F0}×{moreRect.MaxY - moreRect.MinY:F0}，"
+                  + $"save/close 已移除={removedOk}");
             Check("启动器：文本框已钉在主条，更多里不再重复",
                   ui.HubTileRectForTest(10).IsEmpty,
                   $"文本框格 = {ui.HubTileRectForTest(10)}");
@@ -1861,7 +1866,7 @@ internal sealed partial class App
                       ui.RecentPageEmptyForTest && ui.MoreRecentPageHForTest < 260f,
                       $"空态={ui.RecentPageEmptyForTest}，页高 {ui.MoreRecentPageHForTest:F0}");
                 var t7 = ui.HubTileRectForTest(7);
-                var t6 = ui.HubTileRectForTest(6);
+                var t5 = ui.HubTileRectForTest(5);
 
                 Check("最近文档：第 7 格改名「最近文档」、提示含 PDF / PPT / 板书",
                       ui.HubTileLabelForTest(7) == "最近文档"
@@ -1871,9 +1876,10 @@ internal sealed partial class App
                       $"文案={ui.HubTileLabelForTest(7)}，提示={ui.HubTileHintForTest(7)}");
                 Check("最近文档：第 7 格始终可用（两份列表都空也亮）",
                       ui.HubTileEnabledForTest(7), "空列表 → 仍可点");
-                Check("最近文档：第 7 格位置没变（墨迹组最后一格、同一行）",
-                      !t7.IsEmpty && t7.MinX > t6.MinX && MathF.Abs(t7.MinY - t6.MinY) < 1f,
-                      $"第 6 格 {t6.MinX:F0},{t6.MinY:F0}；第 7 格 {t7.MinX:F0},{t7.MinY:F0}");
+                Check("最近文档：第 7 格在墨迹回放左侧、同一行（方案 B 第二排顺序）",
+                      !t7.IsEmpty && !t5.IsEmpty && t7.MinX < t5.MinX
+                      && MathF.Abs(t7.MinY - t5.MinY) < 1f,
+                      $"墨迹回放 {t5.MinX:F0},{t5.MinY:F0}；最近文档 {t7.MinX:F0},{t7.MinY:F0}");
 
                 // 主页那条已经删掉：墨迹组下方的空白不返回任何「行」命中（旧 210 段）
                 ui.SeedRecentDocsForTest(rp[0], rp[1], rp[2]);
@@ -2043,9 +2049,11 @@ internal sealed partial class App
             Check("日志页返回：回启动器", ui.MorePageForTest == 0 && ui.MoreOpenForTest,
                   $"page={ui.MorePageForTest} open={ui.MoreOpenForTest}");
 
-            // 2026-10-20 统一：所有 More 页共用 clamp(55% 工作宽, 560, 980)。
-            float wantW = Math.Clamp((panelWork.MaxX - panelWork.MinX) * 0.55f, 560f, 980f);
-            Check("面板宽：clamp(55% 工作宽, 560, 980)", MathF.Abs((moreRect.MaxX - moreRect.MinX) - wantW) <= 0.5f,
+            // 2026-12-18 R8：启动器主页用舒展大卡片 clamp(工作宽×44%, 540, 640)，子页仍 55%。
+            float workW = panelWork.MaxX - panelWork.MinX;
+            float wantW = workW <= 0f ? 640f : Math.Clamp(workW * 0.44f, 540f, 640f);
+            Check("启动器主页宽：舒展大卡片 clamp(工作宽×44%, 540, 640)",
+                  MathF.Abs((moreRect.MaxX - moreRect.MinX) - wantW) <= 0.5f,
                   $"宽 {moreRect.MaxX - moreRect.MinX:F0}，期望 {wantW:F0}");
 
             // 「随机一人」格：关面板 ＋ 点名窗自动开抽，出结果 1.5 秒后自动关
@@ -2130,7 +2138,8 @@ internal sealed partial class App
             SettleFrames(150);
             Check("点名窗：✕ 关窗", !Host.State.RollCardOpen);
 
-            // 命令格：空板书点「保存…」，关面板 ＋ 引擎写"没有可保存"（点置灰也写状态）
+            // 精简后的墨迹分组：不再含「保存…」「关闭文档」，只保留 4 格
+            //（打开… / 墨迹回放 / 最近文档 / 组件）
             Host.Commands.Clear();
             SettleFrames(150);
             var moreCell3 = ui.CellRectForTest(14);
@@ -2138,12 +2147,20 @@ internal sealed partial class App
                           (moreCell3.MinY + moreCell3.MaxY) * 0.5f * DpiScale);
             SettleFrames(250);
             var saveTile = ui.HubTileRectForTest(3);
-            ClickPhysical((saveTile.MinX + saveTile.MaxX) * 0.5f * DpiScale,
-                          (saveTile.MinY + saveTile.MaxY) * 0.5f * DpiScale);
-            SettleFrames(200);
-            Check("启动器：空板书点「保存…」→ 关面板、引擎写「没有可保存」",
-                  !ui.MoreOpenForTest && Host.State.InkStatus.Contains("没有可保存"),
-                  $"status={Host.State.InkStatus}");
+            var closeTile = ui.HubTileRectForTest(6);
+            var openTile2 = ui.HubTileRectForTest(4);
+            var replayTile = ui.HubTileRectForTest(5);
+            var recentTile = ui.HubTileRectForTest(7);
+            var pluginsTile = ui.HubTileRectForTest(12);
+            Check("启动器：墨迹分组精简为 4 格（移除保存…/关闭文档）",
+                  ui.MoreOpenForTest && saveTile.IsEmpty && closeTile.IsEmpty
+                  && !openTile2.IsEmpty && !replayTile.IsEmpty
+                  && !recentTile.IsEmpty && !pluginsTile.IsEmpty,
+                  $"save={saveTile.IsEmpty} close={closeTile.IsEmpty} "
+                  + $"open={!openTile2.IsEmpty} replay={!replayTile.IsEmpty} "
+                  + $"recent={!recentTile.IsEmpty} plugins={!pluginsTile.IsEmpty}");
+            ui.CloseMoreForTest();
+            SettleFrames(150);
 
             // 「打开…」（2026-10-16 合并入口）：自检模式 → 关面板 + 状态行说"不弹对话框"
             var moreCellOpen = ui.CellRectForTest(14);
@@ -2188,6 +2205,10 @@ internal sealed partial class App
             moreRect = ui.MoreRectForTest;
             Check("（准备）面板停在设置子页", ui.MoreOpenForTest && ui.MorePageForTest == 1,
                   $"page={ui.MorePageForTest}");
+            float settingsWantW = Math.Clamp(workW * 0.55f, 560f, 980f);
+            Check("设置子页宽：未被主页紧凑壳收窄（仍 clamp(55% 工作宽, 560, 980)）",
+                  MathF.Abs((moreRect.MaxX - moreRect.MinX) - settingsWantW) <= 0.5f,
+                  $"宽 {moreRect.MaxX - moreRect.MinX:F0}，期望 {settingsWantW:F0}");
         }
 
         // 六行都在面板里、互不重叠（"加一行漏一处"的老毛病用这条兜住）
@@ -2217,6 +2238,9 @@ internal sealed partial class App
                   $"行高 {autoRow.MaxY - autoRow.MinY:F0}，开关 = {ui.IsToggleRowByLabelForTest("开机自动启动")}");
         }
 
+        // 设置页是连续滚动：先把视口切到「外观与常规」，确保两行都在可见区再点。
+        ui.SettingsSetCategoryForTest(4);
+        SettleFrames(150);
         var darkRow = ui.RowRectForTest(0);
         ClickPhysical((darkRow.MinX + darkRow.MaxX) * 0.5f * DpiScale,
                       (darkRow.MinY + darkRow.MaxY) * 0.5f * DpiScale);
@@ -2227,7 +2251,8 @@ internal sealed partial class App
                       (hideRow.MinY + hideRow.MaxY) * 0.5f * DpiScale);
         Check("点「贴边隐藏」打开", ui.HideEnabledForTest, $"开关 = {ui.HideEnabledForTest}");
 
-        // ---- ⑦.1 模态的收口：点面板外＝关、这一下**不落墨**；关掉后画布立刻能画 ----
+        // ---- ⑦.1 模态的收口：新版设置页点面板外不关闭（方便预览/拖动），
+        //      点右上角 ✕ 才主动关闭；关闭后画布立刻能画，且关闭动作不落墨 ----
         int strokesBefore = Doc.Strokes.Count;
         // 点位**自适应**：贴着面板上边缘之外 12px（逻辑像素）。
         // 写死"屏幕高度 10%"会被长高的面板吞掉——2026-10-09 加「墨迹预测」行时命中过一次：
@@ -2236,7 +2261,15 @@ internal sealed partial class App
         float outClickY = MathF.Max(_virtualY + 8f, (outPanel.MinY - 12f) * (float)DpiScale);
         ClickPhysical(_virtualX + _virtualW * 0.5f, outClickY);   // 面板上方（面板居中）
         SettleFrames(400);
-        Check("点面板外＝关闭面板", !ui.MoreOpenForTest, $"面板开着 = {ui.MoreOpenForTest}");
+        Check("点设置面板外：仍保持打开（新版只有 ✕ 才关）", ui.MoreOpenForTest,
+              $"面板开着 = {ui.MoreOpenForTest}");
+        Check("点面板外那一下不落墨", Doc.Strokes.Count == strokesBefore,
+              $"笔画 {strokesBefore} → {Doc.Strokes.Count}");
+        var closeRect = ui.MoreCloseRectForTest;
+        ClickPhysical((closeRect.MinX + closeRect.MaxX) * 0.5f * DpiScale,
+                      (closeRect.MinY + closeRect.MaxY) * 0.5f * DpiScale);
+        SettleFrames(400);
+        Check("点右上角 ✕＝关闭设置面板", !ui.MoreOpenForTest, $"面板开着 = {ui.MoreOpenForTest}");
         Check("关闭那一下不落墨", Doc.Strokes.Count == strokesBefore,
               $"笔画 {strokesBefore} → {Doc.Strokes.Count}");
         var afterClose = ui.QueryBounds();
@@ -2316,7 +2349,7 @@ internal sealed partial class App
             SettleFrames(250);
         }
 
-        // 关掉贴边隐藏，免得影响后面的用例（点「…」开面板 → 点行 → 点面板外关掉）
+        // 关掉贴边隐藏，免得影响后面的用例（点「…」开面板 → 切分类点行 → 点 ✕ 关掉）
         var moreCell2 = ui.CellRectForTest(14);
         ClickPhysical((moreCell2.MinX + moreCell2.MaxX) * 0.5f * DpiScale,
                       (moreCell2.MinY + moreCell2.MaxY) * 0.5f * DpiScale);   // 开面板
@@ -2325,11 +2358,14 @@ internal sealed partial class App
         ClickPhysical((setTileNav.MinX + setTileNav.MaxX) * 0.5f * DpiScale,
                       (setTileNav.MinY + setTileNav.MaxY) * 0.5f * DpiScale);   // 启动器 → 设置子页
         SettleFrames(250);
+        ui.SettingsSetCategoryForTest(4);
+        SettleFrames(150);
         var hideRow2 = ui.RowRectForTest(1);
         ClickPhysical((hideRow2.MinX + hideRow2.MaxX) * 0.5f * DpiScale,
                       (hideRow2.MinY + hideRow2.MaxY) * 0.5f * DpiScale);
-        ClickPhysical((moreCell2.MinX + moreCell2.MaxX) * 0.5f * DpiScale,
-                      (moreCell2.MinY + moreCell2.MaxY) * 0.5f * DpiScale);   // 点外面 = 关
+        var closeNav = ui.MoreCloseRectForTest;
+        ClickPhysical((closeNav.MinX + closeNav.MaxX) * 0.5f * DpiScale,
+                      (closeNav.MinY + closeNav.MaxY) * 0.5f * DpiScale);      // 点 ✕ 关
         SettleFrames(250);
         Check("关掉贴边隐藏", !ui.HideEnabledForTest, $"开关 = {ui.HideEnabledForTest}");
 
@@ -2342,6 +2378,8 @@ internal sealed partial class App
         ClickPhysical((setTile45.MinX + setTile45.MaxX) * 0.5f * DpiScale,
                       (setTile45.MinY + setTile45.MaxY) * 0.5f * DpiScale);   // 设置子页（档位/宫格在这页）
         SettleFrames(250);
+        ui.SettingsSetCategoryForTest(0);
+        SettleFrames(150);
 
         Check("完整档是 17 格", ui.VisibleCountForTest == 17, $"显示 {ui.VisibleCountForTest} 格");
         // 2026-11-15 新顺序：画笔、荧光笔、激光笔、文本、橡皮、垃圾桶，
@@ -2443,6 +2481,10 @@ internal sealed partial class App
         ClickPhysical((customSeg.MinX + customSeg.MaxX) * 0.5f * DpiScale,
                       (customSeg.MinY + customSeg.MaxY) * 0.5f * DpiScale);
         SettleFrames(250);
+        // 「图形」(cell 10) 与「笔」(cell 3) 在主栏按钮第 3 行，滚顶时略微低于设置页视口底沿
+        // 而被裁出命中区；先滚到 200 让两者都进入可见视口，点完再复原避免影响后续段落。
+        ui.SetSettingsScrollForTest(200f);
+        SettleFrames(120);
         var chip = ui.ChipRectForTest(10);
         ClickPhysical((chip.MinX + chip.MaxX) * 0.5f * DpiScale,
                       (chip.MinY + chip.MaxY) * 0.5f * DpiScale);
@@ -2456,6 +2498,7 @@ internal sealed partial class App
         ClickPhysical((penChip.MinX + penChip.MaxX) * 0.5f * DpiScale,
                       (penChip.MinY + penChip.MaxY) * 0.5f * DpiScale);
         SettleFrames(200);
+        ui.SetSettingsScrollForTest(0f);
         Check("画笔开放：点一下可从自定义主条移除",
               !ui.PinnedForTest(3), $"笔钉着 = {ui.PinnedForTest(3)}");
         Check("自定义只锁鼠标和更多；画笔/橡皮/白板/后撤都可取消",
@@ -2802,10 +2845,16 @@ internal sealed partial class App
             SettleFrames(500);
             var rightBar = ui.BarRectForTest;
             float screenL = _virtualX / DpiScale, screenR = (_virtualX + _virtualW) / DpiScale;
+            // 白板开着时主条右侧有独立统一退出尾按钮（宽 60 + 缝 12）：整条面板右沿要算到它。
+            var rightTail = ui.TailRectForTest;
+            float panelRight = rightTail.IsEmpty
+                ? rightBar.MaxX : MathF.Max(rightBar.MaxX, rightTail.MaxX);
             Check("球贴右边时展开：整条带子夹回屏幕内（贴着右边、往左铺）",
                   rightBar.MinX >= screenL - 1f && rightBar.MaxX <= screenR + 1f
-                  && MathF.Abs(rightBar.MaxX - (screenR - InkUi.Tokens.DockGap)) < 3f,
-                  $"带子 {rightBar.MinX:F0}..{rightBar.MaxX:F0}（屏 {screenL:F0}..{screenR:F0}）");
+                  && panelRight <= screenR + 1f
+                  && MathF.Abs(panelRight - (screenR - InkUi.Tokens.DockGap)) < 3f,
+                  $"带子 {rightBar.MinX:F0}..{rightBar.MaxX:F0} 面板右沿 {panelRight:F0}"
+                  + $"（屏 {screenL:F0}..{screenR:F0}）");
 
             // 收拾干净：收回球、拖回屏幕中间，别把后面几段用例带偏
             var ballCell2 = ui.CellRectForTest(0);
@@ -2848,6 +2897,9 @@ internal sealed partial class App
         ClickPhysical((customSeg9.MinX + customSeg9.MaxX) * 0.5f * DpiScale,
                       (customSeg9.MinY + customSeg9.MaxY) * 0.5f * DpiScale);     // 自定义档（宫格才显示）
         SettleFrames(250);
+        // 同前：「图形」(cell 10) 在主栏按钮第 3 行，先滚进可见视口再点宫格。
+        ui.SetSettingsScrollForTest(200f);
+        SettleFrames(120);
         var chip6 = ui.ChipRectForTest(10);
         ClickPhysical((chip6.MinX + chip6.MaxX) * 0.5f * DpiScale,
                       (chip6.MinY + chip6.MaxY) * 0.5f * DpiScale);               // 取消钉住"图形"
@@ -2855,8 +2907,8 @@ internal sealed partial class App
 
         // 「压感粗细」也在这里过一遍完整链路：点行 → 引擎状态立刻翻转 → 落盘（批次 0.2）
         {
-            // 连续滚动：先滚到「书写」，否则行在视口外，合成点击会落空。
-            ui.SettingsScrollToCategoryForTest(2);
+            // 连续滚动：先滚到「书写」（分类 3），否则行在视口外，合成点击会落空。
+            ui.SettingsScrollToCategoryForTest(3);
             SettleFrames(150);
             var pressureRow = ui.RowRectByLabelForTest("压感粗细");
             Check("「压感粗细」那一行找得到", pressureRow.MaxY > pressureRow.MinY,
@@ -2899,8 +2951,8 @@ internal sealed partial class App
         // （原 2026-10-05 停用块里顺带的「启动器/底栏提示文案」那段仍留停用——它跟本行无关，
         //   需要时从 git 历史恢复；这里只验"墨迹预测"行自己的链路。）
         {
-            // 连续滚动：先滚到「书写」（“墨迹预测”属于书写组），再拿行矩形 / 悬停 / 点击。
-            ui.SettingsScrollToCategoryForTest(2);
+            // 连续滚动：先滚到「书写」（分类 3，“墨迹预测”属于书写组），再拿行矩形 / 悬停 / 点击。
+            ui.SettingsScrollToCategoryForTest(3);
             SettleFrames(150);
             var predictRow = ui.RowRectByLabelForTest("墨迹预测");
             Check("「墨迹预测」那一行找得到", predictRow.MaxY > predictRow.MinY,

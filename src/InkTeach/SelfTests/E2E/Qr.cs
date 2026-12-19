@@ -25,8 +25,8 @@ internal sealed partial class App
         Doc.InvalidateAll();
         SettleFrames(150);
 
-        // 遮罩外的一个角（卡片居中，左上角一定在遮罩里、卡片外）
-        int qx = _virtualX + 30, qy = _virtualY + _virtualH / 2;
+        // 遮罩外的一个角（卡片居中，左上角在遮罩里、卡片外；避开默认开启的左右边缘翻页条）。
+        int qx = _virtualX + 30, qy = _virtualY + 30;
         byte[] under = ScreenProbe.CaptureRegion(qx, qy, 8, 8);
 
         ToggleFeedbackQr();
@@ -41,15 +41,19 @@ internal sealed partial class App
         SettleFrames(400);
         byte[] masked = ScreenProbe.CaptureRegion(qx, qy, 8, 8);
         int worstDim = 0;
+        int worstX = 0, worstY = 0;
         if (under.Length == masked.Length && under.Length >= 4)
             for (int i = 0; i + 3 < under.Length; i += 4)
                 for (int c = 0; c < 3; c++)
-                    worstDim = Math.Max(worstDim, Math.Abs(masked[i + c] - (int)MathF.Round(under[i + c] * 0.45f)));
+                {
+                    int d = Math.Abs(masked[i + c] - (int)MathF.Round(under[i + c] * 0.45f));
+                    if (d > worstDim) { worstDim = d; worstX = (i / 4) % 8; worstY = (i / 4) / 8; }
+                }
         Check("遮罩停住不越叠越暗", under.Length >= 4 && worstDim <= 12,
               under.Length >= 4
                   ? $"底 rgb({under[2]},{under[1]},{under[0]}) → 遮罩 rgb({masked[2]},{masked[1]},{masked[0]})"
-                    + $"，与「一层 55% 黑」差 {worstDim}"
-                  : "抓屏失败");
+                    + $"；最差像素 ({worstX},{worstY}) 底={under[(worstY * 8 + worstX) * 4 + 2]},{under[(worstY * 8 + worstX) * 4 + 1]},{under[(worstY * 8 + worstX) * 4]} 遮罩={masked[(worstY * 8 + worstX) * 4 + 2]},{masked[(worstY * 8 + worstX) * 4 + 1]},{masked[(worstY * 8 + worstX) * 4]} 差 {worstDim}"
+                    : "抓屏失败");
 
         float cx = _virtualX + _virtualW * 0.5f, cy = _virtualY + _virtualH * 0.5f;
 

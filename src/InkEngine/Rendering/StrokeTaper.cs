@@ -112,6 +112,43 @@ internal static class StrokeTaper
         return IsUniform(f) ? null : f;
     }
 
+    /// <summary>
+    /// 沿**实际渲染点列**（如 StrokeMotion.Mean2 含收笔追赶输出）按真实弧长重算笔锋系数，
+    /// 彻底消除因建模点数多于原始点数导致的提前勒细与“鼠尾针尖”。
+    /// 速度门控仍取原始笔画 <paramref name="s"/> 的真实时标。
+    /// </summary>
+    public static float[] FactorsForPath(Stroke s, int pointCount, Func<int, float> getX, Func<int, float> getY)
+    {
+        if (!Eligible(s) || pointCount < 2 || getX == null || getY == null) return null;
+        double tail = ComputeTailLength(s);
+        if (tail <= 0) return null;
+
+        var cum = new double[pointCount];
+        cum[0] = 0;
+        for (int i = 1; i < pointCount; i++)
+        {
+            double dx = (double)getX(i) - getX(i - 1);
+            double dy = (double)getY(i) - getY(i - 1);
+            cum[i] = cum[i - 1] + Math.Sqrt(dx * dx + dy * dy);
+        }
+        double endArc = cum[pointCount - 1];
+        if (endArc <= 0.001) return null;
+
+        var outp = new float[pointCount];
+        float floorK = Math.Min(TipFloorFactor(s.Width), 1f);
+        for (int i = 0; i < pointCount; i++)
+        {
+            double remain = endArc - cum[i];
+            if (remain < 0) remain = 0;
+            if (remain >= tail) { outp[i] = 1f; continue; }
+            double u = remain / tail;
+            outp[i] = (float)TaperNumber(u);
+            if (outp[i] < MinFactor) outp[i] = MinFactor;
+            if (outp[i] < floorK) outp[i] = Math.Min(floorK, 1f);
+        }
+        return IsUniform(outp) ? null : outp;
+    }
+
     /// <summary>末段速度（px/ms）；时间不可用（dt≤0 / 全相同）返回 NaN → 全 1。</summary>
     public static float EndSpeed(Stroke s)
     {
@@ -149,16 +186,11 @@ internal static class StrokeTaper
         return Math.Max(MinFactor, Math.Min(floorK, TipFloorCap));
     }
 
-    /// <summary>整条系数数组（可能全 1）；速度低于 VMin → 全 1。</summary>
-    private static float[] Compute(Stroke s, int lastIdx, float frac)
+    /// <summary>由末段速度算尾长（弧长，px）；慢速 / 时间不可用返回 0 = 不收尖。</summary>
+    private static double ComputeTailLength(Stroke s)
     {
-        var pts = s.Points;
-        int n = pts.Count;
-        var outp = new float[n];
-        for (int i = 0; i < n; i++) outp[i] = 1f;
-
         double speed = EndSpeed(s);
-        if (!(speed > VMin)) return outp;   // 慢速 / 时间不可用：等宽
+        if (!(speed > VMin)) return 0;      // 慢速 / 时间不可用：等宽
 
         double t = Math.Clamp((speed - VMin) / (VMax - VMin), 0.0, 1.0);
         double eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);   // ease-out-cubic
@@ -167,8 +199,19 @@ internal static class StrokeTaper
         // 粗笔按 0.8× 收尾会显得"剁"，留 1.4× 让斜切变缓（8px 笔本来就已超这个比例）。
         if (eased > MinTailEase) tail = Math.Max(tail, MinTailWidthsRelative * s.Width);
         tail = Math.Min(tail, MaxTailWidths * s.Width);            // 按线宽封顶，防细笔变针
-        if (tail <= 0) return outp;
+        return tail > 0 ? tail : 0;
+    }
 
+    /// <summary>整条系数数组（可能全 1）；速度低于 VMin → 全 1。</summary>
+    private static float[] Compute(Stroke s, int lastIdx, float frac)
+    {
+        var pts = s.Points;
+        int n = pts.Count;
+        var outp = new float[n];
+        for (int i = 0; i < n; i++) outp[i] = 1f;
+
+        double tail = ComputeTailLength(s);
+        if (tail <= 0) return outp;
         // 逐点累计弧长（cum = 到第 i 点的路径长）。
         var cum = new double[n];
         cum[0] = 0;

@@ -81,27 +81,49 @@ public partial class InkEngine
     private bool _radialTouchMode;    // 轮盘这次是触屏呼出的（松手改成触点驱动；没划动=留在盘上）
     private bool _radialSticky;       // 触屏轮盘：没划动松手后留在盘上等点选（点空白/Esc 取消）
 
-    /// <summary>读触摸模式（启动时一次）。2026-10-24 恢复为「手势 / 单指书写」两档，
+    /// <summary>读旧触摸偏好（启动时一次）。2026-10-24 恢复为「手势 / 单指书写」两档，
     /// 默认手势；`--notouch` 仍可作本次运行的开发对照。</summary>
     internal void LoadTouchPrefs()
     {
-        // 2026-10-24：只保留“手势 / 单指书写”两档；多指同时书写以后再做。
-        // 默认手势（没有 touch.mode = 手势）；单指档完全关闭触摸手势。
-        _touch.Enabled = GetUiPref("touch.mode") != "single";
-        _touch.SingleFingerRoam = false;
-        _touch.LongPressSelect = true;
-        _touch.TwoFingerTapSelect = true;    // 当前实现就是“两指轻点开轮盘”；不另做两指点选
-        _touch.TwoFingerHold = true;
+        ApplyTouchGestureConfig(TouchGesturePrefs.ResolveLegacy(
+            GetUiPref(TouchGesturePrefs.LegacyModeKey),
+            GetUiPref(TouchGesturePrefs.LegacyPalmLevelKey)), notify: false);
+    }
 
-        // 面积橡皮取消：不再看面积触发擦除；只保留三指及以上擦。
-        // 面积/基线仍由 TouchGestures 采样，TouchStats 会写日志。
-        _touch.ThreeFingerErase = true;
-        _touch.PalmFactor = GetUiPref("touch.palmLevel") switch
-        {
-            "0" => 4f,      // 仅统计用
-            "2" => 2f,      // 仅统计用
-            _ => 3f,        // 仅统计用
-        };
+    /// <summary>
+    /// 应用当前 Profile 的手势偏好（FullUi 加载 / 切换 Profile 时调一次）。
+    /// gestures.* 缺省时回退旧 touch.mode / touch.palmLevel，保持老配置行为；只改内存配置，不进每帧路径。
+    /// </summary>
+    internal void ApplyTouchGesturePrefs(string mode, string threeFingerErase, string palmErase)
+    {
+        var cfg = TouchGesturePrefs.Resolve(mode, threeFingerErase, palmErase,
+            GetUiPref(TouchGesturePrefs.LegacyModeKey),
+            GetUiPref(TouchGesturePrefs.LegacyPalmLevelKey));
+        ApplyTouchGestureConfig(cfg, notify: true);
+    }
+
+    private void ApplyTouchGestureConfig(in TouchGestureConfig cfg, bool notify)
+    {
+        bool wasEnabled = _touch.Enabled;
+        bool nextEnabled = cfg.Enabled && !_touch.DisabledByArg;
+        bool changed = wasEnabled != nextEnabled
+            || _touch.SingleFingerRoam != cfg.SingleFingerRoam
+            || _touch.LongPressSelect != cfg.LongPressSelect
+            || _touch.TwoFingerTapSelect != cfg.TwoFingerTapSelect
+            || _touch.TwoFingerHold != cfg.TwoFingerHold
+            || _touch.ThreeFingerErase != cfg.ThreeFingerErase
+            || _touch.PalmErase != cfg.PalmErase
+            || _touch.PalmFactor != cfg.PalmFactor;
+        _touch.Enabled = nextEnabled;
+        _touch.SingleFingerRoam = cfg.SingleFingerRoam;
+        _touch.LongPressSelect = cfg.LongPressSelect;
+        _touch.TwoFingerTapSelect = cfg.TwoFingerTapSelect;
+        _touch.TwoFingerHold = cfg.TwoFingerHold;
+        _touch.ThreeFingerErase = cfg.ThreeFingerErase;
+        _touch.PalmErase = cfg.PalmErase;
+        _touch.PalmFactor = cfg.PalmFactor;
+        if (wasEnabled && !_touch.Enabled) TouchAbort();
+        if (changed && notify) NotifyUiStateChanged();
     }
 
     /// <summary>这块屏"报不报多个触点 / 报不报面积"——只给设置页和日志用，不影响判定。</summary>

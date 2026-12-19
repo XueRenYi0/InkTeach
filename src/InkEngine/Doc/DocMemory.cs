@@ -24,7 +24,7 @@ internal static class DocMemory
     static int Ram => DiagLog.RamGb;
 
     public static bool Low => Force == DocMemoryMode.Low
-        || (Force == DocMemoryMode.Auto && Ram > 0 && Ram <= 4);
+        || (Force == DocMemoryMode.Auto && Ram > 0 && Ram <= 6);
     public static bool High => Force == DocMemoryMode.High
         || (Force == DocMemoryMode.Auto && Ram > 8);
 

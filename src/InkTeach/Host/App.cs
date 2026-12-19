@@ -179,8 +179,13 @@ internal sealed partial class App : InkEngine.InkEngine
         StartupTrace.Mark("SetUiFactory（挂 UI 工厂）");
         if (args.Contains("--board"))
         {
-            BoardOn = true;
+            SetBoardFromUi(true);
             Console.WriteLine("白板: 已打开");
+        }
+        if (args.Contains("--doccam"))
+        {
+            OpenDocCamFromUi();
+            Console.WriteLine("视频展台: 已打开");
         }
         if (_startupDocPath != null)
         {
@@ -213,6 +218,24 @@ internal sealed partial class App : InkEngine.InkEngine
         // 配置文件
         if (InkSettings.PathOverride == null)
             InkSettings.PathOverride = TempRoot.Combine("inkteach-selfcheck.json");
+        // Profile v2：自检也不能跨次吃上一次的 Profile（P2.2 起界面会双写 profiles）。
+        // `--keep-profiles` 仅给开发期“写 Profile → 重开出图”的句柄自检用，不用于常规模式。
+        bool keepProfiles = Array.IndexOf(Environment.GetCommandLineArgs(), "--keep-profiles") >= 0;
+        if (!keepProfiles)
+        {
+            try
+            {
+                string settingsDir = Path.GetDirectoryName(InkSettings.FilePath);
+                if (!string.IsNullOrEmpty(settingsDir))
+                {
+                    string profilesDir = Path.Combine(settingsDir, "profiles");
+                    if (Directory.Exists(profilesDir)) Directory.Delete(profilesDir, true);
+                    string backup = InkSettings.FilePath + ".before-profile-v2";
+                    if (File.Exists(backup)) File.Delete(backup);
+                }
+            }
+            catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
+        }
         // 自动存档：自检绝不能碰用户真正的板书
         if (Recovery.AutoSavePathOverride == null)
             Recovery.AutoSavePathOverride = TempRoot.Combine("inkteach-selfcheck-autosave.ink");
@@ -295,8 +318,15 @@ internal sealed partial class App : InkEngine.InkEngine
         // 注意：产品里的"截图"（Ctrl+Alt+S）**不能**这么做，它要的正是下层内容。
         if (args.Contains("--board"))
         {
-            BoardOn = true;
+            SetBoardFromUi(true);
             Console.WriteLine("白板: 已打开（截图只有我们自己的内容，不含桌面）");
+        }
+        // 视频展台快捷方式：只在正常启动（无自检 mode）时直接秒进展台；
+        // 自检模式下仍保持画面判据确定，不自动开相机。
+        if (mode.Length == 0 && args.Contains("--doccam"))
+        {
+            OpenDocCamFromUi();
+            Console.WriteLine("视频展台: 已打开");
         }
 
         var modeEntry = FindMode(mode);
@@ -315,10 +345,17 @@ internal sealed partial class App : InkEngine.InkEngine
             // （以前靠一张"这些开关不是 mode"的清单来挡 —— 那种清单一定会漏，今天漏了三次。）
             _selfCheckMode = false;
             SelfCheckMode = false;                 // 引擎那一份也撤掉，免得日志里谎报"自检"
-            InkSettings.PathOverride = null;
-            Recovery.AutoSavePathOverride = null;
-            PptStore.RootOverride = null;
-            DocStore.RootOverride = null; DocResumeStore.RootOverride = null;
+            // `--nosettings` 的临时设置路径**不能在这里被撤**：撤了就会去读写用户真实
+            // settings.json / profiles（2026-12-16 P3.3b2 检查隔离时确认）。其余隔离项照旧撤。
+            bool hasDataDir = StartupArgs.GetDataDirArg(args) != null;
+            if (Array.IndexOf(args, "--nosettings") < 0 && !hasDataDir) InkSettings.PathOverride = null;
+            if (!hasDataDir)
+            {
+                Recovery.AutoSavePathOverride = null;
+                PptStore.RootOverride = null;
+                DocStore.RootOverride = null; DocResumeStore.RootOverride = null;
+            }
+            if (CurrentUi is HeadlessUi) SetUiFactory(() => new InkUi.FullUi());
             ExportDialogEnabled = true;
 
             // `--doc <文件>`：到这儿窗口/视口都就绪了，真正打开它
@@ -401,11 +438,14 @@ internal sealed partial class App : InkEngine.InkEngine
             Console.WriteLine($"  {e.Mode,-22} {(string.IsNullOrEmpty(e.Help) ? "（待补说明）" : e.Help)}");
         Console.WriteLine("  --list-modes          只输出 mode → 说明（机器可读；AI 用来查改哪跑哪）");
         Console.WriteLine("  --unittest [过滤词]   L1 纯逻辑测试（Program 层，不建窗口）");
+        Console.WriteLine("  --profiletest [目录]  P2 Profile 存储/旧设置迁移数据层自检（不建窗口）");
+        Console.WriteLine("  --profileeditorprobe [exe|目录] [临时目录]  独立界面配置编辑器探针（解析 + --smoke 拉起验证）");
         Console.WriteLine();
         Console.WriteLine("开关（不是模式，和 --xxx 一起用）：");
         Console.WriteLine("  --eraserhud         橡皮读数浮层（左下角实时 速度/目标/当前系数/尺寸；调门槛用，不进界面）");
         Console.WriteLine("  --noprefetch        关掉分块空闲预取（对照；默认开）");
         Console.WriteLine("  --lang <code>       界面语言：system|en|zh-CN|ja|ko|de|fr|es|pt-BR|ru|it（本次运行覆盖设置）");
+        Console.WriteLine("  --profile <id>      切换到指定界面 Profile（profiles\\<id>.inkprofile.json；不存在时回退当前/legacy）");
         Console.WriteLine("  --langaudit         语言覆盖率审计（不建窗口，逐语言报缺失 key / 占位符）");
         Console.WriteLine("  --warp              强制 WARP 软件渲染（无显卡兜底；诊断/性能地板用）");
         Console.WriteLine("  --pdflowmem         强制 PDF 省内存档（4GB 档：渲染宽 1600 / 1 页缓存 / 1s 翻页）");
@@ -423,6 +463,7 @@ internal sealed partial class App : InkEngine.InkEngine
         Console.WriteLine("  --trailonly         自己那一笔不画（湿墨只剩系统轨迹）——手动验证系统到底给哪种输入画");
         // [停用] Console.WriteLine("  --predictdata [路径] 真实笔迹数据上的预测评测（UCI Character Trajectories）");
         Console.WriteLine("  --board             打开白板（不透明底色）：自检截图里只有我们自己的内容");
+        Console.WriteLine("  --doccam            打开视频展台（直接进入展台页）");
         Console.WriteLine("  --screenshot <路径> [x y w h]  截屏工具");
         Console.WriteLine("  --clicktarget <日志>           穿透测试用的下层窗口");
         Console.WriteLine("  自检取消：Ctrl+Alt+Shift+C（全局；UI 卡住也能停；终端 Ctrl+C 也行）");
@@ -436,8 +477,10 @@ internal sealed partial class App : InkEngine.InkEngine
         Console.WriteLine("可用参数：");
         Console.WriteLine("  --doc <文件>        启动后打开指定图片或 PDF 文档");
         Console.WriteLine("  --lang <code>       界面语言：system|en|zh-CN|ja|ko|de|fr|es|pt-BR|ru|it");
+        Console.WriteLine("  --profile <id>      切换到指定界面 Profile（如数学老师快捷方式：--profile math）");
         Console.WriteLine("  --uiscale <档位>    界面缩放：0.8 | 0.9 | 1 | 1.15 | 1.3");
         Console.WriteLine("  --board             启动时打开白板");
+        Console.WriteLine("  --doccam            启动时打开视频展台");
         Console.WriteLine("  --warp              强制 WARP 软件渲染（无显卡/兼容兜底）");
         Console.WriteLine("  --pdflowmem         强制 PDF 省内存档（适合 4GB 机器）");
         Console.WriteLine("  --pdfhighmem        强制 PDF 高清档");

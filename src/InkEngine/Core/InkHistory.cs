@@ -4,21 +4,23 @@ namespace InkEngine;
 /// 历史清理（墨迹 B，2026-10-01）：按"保留期"清掉**过期缓存**。
 ///
 /// 三条边界（用户拍板，见 计划-更多面板与课堂工具.md 6.4.2）：
-///   · **默认永久**（偏好不写 = 一份都不删）——删老师的板书笔记必须有明确授权；
-///   · 只清两类**缓存**：`Ppt\{课件}\`（下次进放映会按需重读的批注）与
+///   · **默认保留 1 年（365 天）**（偏好不写 = 365 天），"0" = 永久一份都不删；
+///   · 只清三类**缓存**：`Ppt\{课件}\` / `Doc\{文档}\`（下次进放映/打开会按需重读的批注）与
 ///     `Backup\*.inkb`（"打开前备份"，本来就只留最近 5 份）；
 ///   · **永不动"当前板书"**：`autosave.ink` / `inkteach-session.ink` 根本不在上面
-///     两个目录里——"不在扫描范围"就是它们最可靠的保护，不靠判断。
+///     这些目录里——"不在扫描范围"就是它们最可靠的保护，不靠判断。
 /// </summary>
 internal static class InkHistory
 {
-    /// <summary>保留期偏好（`ui.historyDays`）→ 天数；0 = 永久。</summary>
+    /// <summary>保留期偏好（`ui.historyDays`）→ 天数；缺省默认 365 天（1 年），"0" = 永久。</summary>
     public static int RetentionDays(string pref) => pref switch
     {
+        "0" or "forever" => 0,
         "90" => 90,
         "30" => 30,
         "7" => 7,
-        _ => 0,
+        "365" or null or "" => 365,
+        _ => 365,
     };
 
     /// <summary>
@@ -60,6 +62,9 @@ internal static class InkHistory
         }
         catch (Exception ex) { Console.WriteLine("历史清理（PPT 缓存）失败：" + ex.Message); }
 
+        // ---- 文档批注缓存：一份文档一个目录（与 PPT 缓存同构）----
+        SweepDocCache(cutoff, ref files, ref dirs);
+
         // ---- 打开前备份 ----
         try
         {
@@ -91,7 +96,37 @@ internal static class InkHistory
             }
         }
         catch (Exception ex) { Console.WriteLine("历史清理（板书历史）失败：" + ex.Message); }
+        BoardHistory.InvalidateCountCache();
 
         return (files, dirs);
+    }
+
+    /// <summary>清理过期文档批注缓存：只删早于 cutoff 的文件，清光的目录一并删掉。</summary>
+    private static void SweepDocCache(DateTime cutoff, ref int files, ref int dirs)
+    {
+        try
+        {
+            if (!Directory.Exists(DocStore.Root)) return;
+            foreach (var dir in Directory.GetDirectories(DocStore.Root))
+            {
+                try
+                {
+                    foreach (var f in Directory.GetFiles(dir))
+                    {
+                        if (File.GetLastWriteTimeUtc(f) >= cutoff) continue;
+                        File.Delete(f);
+                        files++;
+                    }
+                    if (Directory.GetFiles(dir).Length == 0
+                        && Directory.GetDirectories(dir).Length == 0)
+                    {
+                        Directory.Delete(dir);
+                        dirs++;
+                    }
+                }
+                catch (Exception ex) { Console.WriteLine($"历史清理跳过 {dir}：{ex.Message}"); }
+            }
+        }
+        catch (Exception ex) { Console.WriteLine("历史清理（文档批注缓存）失败：" + ex.Message); }
     }
 }
