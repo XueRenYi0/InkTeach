@@ -32,3 +32,11 @@
 - 绿色版：`dist\InkTeach-11.0.0-win-x64.zip`（16.3 MB，SHA256 `98e47b2048ec228e5596c0f6af34ec46d2cf1497de91b43de7ec693169017ae5`）
 - 安装包：`dist\InkTeach-Setup-11.0.0.exe`（13.5 MB，SHA256 `5b9d54435ef78ecac4ac0f6819b02183e75f591e393963462f5688a5efa7ca50`）
 - AOT 门禁包：`dist\InkTeach-gate-win-x64\InkTeach.exe`（17.9 MB）
+
+## 发布结果
+
+- 源码提交：`da16ac2`（11.0.0 核心改动与归档）＋ `06f1e57`（更新清单与官网），tag `v11.0.0`。
+- GitHub Release：https://github.com/XueRenYi0/InkTeach/releases/tag/v11.0.0（附件含 zip、Setup、固定名副本、`update.json`）。
+- GitCode 国内镜像：https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/tag/v11.0.0（全部 6 个附件 `http=200` 上传成功，镜像清单已更新为 `11.0.0`）。
+- 更新清单：`update.json` version `11.0.0`，SHA256 `98e47b2048ec228e5596c0f6af34ec46d2cf1497de91b43de7ec693169017ae5`。
+
