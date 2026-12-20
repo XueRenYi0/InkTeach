@@ -1551,12 +1551,21 @@ public partial class InkEngine
     private IntPtr _pptInputHwnd;
     private RectF _pptInputRect;
     private bool _pptInputShown;
+    private IntPtr _pptZoomInputHwnd;
+    private RectF _pptZoomInputRect;
+    private bool _pptZoomInputShown;
 
     /// <summary>自检用：穿透那块接输入小窗这一刻铺着吗（用量它的矩形代替"点一下试试"）。</summary>
     internal bool PptInputWindowShown => _pptInputShown;
 
     /// <summary>自检用：接输入小窗这一刻的矩形（物理屏幕坐标）。没铺出来时返回空矩形。</summary>
     internal void PptInputWindowRect(out RectF rect) => rect = _pptInputRect;
+
+    /// <summary>自检用：独立缩放条的接输入小窗这一刻铺着吗。</summary>
+    internal bool PptZoomInputWindowShown => _pptZoomInputShown;
+
+    /// <summary>自检用：独立缩放条接输入小窗这一刻的矩形（物理屏幕坐标）。</summary>
+    internal void PptZoomInputWindowRect(out RectF rect) => rect = _pptZoomInputRect;
 
     /// <summary>自检 / 出图用：把引导按下去（它每次进放映都出现，会和菜单压在同一处）。</summary>
     internal void PptHintSuppressForTest() => _pptHintUntilMs = 0;
@@ -2819,35 +2828,61 @@ public partial class InkEngine
     /// </summary>
     private void SyncPptInputWindow()
     {
-        if (!PptMode || !PassThrough) { HidePptInputWindow(); return; }
+        if (!PptMode || !PassThrough || !PageBarVisible) { HidePptInputWindow(); return; }
 
         EnsurePptInputWindow();
-        if (_pptInputHwnd == IntPtr.Zero) return;
+        if (_pptInputHwnd != IntPtr.Zero)
+        {
+            // 翻页条本体及其附着浮层（都是**物理屏幕坐标**）：小窗只罩这一块。
+            // 拆分模式下的独立缩放条另有自己的接输入小窗——以前把两者合成一个外接矩形，
+            // 会横跨整屏底部、盖住居中主工具条和红色「结束放映」尾按钮（11.0.0 回归）。
+            var box = RectF.Empty;
+            box.Add(PptBarRect());
+            if (PptMenuOpen) { PptMenuRect(out var menu); box.Add(menu); }
+            if (PptPagePanelOpen) { PptPanelRect(out var panel); box.Add(panel); }
+            if (PptZoomMenuOpen && !DocZoomBar) { PptZoomMenuRect(out var zm); box.Add(zm); }
 
-        // 三块并集（都是**物理屏幕坐标**）：菜单 / 页号面板都长在条的上方。
-        // 2026-11-15 起菜单比条窄、外缘对齐，所以并集不一定是个整齐的矩形——
-        // 小窗按**外接矩形**铺（多出来的角落是 1/255 透明的，肉眼看不见；宁可多一圈，
-        // 也不能让"看得见的一块"落在小窗之外）。没开的那两块自然不参与。
-        var box = RectF.Empty;
-        box.Add(PptBarRect());
-        if (DocZoomBar) box.Add(DocZoomBarRect());
-        if (PptMenuOpen) { PptMenuRect(out var menu); box.Add(menu); }
-        if (PptPagePanelOpen) { PptPanelRect(out var panel); box.Add(panel); }
-        if (PptZoomMenuOpen) { PptZoomMenuRect(out var zm); box.Add(zm); }
+            if (!(_pptInputShown && box.Equals(_pptInputRect)))
+            {
+                Native.SetWindowPos(_pptInputHwnd, Native.HWND_TOPMOST,
+                    (int)MathF.Floor(box.MinX), (int)MathF.Floor(box.MinY),
+                    Math.Max(1, (int)MathF.Ceiling(box.MaxX - box.MinX)),
+                    Math.Max(1, (int)MathF.Ceiling(box.MaxY - box.MinY)),
+                    Native.SWP_NOACTIVATE | (_pptInputShown ? 0 : Native.SWP_SHOWWINDOW));
+                _pptInputRect = box;
+                _pptInputShown = true;
+            }
+        }
 
-        if (_pptInputShown && box.Equals(_pptInputRect)) return;   // 位置没变：不动窗口
+        SyncPptZoomInputWindow();
+    }
 
-        Native.SetWindowPos(_pptInputHwnd, Native.HWND_TOPMOST,
-            (int)MathF.Floor(box.MinX), (int)MathF.Floor(box.MinY),
-            Math.Max(1, (int)MathF.Ceiling(box.MaxX - box.MinX)),
-            Math.Max(1, (int)MathF.Ceiling(box.MaxY - box.MinY)),
-            Native.SWP_NOACTIVATE | (_pptInputShown ? 0 : Native.SWP_SHOWWINDOW));
-        _pptInputRect = box;
-        _pptInputShown = true;
+    /// <summary>拆分模式下独立缩放条的接输入小窗：只罩缩放条本体与它自己的缩放浮层。</summary>
+    private void SyncPptZoomInputWindow()
+    {
+        if (!DocZoomBar) { HidePptZoomInputWindow(); return; }
+
+        EnsurePptZoomInputWindow();
+        if (_pptZoomInputHwnd == IntPtr.Zero) return;
+
+        var zoomBox = RectF.Empty;
+        zoomBox.Add(DocZoomBarRect());
+        if (PptZoomMenuOpen) { PptZoomMenuRect(out var zm); zoomBox.Add(zm); }
+
+        if (_pptZoomInputShown && zoomBox.Equals(_pptZoomInputRect)) return;
+
+        Native.SetWindowPos(_pptZoomInputHwnd, Native.HWND_TOPMOST,
+            (int)MathF.Floor(zoomBox.MinX), (int)MathF.Floor(zoomBox.MinY),
+            Math.Max(1, (int)MathF.Ceiling(zoomBox.MaxX - zoomBox.MinX)),
+            Math.Max(1, (int)MathF.Ceiling(zoomBox.MaxY - zoomBox.MinY)),
+            Native.SWP_NOACTIVATE | (_pptZoomInputShown ? 0 : Native.SWP_SHOWWINDOW));
+        _pptZoomInputRect = zoomBox;
+        _pptZoomInputShown = true;
     }
 
     private void HidePptInputWindow()
     {
+        HidePptZoomInputWindow();
         if (_pptInputHwnd != IntPtr.Zero && _pptInputShown)
         {
             Native.ShowWindow(_pptInputHwnd, Native.SW_HIDE);
@@ -2856,6 +2891,13 @@ public partial class InkEngine
             PptBarDragging = false;
         }
         _pptInputShown = false;
+    }
+
+    private void HidePptZoomInputWindow()
+    {
+        if (_pptZoomInputHwnd != IntPtr.Zero && _pptZoomInputShown)
+            Native.ShowWindow(_pptZoomInputHwnd, Native.SW_HIDE);
+        _pptZoomInputShown = false;
     }
 
     private void EnsurePptInputWindow()
@@ -2880,6 +2922,27 @@ public partial class InkEngine
         Native.DisableSystemPressAndHold(_pptInputHwnd);
     }
 
+    private void EnsurePptZoomInputWindow()
+    {
+        if (_pptZoomInputHwnd != IntPtr.Zero) return;
+
+        long exStyle = Native.WS_EX_TOPMOST | Native.WS_EX_TOOLWINDOW
+                     | Native.WS_EX_NOACTIVATE | Native.WS_EX_LAYERED;
+        _pptZoomInputHwnd = Native.CreateWindowEx(exStyle, _className, "InkTeachPptZoomInput",
+            0x80000000L /*WS_POPUP*/, 0, 0, 1, 1,
+            IntPtr.Zero, IntPtr.Zero, _hInstance, IntPtr.Zero);
+
+        if (_pptZoomInputHwnd == IntPtr.Zero)
+        {
+            Console.WriteLine("PPT 缩放条接输入小窗创建失败: " + Marshal.GetLastWin32Error()
+                              + "（穿透模式下 PPT 缩放条会点不动）");
+            return;
+        }
+
+        Native.SetLayeredWindowAttributes(_pptZoomInputHwnd, 0, 1, Native.LWA_ALPHA);
+        Native.DisableSystemPressAndHold(_pptZoomInputHwnd);
+    }
+
     /// <summary>
     /// 小窗的消息。**只喂 PptBar 那三个手势**（按下 / 移动 / 抬起），不喂界面
     /// ——界面有它自己那块小窗（见 Engine.UiInputWndProc）。
@@ -2902,10 +2965,16 @@ public partial class InkEngine
 
         switch (msg)
         {
-            // 这块就是条本身，不需要再判断"落在条里的哪个位置"（同界面那块小窗）。
+            // 兜底防线：即使外接矩形存在空角，也不吞掉下层主工具条 / 尾部退出按钮的点击。
             case Native.WM_NCHITTEST:
-                _cntNcHitTest++; _cntNcHitClient++;
+            {
+                _cntNcHitTest++;
+                HitTestPoint(lParam, out float hitX, out float hitY);
+                if (!PptBarContains(hitX, hitY))
+                    return new IntPtr(Native.HTTRANSPARENT);
+                _cntNcHitClient++;
                 return new IntPtr(Native.HTCLIENT);
+            }
 
             // 点条不许把下层程序的焦点抢走（老师点一下翻页，PPT 还得是前台）。
             case Native.WM_MOUSEACTIVATE:

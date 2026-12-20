@@ -43,6 +43,7 @@ public partial class InkEngine
         // PPT 条那块小窗同理（它也是我们的窗口）。
         if (_uiInputHwnd != IntPtr.Zero) list.Add(_uiInputHwnd);
         if (_pptInputHwnd != IntPtr.Zero) list.Add(_pptInputHwnd);
+        if (_pptZoomInputHwnd != IntPtr.Zero) list.Add(_pptZoomInputHwnd);
         if (_timerInputHwnd != IntPtr.Zero) list.Add(_timerInputHwnd);
         if (_rollInputHwnd != IntPtr.Zero) list.Add(_rollInputHwnd);
         // 左右边缘翻页条的两块小窗（同上：1/255 的一层灰拍进图里就是脏）。

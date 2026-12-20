@@ -95,6 +95,7 @@ internal static class DiagLog
     static readonly StringBuilder _cur = new();   // 还没换行的半行
     static readonly List<string> _pending = new();
     static bool _installed;
+    static TextWriter _wrappedOut, _wrappedErr;
     static StreamWriter _w;
     static long _bytes;
     static int _secCount, _secDropped;
@@ -130,7 +131,9 @@ internal static class DiagLog
         try
         {
             Console.SetOut(new Tee(Console.Out));
+            _wrappedOut = Console.Out;
             Console.SetError(new Tee(Console.Error));
+            _wrappedErr = Console.Error;
         }
         catch { /* 有意忽略：日志失败不能再抛（ADR-005 D5） */ }
 
@@ -153,6 +156,30 @@ internal static class DiagLog
         catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
 
         new Thread(Pump) { IsBackground = true, Name = "DiagLog" }.Start();
+    }
+
+    /// <summary>
+    /// 重新把 Tee 套回 Console.Out / Console.Error（只在日志已装时管）。
+    /// 宿主若在安装日志后又换掉了标准输出（如 WinExe 重定向重建 StreamWriter），
+    /// 这里补包回去，避免运行日志丢失。
+    /// </summary>
+    internal static void RewrapConsole()
+    {
+        if (!_installed) return;
+        try
+        {
+            if (!ReferenceEquals(Console.Out, _wrappedOut))
+            {
+                Console.SetOut(new Tee(Console.Out));
+                _wrappedOut = Console.Out;
+            }
+            if (!ReferenceEquals(Console.Error, _wrappedErr))
+            {
+                Console.SetError(new Tee(Console.Error));
+                _wrappedErr = Console.Error;
+            }
+        }
+        catch { /* 有意忽略：日志失败不能再抛（ADR-005 D5） */ }
     }
 
     /// <summary>把日志换到别的目录（自检用；调用后新行落新目录）。</summary>

@@ -28,6 +28,40 @@ internal static class WindowZOrderPolicy
         if (string.IsNullOrEmpty(className)) return false;
         return className.Equals("screenClass", StringComparison.OrdinalIgnoreCase)
             || className.Equals("PP10FrameClass", StringComparison.OrdinalIgnoreCase)
-            || className.StartsWith("WPP", StringComparison.OrdinalIgnoreCase);
+            || className.StartsWith("WPP", StringComparison.OrdinalIgnoreCase)
+            || className.StartsWith("KWPP", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Windows 任务栏 / 桌面壳层等系统置顶窗口的类名（不得当外部置顶锚点、也不对它们让路）。</summary>
+    public static bool IsSystemShellTopmostClass(string className)
+    {
+        if (string.IsNullOrEmpty(className)) return false;
+        return className.Equals("Shell_TrayWnd", StringComparison.OrdinalIgnoreCase)
+            || className.Equals("Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase)
+            || className.Equals("NotifyIconOverflowWindow", StringComparison.OrdinalIgnoreCase)
+            || className.Equals("Progman", StringComparison.OrdinalIgnoreCase)
+            || className.Equals("WorkerW", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 判断某外部窗口是否属于放映窗：类名命中，或 PptMode 下 PowerPoint/WPS 进程的全屏窗 / 标题含放映字样。
+    /// </summary>
+    public static bool IsSlideshowWindow(string className, string title, bool isPptProcess, bool isFullscreen)
+    {
+        if (IsSlideshowWindowClass(className)) return true;
+        if (!isPptProcess) return false;
+        if (isFullscreen) return true;
+        if (string.IsNullOrEmpty(title)) return false;
+        return title.Contains("幻灯片放映", StringComparison.Ordinal)
+            || title.Contains("Slide Show", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 扫描外部置顶锚点时是否应跳过：系统任务栏壳层，以及 WS_EX_TRANSPARENT 穿透浮层（如显卡/护眼叠层）。
+    /// </summary>
+    public static bool ShouldSkipExternalTopmostAnchor(string className, long exStyle)
+    {
+        if (IsSystemShellTopmostClass(className)) return true;
+        return (exStyle & 0x00000020L /* WS_EX_TRANSPARENT */) != 0;
     }
 }

@@ -657,6 +657,12 @@ public partial class InkEngine
             _pptInputHwnd = IntPtr.Zero;
             _pptInputShown = false;
         }
+        if (_pptZoomInputHwnd != IntPtr.Zero)
+        {
+            Native.DestroyWindow(_pptZoomInputHwnd);
+            _pptZoomInputHwnd = IntPtr.Zero;
+            _pptZoomInputShown = false;
+        }
         if (_timerInputHwnd != IntPtr.Zero)
         {
             Native.DestroyWindow(_timerInputHwnd);

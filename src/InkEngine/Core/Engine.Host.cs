@@ -47,6 +47,9 @@ public partial class InkEngine
         {
             try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { /* 有意忽略：日志失败不能再抛（ADR-005 D5） */ }
         }
+        // 重定向分支重新套了 StreamWriter，会把 Program 里 DiagLog.Install 套上的 Tee 盖掉；
+        // 立刻补回，避免日志丢失 [env] / [PPT] 等运行输出（ADR-005 D5）。
+        DiagLog.RewrapConsole();
         Native.SetProcessDpiAwarenessContext(Native.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         Native.EnableMouseInPointer(true);
 
@@ -2623,7 +2626,8 @@ public partial class InkEngine
             // 为什么条需要它、而覆盖层那条 NCHITTEST 豁免不够用，见 Ppt.cs 里
             // `_pptInputHwnd` 那一段注释（一句话：穿透用的 WS_EX_TRANSPARENT 让
             // 系统跳过命中测试，豁免根本执行不到）。
-            if (_pptInputHwnd != IntPtr.Zero && hWnd == _pptInputHwnd)
+            if ((_pptInputHwnd != IntPtr.Zero && hWnd == _pptInputHwnd)
+                || (_pptZoomInputHwnd != IntPtr.Zero && hWnd == _pptZoomInputHwnd))
                 return PptInputWndProc(hWnd, msg, wParam, lParam);
 
             // 课堂计时卡片的"接输入小窗"（同一套方案；卡片和 PPT 条不相邻，所以单开一块）。
@@ -3241,8 +3245,20 @@ public partial class InkEngine
                 Native.SetWindowPos(hwnd, after, 0, 0, 0, 0,
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
-        ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter);
-        ReassertInput(_pptInputHwnd, _pptInputShown, insertAfter);
+        bool pptPopupOpen = PptMenuOpen || PptPagePanelOpen || PptZoomMenuOpen;
+        if (pptPopupOpen)
+        {
+            ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter);
+            ReassertInput(_pptInputHwnd, _pptInputShown, insertAfter);
+            ReassertInput(_pptZoomInputHwnd, _pptZoomInputShown, insertAfter);
+        }
+        else
+        {
+            // 没弹层时主工具栏优先收点击：先抬 PPT 条小窗，最后抬界面小窗。
+            ReassertInput(_pptInputHwnd, _pptInputShown, insertAfter);
+            ReassertInput(_pptZoomInputHwnd, _pptZoomInputShown, insertAfter);
+            ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter);
+        }
         ReassertInput(_timerInputHwnd, _timerInputShown, insertAfter);
         ReassertInput(_rollInputHwnd, _rollInputShown, insertAfter);
         _pageEdge.ReassertTopmost();
@@ -3253,6 +3269,21 @@ public partial class InkEngine
     /// 扫描顶部 WS_EX_TOPMOST 窗口链，返回最靠后的有效外部置顶窗（腾讯会议头像框/共享条、
     /// 录屏条、截图条等）；PPT/WPS 放映窗、自身窗口、不可见或极小幽灵窗跳过。
     /// </summary>
+    private bool IsExternalSlideshowWindow(IntPtr h, string className, in Native.RECT r)
+    {
+        // 常见放映窗类名命中直接返回（零额外 Win32 开销）。
+        if (WindowZOrderPolicy.IsSlideshowWindowClass(className)) return true;
+        if (!PptMode) return false;
+
+        Native.GetWindowThreadProcessId(h, out uint pid);
+        bool isPptProcess = PptLaunch.IsPptShowProcess(pid);
+        if (!isPptProcess) return false;
+
+        bool isFullscreen = r.Width >= _virtualW - 16 && r.Height >= _virtualH - 16;
+        string title = isFullscreen ? "" : GetWindowTitle(h);
+        return WindowZOrderPolicy.IsSlideshowWindow(className, title, isPptProcess, isFullscreen);
+    }
+
     private IntPtr FindExternalTopmostAnchor()
     {
         IntPtr last = IntPtr.Zero;
@@ -3263,9 +3294,17 @@ public partial class InkEngine
             long ex = Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64();
             if ((ex & Native.WS_EX_TOPMOST) == 0) break;
             if (!IsOwnWindow(h) && Native.IsWindowVisible(h)
-                && Native.GetWindowRect(h, out var r) && r.Width >= 20 && r.Height >= 20
-                && !WindowZOrderPolicy.IsSlideshowWindowClass(GetWindowClassName(h)))
+                && Native.GetWindowRect(h, out var r) && r.Width >= 20 && r.Height >= 20)
             {
+                string cls = GetWindowClassName(h);
+                // 遇到放映窗必须立刻停：绝不可取放映窗下方的窗口当锚点，
+                // 否则 SetWindowPos(..., anchor) 会把覆盖层压到放映窗下面。
+                if (IsExternalSlideshowWindow(h, cls, in r)) break;
+                if (WindowZOrderPolicy.ShouldSkipExternalTopmostAnchor(cls, ex))
+                {
+                    h = Native.GetWindow(h, Native.GW_HWNDNEXT);
+                    continue;
+                }
                 last = h;
             }
             h = Native.GetWindow(h, Native.GW_HWNDNEXT);
@@ -3277,6 +3316,13 @@ public partial class InkEngine
     {
         var sb = new System.Text.StringBuilder(128);
         return Native.GetClassNameW(h, sb, sb.Capacity) > 0 ? sb.ToString() : "";
+    }
+
+    private static string GetWindowTitle(IntPtr h)
+    {
+        if (Native.GetWindowTextLengthW(h) <= 0) return "";
+        var sb = new System.Text.StringBuilder(256);
+        return Native.GetWindowTextW(h, sb, sb.Capacity) > 0 ? sb.ToString() : "";
     }
 
     /// <summary>普通窗口层下点击白板/PDF 可见区域：主窗口不在前台时抬到普通层顶部（仍在 TOPMOST 窗之下）。</summary>
@@ -3299,7 +3345,13 @@ public partial class InkEngine
         if (fg == IntPtr.Zero) return false;
         long ex = Native.GetWindowLongPtr(fg, Native.GWL_EXSTYLE).ToInt64();
         if ((ex & Native.WS_EX_TOPMOST) == 0) return false;
-        return !IsOwnWindow(fg);
+        if (IsOwnWindow(fg)) return false;
+        string cls = GetWindowClassName(fg);
+        if (WindowZOrderPolicy.IsSystemShellTopmostClass(cls)) return false;
+        Native.RECT fr = default;
+        Native.GetWindowRect(fg, out fr);
+        if (IsExternalSlideshowWindow(fg, cls, in fr)) return false;
+        return true;
     }
 
     /// <summary>这个窗口是不是我们自己创建的（覆盖层 / 各接输入小窗）。</summary>
@@ -3307,7 +3359,7 @@ public partial class InkEngine
     {
         if (h == IntPtr.Zero) return false;
         foreach (var w in _windows) if (w.Hwnd == h) return true;
-        return h == _uiInputHwnd || h == _pptInputHwnd
+        return h == _uiInputHwnd || h == _pptInputHwnd || h == _pptZoomInputHwnd
             || h == _timerInputHwnd || h == _rollInputHwnd
             || _pageEdge.IsInputWindow(h)
             || AssistiveDot.IsInputWindow(h);

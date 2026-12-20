@@ -101,8 +101,24 @@ internal static class UnitTestsOverlay
         Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("screenClass"), "screenClass 是放映窗");
         Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("PP10FrameClass"), "PP10FrameClass 是放映窗");
         Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("WPP123"), "WPP 开头是 WPS 放映窗");
+        Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("KWPP123"), "KWPP 开头是 WPS 放映窗");
         Check.True(!WindowZOrderPolicy.IsSlideshowWindowClass("Chrome_WidgetWin_1"), "普通窗口不是放映窗");
         Check.True(!WindowZOrderPolicy.IsSlideshowWindowClass("TXGuiFoundation"), "腾讯会议窗不是放映窗");
         Check.True(!WindowZOrderPolicy.IsSlideshowWindowClass(null), "空类名安全");
+
+        // 任务栏壳层 / 穿透浮层不得当外部置顶锚点，也不对它们让路
+        Check.True(WindowZOrderPolicy.IsSystemShellTopmostClass("Shell_TrayWnd"), "主任务栏");
+        Check.True(WindowZOrderPolicy.IsSystemShellTopmostClass("Shell_SecondaryTrayWnd"), "副屏任务栏");
+        Check.True(WindowZOrderPolicy.ShouldSkipExternalTopmostAnchor("Shell_TrayWnd", 0x8), "跳过任务栏锚点");
+        Check.True(WindowZOrderPolicy.ShouldSkipExternalTopmostAnchor("NVIDIA", 0x28), "跳过 WS_EX_TRANSPARENT 穿透浮层");
+        Check.True(!WindowZOrderPolicy.ShouldSkipExternalTopmostAnchor("TXGuiFoundation", 0x8), "腾讯会议窗可作锚点");
+
+        // 放映窗识别：Qt 无 WPP 类名 / 标题含放映 / 非 PPT 进程不算
+        Check.True(WindowZOrderPolicy.IsSlideshowWindow(
+            "Qt5152QWindowIcon", "", isPptProcess: true, isFullscreen: true), "WPS Qt 全屏放映窗");
+        Check.True(WindowZOrderPolicy.IsSlideshowWindow(
+            "Qt5QWindow", "演示 - 幻灯片放映", isPptProcess: true, isFullscreen: false), "标题含放映字样");
+        Check.True(!WindowZOrderPolicy.IsSlideshowWindow(
+            "Qt5QWindow", "演示", isPptProcess: false, isFullscreen: true), "非 PPT 进程全屏窗不算");
     }
 }

@@ -1,6 +1,6 @@
 # 目录树（自动生成，勿手改）
 
-> 生成：2026-12-19 ／ 脚本：`tools/gen-tree-map.ps1`
+> 生成：2026-12-20 ／ 脚本：`tools/gen-tree-map.ps1`
 > 用途：目录 = 功能域、文件名 = 功能块；先看树定位目录，再看行数决定读哪一段。
 > 语义导航（“某个需求该看哪 1–2 个文件”）看 `docs/module-map.md`；段落行号看 `docs/section-map.md`。
 
@@ -23,7 +23,7 @@
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 190 行
       - `Engine.cs` 3,198 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 3,420 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.Host.cs` 3,472 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
       - `Engine.Selection.Gesture.cs` 1,504 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -97,7 +97,7 @@
     **InkEngine/Input/**
       - `CurveFit.cs` 88 行
       - `DwellAssist.cs` 122 行
-      - `Engine.Capture.cs` 740 行 — 截图状态、确认/取消、手柄与读数。
+      - `Engine.Capture.cs` 741 行 — 截图状态、确认/取消、手柄与读数。
       - `Engine.Clipboard.cs` 539 行
       - `Engine.Input.cs` 2,393 行 — 指针输入、停顿成型、动态橡皮。
       - `Engine.TouchGestures.cs` 895 行 — 触摸手势：单指/双指/三指/长按/惯性。
@@ -128,8 +128,8 @@
       - `Backup.cs` 457 行
       - `ConfigTransfer.cs` 466 行 — 轻量配置的导出与导入（.inkconfig.json）：工具栏 Profile、快捷键、外观/书写/呼出盘偏好，不含板书、课件批注、名单与 …
       - `DesktopShortcuts.cs` 245 行 — NativeAOT 零反射创建/移除桌面快捷方式（主程序 / 白板 / 视频展台，纯 COM IShellLinkW + IPersistF…
-      - `DiagLog.cs` 1,270 行 — 运行日志、设备卡、日志上传同意。
-      - `Engine.Hotkey.cs` 691 行 — 热键处理：WM_HOTKEY → 动作。
+      - `DiagLog.cs` 1,297 行 — 运行日志、设备卡、日志上传同意。
+      - `Engine.Hotkey.cs` 697 行 — 热键处理：WM_HOTKEY → 动作。
       - `Engine.Keyboard.cs` 700 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 799 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
       - `Engine.Update.cs` 1,547 行 — 自动更新：检查/下载/换壳。
@@ -154,7 +154,7 @@
       - `Update.cs` 1,175 行 — 自动更新：版本比较、清单解析、下载/换壳。
       - `UpdateProbe.cs` 396 行
       - `WindowOpacityPresets.cs` 49 行
-      - `WindowZOrderPolicy.cs` 33 行 — 覆盖层窗口 Z 序策略（纯逻辑）：白板/PDF/展台默认降普通窗口层礼让腾讯会议头像框与录屏条，桌面/PPT 保持置顶并精准礼让外部置顶窗。
+      - `WindowZOrderPolicy.cs` 67 行 — 覆盖层窗口 Z 序策略（纯逻辑）：白板/PDF/展台默认降普通窗口层礼让腾讯会议头像框与录屏条，桌面/PPT 保持置顶并精准礼让外部置顶窗。
 
     **InkEngine/Plugins/**
       - `PluginHost.cs` 716 行 — 宿主侧插件协调中心：目录合并、异步下载安装/卸载/导入与进程生命周期调度。
@@ -168,7 +168,7 @@
       - `PageBarFade.cs` 77 行 — 翻页/缩放条待机半透明的纯状态机（42% 待机、淡入 120ms、淡出 240ms、悬停停留 1.2s、点击停留 2.0s）。
       - `PageEdge.cs` 159 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
       - `PageEdgeBar.cs` 344 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
-      - `Ppt.cs` 3,300 行 — PPT 批注：放映联动、按页落盘、翻页。
+      - `Ppt.cs` 3,369 行 — PPT 批注：放映联动、按页落盘、翻页。
       - `PptBar.cs` 661 行 — 合并翻页与缩放条几何（横/竖排热区、菜单/页号/缩放浮层定位）。
       - `PptComLate.cs` 383 行
       - `PptComSource.cs` 953 行 — PPT 放映联动：真实 COM 源（ROT / GetActiveObject / ViewType + 放映窗交叉验证）。
@@ -348,7 +348,7 @@
         - `PhotoBeautifyShow.cs` 80 行
         - `PlotFromCard.cs` 174 行
         - `PlotSuiteTest.cs` 205 行
-        - `PptStorage.cs` 2,563 行 — PPT 批注落盘 E2E。
+        - `PptStorage.cs` 2,704 行 — PPT 批注落盘 E2E。
         - `PredictLinear.cs` 167 行
         - `ProfileEditorProbe.cs` 174 行 — L2 自检 --profileeditorprobe：验证编辑器 exe/profiles 解析，并拉起 InkTeachProfileEd…
         - `ProfileLayoutChecks.cs` 420 行 — L2 布局 E2E 校验：横/竖条尺寸、主栏文字、副栏纯图标紧凑、拖动后切档回锚点、mode override 还原、统一退出尾按钮。
@@ -395,7 +395,7 @@
         - `UnitTests.ConfigTransfer.cs` 197 行 — 轻量配置导出/导入（.inkconfig.json）与历史清理默认 1 年的单元测试。
         - `UnitTests.Core.cs` 659 行 — L1 纯逻辑单元测试：序列化 / 编辑动作 / 几何包围盒 / 原子写盘。
         - `UnitTests.DocCam.cs` 483 行 — 视频展台交互的零窗口逻辑自检：工具/移动互斥、浮层不吞第一笔、橡皮两态与档位路由、
-        - `UnitTests.Overlay.cs` 108 行
+        - `UnitTests.Overlay.cs` 124 行
         - `UnitTests.PageZoomBar.cs` 402 行 — 阶段 3A：合并翻页+缩放条纯几何、8 档位置、拆分独立缩放条、PPT 聚焦阶梯与对侧精简条契约单测。
         - `UnitTests.Perf.cs` 557 行 — L1 纯逻辑测试：多屏跳帧判定 / 高压保险丝 / 三段式点抽稀 / 熔墨精确折线 / 顶点圆心吸附 + Shift 正比例。
         - `UnitTests.Plugins.cs` 596 行 — L1 纯逻辑测试：插件 JSON 源生成、双目录优先级、离线包导入与 Zip-Slip 防护、命名管道 IPC、闲置休眠判定。

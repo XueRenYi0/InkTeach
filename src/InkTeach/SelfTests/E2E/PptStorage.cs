@@ -2082,6 +2082,147 @@ internal sealed partial class App
             SettleFrames(80);
         }
 
+        // ---- 拆分条接输入小窗（希沃经典底角对称 / 一体跟随）：穿透下不得盖住主工具条与红色尾按钮 ----
+        {
+            var splitUi = CurrentUi as InkUi.FullUi;
+            if (splitUi == null)
+            {
+                SetUiFactory(() => new InkUi.FullUi());
+                SettleFrames(200);
+                splitUi = CurrentUi as InkUi.FullUi;
+            }
+            var keepPos = PageBarPosition;
+            bool keepEnabled = PageBarEnabled;
+
+            bool Overlap(RectF a, RectF b)
+                => a.MinX < b.MaxX && b.MinX < a.MaxX && a.MinY < b.MaxY && b.MinY < a.MaxY;
+            RectF ToPhysical(RectF r) => r.IsEmpty ? r : new RectF
+            {
+                MinX = r.MinX * UiUnit, MinY = r.MinY * UiUnit,
+                MaxX = r.MaxX * UiUnit, MaxY = r.MaxY * UiUnit,
+            };
+
+            SetBoardFromUi(false);
+            SetPassThroughFromUi(false);
+            PageBarEnabled = true;
+            fake.Connected = true; fake.Key = "拆分条自检";
+            fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
+            SettleFrames(120);
+
+            void ClickUiLogical(InkUi.FullUi ui, float lx, float ly, uint id)
+            {
+                ui.PointerDown(new UiPointerEvent(lx, ly, 0.5f, false, false, false, id));
+                ui.PointerUp(new UiPointerEvent(lx, ly, 0.5f, false, false, false, id));
+            }
+
+            foreach (var pos in new[] { PageZoomBarPosition.BottomCorners, PageZoomBarPosition.FollowMainBar })
+            {
+                string tag = pos == PageZoomBarPosition.BottomCorners ? "希沃经典(底角对称)" : "一体跟随";
+                PageBarPosition = pos;
+                ResetPptBarPosForTest();
+                ResetDocZoomBarPosForTest();
+                SetToolFromUi(Tool.Marquee);
+                SetPassThroughFromUi(false);
+                fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
+                Step();
+                SetPassThroughFromUi(true);
+                Step();
+                SettleFrames(220);
+                splitUi = CurrentUi as InkUi.FullUi;
+
+                Check($"{tag}：穿透+拆分条两块接输入小窗都铺上",
+                      PptInputWindowShown && PptZoomInputWindowShown,
+                      $"翻页窗={PptInputWindowShown} 缩放窗={PptZoomInputWindowShown}");
+
+                PptInputWindowRect(out var pWin);
+                PptZoomInputWindowRect(out var zWin);
+                var uiLogical = UiChromeBoundsNow();
+                var uiPhys = ToPhysical(uiLogical);
+                bool pzOverlap = Overlap(pWin, zWin);
+                bool pUiOverlap = Overlap(pWin, uiPhys);
+                bool zUiOverlap = Overlap(zWin, uiPhys);
+                Check($"{tag}：翻页条小窗与缩放条小窗互不重叠", !pzOverlap,
+                      $"翻页 ({pWin.MinX:F0},{pWin.MinY:F0})-({pWin.MaxX:F0},{pWin.MaxY:F0})，"
+                      + $"缩放 ({zWin.MinX:F0},{zWin.MinY:F0})-({zWin.MaxX:F0},{zWin.MaxY:F0})");
+                Check($"{tag}：两块小窗都不与主工具条及红色尾按钮相交", !pUiOverlap && !zUiOverlap,
+                      $"界面/尾按钮 ({uiPhys.MinX:F0},{uiPhys.MinY:F0})-({uiPhys.MaxX:F0},{uiPhys.MaxY:F0})，"
+                      + $"翻页相交={pUiOverlap} 缩放相交={zUiOverlap}");
+
+                var uiNow = splitUi;
+                var penCell = uiNow?.CellRectForTest(3) ?? default;
+                var tailRect = uiNow?.TailRectForTest ?? default;
+                float penLx = (penCell.MinX + penCell.MaxX) * 0.5f;
+                float penLy = (penCell.MinY + penCell.MaxY) * 0.5f;
+                float tailLx = (tailRect.MinX + tailRect.MaxX) * 0.5f;
+                float tailLy = (tailRect.MinY + tailRect.MaxY) * 0.5f;
+                float penPx = penLx * UiUnit, penPy = penLy * UiUnit;
+                float tailPx = tailLx * UiUnit, tailPy = tailLy * UiUnit;
+                Check($"{tag}：主工具条画笔中心不在 PPT 条命中区", !PptBarContains(penPx, penPy),
+                      $"画笔中心物理 ({penPx:F0},{penPy:F0})");
+                Check($"{tag}：红色结束放映尾按钮中心不在 PPT 条命中区", !PptBarContains(tailPx, tailPy),
+                      $"尾按钮中心物理 ({tailPx:F0},{tailPy:F0})");
+
+                bool passBefore = PassThrough;
+                if (uiNow != null && !penCell.IsEmpty)
+                    ClickUiLogical(uiNow, penLx, penLy, 81);
+                Step();
+                Check($"{tag}：点主工具条画笔格退出穿透进入标注",
+                      passBefore && !PassThrough && Tool == Tool.Pen,
+                      $"穿透 {passBefore}→{PassThrough}，工具={Tool}");
+
+                SetPassThroughFromUi(true);
+                Step();
+                SettleFrames(160);
+                uiNow = CurrentUi as InkUi.FullUi;
+                tailRect = uiNow?.TailRectForTest ?? default;
+                tailLx = (tailRect.MinX + tailRect.MaxX) * 0.5f;
+                tailLy = (tailRect.MinY + tailRect.MaxY) * 0.5f;
+                int exitBefore = fake.ExitCalls;
+                if (uiNow != null && !tailRect.IsEmpty)
+                    ClickUiLogical(uiNow, tailLx, tailLy, 82);
+                Step();
+                Check($"{tag}：点红色结束放映尾按钮触发 ExitShow 并退出放映",
+                      fake.ExitCalls == exitBefore + 1 && !PptMode,
+                      $"ExitCalls {exitBefore}→{fake.ExitCalls}，放映={PptMode}");
+
+                SetPassThroughFromUi(false);
+                Step();
+            }
+
+            // 关闭翻页条总开关时，连隐藏的条也不许留接输入小窗（否则看不见却吃点击）
+            PageBarPosition = PageZoomBarPosition.BottomCorners;
+            ResetPptBarPosForTest();
+            ResetDocZoomBarPosForTest();
+            SetPassThroughFromUi(false);
+            fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
+            Step();
+            SetPassThroughFromUi(true);
+            Step();
+            SettleFrames(180);
+            Check("页条开关关闭前（前提）：两块接输入小窗铺上",
+                  PptInputWindowShown && PptZoomInputWindowShown,
+                  $"翻页窗={PptInputWindowShown} 缩放窗={PptZoomInputWindowShown}");
+            PageBarEnabled = false;
+            Step();
+            SettleFrames(120);
+            Check("PageBarEnabled=false：隐藏条不再生成接输入小窗",
+                  !PptInputWindowShown && !PptZoomInputWindowShown,
+                  $"翻页窗={PptInputWindowShown} 缩放窗={PptZoomInputWindowShown}");
+
+            // 收尾恢复
+            PageBarEnabled = true;
+            PageBarPosition = PageZoomBarPosition.BottomLeft;
+            ResetPptBarPosForTest();
+            ResetDocZoomBarPosForTest();
+            fake.Showing = false;
+            Step();
+            SetPassThroughFromUi(false);
+            SettleFrames(120);
+            Check("（收尾）页条开关与默认位置已恢复",
+                  PageBarEnabled && PageBarPosition == PageZoomBarPosition.BottomLeft,
+                  $"PageBarEnabled={PageBarEnabled}，位置={PageBarPosition}（原 {keepPos}/{keepEnabled}）");
+        }
+
         Console.WriteLine();
         Console.WriteLine(fail == 0
             ? $"  PASS：PPT 模式正确（隔离 / 页内滚动 / 清除全部墨迹=所有页且可撤销 / 退出写盘 / 再进读回 / 按钮走 PPT / 聚焦放大 / 读空期不收工具栏 / 换演示文稿）——共 {pass} 项"
