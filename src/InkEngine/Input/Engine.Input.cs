@@ -1579,7 +1579,13 @@ public partial class InkEngine
             _dirty = true;
             return;
         }
-        if (_uiHover) { _uiHover = false; ApplyCursor(); }
+        if (_uiHover)
+        {
+            _uiHover = false;
+            if (!UiInputShown) UiGuard("PointerLeave", () => Ui.PointerLeave());
+            ApplyCursor();
+            _dirty = true;
+        }
 
         // 文档恢复提示卡：悬停只亮按钮；指针在卡上就吃掉这一下（不画工具环）。
         if (!_drawing && UpdateDocResumeHover(screenX, screenY))

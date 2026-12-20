@@ -245,14 +245,16 @@ internal static class ProfileTest
             if (savedItems != null)
                 foreach (var id in savedItems)
                     if (UiCatalog.IsDivider(id)) freshDiv++; else freshNonDiv++;
-            ok(saved != null && freshNonDiv == 9 && freshDiv == 3
+            ok(saved != null && freshNonDiv == 11 && freshDiv == 4
                && !savedItems.Contains(UiActionIds.BarExpand)
                && savedItems.Contains(UiActionIds.BoardToggle)
                && savedItems.Contains(UiActionIds.ToolSelect)
                && savedItems.Contains(UiActionIds.PanelShapes)
                && savedItems.Contains(UiActionIds.ActionUndo)
+               && savedItems.Contains(UiActionIds.PageClear)
+               && savedItems.Contains(UiActionIds.ActionCapture)
                && SavedPref(saved, UiProfilePreferences.KeyCustomDividers) == "1",
-                "fresh.mainbar-9-tools-3-dividers-no-expand",
+                "fresh.mainbar-11-tools-4-dividers-no-expand",
                 $"{savedItems?.Count ?? 0}/{freshNonDiv}/{freshDiv}");
             ok(saved != null && !saved.Surfaces["secondaryBar"].Enabled
                && saved.Surfaces["secondaryBar"].Items.Count == 0,
@@ -262,15 +264,22 @@ internal static class ProfileTest
                 "fresh.quickdisc-off", "");
             ok(SavedPref(saved, UiProfilePreferences.KeyPageBarPos) == "bottomCorners",
                 "fresh.preference-pagebar-corners", SavedPref(saved, UiProfilePreferences.KeyPageBarPos) ?? "");
-            ok(SavedPref(saved, UiProfilePreferences.KeyAssistiveDot) == "1",
-                "fresh.preference-assistive-dot", SavedPref(saved, UiProfilePreferences.KeyAssistiveDot) ?? "");
+            ok(SavedPref(saved, UiProfilePreferences.KeyAssistiveDot) == null,
+                "fresh.preference-assistive-dot-off", SavedPref(saved, UiProfilePreferences.KeyAssistiveDot) ?? "");
+            ok(SavedPref(saved, UiProfilePreferences.KeyPressure) == "0",
+                "fresh.preference-pressure-off", SavedPref(saved, UiProfilePreferences.KeyPressure) ?? "");
+            ok(SavedPref(saved, UiProfilePreferences.KeyTaper) == null,
+                "fresh.preference-taper-default", SavedPref(saved, UiProfilePreferences.KeyTaper) ?? "");
             ok(freshUi.MainBarShowLabelsForTest && !freshUi.SecondaryAvailableForTest
                && freshUi.SecondaryItemCountForTest == 0,
                 "fresh.ui-labels-secondary-runtime",
                 $"{freshUi.MainBarShowLabelsForTest}/{freshUi.SecondaryItemCountForTest}");
-            ok(freshHost.State.PageBarPosition == PageZoomBarPosition.BottomCorners && freshHost.State.AssistiveDotOn,
-                "fresh.ui-pagebar-dot-runtime",
-                $"{freshHost.State.PageBarPosition}/{freshHost.State.AssistiveDotOn}");
+            ok(freshHost.State.PageBarPosition == PageZoomBarPosition.BottomCorners
+               && !freshHost.State.AssistiveDotOn
+               && !freshHost.State.PressureOn && freshHost.State.TaperOn,
+                "fresh.ui-pagebar-dot-pressure-taper-runtime",
+                $"{freshHost.State.PageBarPosition}/{freshHost.State.AssistiveDotOn}/"
+                + $"{freshHost.State.PressureOn}/{freshHost.State.TaperOn}");
         }
         finally
         {

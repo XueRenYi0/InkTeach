@@ -17,8 +17,6 @@ namespace InkEngine;
 
 /// <summary>Process memory sampling, used to attribute the footprint to each
 /// stage of start-up rather than quoting a single number.</summary>
-
-
 internal sealed partial class OverlayWindow
 {
 
@@ -102,27 +100,39 @@ internal sealed partial class OverlayWindow
         bool vert = app.PptBarVertical;
         var bar = app.PptBarRect();
         float alpha = app.PageBarRenderAlpha;
+        bool fadeLayer = alpha < 0.995f;
         float radius = MathF.Min(14f * dpi,
             MathF.Min(bar.MaxX - bar.MinX, bar.MaxY - bar.MinY) * 0.5f);
-        DrawPanelCard(app, bar, radius, opacity: alpha);
+        if (fadeLayer)
+            _ctx.PushLayer(new LayerParameters1
+            {
+                ContentBounds = new Vortice.RawRectF(
+                    bar.MinX - 24f * dpi, bar.MinY - 24f * dpi,
+                    bar.MaxX + 24f * dpi, bar.MaxY + 24f * dpi),
+                Opacity = alpha,
+                MaskAntialiasMode = AntialiasMode.PerPrimitive,
+                MaskTransform = Matrix3x2.Identity,
+                LayerOptions = LayerOptions1.None,
+            }, null);
+        DrawPanelCard(app, bar, radius);
 
         // **拖动中**：整条描边变强调色（"它现在拿在你手里"）。
         if (app.PptBarDragging)
         {
-            _scratch.Color = MulAlpha(theme.ActiveBg, alpha);
+            _scratch.Color = theme.ActiveBg;
             _ctx.DrawRoundedRectangle(
                 new RoundedRectangle(new Vortice.RawRectF(bar.MinX, bar.MinY, bar.MaxX, bar.MaxY),
                                      radius, radius), _scratch, 2f * dpi);
         }
 
         DrawPptArrow(app, PptBar.MergedArrowCell(bar, prev: true, dpi, vert),
-                     left: true, hot: app.PptBarHover == (int)PptBarZone.LeftArrow, vertical: vert, alpha: alpha);
+                     left: true, hot: app.PptBarHover == (int)PptBarZone.LeftArrow, vertical: vert);
         DrawPptArrow(app, PptBar.MergedArrowCell(bar, prev: false, dpi, vert),
-                     left: false, hot: app.PptBarHover == (int)PptBarZone.RightArrow, vertical: vert, alpha: alpha);
+                     left: false, hot: app.PptBarHover == (int)PptBarZone.RightArrow, vertical: vert);
 
         // 1px 分隔线 1：翻页组与菜单键之间，居中在 8 宽分隔带里。
         float d1 = PptBar.MergedDivider1Pos(bar, dpi, vert);
-        DrawMergedDivider(app, bar, d1, vert, alpha);
+        DrawMergedDivider(app, bar, d1, vert);
 
         // 页码格的悬停高亮。
         var mid = PptBar.MergedPageCell(bar, dpi, vert);
@@ -131,13 +141,13 @@ internal sealed partial class OverlayWindow
             float cIn = 4f * dpi;
             var cBg = new Vortice.RawRectF(mid.MinX + cIn, mid.MinY + cIn, mid.MaxX - cIn, mid.MaxY - cIn);
             float cBr = MathF.Min(cBg.Right - cBg.Left, cBg.Bottom - cBg.Top) * 0.28f;
-            _scratch.Color = MulAlpha(theme.Hover, alpha);
+            _scratch.Color = theme.Hover;
             _ctx.FillRoundedRectangle(new RoundedRectangle(cBg, cBr, cBr), _scratch);
         }
 
         // 菜单键 ☰：悬停有底，三横线自绘。
         DrawPptMenuButton(app, PptBar.MergedMenuCell(bar, dpi, hasZoom, vert),
-                          hot: app.PptBarHover == (int)PptBarZone.Menu, alpha: alpha);
+                          hot: app.PptBarHover == (int)PptBarZone.Menu);
 
         // 页码：横排 `3 / 12`（主色 + 次要色）；竖排 56 宽用紧凑 `3/12` 居中不溢出。
         if (!vert)
@@ -148,14 +158,14 @@ internal sealed partial class OverlayWindow
             float pWCur = MeasureTextWidth(pCur, pfmt);
             float pWRest = MeasureTextWidth(pRest, pfmt);
             float pX0 = (mid.MinX + mid.MaxX) * 0.5f - (pWCur + pWRest) * 0.5f;
-            _scratch.Color = MulAlpha(theme.Text, alpha);
+            _scratch.Color = theme.Text;
             _ctx.DrawText(pCur, pfmt, new Rect(pX0, mid.MinY, pWCur, mid.MaxY - mid.MinY), _scratch);
-            _scratch.Color = MulAlpha(theme.TextMuted, alpha);
+            _scratch.Color = theme.TextMuted;
             _ctx.DrawText(pRest, pfmt, new Rect(pX0 + pWCur, mid.MinY, pWRest, mid.MaxY - mid.MinY), _scratch);
         }
         else
         {
-            _scratch.Color = MulAlpha(theme.Text, alpha);
+            _scratch.Color = theme.Text;
             _ctx.DrawText($"{app.BarPageNow}/{app.BarTotal}", ReadoutFormatSmall(dpi),
                           new Rect(mid.MinX, mid.MinY, mid.MaxX - mid.MinX, mid.MaxY - mid.MinY), _scratch);
         }
@@ -164,18 +174,19 @@ internal sealed partial class OverlayWindow
         if (hasZoom)
         {
             float d2 = PptBar.MergedDivider2Pos(bar, dpi, vert);
-            DrawMergedDivider(app, bar, d2, vert, alpha);
+            DrawMergedDivider(app, bar, d2, vert);
 
             DrawPptZoomButton(app, PptBar.MergedZoomOutCell(bar, dpi, vert), plus: false,
                               hot: app.PptBarHover == (int)PptBarZone.ZoomOut,
-                              enabled: app.BarZoomOutEnabled, alpha: alpha);
+                              enabled: app.BarZoomOutEnabled);
             DrawPptZoomPercent(app, PptBar.MergedZoomPctCell(bar, dpi, vert),
                                hot: app.PptBarHover == (int)PptBarZone.ZoomPct,
-                               open: app.PptZoomMenuOpen, vertical: vert, alpha: alpha);
+                               open: app.PptZoomMenuOpen, vertical: vert);
             DrawPptZoomButton(app, PptBar.MergedZoomInCell(bar, dpi, vert), plus: true,
                               hot: app.PptBarHover == (int)PptBarZone.ZoomIn,
-                              enabled: app.BarZoomInEnabled, alpha: alpha);
+                              enabled: app.BarZoomInEnabled);
         }
+        if (fadeLayer) _ctx.PopLayer();
         if (hasZoom && app.PptZoomMenuOpen) DrawPptZoomMenu(app);
 
         if (!app.BoardOn && app.PptMode && app.PptHintVisible) DrawPptHint(app);
@@ -556,8 +567,6 @@ internal sealed partial class OverlayWindow
         }
         return _rollResultFormat;
     }
-
-
     private IDWriteTextFormat TimerValueFormat(float dpi)
     {
         float px = MathF.Max(12f, MathF.Round(19f * dpi));

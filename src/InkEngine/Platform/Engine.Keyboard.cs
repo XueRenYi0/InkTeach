@@ -54,11 +54,13 @@ public partial class InkEngine
     internal void SetKeyboardMode(bool on)
     {
         KeyboardMode = on;
+        bool appWindowMain = _windows.Count > 0 && _overlayAppFullscreen;
         foreach (var w in _windows)
         {
             long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
             if (on) ex &= ~Native.WS_EX_NOACTIVATE;
-            else ex |= Native.WS_EX_NOACTIVATE;
+            else if (!(appWindowMain && w.Hwnd == _windows[0].Hwnd))
+                ex |= Native.WS_EX_NOACTIVATE;
             Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
             Native.SetWindowPos(w.Hwnd, IntPtr.Zero, 0, 0, 0, 0,
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER
@@ -582,6 +584,8 @@ public partial class InkEngine
         int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
         if (WheelClaimedByMode(delta)) return IntPtr.Zero;
         Native.GetCursorPos(out var cursor);
+        if (!_uiInputShown && WheelToUiCursor(cursor, delta, requireContains: true))
+            return IntPtr.Zero;
         // Ctrl + 滚轮 = **文档缩放**（2026-11-16；参考 Acrobat / Edge 的阅读器）。
         // 围绕**指针**缩放：指针压着的那个画布点不动。只缩文档，白板 / 桌面批注不缩；
         // 普通滚轮（没有 Ctrl）仍然往下走，滚画布 —— 老行为一个字节都不变。
@@ -666,19 +670,7 @@ public partial class InkEngine
             }
         }
 
-        if (UiVisibleNow && Ui != null)
-        {
-            // **用系统光标的真实位置**，不用 PointerX/Y：那两个是**画布坐标**
-            // （`PointerY = 屏幕Y - ViewOffsetY`）。设置页在滚动过的白板/文档上打开时，
-            // 拿画布坐标去判界面视口会永远判不进——表现就是"滚轮在设置里滚不动"。
-            bool consumed = UiGuard("Wheel",
-                () => Ui.Wheel(cursor.X / UiUnit, cursor.Y / UiUnit, delta), false);
-            if (consumed)
-            {
-                _dirty = true;
-                return IntPtr.Zero;
-            }
-        }
+        if (WheelToUiCursor(cursor, delta, requireContains: false)) return IntPtr.Zero;
         // 往下滚时 delta = -120，要先变负（内容上移）——所以这里是 +=。
         // 写成 -= 会把符号翻过来：滚轮往下 = 视图往上，正好抵掉，
         // 再被"不许滚过顶部"夹回 0，表现就是**完全滚不动**。
@@ -695,6 +687,21 @@ public partial class InkEngine
         // 重画——正是这次要拔掉的病根。分块缓存自己会发现相机变了，只做重合成。
         _dirty = true;
         return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// 把滚轮交给界面（说明页要滚内部内容）；<paramref name="requireContains"/> = 只认指针落在界面
+    /// 可见占位里的滚轮。用系统光标的真实位置，不用 PointerX/Y（那两个是画布坐标）。
+    /// </summary>
+    private bool WheelToUiCursor(in Native.POINT cursor, int delta, bool requireContains)
+    {
+        if (Ui == null || !UiVisibleNow) return false;
+        float sx = cursor.X, sy = cursor.Y;
+        if (requireContains && !UiContains(sx, sy)) return false;
+        bool consumed = UiGuard("Wheel",
+            () => Ui.Wheel(sx / UiUnit, sy / UiUnit, delta), false);
+        if (consumed) _dirty = true;
+        return consumed;
     }
 }
 

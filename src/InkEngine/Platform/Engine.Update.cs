@@ -63,6 +63,9 @@ public partial class InkEngine
     private string _updZipPath = "", _updError = "";
     private List<(string Url, bool UseProxy)> _updDownloads = new();   // 下载候选（快的在前，失败自动换下一条）
     private long _updGot, _updTotal;                    // 下载进度（后台写、主线程读）
+    private volatile string _updRescueToast;            // 启动期抢救个人文件的 Toast 文案（后台写、主线程取）
+
+    internal void PostRescueToast(string msg) => _updRescueToast = msg;
 
     /// <summary>「检查更新」被点了一下（见 <see cref="IEngineCommands.CheckUpdate"/>）。</summary>
     internal void CheckUpdateFromUi()
@@ -181,6 +184,7 @@ public partial class InkEngine
     /// <summary>主循环每帧叫一次：把后台结果搬成状态；下完了就拉换壳脚本并退出自己。**只在主线程跑。**</summary>
     private void PumpUpdate()
     {
+        if (System.Threading.Interlocked.Exchange(ref _updRescueToast, null) is string rescueToast) ShowToast(rescueToast, 6000);
         if (UpdateState == UpdateStage.Downloading)
         {
             long got = System.Threading.Interlocked.Read(ref _updGot);
@@ -193,7 +197,6 @@ public partial class InkEngine
                 NotifyUiStateChanged();
             }
         }
-
         if (_updPost)
         {
             _updPost = false;
@@ -1298,6 +1301,18 @@ public partial class InkEngine
         // 都会改位置/占位。顺序反了就是"按新位置画、按旧位置擦"——见 IOverlayUi.PrepareFrame。
         // 放在这里（而不是 Render 里）还保证接输入小窗和这一帧画出来的界面同源。
         if (uiActive) UiPrepareFrameNow();
+        // 非置顶全屏白板 / PDF / 展台：主窗已自带完整指针与滚轮转发，收起透明接输入小窗，
+        // 避免 Alt+Tab 切去浏览器/微信后残留置顶小窗吞下层点击。
+        if (!_overlayIsTopmost && !PassThrough)
+        {
+            if (_uiInputShown)
+            {
+                if (_uiInputHwnd != IntPtr.Zero)
+                    Native.ShowWindow(_uiInputHwnd, Native.SW_HIDE);
+                _uiInputShown = false;
+            }
+            return;
+        }
         RectF logical = uiActive ? UiQueryBoundsNow() : RectF.Empty;
 
         if (logical.IsEmpty)

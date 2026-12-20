@@ -1624,11 +1624,13 @@ internal sealed partial class App
                   $"板开={BoardOn} PPT={PptMode} slot={Doc.PageKey}");
         }
 
-        // ---- ⑩ 左右边缘翻页条（2026-12-16 起出厂默认开；PDF 文档不加）----
+        // ---- ⑩ 左右边缘翻页条（做法 1：九宫格严格所见即所得；仅左右对称档保留对侧精简条）----
         //
-        // 2026-11-25 原定默认关（老用户无感）；2026-12-16 教师反馈 + 学校还原机重启清设置，
-        // 改为默认开（无 key=开，关写 "0"）；这一组验判据、几何、默认值与自动落盘。
+        // 2026-12-16 起出厂默认开（无 key=开，关写 "0"）；但「所见即所得」：只有 Symmetric 档
+        // 主栏在左/右一侧时才在对侧出现单侧精简条，其余 8 档一律不凭空多出旧左右边缘条。
         {
+            var keepPos = PageBarPosition;
+
             // 回到桌面，先确认"默认开但不在桌面出现"（只在 PPT 放映 / 白板出现）。
             SetPassThroughFromUi(false);
             SettleFrames(80);
@@ -1636,27 +1638,61 @@ internal sealed partial class App
                   PageEdgeOn && GetUiPref("pageEdge") == null && !PageEdgeVisible,
                   $"开关={PageEdgeOn} key={GetUiPref("pageEdge") ?? "空"} 可见={PageEdgeVisible}");
 
-            // 文档模式（PDF / 图片）**加进来也不出现**：底部已有翻页条，不再来第二套。
+            // 模拟旧配置曾显式开过 pageEdge（EnabledExplicit=true）：非对称档仍不得凭空出现。
+            PageEdgeOn = false;
+            PageEdgeOn = true;
+
+            // ① 非对称 8 档（抽 BottomLeft / BottomCorners 两档）：PPT 放映 + 白板都不出现侧边条。
+            foreach (var pos in new[] { PageZoomBarPosition.BottomLeft, PageZoomBarPosition.BottomCorners })
+            {
+                PageBarPosition = pos;
+                fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
+                Step();
+                SettleFrames(80);
+                Check($"边缘翻页条：{pos} 档 PPT 放映不凭空出现侧边条",
+                      PptMode && PageEdgeOn && !PageEdgeVisible,
+                      $"开关={PageEdgeOn} 放映={PptMode} 可见={PageEdgeVisible}");
+                SetBoardFromUi(true);
+                SettleFrames(120);
+                Check($"边缘翻页条：{pos} 档白板不凭空出现侧边条",
+                      BoardOn && !PageEdgeVisible,
+                      $"板开={BoardOn} 可见={PageEdgeVisible}");
+                SetBoardFromUi(false);
+                SettleFrames(80);
+            }
+
+            // ② 仅「左右对称」档：完整条在一侧、单侧精简边缘条在另一侧（只激活对侧一侧）。
+            PageBarPosition = PageZoomBarPosition.Symmetric;
             fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
             Step();
-            SettleFrames(80);
-            Check("边缘翻页条：PPT 放映时出现（默认开）", PageEdgeVisible, $"可见={PageEdgeVisible}");
+            SettleFrames(100);
+            bool symVisible = PageEdgeVisible;
+            Check("边缘翻页条：左右对称档 PPT 放映时出现（对侧精简条）",
+                  symVisible, $"可见={symVisible} mask={_pageEdge.ActiveSideMask}");
+            bool activeLeft = _pageEdge.ActiveSideMask == 1;
+            int activeSide = activeLeft ? 0 : 1;
+            int inactiveSide = 1 - activeSide;
+            string activeTag = activeLeft ? "左" : "右";
 
-            // 几何：左右各一组、垂直居中、贴屏幕左右边缘；两组隔得很远。
+            // 几何：只在对侧一组、垂直居中、贴屏幕边缘；另一侧为空。
             var scrEdge = new RectF { MinX = _virtualX, MinY = _virtualY,
                                       MaxX = _virtualX + _virtualW, MaxY = _virtualY + _virtualH };
-            var gL = PageEdgeGroupRect(left: true);
-            var gR = PageEdgeGroupRect(left: false);
+            var gA = PageEdgeGroupRect(left: activeLeft);
+            var gOff = PageEdgeGroupRect(left: !activeLeft);
             float wantMargin = PageEdge.EdgeMargin * UiUnit;
             float wantH = PageEdge.GroupH * UiUnit;
-            Check("边缘翻页条：贴左右边缘、垂直居中",
-                  MathF.Abs(gL.MinX - (scrEdge.MinX + wantMargin)) < 1.5f
-                  && MathF.Abs(gR.MaxX - (scrEdge.MaxX - wantMargin)) < 1.5f
-                  && MathF.Abs((gL.MinY + gL.MaxY) * 0.5f - (scrEdge.MinY + scrEdge.MaxY) * 0.5f) < 2f
-                  && MathF.Abs((gL.MaxY - gL.MinY) - wantH) < 1.5f,
-                  $"左 {gL.MinX:F0} 右 {gR.MaxX:F0} 高 {gL.MaxY - gL.MinY:F0}（应 {wantH:F0}）");
+            float edgeErr = activeLeft
+                ? MathF.Abs(gA.MinX - (scrEdge.MinX + wantMargin))
+                : MathF.Abs(gA.MaxX - (scrEdge.MaxX - wantMargin));
+            Check("边缘翻页条：对称档只激活对侧一组、贴边垂直居中",
+                  edgeErr < 1.5f
+                  && MathF.Abs((gA.MinY + gA.MaxY) * 0.5f - (scrEdge.MinY + scrEdge.MaxY) * 0.5f) < 2f
+                  && MathF.Abs((gA.MaxY - gA.MinY) - wantH) < 1.5f
+                  && gOff.IsEmpty,
+                  $"{activeTag}侧 x{(activeLeft ? gA.MinX : gA.MaxX):F0} 高 {gA.MaxY - gA.MinY:F0}（应 {wantH:F0}）"
+                  + $" 另一侧空={gOff.IsEmpty}");
 
-            // ---- P3.4c Profile 锚点 opt-in（pageEdge）：左右镜像贴边 + 纵向锚点；清空恢复旧几何 ----
+            // ---- P3.4c Profile 锚点 opt-in（pageEdge）：对侧贴边 + 纵向锚点；清空恢复旧几何 ----
             {
                 float u = UiUnit;
                 ApplyBarLayoutFromUi(new UiBarLayoutProfile
@@ -1667,29 +1703,29 @@ internal sealed partial class App
                         Items = UiBarItem.EdgeCore,
                     },
                 });
-                var pl = PageEdgeGroupRect(left: true);
-                var pr = PageEdgeGroupRect(left: false);
-                float wantLx = scrEdge.MinX + 60f * u;
-                float wantRx = scrEdge.MaxX - 60f * u - PageEdge.Cell * u;
+                var pa = PageEdgeGroupRect(left: activeLeft);
+                float wantX = activeLeft
+                    ? scrEdge.MinX + 60f * u
+                    : scrEdge.MaxX - 60f * u - PageEdge.Cell * u;
                 float wantY = scrEdge.MaxY - 20f * u - PageEdge.GroupH * u;
-                var pc = PageEdgeCellRect(left: true, index: 0);
-                Check("边缘翻页条 Profile 锚点：左右镜像底角(60,20)、命中/悬停几何同源",
-                      MathF.Abs(pl.MinX - wantLx) < 1f && MathF.Abs(pr.MinX - wantRx) < 1f
-                      && MathF.Abs(pl.MinY - wantY) < 1f && MathF.Abs(pr.MinY - wantY) < 1f
+                var pc = PageEdgeCellRect(left: activeLeft, index: 0);
+                Check("边缘翻页条 Profile 锚点：对侧贴边(60,20)、命中/悬停几何同源",
+                      MathF.Abs(pa.MinX - wantX) < 1f
+                      && MathF.Abs(pa.MinY - wantY) < 1f
                       && PageEdgeContains((pc.MinX + pc.MaxX) * 0.5f, (pc.MinY + pc.MaxY) * 0.5f),
-                      $"左 x{pl.MinX:F1} 右 x{pr.MinX:F1} y{pl.MinY:F1}（期望 {wantLx:F1}/{wantRx:F1}/{wantY:F1}）");
+                      $"{activeTag} x{pa.MinX:F1} y{pa.MinY:F1}（期望 {wantX:F1}/{wantY:F1}）");
                 ApplyBarLayoutFromUi(new UiBarLayoutProfile());
-                var bl = PageEdgeGroupRect(left: true);
+                var ba = PageEdgeGroupRect(left: activeLeft);
                 Check("清空 Profile 契约：边缘翻页条恢复旧居中贴边几何",
-                      MathF.Abs(bl.MinX - gL.MinX) < 1f && MathF.Abs(bl.MinY - gL.MinY) < 1f,
-                      $"({bl.MinX:F1},{bl.MinY:F1}) vs 旧 ({gL.MinX:F1},{gL.MinY:F1})");
+                      MathF.Abs(ba.MinX - gA.MinX) < 1f && MathF.Abs(ba.MinY - gA.MinY) < 1f,
+                      $"({ba.MinX:F1},{ba.MinY:F1}) vs 旧 ({gA.MinX:F1},{gA.MinY:F1})");
             }
 
             // 按下 = 翻页：第 1 页点上格置灰禁用（吞点击且不发 Prev）；点下格翻到第 2 页后再点上格 = 上一页；中格（页码）不翻页。
             int nc0 = fake.NextCalls, pc0 = fake.PrevCalls;
-            var upCell = PageEdgeCellRect(left: true, index: 0);
-            var downCell = PageEdgeCellRect(left: true, index: 2);
-            var pageCell = PageEdgeCellRect(left: true, index: 1);
+            var upCell = PageEdgeCellRect(left: activeLeft, index: 0);
+            var downCell = PageEdgeCellRect(left: activeLeft, index: 2);
+            var pageCell = PageEdgeCellRect(left: activeLeft, index: 1);
             bool ateUp1 = PageEdgePress((upCell.MinX + upCell.MaxX) * 0.5f,
                                         (upCell.MinY + upCell.MaxY) * 0.5f);
             Check("边缘翻页条：第 1 页点上格置灰禁用（不发 Prev）", ateUp1 && fake.PrevCalls == pc0,
@@ -1715,20 +1751,19 @@ internal sealed partial class App
                   $"吃掉={atePage} Next/Prev={fake.NextCalls}/{fake.PrevCalls}");
             _pageEdge.Release();
 
-            // 两组之间（屏幕正中）**不是它**：那是画布，点下去得照常画。
+            // 屏幕中部（正中）**不是它**：那是画布，点下去得照常画。
             Check("边缘翻页条：屏幕中部不是它（不误吃一笔）",
                   !PageEdgeContains((scrEdge.MinX + scrEdge.MaxX) * 0.5f,
                                     (scrEdge.MinY + scrEdge.MaxY) * 0.5f),
                   "");
 
-            // ⚠ **两块必须分开算**：脏区 / 多屏跳过 / 浮层 bounds 都不许用"外接矩形"。
-            // 合成一块 = 横跨整屏的一条带子，每悬停一次就重画半个屏幕（性能断崖），
-            // 副屏也会被误判成"这一帧全屏都有浮层"。
-            var lRect = PageEdgeGroupRect(left: true);
-            var rRect = PageEdgeGroupRect(left: false);
-            Check("边缘翻页条：左右两块分开、不合成横条",
-                  (rRect.MinX - lRect.MaxX) > scrEdge.MaxX * 0.5f - scrEdge.MinX,
-                  $"间隙 {rRect.MinX - lRect.MaxX:F0}（应 > 半屏）");
+            // ⚠ **只激活对侧一块、不合成横条**：脏区 / 浮层 bounds 不许用横跨整屏的外接矩形。
+            var aRect = PageEdgeGroupRect(left: activeLeft);
+            var iRect = PageEdgeGroupRect(left: !activeLeft);
+            Check("边缘翻页条：对称档只一块、不合成横条",
+                  !aRect.IsEmpty && iRect.IsEmpty
+                  && (aRect.MaxX - aRect.MinX) <= PageEdge.Cell * UiUnit + 1.5f,
+                  $"{activeTag}块宽 {aRect.MaxX - aRect.MinX:F0}，另一侧空={iRect.IsEmpty}");
 
             // 常显（2026-12-15 用户实测后改）：透明度和工具栏一致，不再有 10% 待机档。
             // 判据直接读 Alpha（恒 1）；窗口整体透明度另由 DComp 统一缩放。
@@ -1736,14 +1771,13 @@ internal sealed partial class App
                   MathF.Abs(_pageEdge.Alpha - 1f) < 0.02f,
                   $"alpha={_pageEdge.Alpha:F3}");
 
-            // 穿透 + 放映：两块接输入小窗铺上（这是"穿透下点得到"的硬件前提），
-            // 而且**左右各一块**——合成一块会把屏幕中间一整条横带都吃掉。
+            // 穿透 + 放映：只在对侧铺接输入小窗（这是"穿透下点得到"的硬件前提），另一侧不铺。
             SetPassThroughFromUi(true);
             SettleFrames(120);
-            var inL = PageEdgeInputShownForTest(0);
-            var inR = PageEdgeInputShownForTest(1);
-            Check("边缘翻页条：穿透下左右接输入小窗都铺上", inL && inR,
-                  $"左={inL} 右={inR}");
+            var inActive = PageEdgeInputShownForTest(activeSide);
+            var inInactive = PageEdgeInputShownForTest(inactiveSide);
+            Check("边缘翻页条：穿透下只在对侧铺接输入小窗", inActive && !inInactive,
+                  $"{activeTag}={inActive} 另一侧={inInactive}");
             Check("边缘翻页条：穿透下照样能点（点下格仍然翻页）",
                   PageEdgeContains((downCell.MinX + downCell.MaxX) * 0.5f,
                                    (downCell.MinY + downCell.MaxY) * 0.5f),
@@ -1810,11 +1844,11 @@ internal sealed partial class App
             Check("边缘翻页条：白板也显示（同一套翻屏）", PageEdgeVisible,
                   $"板开={BoardOn} 可见={PageEdgeVisible}");
             int boardNc = fake.NextCalls;
-            var bDown = PageEdgeCellRect(left: false, index: 2);
+            var bDown = PageEdgeCellRect(left: activeLeft, index: 2);
             bool ateBoard = PageEdgePress((bDown.MinX + bDown.MaxX) * 0.5f,
                                           (bDown.MinY + bDown.MaxY) * 0.5f);
             _pageEdge.Release();
-            Check("边缘翻页条：白板上点下格 = 下一屏（不走 PPT）",
+            Check("边缘翻页条：白板上点对侧下格 = 下一屏（不走 PPT）",
                   ateBoard && fake.NextCalls == boardNc,
                   $"吃掉={ateBoard} NextCalls={fake.NextCalls}（应不变 {boardNc}）");
             SetBoardFromUi(false);
@@ -1828,6 +1862,7 @@ internal sealed partial class App
             PageEdgeOn = false;
             SettleFrames(80);
             Check("边缘翻页条：退出放映后不可见", !PageEdgeVisible, $"可见={PageEdgeVisible}");
+            PageBarPosition = keepPos;
         }
 
         // ---- 聚焦放大：开 = 冻结整屏 + 相机 1:1；缩放/平移夹在冻结图里；退出 = 相机还原 ----

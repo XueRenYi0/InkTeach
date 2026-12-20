@@ -589,7 +589,10 @@ public partial class InkEngine
         }
     }
 
-    /// <summary>按当前统一位置刷新旧 PageEdge 活跃侧位掩码：对称模式只留对侧；新位置模式默认收起冗余两侧。</summary>
+    /// <summary>
+    /// 按当前统一位置刷新旧 PageEdge 活跃侧位掩码（做法 1：九宫格严格所见即所得）。
+    /// 仅「左右对称」模式保留单侧精简边缘翻页条（对侧）；其余 8 档一律收起，不凭空多出旧左右边缘条。
+    /// </summary>
     private int SyncPageEdgeSideMask()
     {
         var pos = BarLayout.PageBarPosition;
@@ -598,13 +601,9 @@ public partial class InkEngine
             bool fullOnRight = BarLayout.SymmetricFullOnRight(MainBarRectPhysical(), ScreenRectPhysical());
             _pageEdge.ActiveSideMask = fullOnRight ? 1 : 2;
         }
-        else if (BarLayout.PageBarPositionExplicit || pos != PageZoomBarPosition.BottomLeft)
-        {
-            _pageEdge.ActiveSideMask = _pageEdge.EnabledExplicit ? 3 : 0;
-        }
         else
         {
-            _pageEdge.ActiveSideMask = 3;
+            _pageEdge.ActiveSideMask = 0;
         }
         return _pageEdge.ActiveSideMask;
     }

@@ -1593,8 +1593,10 @@ internal sealed partial class OverlayWindow
         if (!app.PageEdgeVisible) return;
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
-        float alpha = app._pageEdge.Alpha * app.PageBarRenderAlpha;
+        float alpha = app._pageEdge.Alpha;
         if (alpha <= 0.004f) return;
+        float fadeAlpha = app.PageBarRenderAlpha;
+        bool fadeLayer = fadeAlpha < 0.995f;
 
         int hover = app._pageEdge.HoverCell;
 
@@ -1602,6 +1604,20 @@ internal sealed partial class OverlayWindow
         {
             bool left = side == 0;
             if ((app._pageEdge.ActiveSideMask & (left ? 1 : 2)) == 0) continue;
+            if (fadeLayer)
+            {
+                var g = app.PageEdgeGroupRect(left);
+                _ctx.PushLayer(new LayerParameters1
+                {
+                    ContentBounds = new Vortice.RawRectF(
+                        g.MinX - 24f * dpi, g.MinY - 24f * dpi,
+                        g.MaxX + 24f * dpi, g.MaxY + 24f * dpi),
+                    Opacity = fadeAlpha,
+                    MaskAntialiasMode = AntialiasMode.PerPrimitive,
+                    MaskTransform = Matrix3x2.Identity,
+                    LayerOptions = LayerOptions1.None,
+                }, null);
+            }
             for (int i = 0; i < 3; i++)
             {
                 var cell = app.PageEdgeCellRect(left, i);
@@ -1672,6 +1688,7 @@ internal sealed partial class OverlayWindow
                     _ctx.DrawLine(new Vector2(cx, tipY), new Vector2(cx + half, wingY), _scratch, lw);
                 }
             }
+            if (fadeLayer) _ctx.PopLayer();
         }
     }
 
@@ -1685,25 +1702,38 @@ internal sealed partial class OverlayWindow
         var bar = app.DocZoomBarRect();
         if (bar.IsEmpty) return;
         float alpha = app.PageBarRenderAlpha;
+        bool fadeLayer = alpha < 0.995f;
         float radius = MathF.Min(14f * dpi,
             MathF.Min(bar.MaxX - bar.MinX, bar.MaxY - bar.MinY) * 0.5f);
-        DrawPanelCard(app, bar, radius, opacity: alpha);
+        if (fadeLayer)
+            _ctx.PushLayer(new LayerParameters1
+            {
+                ContentBounds = new Vortice.RawRectF(
+                    bar.MinX - 24f * dpi, bar.MinY - 24f * dpi,
+                    bar.MaxX + 24f * dpi, bar.MaxY + 24f * dpi),
+                Opacity = alpha,
+                MaskAntialiasMode = AntialiasMode.PerPrimitive,
+                MaskTransform = Matrix3x2.Identity,
+                LayerOptions = LayerOptions1.None,
+            }, null);
+        DrawPanelCard(app, bar, radius);
         if (app.DocZoomBarDragging)
         {
-            _scratch.Color = MulAlpha(theme.ActiveBg, alpha);
+            _scratch.Color = theme.ActiveBg;
             _ctx.DrawRoundedRectangle(
                 new RoundedRectangle(new Vortice.RawRectF(bar.MinX, bar.MinY, bar.MaxX, bar.MaxY),
                                      radius, radius), _scratch, 2f * dpi);
         }
         DrawPptZoomButton(app, PptBar.ZoomOutCell(bar, dpi, vert), plus: false,
                           hot: app.PptBarHover == (int)PptBarZone.ZoomOut,
-                          enabled: app.BarZoomOutEnabled, alpha: alpha);
+                          enabled: app.BarZoomOutEnabled);
         DrawPptZoomPercent(app, PptBar.ZoomPctCell(bar, dpi, vert),
                            hot: app.PptBarHover == (int)PptBarZone.ZoomPct,
-                           open: app.PptZoomMenuOpen, vertical: vert, alpha: alpha);
+                           open: app.PptZoomMenuOpen, vertical: vert);
         DrawPptZoomButton(app, PptBar.ZoomInCell(bar, dpi, vert), plus: true,
                           hot: app.PptBarHover == (int)PptBarZone.ZoomIn,
-                          enabled: app.BarZoomInEnabled, alpha: alpha);
+                          enabled: app.BarZoomInEnabled);
+        if (fadeLayer) _ctx.PopLayer();
         if (app.PptZoomMenuOpen) DrawPptZoomMenu(app);
     }
 

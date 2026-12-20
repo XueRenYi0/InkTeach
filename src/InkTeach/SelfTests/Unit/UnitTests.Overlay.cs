@@ -97,6 +97,16 @@ internal static class UnitTestsOverlay
         Check.True(WindowZOrderPolicy.ShouldUseTopmost(true, false, false, false, true), "白板开启置顶");
         Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, true, false, false, true), "PDF 开启置顶");
 
+        // 方案 A：白板 / PDF / 展台且未强制置顶时切标准全屏应用窗；桌面 / PPT / 开启置顶保持 TOOLWINDOW
+        Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, false, false, false), "桌面不用全屏应用窗");
+        Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, false, true, false), "PPT 不用全屏应用窗");
+        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(true, false, false, false, false), "白板默认全屏应用窗");
+        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, true, false, false, false), "PDF 默认全屏应用窗");
+        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, true, false, false), "展台默认全屏应用窗");
+        Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(true, false, false, false, true), "白板置顶不用全屏应用窗");
+        Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, true, false, false, true), "PDF 置顶不用全屏应用窗");
+        Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, true, false, true), "展台置顶不用全屏应用窗");
+
         // PPT / WPS 放映窗类名绝不可礼让
         Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("screenClass"), "screenClass 是放映窗");
         Check.True(WindowZOrderPolicy.IsSlideshowWindowClass("PP10FrameClass"), "PP10FrameClass 是放映窗");

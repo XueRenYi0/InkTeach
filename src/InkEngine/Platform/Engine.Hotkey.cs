@@ -603,6 +603,9 @@ public partial class InkEngine
         _tray?.Dispose();
         _tray = null;
 
+        if (_overlayAppFullscreen && !SelfCheckMode && _windows.Count > 0)
+            TaskbarFullscreen.Leave(_windows[0].Hwnd);
+
         foreach (var w in _windows)
         {
             Native.KillTimer(w.Hwnd, (IntPtr)1);
@@ -611,6 +614,7 @@ public partial class InkEngine
                 Native.UnregisterHotKey(w.Hwnd, PptHotkeyBase + i);
             w.Dispose();
         }
+        TaskbarFullscreen.Dispose();
         // 只写"改过的"键位和"界面改过的"偏好；都没动过就不碰用户的配置文件。
         // 2026-12-16：退出时写失败不能再静默（之前只 Console.WriteLine）。
         bool settingsSaved = FlushSettings();

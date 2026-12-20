@@ -2971,6 +2971,9 @@ public partial class InkEngine
     // 于是"穿透"和"面板可点"天然同时成立。
     private IntPtr _uiInputHwnd;
     private bool _uiInputShown;
+    // 状态爆炸半径约束（ADR-005 D1）：供 Engine.Input.cs 判断是否由接输入小窗负责离开转发，
+    // 避免该字段被 6 个同族文件直接引用。
+    private bool UiInputShown => _uiInputShown;
     // 界面当前按住的指针（触摸可以同时有两根；不能用一个 bool 把第一根抬手后的第二根丢掉）。
     private readonly HashSet<uint> _uiPointers = new();
     private RectF _uiInputRect;                 // 物理像素

@@ -24,6 +24,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $script:RepoRoot = Split-Path -Parent $PSScriptRoot
@@ -42,6 +43,9 @@ $script:VisualDir = Join-Path $script:VerifyDir 'visual'
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:Suites = New-Object System.Collections.Generic.List[object]
 $script:StartedAt = Get-Date
+$script:RunId = [guid]::NewGuid().ToString('N').Substring(0, 8)
+$script:RunTemp = Join-Path $env:TEMP ('inkteach-verify-run-' + $script:RunId)
+[void](New-Item -ItemType Directory -Path $script:RunTemp -Force)
 
 function Resolve-Dotnet {
     $candidate = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe'
@@ -88,7 +92,13 @@ function Invoke-Process {
         $psi.CreateNoWindow = $false
         $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
     }
-    try { $psi.EnvironmentVariables['INKTEACH_UNATTENDED'] = '1' } catch { }
+    try {
+        $psi.EnvironmentVariables['INKTEACH_UNATTENDED'] = '1'
+        $psi.EnvironmentVariables['INKTEACH_MUTEX_SUFFIX'] = ('verify-' + $script:RunId)
+        $psi.EnvironmentVariables['TEMP'] = $script:RunTemp
+        $psi.EnvironmentVariables['TMP'] = $script:RunTemp
+    }
+    catch { }
 
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
@@ -148,7 +158,7 @@ function Invoke-ChildScript {
         $argLiteral = ' ' + ($parts -join ' ')
     }
     $scriptSafe = ($ScriptPath -replace "'", "''")
-    $cmd = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; & '$scriptSafe'$argLiteral; exit `$LASTEXITCODE"
+    $cmd = "`$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; & '$scriptSafe'$argLiteral; exit `$LASTEXITCODE"
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($cmd))
     return Invoke-Process -FilePath $psExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded) `
         -TimeoutSec $TimeoutSec -LogPath $LogPath -HiddenWindow
@@ -161,6 +171,8 @@ function Get-SuiteCounts {
     $patterns = @(
         @{ P = '结果[ \t]*[:：][ \t]*(\d+)[ \t]*项通过[ \t]*[,，][ \t]*(\d+)[ \t]*项失败'; Kind = 'pf'; A = 1; B = 2 },
         @{ P = '(\d+)[ \t]*项通过[ \t]*[,，][ \t]*(\d+)[ \t]*项失败'; Kind = 'pf'; A = 1; B = 2 },
+        @{ P = '通过[ \t]*(\d+)[ \t]*项[ \t]*[,，]?[ \t]*失败[ \t]*(\d+)[ \t]*项'; Kind = 'pf'; A = 1; B = 2 },
+        @{ P = '(\d+)[ \t]*项通过'; Kind = 'p0'; A = 1; B = 1 },
         @{ P = '(\d+)[ \t]*通过[ \t]*[/,，][ \t]*(\d+)[ \t]*失败'; Kind = 'pf'; A = 1; B = 2 },
         @{ P = '通过[ \t]*[:：]?[ \t]*(\d+)[ \t]*项?[ \t]*[,，/][ \t]*失败[ \t]*[:：]?[ \t]*(\d+)[ \t]*项?'; Kind = 'pf'; A = 1; B = 2 },
         @{ P = '(\d+)[ \t]*项?通过[ \t]*[/,，][ \t]*(\d+)[ \t]*项?失败'; Kind = 'pf'; A = 1; B = 2 },
@@ -260,6 +272,14 @@ function Record-ExecResult {
     if ($Result.TimedOut) { $status = 'TIMEOUT' }
     elseif ($Result.ExitCode -ne 0) { $status = 'FAIL' }
 
+    $failMarker = $text -match '(?im)(^|\s)FAIL\s*[:：]' -or
+                  $text -match 'FATAL' -or
+                  $text -match '(?m)^\s*环境[^\r\n]*SKIP' -or
+                  $text -match '(?<!\d)[1-9]\d*\s*项失败' -or
+                  $text -match '失败\s*[:：]?\s*[1-9]\d*' -or
+                  $text -match '(?<!\d)[1-9]\d*\s*项不对' -or
+                  $text -match '(?<!\d)[1-9]\d*\s*不对'
+
     if ($CheckAllSpecial) {
         if ($text -match 'check-all:\s*PASS\s*\((\d+)\s*checks') {
             $pass = [int]$Matches[1]; $fail = 0
@@ -268,18 +288,23 @@ function Record-ExecResult {
         elseif ($status -ne 'PASS') {
             $pass = 0; $fail = 1
         }
-        elseif ($status -eq 'PASS') {
-            $pass = 6; $fail = 0
+        else {
+            $status = 'FAIL'; $pass = 0; $fail = 1
         }
     }
     elseif ($counts) {
         $pass = $counts.Pass
         $fail = $counts.Fail
+        if ($failMarker -and $fail -eq 0) { $fail = 1 }
         if ($fail -gt 0 -and $status -eq 'PASS') { $status = 'FAIL' }
     }
     else {
-        if ($status -eq 'PASS') { $pass = 1; $fail = 0 }
-        else { $pass = 0; $fail = 1 }
+        if ($status -eq 'PASS' -and -not $failMarker) { $pass = 1; $fail = 0 }
+        else {
+            if ($status -eq 'PASS') { $status = 'FAIL' }
+            if ($failMarker) { $pass = 0; $fail = 1 }
+            else { $pass = 0; $fail = 1 }
+        }
     }
 
     $summary = Get-SummaryLine -Text $text -Counts $counts
@@ -381,24 +406,107 @@ function Reset-Directory {
     [void](New-Item -ItemType Directory -Path $Path -Force)
 }
 
+function Write-FreshProfile {
+    param([string]$DataDir)
+    $profilesDir = Join-Path $DataDir 'profiles'
+    [void](New-Item -ItemType Directory -Path $profilesDir -Force)
+    $profileV2 = @'
+{
+  "schemaVersion": 1,
+  "id": "default",
+  "name": "默认",
+  "icon": "preset:default",
+  "baseTemplate": "default",
+  "surfaces": {
+    "mainBar": {
+      "enabled": true,
+      "template": "bar.horizontal",
+      "tileStyle": "iconAboveText",
+      "showLabels": true,
+      "columns": 5,
+      "autoColumns": true,
+      "items": [
+        "bar.ball",
+        "tool.cursor",
+        "board.toggle",
+        "bar.divider.1",
+        "tool.pen",
+        "tool.eraser",
+        "bar.divider.2",
+        "tool.select",
+        "panel.shapes",
+        "bar.divider.3",
+        "action.undo",
+        "panel.more"
+      ],
+      "placement": {
+        "anchor": "bottomCenter",
+        "offsetX": 0,
+        "offsetY": 0,
+        "workArea": false,
+        "attachTo": "",
+        "side": "auto",
+        "follow": true,
+        "gap": 8
+      }
+    },
+    "secondaryBar": {
+      "enabled": false,
+      "template": "bar.horizontal",
+      "tileStyle": "iconAboveText",
+      "showLabels": false,
+      "columns": 5,
+      "autoColumns": true,
+      "items": [],
+      "placement": {
+        "anchor": "bottomCenter",
+        "offsetX": 0,
+        "offsetY": 0,
+        "workArea": true,
+        "attachTo": "mainBar",
+        "side": "auto",
+        "follow": true,
+        "gap": 8
+      }
+    },
+    "quickDisc": {
+      "enabled": false,
+      "template": "radial",
+      "tileStyle": "iconAboveText",
+      "showLabels": false,
+      "columns": 5,
+      "autoColumns": true,
+      "items": [],
+      "placement": {
+        "anchor": "bottomRight",
+        "offsetX": 16,
+        "offsetY": 180,
+        "workArea": true,
+        "attachTo": "",
+        "side": "auto",
+        "follow": true,
+        "gap": 8
+      }
+    }
+  },
+  "overrides": {},
+  "preferences": {
+    "ui.pageBarPos": "bottomCorners",
+    "ui.assistiveDot": "1",
+    "ui.customDividers": "1"
+  }
+}
+'@
+    [System.IO.File]::WriteAllText((Join-Path $profilesDir 'default.inkprofile.json'), $profileV2, $script:Utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $profilesDir 'active.txt'), 'default', $script:Utf8NoBom)
+}
+
 function Write-VerticalProfile {
     param([string]$DataDir)
     $profilesDir = Join-Path $DataDir 'profiles'
     [void](New-Item -ItemType Directory -Path $profilesDir -Force)
 
-    # 按施工单保留最小 default.json 意图标记（方向/位置/显式分割线）。
-    $minimal = @'
-{
-  "id": "default",
-  "name": "竖条",
-  "direction": "vertical",
-  "anchor": "right-center",
-  "customDividers": "1"
-}
-'@
-    [System.IO.File]::WriteAllText((Join-Path $profilesDir 'default.json'), $minimal, $script:Utf8NoBom)
-
-    # 当前 Profile v2 实际读取 default.inkprofile.json：把同样意图翻译成 v2 schema。
+    # 当前 Profile v2 实际读取 default.inkprofile.json：竖条 / 无文字 / 3 显式水平分割线。
     $profileV2 = @'
 {
   "schemaVersion": 1,
@@ -411,7 +519,7 @@ function Write-VerticalProfile {
       "enabled": true,
       "template": "bar.vertical",
       "tileStyle": "iconAboveText",
-      "showLabels": true,
+      "showLabels": false,
       "columns": 5,
       "autoColumns": true,
       "items": [
@@ -480,6 +588,8 @@ function Write-VerticalProfile {
   },
   "overrides": {},
   "preferences": {
+    "ui.pageBarPos": "bottomCorners",
+    "ui.assistiveDot": "1",
     "ui.customDividers": "1"
   }
 }
@@ -570,15 +680,15 @@ function Run-VisualShot {
 function Write-GalleryHtml {
     param([string]$Path, [string]$Timestamp)
     $shots = @(
-        @{ File = '01-fresh-bar-horiz.png'; Title = '新用户默认横条'; Desc = '默认横条 + 显式分割线（fresh 隔离目录）' },
-        @{ File = '02-board-bar-finger.png'; Title = '白板模式主条'; Desc = '白板打开 + 单指平移图标 + 方形退出尾' },
-        @{ File = '03-vert-bar-dividers.png'; Title = '右侧竖条 + 分割线'; Desc = 'vertical / right-center / 显式分割线 Profile' },
-        @{ File = '04-more-home.png'; Title = '更多面板首页'; Desc = '4×2 更多面板 + 统一中性底栏三键' },
-        @{ File = '05-settings-toolbar.png'; Title = '工具栏设置'; Desc = '工具栏设置 + 可拖拽分割线（高度 760）' },
-        @{ File = '06-settings-courseware-zorder.png'; Title = '课件与白板设置'; Desc = '课件与白板设置 + 白板/PDF 窗口置顶开关' },
-        @{ File = '07-settings-quickradial-preview.png'; Title = '快捷呼出设置'; Desc = '快捷呼出设置 + 右侧实时呼出盘预览（整屏）' },
-        @{ File = '08-radial-light-unified.png'; Title = '浅色统一图集呼出盘'; Desc = '--radialshow 浅色（离屏采样转 PNG）' },
-        @{ File = '09-radial-dark-unified.png'; Title = '深色统一图集呼出盘'; Desc = '--radialshow --dark 深色（离屏采样转 PNG）' },
+        @{ File = '01-fresh-bar-horiz.png'; Title = '全新用户横条'; Desc = '横条带文字 + 3 条显式分割线（fresh 隔离 Profile）' },
+        @{ File = '02-board-bar-finger.png'; Title = '白板主条'; Desc = '白板开启 + 新锐利单指「拖动」图标' },
+        @{ File = '03-vert-bar-dividers.png'; Title = '竖条分割线'; Desc = '竖条无文字 + 3 条显式水平分割线' },
+        @{ File = '04-more-home.png'; Title = '更多面板首页'; Desc = '4×2 快捷工具 + 统一素净底栏胶囊' },
+        @{ File = '05-settings-toolbar.png'; Title = '工具栏设置'; Desc = '「设置 → 工具栏」显式 ·│· 分割线芯片' },
+        @{ File = '06-settings-courseware-zorder.png'; Title = '课件与白板设置'; Desc = '「设置 → 课件」白板 / PDF 窗口置顶开关' },
+        @{ File = '07-settings-quickradial-preview.png'; Title = '快捷呼出预览'; Desc = '「设置 → 快捷呼出」整屏 + 右侧实时预览圆盘' },
+        @{ File = '08-radial-light-unified.png'; Title = '浅色双环呼出盘'; Desc = '浅色新版双环呼出盘（同源白板 / 激光笔图标）' },
+        @{ File = '09-radial-dark-unified.png'; Title = '深色双环呼出盘'; Desc = '深色新版双环呼出盘（黑笔柔和圆托与避让箭头）' },
         @{ File = '10-pagebar-idle-fade.png'; Title = '翻页条待机半透明'; Desc = '白板汉字底图 + 待机 42% 翻页/缩放条（--pagebar-idle-fade）' }
     )
 
@@ -763,9 +873,21 @@ function Run-Visual {
     $script:VisualTmp = Join-Path $env:TEMP 'inkteach-verify-visual'
     Reset-Directory -Path $script:VisualTmp
     $fresh = Join-Path $script:VisualTmp 'fresh'
+    $toolbar = Join-Path $script:VisualTmp 'toolbar'
+    $courseware = Join-Path $script:VisualTmp 'courseware'
+    $quick = Join-Path $script:VisualTmp 'quick'
     $vert = Join-Path $script:VisualTmp 'vert'
-    Reset-Directory -Path $fresh
-    Reset-Directory -Path $vert
+    $board = Join-Path $script:VisualTmp 'board'
+    $more = Join-Path $script:VisualTmp 'more'
+    $radialLight = Join-Path $script:VisualTmp 'radial-light'
+    $radialDark = Join-Path $script:VisualTmp 'radial-dark'
+    foreach ($d in @($fresh, $toolbar, $courseware, $quick, $vert, $board, $more, $radialLight, $radialDark)) {
+        Reset-Directory -Path $d
+    }
+    Write-FreshProfile -DataDir $fresh
+    Write-FreshProfile -DataDir $toolbar
+    Write-FreshProfile -DataDir $courseware
+    Write-FreshProfile -DataDir $quick
     Write-VerticalProfile -DataDir $vert
 
     $out01 = Join-Path $script:VisualDir '01-fresh-bar-horiz.png'
@@ -784,35 +906,35 @@ function Run-Visual {
     $okList = New-Object System.Collections.Generic.List[bool]
 
     $okList.Add((Run-VisualShot -Name '01-fresh-bar-horiz' `
-        -Arguments @('--panelshow', $out01, '--keep-profiles', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out01 -FreshReset))
+        -Arguments @('--panelshow', $out01, '--data-dir', $fresh, '--keep-profiles', '--profile', 'default', '--allow-second-instance') `
+        -PngPath $out01))
     $okList.Add((Run-VisualShot -Name '02-board-bar-finger' `
-        -Arguments @('--panelshow', $out02, '--board-on', '--keep-profiles', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out02 -FreshReset))
+        -Arguments @('--panelshow', $out02, '--board-on', '--data-dir', $board, '--keep-profiles', '--allow-second-instance') `
+        -PngPath $out02))
     $okList.Add((Run-VisualShot -Name '03-vert-bar-dividers' `
-        -Arguments @('--panelshow', $out03, '--keep-profiles', '--data-dir', $vert, '--allow-second-instance') `
+        -Arguments @('--panelshow', $out03, '--data-dir', $vert, '--keep-profiles', '--profile', 'default', '--allow-second-instance') `
         -PngPath $out03))
     $okList.Add((Run-VisualShot -Name '04-more-home' `
-        -Arguments @('--panelshow', $out04, '--more', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out04 -FreshReset))
+        -Arguments @('--panelshow', $out04, '--more', '--data-dir', $more, '--keep-profiles', '--allow-second-instance') `
+        -PngPath $out04))
     $okList.Add((Run-VisualShot -Name '05-settings-toolbar' `
-        -Arguments @('--panelshow', $out05, '--more', '--page', '1', '--settingscat', '0', '--settings-tall', '760', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out05 -FreshReset))
+        -Arguments @('--panelshow', $out05, '--more', '--page', '1', '--settingscat', '0', '--settings-tall', '760', '--data-dir', $toolbar, '--keep-profiles', '--profile', 'default', '--allow-second-instance') `
+        -PngPath $out05))
     $okList.Add((Run-VisualShot -Name '06-settings-courseware-zorder' `
-        -Arguments @('--panelshow', $out06, '--more', '--page', '1', '--settingscat', '2', '--settings-tall', '720', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out06 -FreshReset))
+        -Arguments @('--panelshow', $out06, '--more', '--page', '1', '--settingscat', '2', '--settings-tall', '720', '--data-dir', $courseware, '--keep-profiles', '--profile', 'default', '--allow-second-instance') `
+        -PngPath $out06))
     $okList.Add((Run-VisualShot -Name '07-settings-quickradial-preview' `
-        -Arguments @('--panelshow', $out07, '--more', '--page', '1', '--settingscat', '1', '--settings-tall', '720', '--fullmore', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out07 -FreshReset))
+        -Arguments @('--panelshow', $out07, '--more', '--page', '1', '--settingscat', '1', '--settings-tall', '720', '--fullmore', '--data-dir', $quick, '--keep-profiles', '--profile', 'default', '--allow-second-instance') `
+        -PngPath $out07))
     $okList.Add((Run-VisualShot -Name '08-radial-light-unified' `
-        -Arguments @('--radialshow', $tmp08, '--dot', '--customsectors', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out08 -BmpTempPath $tmp08 -FreshReset))
+        -Arguments @('--radialshow', $tmp08, '--dot', '--customsectors', '--data-dir', $radialLight, '--allow-second-instance') `
+        -PngPath $out08 -BmpTempPath $tmp08))
     $okList.Add((Run-VisualShot -Name '09-radial-dark-unified' `
-        -Arguments @('--radialshow', $tmp09, '--dot', '--customsectors', '--dark', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out09 -BmpTempPath $tmp09 -FreshReset))
+        -Arguments @('--radialshow', $tmp09, '--dot', '--customsectors', '--dark', '--data-dir', $radialDark, '--allow-second-instance') `
+        -PngPath $out09 -BmpTempPath $tmp09))
     $okList.Add((Run-VisualShot -Name '10-pagebar-idle-fade' `
         -Arguments @('--panelshow', $out10, '--pagebar-idle-fade', '--data-dir', $fresh, '--allow-second-instance') `
-        -PngPath $out10 -FreshReset))
+        -PngPath $out10))
 
     $allPngOk = $true
     foreach ($b in $okList) { if (-not $b) { $allPngOk = $false } }
@@ -846,6 +968,14 @@ function Run-Visual {
     if ($galleryOk) { $gPass = 1; $gFail = 0 }
     Add-Suite -Name 'gallery' -Arg 'reports/verify/visual/gallery.html' -Status $gStatus -ExitCode 0 `
         -Duration 0 -PassCount $gPass -FailCount $gFail -Summary $galleryMsg -LogFile $galleryLog
+
+    # 跑完清理临时目录（含 Profile 与径向 BMP）。
+    try {
+        if (Test-Path -LiteralPath $script:VisualTmp) {
+            Remove-Item -LiteralPath $script:VisualTmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    catch { }
 
     $pngOkCount = 0
     foreach ($b in $okList) { if ($b) { $pngOkCount++ } }
@@ -940,6 +1070,12 @@ function Write-Reports {
     Write-Host ("  通过套件: {0}  失败套件: {1}  耗时: {2}s" -f $passedSuites, $failedSuites, $elapsed)
     Write-Host ("  报告: {0}" -f $jsonPath)
     Write-Host ("        {0}" -f $mdPath)
+    try {
+        if ($script:RunTemp -and (Test-Path -LiteralPath $script:RunTemp)) {
+            Remove-Item -LiteralPath $script:RunTemp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    catch { }
     if ($failedSuites -gt 0) { return 1 }
     return 0
 }

@@ -1515,6 +1515,14 @@ public sealed partial class FullUi
             _peek.To(0f, Tokens.SnapMs);
             return;
         }
+        // 主栏未靠近屏幕边缘时不会贴边位移：保持完整展开，不跑 700ms 隐藏倒计时，
+        // 避免主栏原地不动却把独立退出尾按钮藏掉。
+        if (!DockNearAnyEdge)
+        {
+            if (!(_peek.Running && _peek.Target >= 0.99f)) _peek.To(1f, 0);
+            _peekPendingCollapse = false;
+            return;
+        }
 
         // **启动之后先不藏**（用户 2026-09-17："在贴边隐藏的情况下，刚启动软件的时候不要隐藏"）。
         //

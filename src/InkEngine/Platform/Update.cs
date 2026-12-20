@@ -388,25 +388,16 @@ internal static class UpdateFeed
             appDir ??= Path.GetDirectoryName(Environment.ProcessPath ?? "");
             if (string.IsNullOrWhiteSpace(appDir)) return 0;
             string current = Path.GetFullPath(appDir);
-            string parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrWhiteSpace(parent) || !Directory.Exists(parent)) return 0;
-
-            var backups = new List<string>();
-            foreach (string d in Directory.GetDirectories(parent))
-            {
-                if (string.Equals(Path.GetFullPath(d), current, StringComparison.OrdinalIgnoreCase))
-                    continue;                                  // 正跑着的这一份，绝不删
-                string name = Path.GetFileName(d);
-                if (!name.Contains(".old-", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (!File.Exists(Path.Combine(d, "InkTeach.exe")))
-                    continue;                                  // 只认程序备份，不碰普通目录
-                backups.Add(d);
-            }
+            var backups = UpdateSafety.FindMatchingOldBackups(current);
 
             int removed = 0;
             foreach (string dir in backups)
             {
+                if (!UpdateSafety.IsSafeToDeleteOldBackup(dir, current))
+                {
+                    Console.WriteLine($"自动更新：保留旧备份目录 {dir}（检测到非本软件文件，跳过自动清理）");
+                    continue;
+                }
                 try { Directory.Delete(dir, true); removed++; }
                 catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }                                      // 被占用就下次再清
             }
@@ -416,6 +407,10 @@ internal static class UpdateFeed
         }
         catch { return 0; }
     }
+
+    /// <summary>启动期立即抢救旧备份里的用户个人文件（薄包装，供 Engine.Host.cs 与单测调用）。</summary>
+    public static UpdateSafety.RescueResult RescueUserFilesFromOldBackups(string appDir = null)
+        => UpdateSafety.RescueUserFilesFromOldBackups(appDir);
 
     /// <summary>
     /// 删除升级后残留的包内字体（2026-11-16 起不再随包分发 `assets/fonts`）。
@@ -468,19 +463,11 @@ internal static class UpdateFeed
             appDir ??= Path.GetDirectoryName(Environment.ProcessPath ?? "");
             if (string.IsNullOrWhiteSpace(appDir)) return 0;
             string current = Path.GetFullPath(appDir);
-            string parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrWhiteSpace(parent) || !Directory.Exists(parent)) return 0;
+            var backups = UpdateSafety.FindMatchingOldBackups(current);
 
             int migrated = 0;
-            foreach (string d in Directory.GetDirectories(parent))
+            foreach (string d in backups)
             {
-                if (string.Equals(Path.GetFullPath(d), current, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (!Path.GetFileName(d).Contains(".old-", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (!File.Exists(Path.Combine(d, "InkTeach.exe")))
-                    continue;
-
                 // 1) 保留旧备份里的便携 plugins\*
                 string oldPlugins = Path.Combine(d, "plugins");
                 if (Directory.Exists(oldPlugins))
@@ -936,8 +923,7 @@ internal static class UpdateFeed
         $baseLeaf = $leaf -replace '(\.old-\d{8}-\d{6})+$', ''
 
         # If this copy was launched from an .old-* backup, update the stable
-        # sibling instead of renaming the backup again. Renaming a backup
-        # produced nested names like X.old-A.old-B.old-C (seen in the field).
+        # sibling instead of touching the backup.
         if ($baseLeaf -ne $leaf) {
             $stable = Join-Path $parent $baseLeaf
             $stableExe = Join-Path $stable 'InkTeach.exe'
@@ -953,7 +939,7 @@ internal static class UpdateFeed
         }
 
         # Validate the package before touching the install dir. A zip without
-        # InkTeach.exe at its root would otherwise leave a half-swapped folder.
+        # InkTeach.exe at its root would otherwise leave a half-updated folder.
         $zipHasExe = $false
         try {
             Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
@@ -969,102 +955,156 @@ internal static class UpdateFeed
             exit 4
         }
 
-        function Remove-OldBackup([string]$dir) {
-            for ($i = 0; $i -lt 3; $i++) {
-                try {
-                    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop
-                    Log ("removed old backup " + (Split-Path -Leaf $dir))
-                    return
-                } catch {
-                    if ($i -lt 2) { Start-Sleep -Milliseconds 500 }
-                    else { Log ("remove old backup failed: " + $dir + " : " + $_.Exception.Message) }
-                }
+        $updDir = Split-Path -Parent $PSCommandPath
+        $stage = Join-Path $updDir 'stage'
+        $bak = Join-Path $updDir ('bak-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+
+        function Remove-DirQuiet([string]$dir) {
+            if (Test-Path -LiteralPath $dir) {
+                try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { <# // ignore #> }
             }
         }
 
-        # Clean every sibling backup of this product, with retries. The old
-        # filter only matched "$leaf.old-*"; when the app had been started
-        # from a backup, its siblings did not match and piled up.
-        $patterns = @("InkTeach-*.old-*", "$baseLeaf.old-*")
-        $seen = @{}
-        foreach ($pat in $patterns) {
-            Get-ChildItem -LiteralPath $parent -Directory -Filter $pat -ErrorAction SilentlyContinue |
-                ForEach-Object {
-                    $full = $_.FullName
-                    if (-not $seen.ContainsKey($full) -and (Test-Path -LiteralPath (Join-Path $full 'InkTeach.exe'))) {
-                        $seen[$full] = $true
-                        Remove-OldBackup $full
-                    }
-                }
-        }
-
-        $bak = "$AppDir.old-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
-        $renamed = $false
-        for ($i = 0; $i -lt 40; $i++) {
-            try { Rename-Item -LiteralPath $AppDir -NewName (Split-Path -Leaf $bak) -ErrorAction Stop; $renamed = $true; break }
-            catch { Start-Sleep -Milliseconds 500 }
-        }
-        if (-not $renamed) { Log "rename failed (dir locked); giving up"; exit 1 }
-        Log "old dir -> $bak"
-
+        # Extract into a staging dir inside the update dir first. Any failure here
+        # leaves the install dir completely untouched.
+        Remove-DirQuiet $stage
         try {
-            New-Item -ItemType Directory -Path $AppDir -Force | Out-Null
-            Expand-Archive -LiteralPath $Zip -DestinationPath $AppDir -Force -ErrorAction Stop
-            if (-not (Test-Path -LiteralPath (Join-Path $AppDir 'InkTeach.exe'))) {
-                throw "InkTeach.exe is missing after extraction"
-            }
-            Log "extracted $Zip"
+            New-Item -ItemType Directory -Path $stage -Force -ErrorAction Stop | Out-Null
+            Expand-Archive -LiteralPath $Zip -DestinationPath $stage -Force -ErrorAction Stop
         } catch {
-            Log ("extract failed: " + $_.Exception.Message + " -- rolling back")
-            try { Remove-Item -LiteralPath $AppDir -Recurse -Force -ErrorAction SilentlyContinue
-                  Rename-Item -LiteralPath $bak -NewName $leaf -ErrorAction Stop } catch { /* ignore rollback failure (ADR-005 D5) */ }
+            Log ("stage extract failed: " + $_.Exception.Message + " (no files touched)")
+            Remove-DirQuiet $stage
+            exit 1
+        }
+        $stageExe = Join-Path $stage 'InkTeach.exe'
+        if (-not (Test-Path -LiteralPath $stageExe)) {
+            Log "InkTeach.exe is missing in staged package; abort (no files touched)"
+            Remove-DirQuiet $stage
             exit 1
         }
 
-        # Keep the uninstaller alive across the swap. For an installed copy (Inno Setup),
-        # unins000.exe/.dat/.msg live inside AppDir and the update zip does NOT contain
-        # them -- without this, the "Apps & features" uninstall entry would point at a
-        # missing file. The copied .dat still carries the [UninstallDelete] rule that
-        # removes the whole directory, so uninstalling stays clean afterwards.
-        Get-ChildItem -LiteralPath $bak -File -Filter 'unins*.exe' -ErrorAction SilentlyContinue | ForEach-Object {
-            $stamp = $_.BaseName
-            foreach ($ext in @('.exe', '.dat', '.msg')) {
-                $src = Join-Path $bak ($stamp + $ext)
-                if (Test-Path -LiteralPath $src) {
-                    try {
-                        Copy-Item -LiteralPath $src -Destination (Join-Path $AppDir ($stamp + $ext)) -Force -ErrorAction Stop
-                        Log ("kept " + $stamp + $ext)
-                    } catch { Log ("keep failed " + $stamp + $ext + ": " + $_.Exception.Message) }
-                }
-            }
+        # Replace InkTeach.exe first with retries (antivirus / OS can briefly lock it).
+        $targetExe = Join-Path $AppDir 'InkTeach.exe'
+        $exeExisted = Test-Path -LiteralPath $targetExe
+        try { New-Item -ItemType Directory -Path $bak -Force -ErrorAction Stop | Out-Null } catch { Log ("create bak failed: " + $_.Exception.Message) }
+        if ($exeExisted) {
+            try { Copy-Item -LiteralPath $targetExe -Destination (Join-Path $bak 'InkTeach.exe') -Force -ErrorAction Stop }
+            catch { Log ("backup exe failed: " + $_.Exception.Message) }
+        }
+        $exeCopied = $false
+        for ($i = 0; $i -lt 40; $i++) {
+            try { Copy-Item -LiteralPath $stageExe -Destination $targetExe -Force -ErrorAction Stop; $exeCopied = $true; break }
+            catch { Start-Sleep -Milliseconds 500 }
+        }
+        if (-not $exeCopied) {
+            Log "replace InkTeach.exe failed (file locked); giving up (no other files touched)"
+            Remove-DirQuiet $stage
+            exit 1
         }
 
-        # Preserve portable/full-edition plugins across auto-update swaps without overwriting newer bundled plugins.
-        $oldPlugins = Join-Path $bak 'plugins'
-        if (Test-Path -LiteralPath $oldPlugins) {
-            $dstPlugins = Join-Path $AppDir 'plugins'
-            New-Item -ItemType Directory -Path $dstPlugins -Force | Out-Null
-            Get-ChildItem -LiteralPath $oldPlugins -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-                $dstSub = Join-Path $dstPlugins $_.Name
-                if (-not (Test-Path -LiteralPath $dstSub)) {
-                    try {
+        $replaced = New-Object System.Collections.ArrayList
+        try {
+            [void]$replaced.Add(@{ Rel = 'InkTeach.exe'; Existed = $exeExisted })
+
+            # Top-level files (except InkTeach.exe, already replaced above).
+            Get-ChildItem -LiteralPath $stage -File -ErrorAction Stop | ForEach-Object {
+                if ($_.Name -ine 'InkTeach.exe') {
+                    $dst = Join-Path $AppDir $_.Name
+                    $existed = Test-Path -LiteralPath $dst
+                    if ($existed) {
+                        Copy-Item -LiteralPath $dst -Destination (Join-Path $bak $_.Name) -Force -ErrorAction Stop
+                    }
+                    Copy-Item -LiteralPath $_.FullName -Destination $dst -Force -ErrorAction Stop
+                    [void]$replaced.Add(@{ Rel = $_.Name; Existed = $existed })
+                }
+            }
+
+            # Top-level directories. Never delete AppDir\plugins wholesale: only
+            # update plugin subdirs/files shipped by the new package, keeping extra
+            # portable plugins untouched.
+            Get-ChildItem -LiteralPath $stage -Directory -ErrorAction Stop | ForEach-Object {
+                if ($_.Name -ieq 'plugins') {
+                    $dstPlugins = Join-Path $AppDir 'plugins'
+                    if (-not (Test-Path -LiteralPath $dstPlugins)) {
+                        New-Item -ItemType Directory -Path $dstPlugins -Force -ErrorAction Stop | Out-Null
+                    }
+                    $bakPlugins = Join-Path $bak 'plugins'
+                    Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction Stop | ForEach-Object {
+                        $rel = 'plugins\' + $_.Name
+                        $dstSub = Join-Path $AppDir $rel
+                        $existed = Test-Path -LiteralPath $dstSub
+                        if ($existed) {
+                            if (-not (Test-Path -LiteralPath $bakPlugins)) {
+                                New-Item -ItemType Directory -Path $bakPlugins -Force -ErrorAction Stop | Out-Null
+                            }
+                            Copy-Item -LiteralPath $dstSub -Destination (Join-Path $bakPlugins $_.Name) -Recurse -Force -ErrorAction Stop
+                            Remove-Item -LiteralPath $dstSub -Recurse -Force -ErrorAction Stop
+                        }
                         Copy-Item -LiteralPath $_.FullName -Destination $dstSub -Recurse -Force -ErrorAction Stop
-                        Log ("kept plugin " + $_.Name)
-                    } catch { Log ("keep plugin failed " + $_.Name + ": " + $_.Exception.Message) }
+                        [void]$replaced.Add(@{ Rel = $rel; Existed = $existed })
+                    }
+                    Get-ChildItem -LiteralPath $_.FullName -File -ErrorAction Stop | ForEach-Object {
+                        $rel = 'plugins\' + $_.Name
+                        $dstFile = Join-Path $AppDir $rel
+                        $existed = Test-Path -LiteralPath $dstFile
+                        if ($existed) {
+                            if (-not (Test-Path -LiteralPath $bakPlugins)) {
+                                New-Item -ItemType Directory -Path $bakPlugins -Force -ErrorAction Stop | Out-Null
+                            }
+                            Copy-Item -LiteralPath $dstFile -Destination (Join-Path $bakPlugins $_.Name) -Force -ErrorAction Stop
+                        }
+                        Copy-Item -LiteralPath $_.FullName -Destination $dstFile -Force -ErrorAction Stop
+                        [void]$replaced.Add(@{ Rel = $rel; Existed = $existed })
+                    }
+                } else {
+                    $dstDir = Join-Path $AppDir $_.Name
+                    $existed = Test-Path -LiteralPath $dstDir
+                    if ($existed) {
+                        Copy-Item -LiteralPath $dstDir -Destination (Join-Path $bak $_.Name) -Recurse -Force -ErrorAction Stop
+                        Remove-Item -LiteralPath $dstDir -Recurse -Force -ErrorAction Stop
+                    }
+                    Copy-Item -LiteralPath $_.FullName -Destination $dstDir -Recurse -Force -ErrorAction Stop
+                    [void]$replaced.Add(@{ Rel = $_.Name; Existed = $existed })
                 }
             }
+
+            if (-not (Test-Path -LiteralPath (Join-Path $AppDir 'InkTeach.exe'))) {
+                throw "InkTeach.exe is missing after in-place replace"
+            }
+            Log "extracted $Zip (in-place)"
+        } catch {
+            Log ("in-place replace failed: " + $_.Exception.Message + " -- rolling back")
+            for ($i = $replaced.Count - 1; $i -ge 0; $i--) {
+                $r = $replaced[$i]
+                try {
+                    $dst = Join-Path $AppDir $r.Rel
+                    $old = Join-Path $bak $r.Rel
+                    if (Test-Path -LiteralPath $dst) {
+                        Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue
+                    }
+                    if ($r.Existed -and (Test-Path -LiteralPath $old)) {
+                        $parentDir = Split-Path -Parent $dst
+                        if (-not (Test-Path -LiteralPath $parentDir)) {
+                            New-Item -ItemType Directory -Path $parentDir -Force -ErrorAction SilentlyContinue | Out-Null
+                        }
+                        Copy-Item -LiteralPath $old -Destination $dst -Recurse -Force -ErrorAction Stop
+                    }
+                } catch { Log ("rollback item failed: " + $r.Rel + " : " + $_.Exception.Message) }
+            }
+            Remove-DirQuiet $stage
+            exit 1
         }
 
-        # Migrate legacy root pdfium.dll (pre-slim installs) into plugins\pdfium so existing users keep PDF support seamlessly.
-        $oldPdfium = Join-Path $bak 'pdfium.dll'
-        $newPdfiumRoot = Join-Path $AppDir 'pdfium.dll'
+        # Migrate legacy root pdfium.dll (pre-slim installs) into plugins\pdfium so
+        # existing users keep PDF support seamlessly.
+        $oldPdfium = Join-Path $AppDir 'pdfium.dll'
         $newPdfiumPlugin = Join-Path $AppDir 'plugins\pdfium\pdfium.dll'
-        if ((Test-Path -LiteralPath $oldPdfium) -and -not (Test-Path -LiteralPath $newPdfiumRoot) -and -not (Test-Path -LiteralPath $newPdfiumPlugin)) {
+        if ((Test-Path -LiteralPath $oldPdfium) -and -not (Test-Path -LiteralPath $newPdfiumPlugin)) {
             $dstPdfDir = Join-Path $AppDir 'plugins\pdfium'
             try {
-                New-Item -ItemType Directory -Path $dstPdfDir -Force | Out-Null
+                New-Item -ItemType Directory -Path $dstPdfDir -Force -ErrorAction Stop | Out-Null
                 Copy-Item -LiteralPath $oldPdfium -Destination $newPdfiumPlugin -Force -ErrorAction Stop
-                $oldLic = Join-Path $bak 'pdfium-licenses'
+                $oldLic = Join-Path $AppDir 'pdfium-licenses'
                 if (Test-Path -LiteralPath $oldLic) {
                     Copy-Item -LiteralPath $oldLic -Destination (Join-Path $dstPdfDir 'pdfium-licenses') -Recurse -Force -ErrorAction SilentlyContinue
                 }
@@ -1077,6 +1117,10 @@ internal static class UpdateFeed
                 # without putting non-ASCII bytes into this PowerShell file.
                 $mfJson = '{"id":"pdfium","name":"PDF \u6279\u6ce8\u5f15\u64ce","version":"' + $pdfVer + '","pluginVersion":"1.0.0","kind":0,"entry":"pdfium.dll","capabilities":["pdf.render"]}'
                 [System.IO.File]::WriteAllText((Join-Path $dstPdfDir 'plugin.json'), $mfJson, (New-Object System.Text.UTF8Encoding($false)))
+                try { Remove-Item -LiteralPath $oldPdfium -Force -ErrorAction Stop } catch { Log ("remove legacy pdfium failed: " + $_.Exception.Message) }
+                if (Test-Path -LiteralPath $oldLic) {
+                    try { Remove-Item -LiteralPath $oldLic -Recurse -Force -ErrorAction Stop } catch { Log ("remove legacy pdfium-licenses failed: " + $_.Exception.Message) }
+                }
                 Log "migrated legacy pdfium.dll -> plugins\pdfium"
             } catch { Log ("migrate pdfium failed: " + $_.Exception.Message) }
         }
@@ -1085,7 +1129,7 @@ internal static class UpdateFeed
         # "updated to x.y.z" once and deletes the file. Written next to this script,
         # i.e. into the update dir (same place as swap.log).
         try {
-            Set-Content -LiteralPath (Join-Path (Split-Path -Parent $PSCommandPath) 'done.txt') -Value (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') -Encoding ASCII -ErrorAction Stop
+            Set-Content -LiteralPath (Join-Path $updDir 'done.txt') -Value (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') -Encoding ASCII -ErrorAction Stop
             Log "wrote done.txt"
         } catch { Log ("done.txt failed: " + $_.Exception.Message) }
 
@@ -1093,6 +1137,9 @@ internal static class UpdateFeed
         # update dir does not grow by one copy per version. The log and done.txt stay.
         try { Remove-Item -LiteralPath $Zip -Force -ErrorAction Stop; Log "removed update zip" }
         catch { Log ("zip cleanup failed: " + $_.Exception.Message) }
+
+        Remove-DirQuiet $stage
+        Remove-DirQuiet $bak
 
         try { Start-Process -FilePath $Exe; Log "restarted $Exe" }
         catch { Log ("restart failed: " + $_.Exception.Message) }

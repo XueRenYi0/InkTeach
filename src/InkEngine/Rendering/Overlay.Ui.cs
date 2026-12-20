@@ -480,7 +480,7 @@ internal sealed partial class OverlayWindow
         }
     }
 
-    /// <summary>离屏 UI 出图：把设置页实时预览（翻页缩放条 + 小白点）一并画进 UI 图。</summary>
+    /// <summary>离屏 UI 出图：把设置页实时预览（翻页缩放条 + 快捷呼出盘 + 小白点）一并画进 UI 图。</summary>
     private void DrawUiOffscreenPreview(InkEngine app, in RectF bounds, float uiK, int padPx)
     {
         if (app.PageBarPreviewActive)

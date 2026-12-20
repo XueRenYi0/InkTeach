@@ -42,6 +42,7 @@ internal static class Native
     public const uint PFM_LINESPACING = 0x00000100;
     public const int WM_SETCURSOR = 0x0020;
     public const int WM_MOUSEACTIVATE = 0x0021;
+    public const int WM_ACTIVATE = 0x0006;
     /// <summary>指针（笔 / 手指）**激活窗口**时问的这一条。返回 <see cref="PA_NOACTIVATE"/>
     /// 才能像 <see cref="MA_NOACTIVATE"/> 一样"点我不抢焦点"——触摸/笔这条链路
     /// **不走** WM_MOUSEACTIVATE，所以只答那条是不够的。</summary>
@@ -98,6 +99,7 @@ internal static class Native
 
     public const int HTTRANSPARENT = -1;
     public const int HTCLIENT = 1;
+    public const int MA_ACTIVATE = 1;
     public const int MA_NOACTIVATE = 3;
     /// <summary>WM_POINTERACTIVATE 的返回值：这一下不许激活窗口（笔 / 手指也一样）。</summary>
     public const int PA_NOACTIVATE = 3;
@@ -107,6 +109,7 @@ internal static class Native
     public const long WS_EX_TOPMOST = 0x00000008L;
     public const long WS_EX_TRANSPARENT = 0x00000020L;
     public const long WS_EX_TOOLWINDOW = 0x00000080L;
+    public const long WS_EX_APPWINDOW = 0x00040000L;
     public const long WS_EX_LAYERED = 0x00080000L;
     public const long WS_EX_NOREDIRECTIONBITMAP = 0x00200000L;
     public const long WS_EX_NOACTIVATE = 0x08000000L;
@@ -440,7 +443,7 @@ internal static class Native
     public static extern IntPtr CreateWindowEx(long dwExStyle, string lpClassName, string lpWindowName,
         long dwStyle, int x, int y, int w, int h, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", EntryPoint = "DefWindowProcW", CharSet = CharSet.Unicode)]
     public static extern IntPtr DefWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]

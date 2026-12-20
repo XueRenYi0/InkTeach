@@ -516,11 +516,13 @@ internal static class UiProfileTemplates
                 UiActionIds.BarBall,
                 UiActionIds.ToolCursor, UiActionIds.BoardToggle,
                 UiActionIds.BarDivider1,
-                UiActionIds.ToolPen, UiActionIds.ToolEraser,
+                UiActionIds.ToolPen, UiActionIds.ToolEraser, UiActionIds.PageClear,
                 UiActionIds.BarDivider2,
-                UiActionIds.ToolSelect, UiActionIds.PanelShapes,
+                UiActionIds.ToolSelect, UiActionIds.ActionCapture, UiActionIds.PanelShapes,
                 UiActionIds.BarDivider3,
-                UiActionIds.ActionUndo, UiActionIds.PanelMore,
+                UiActionIds.ActionUndo,
+                UiActionIds.BarDivider4,
+                UiActionIds.PanelMore,
             };
         }
         if (p.Surfaces.TryGetValue("secondaryBar", out var sec))
@@ -536,8 +538,9 @@ internal static class UiProfileTemplates
             disc.Items.Clear();
         }
         p.Preferences[UiProfilePreferences.KeyPageBarPos] = "bottomCorners";
-        p.Preferences[UiProfilePreferences.KeyAssistiveDot] = "1";
         p.Preferences[UiProfilePreferences.KeyCustomDividers] = "1";
+        // 新用户默认关闭压感粗细（保留速度收笔笔锋）；只写在本 Profile 里，不动全局默认，老用户升级无感。
+        p.Preferences[UiProfilePreferences.KeyPressure] = "0";
         return p;
     }
 

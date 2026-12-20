@@ -60,7 +60,7 @@
 | 更多面板 / 日志页 | `InkUi/Panels/FullUi.MorePanel.cs` | `InkUi/Shell/FullUi.Interaction.cs` | `--paneltest` |
 | 最近文档（更多 → 最近文档） | `InkUi/Panels/FullUi.Pages.cs`（那一小条） | `InkEngine/Doc/DocImport.cs` 打开成功时记一条 · `Doc/DocStore.cs` 的 `RecentDocs` 线格式 | `--paneltest` / `--doctest` |
 | 键位 / 热键 | `InkEngine/Platform/KeyBindings.cs` | `InkEngine/Platform/Engine.Hotkey.cs` · 文档 `H` / 按住 `空格`（不在键位表）在 `InkEngine/Doc/DocImport.Pan.cs` | `--keytest` |
-| 自动更新 | `InkEngine/Platform/Update.cs` | `InkEngine/Platform/Engine.Update.cs` | `--updatetest` |
+| 自动更新 | `InkEngine/Platform/Update.cs` | `InkEngine/Platform/UpdateSafety.cs`（目录安全白名单 / 旧备份个人文件抢救） · `InkEngine/Platform/Engine.Update.cs` | `--updatetest` |
 | 启动 / 模式分发 | `InkTeach/Host/App.cs` | `InkEngine/Core/Engine.Host.cs` | `--startupcheck` |
 | 界面 Profile（`--profile` / active.txt / 单实例切换） | `InkEngine/Core/StartupArgs.cs` · `InkEngine/Core/ProfileSwitch.cs` | `InkUi/Shell/FullUi.cs`（`EnsureProfileSnapshot` / `CanActivateProfile`）· `InkTeach/Host/Program.cs`（WM_COPYDATA 交接）· `InkEngine/Platform/Engine.Update.cs`（`PumpProfileSwitch`） | `--unittest UiProfile` / `--profiletest` |
 | 本地化 | `InkLocalization/Loc.cs` | `Locales/*/core.json` | `--langaudit` |

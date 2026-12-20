@@ -35,6 +35,7 @@
                          "src/InkEngine/Rendering/Overlay.Capture.cs",
                          "src/InkEngine/Rendering/Overlay.cs",
                          "src/InkEngine/Rendering/Overlay.Frame.cs",
+                         "src/InkEngine/Rendering/Overlay.PptBar.cs",
                          "src/InkEngine/Rendering/Overlay.Readout.cs",
                          "src/InkEngine/Rendering/Overlay.SelectionBar.cs",
                          "src/InkEngine/Rendering/Overlay.Ui.cs",

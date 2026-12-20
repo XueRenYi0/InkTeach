@@ -2053,7 +2053,20 @@ public sealed partial class FullUi : IOverlayUi
         return DockEdge.None;
     }
 
-    private bool DockNearAnyEdge => ResolveDockEdge() != DockEdge.None;
+    private bool _dockEdgeProbe;
+
+    private bool DockNearAnyEdge
+    {
+        get
+        {
+            // 边距探测会经 UnionRect/TailShown 回读贴边隐藏状态：探测期间截断回环，
+            // 让 TailShown 按旧口径（只看 peek）参与几何计算。
+            if (_dockEdgeProbe) return false;
+            _dockEdgeProbe = true;
+            try { return ResolveDockEdge() != DockEdge.None; }
+            finally { _dockEdgeProbe = false; }
+        }
+    }
 
     private bool DockHideEngaged => EffectiveAutoHide && DockNearAnyEdge;
 
@@ -2104,7 +2117,8 @@ public sealed partial class FullUi : IOverlayUi
     }
 
     private bool TailPresent => ActiveTailExitKind() != 0;
-    private bool TailShown => TailPresent && _expand.Value > 0.95f && _peek.Value > 0.5f;
+    private bool TailShown => TailPresent && _expand.Value > 0.95f
+        && (_dockEdgeProbe ? _peek.Value > 0.5f : (!DockHideEngaged || _peek.Value > 0.5f));
 
     private float TailHorizontalWidth()
     {

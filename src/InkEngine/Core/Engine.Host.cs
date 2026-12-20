@@ -1563,6 +1563,22 @@ public partial class InkEngine
                     Pdfium.ResetLoadState();
                     PluginHost.Shared.RefreshInstalled();
                 }
+                // 立即抢救旧版覆盖升级留下的 .old-* 备份里的个人文件（不能等 5 秒后才做）。
+                var rescue = UpdateFeed.RescueUserFilesFromOldBackups();
+                if (rescue.RescuedCount > 0 || rescue.PreservedBackupCount > 0)
+                {
+                    Console.WriteLine($"自动更新安全保护：已从旧备份找回 {rescue.RescuedCount} 项个人文件"
+                                      + (rescue.PreservedBackupCount > 0 ? $"，并保留 {rescue.PreservedBackupCount} 个含个人文件的旧备份目录未删" : ""));
+                    if (rescue.RescuedCount > 0)
+                    {
+                        UpdateSafety.NotifyShellDirectoryUpdated(Path.GetDirectoryName(Environment.ProcessPath ?? ""));
+                        PostRescueToast($"已自动找回 {rescue.RescuedCount} 项个人文件（建议将软件放在独立文件夹）");
+                    }
+                    else
+                    {
+                        PostRescueToast("检测到旧更新备份含个人文件，已安全保留未删除");
+                    }
+                }
                 Thread.Sleep(5000);
                 UpdateFeed.CleanupOldBackups();
                 UpdateFeed.CleanupStaleFonts();      // 旧版本留下的包内字体，升级后删掉
@@ -2766,6 +2782,11 @@ public partial class InkEngine
                 // 指针离开窗口：落点反馈（橡皮圆环、笔尖环）必须跟着消失，
                 // 否则手一移开，屏幕上就留下一个圈。
                 PointerInside = false;
+                if (!_uiInputShown && _uiHover)
+                {
+                    _uiHover = false;
+                    UiGuard("PointerLeave", () => Ui.PointerLeave());
+                }
                 ClearEngineTooltip();          // 悬停提示同理：人走了，提示不能留在屏幕上
                 if (!_pageEdge.Capturing) PageEdgePointerLeft();
                 _dirty = true;
@@ -2777,6 +2798,11 @@ public partial class InkEngine
 
             case Native.WM_MOUSELEAVE:
                 PointerInside = false;
+                if (!_uiInputShown && _uiHover)
+                {
+                    _uiHover = false;
+                    UiGuard("PointerLeave", () => Ui.PointerLeave());
+                }
                 ClearEngineTooltip();
                 if (!_pageEdge.Capturing) PageEdgePointerLeft();
                 _dirty = true;
@@ -2784,7 +2810,17 @@ public partial class InkEngine
                 return IntPtr.Zero;
 
             case Native.WM_MOUSEACTIVATE:
+                if (_overlayAppFullscreen && !PassThrough && !PptMode)
+                    return new IntPtr(Native.MA_ACTIVATE);
                 return new IntPtr(Native.MA_NOACTIVATE);
+
+            case Native.WM_ACTIVATE:
+                if (_overlayAppFullscreen && !SelfCheckMode && _windows.Count > 0 && hWnd == _windows[0].Hwnd)
+                {
+                    bool active = (wParam.ToInt64() & 0xFFFF) != 0;
+                    TaskbarFullscreen.MarkFullscreen(hWnd, active);
+                }
+                break;
 
             // 笔 / 手指的激活**不走上面那条**（个人维护版 2026-11-26 用户报"放映里用一次
             // 画笔，翻页笔就失效了"）：触摸 / 笔是 WM_POINTER 链路，系统在这里问的是
@@ -3146,6 +3182,42 @@ public partial class InkEngine
 
     /// <summary>覆盖层主窗口当前是否处于 WS_EX_TOPMOST 层（避免每 250ms 无意义切换层级抖动）。</summary>
     private bool _overlayIsTopmost = true;
+    /// <summary>主覆盖层当前是否切为标准全屏应用窗（WS_EX_APPWINDOW + ITaskbarList2 全屏登记）。</summary>
+    private bool _overlayAppFullscreen;
+
+    /// <summary>
+    /// 切换主屏覆盖层为「标准全屏应用窗」（白板/PDF/展台且未开启强制置顶）或恢复 TOOLWINDOW 置顶层。
+    /// 幂等：状态未变直接返回，零多余 Win32 调用；自检模式只改样式、不碰任务栏 COM、不抢前台。
+    /// </summary>
+    private void ApplyOverlayAppWindowMode(bool appFullscreen, bool activateNow)
+    {
+        if (_windows.Count == 0) return;
+        if (_overlayAppFullscreen == appFullscreen) return;
+        IntPtr main = _windows[0].Hwnd;
+        long ex = Native.GetWindowLongPtr(main, Native.GWL_EXSTYLE).ToInt64();
+        if (appFullscreen)
+        {
+            ex &= ~(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE);
+            ex |= Native.WS_EX_APPWINDOW;
+        }
+        else
+        {
+            if (!SelfCheckMode) TaskbarFullscreen.Leave(main);
+            ex &= ~Native.WS_EX_APPWINDOW;
+            ex |= Native.WS_EX_TOOLWINDOW;
+            if (!KeyboardMode) ex |= Native.WS_EX_NOACTIVATE;
+        }
+        Native.SetWindowLongPtr(main, Native.GWL_EXSTYLE, new IntPtr(ex));
+        Native.SetWindowPos(main, IntPtr.Zero, 0, 0, 0, 0,
+            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER
+            | Native.SWP_NOACTIVATE | 0x0020 /*SWP_FRAMECHANGED*/);
+        _overlayAppFullscreen = appFullscreen;
+        if (appFullscreen && !SelfCheckMode)
+        {
+            TaskbarFullscreen.Enter(main);
+            if (activateNow) ForceForeground(main);
+        }
+    }
 
     internal void SetCanvasTopmostFromUi(bool on)
     {
@@ -3163,6 +3235,8 @@ public partial class InkEngine
     {
         bool wantTopmost = WindowZOrderPolicy.ShouldUseTopmost(
             BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
+        bool wantAppFullscreen = WindowZOrderPolicy.ShouldUseFullscreenAppWindow(
+            BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
         if (!wantTopmost)
         {
             if (_overlayIsTopmost)
@@ -3176,8 +3250,17 @@ public partial class InkEngine
                 }
             }
             _overlayIsTopmost = false;
+            ApplyOverlayAppWindowMode(wantAppFullscreen, activateNow: true);
+            if (!PassThrough && _uiInputShown)
+            {
+                if (_uiInputHwnd != IntPtr.Zero)
+                    Native.ShowWindow(_uiInputHwnd, Native.SW_HIDE);
+                _uiInputShown = false;
+            }
             return;
         }
+        if (_overlayAppFullscreen)
+            ApplyOverlayAppWindowMode(false, activateNow: false);
         ReassertTopmost();
     }
 
@@ -3187,15 +3270,30 @@ public partial class InkEngine
             BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
         if (!wantTopmost)
         {
+            bool wantAppFullscreen = WindowZOrderPolicy.ShouldUseFullscreenAppWindow(
+                BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
             if (_overlayIsTopmost)
             {
                 foreach (var w in _windows)
+                {
                     Native.SetWindowPos(w.Hwnd, Native.HWND_NOTOPMOST, 0, 0, 0, 0,
                         Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                    Native.SetWindowPos(w.Hwnd, Native.HWND_TOP, 0, 0, 0, 0,
+                        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                }
             }
             _overlayIsTopmost = false;
+            ApplyOverlayAppWindowMode(wantAppFullscreen, activateNow: false);
+            if (!PassThrough && _uiInputShown)
+            {
+                if (_uiInputHwnd != IntPtr.Zero)
+                    Native.ShowWindow(_uiInputHwnd, Native.SW_HIDE);
+                _uiInputShown = false;
+            }
             return;
         }
+        if (_overlayAppFullscreen)
+            ApplyOverlayAppWindowMode(false, activateNow: false);
 
         // **弹着系统对话框的时候一律不抬**（用户 2026-09-17 报的"点开一下就收回去、
         // 选不到 jpg"，2026-09-17 探针定位）。
@@ -3330,6 +3428,12 @@ public partial class InkEngine
     {
         if (_overlayIsTopmost || _windows.Count == 0) return;
         IntPtr main = _windows[0].Hwnd;
+        if (_overlayAppFullscreen && !SelfCheckMode && !PassThrough && Native.GetForegroundWindow() != main)
+        {
+            ForceForeground(main);
+            TaskbarFullscreen.MarkFullscreen(main, true);
+            return;
+        }
         if (Native.GetForegroundWindow() == main) return;
         Native.SetWindowPos(main, Native.HWND_TOP, 0, 0, 0, 0,
             Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);

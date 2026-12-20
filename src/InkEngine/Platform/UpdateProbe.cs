@@ -193,9 +193,18 @@ internal static class UpdateProbe
         string instDir = Path.Combine(sandbox, "App-1.0");
         Directory.CreateDirectory(instDir);
         File.WriteAllText(Path.Combine(instDir, "old-marker.txt"), "old");
+        File.WriteAllText(Path.Combine(instDir, "InkTeach.exe"), "old-exe");
+        // 用户把绿色包放在混有个人文件的文件夹（桌面/下载/课件目录）时，原地更新必须
+        // 原封不动保留这些个人文件，绝不重命名/删除整个目录。
+        File.WriteAllText(Path.Combine(instDir, "我的课件.pptx"), "user-pptx-data");
+        Directory.CreateDirectory(Path.Combine(instDir, "教案"));
+        File.WriteAllText(Path.Combine(instDir, "教案", "第1课.txt"), "user-lesson-data");
+        File.WriteAllText(Path.Combine(instDir, "desktop.ini"), "user-desktop-ini");
+        string portablePluginDir = Path.Combine(instDir, "plugins", "custom-tool");
+        Directory.CreateDirectory(portablePluginDir);
+        File.WriteAllText(Path.Combine(portablePluginDir, "manifest.json"), "portable-plugin");
         // 安装版特有：卸载程序 unins000.* 住在 AppDir 里，而更新包里**没有**它们——
-        // 换壳必须把它们带到新目录，否则"Apps & 功能"里的卸载按钮会指向不存在的文件
-        // （2026-09-29 加安装包时发现的坑，见 SwapScriptBody 里对应那段）。
+        // 原地更新不能删掉它们，否则"Apps & 功能"里的卸载按钮会指向不存在的文件。
         foreach (var un in new[] { "unins000.exe", "unins000.dat", "unins000.msg" })
             File.WriteAllText(Path.Combine(instDir, un), "fake-uninstaller");
         string stage = Path.Combine(sandbox, "stage");
@@ -212,23 +221,37 @@ internal static class UpdateProbe
 
         var (swapOk, swapMsg) = RunSwapSandbox(swapScript, instDir, newZip);
         bool newArrived = File.Exists(Path.Combine(instDir, "new-marker.txt"));
-        bool backupKept = Directory.GetDirectories(sandbox, "App-1.0.old-*").Length > 0;
+        bool newExeArrived = File.Exists(Path.Combine(instDir, "InkTeach.exe"))
+                          && new FileInfo(Path.Combine(instDir, "InkTeach.exe")).Length > 1024;
+        int oldDirCount = Directory.GetDirectories(sandbox, "App-1.0.old-*").Length;
+        bool userPptxKept = File.Exists(Path.Combine(instDir, "我的课件.pptx"))
+                         && File.ReadAllText(Path.Combine(instDir, "我的课件.pptx")) == "user-pptx-data";
+        bool userLessonKept = File.Exists(Path.Combine(instDir, "教案", "第1课.txt"))
+                           && File.ReadAllText(Path.Combine(instDir, "教案", "第1课.txt")) == "user-lesson-data";
+        bool desktopIniKept = File.Exists(Path.Combine(instDir, "desktop.ini"))
+                           && File.ReadAllText(Path.Combine(instDir, "desktop.ini")) == "user-desktop-ini";
+        bool portablePluginKept = File.Exists(Path.Combine(portablePluginDir, "manifest.json"))
+                               && File.ReadAllText(Path.Combine(portablePluginDir, "manifest.json")) == "portable-plugin";
         bool uninsKept = File.Exists(Path.Combine(instDir, "unins000.exe"))
                       && File.Exists(Path.Combine(instDir, "unins000.dat"))
                       && File.Exists(Path.Combine(instDir, "unins000.msg"));
         string swapLog = "";
         try { swapLog = File.ReadAllText(Path.Combine(swapDir, "swap.log")); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
 
-        Check("换壳（沙箱真跑）：跑得起来且解压到位", swapOk && newArrived, swapMsg);
-        Check("换壳（沙箱真跑）：旧目录留了备份（可回滚）", backupKept,
-              backupKept ? Directory.GetDirectories(sandbox, "App-1.0.old-*")[0] : "没找到 .old-* 备份");
+        Check("换壳（沙箱真跑）：跑得起来且解压到位", swapOk && newArrived && newExeArrived, swapMsg);
+        Check("换壳（沙箱真跑）：原地换壳，绝不在父目录产生 .old-*（目录从未被重命名）",
+              oldDirCount == 0, $"App-1.0.old-* 数量 {oldDirCount}");
+        Check("换壳（沙箱真跑）：用户个人文件原封不动（课件 / 教案 / desktop.ini）",
+              userPptxKept && userLessonKept && desktopIniKept,
+              $"pptx={userPptxKept} lesson={userLessonKept} ini={desktopIniKept}");
+        Check("换壳（沙箱真跑）：便携插件 plugins\\custom-tool 完好保留", portablePluginKept);
         Check("换壳（沙箱真跑）：日志里记着 extracted",
               swapLog.Contains("extracted", StringComparison.Ordinal),
               swapLog.Replace('\r', ' ').Replace('\n', ' ').Trim());
         Check("换壳：脚本内容**纯 ASCII**（PS 5.1 按 ANSI 读无 BOM 脚本，中文会吃掉引号）",
               UpdateFeed.SwapScriptBody.All(c => c < 128),
               "含非 ASCII 字符");
-        Check("换壳（沙箱真跑）：安装版的卸载程序 unins000.* 被带到了新目录", uninsKept,
+        Check("换壳（沙箱真跑）：安装版的卸载程序 unins000.* 被完好保留", uninsKept,
               uninsKept ? "" : "新目录里缺 unins000.*（卸载按钮会失效）");
         bool doneWrote = File.Exists(Path.Combine(swapDir, "done.txt"));
         Check("换壳（沙箱真跑）：写了 done.txt（下次启动显示「已更新到 x.y.z」）", doneWrote,
@@ -250,12 +273,20 @@ internal static class UpdateProbe
             File.WriteAllText(Path.Combine(b, "InkTeach.exe"), "old");
             Directory.SetLastWriteTimeUtc(b, DateTime.UtcNow.AddMinutes(-30 + i));
         }
+        string mixedBackup = Path.Combine(cleanupRoot, "InkTeach-9.4.2-win-x64.old-20260104-000000");
+        Directory.CreateDirectory(mixedBackup);
+        File.WriteAllText(Path.Combine(mixedBackup, "InkTeach.exe"), "old");
+        File.WriteAllText(Path.Combine(mixedBackup, "重要资料.docx"), "user-data");
         int cleaned = UpdateFeed.CleanupOldBackups(cleanupMain);
         int backupsLeft = Directory.GetDirectories(cleanupRoot, "*.old-*").Length;
-        Check("旧备份清理：新版本启动后全部删掉", cleaned == 3 && backupsLeft == 0,
+        bool mixedKept = Directory.Exists(mixedBackup)
+                      && File.Exists(Path.Combine(mixedBackup, "重要资料.docx"));
+        Check("旧备份清理：纯软件 .old-* 全部删掉", cleaned == 3 && backupsLeft == 1,
               $"删了 {cleaned}，还剩 {backupsLeft}");
+        Check("旧备份清理：含个人文件的混放备份拒绝删除", mixedKept,
+              mixedKept ? "重要资料.docx 仍在备份目录中" : "混放备份被误删！");
 
-        // ---- ⑥b 从 .old 备份启动时，不能再套一层 .old ----
+        // ---- ⑥b 从 .old 备份启动时，改更新稳定目录，不再新建 .old ----
         string nestedRoot = Path.Combine(dir, "nested");
         try { if (Directory.Exists(nestedRoot)) Directory.Delete(nestedRoot, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         Directory.CreateDirectory(nestedRoot);
@@ -277,10 +308,10 @@ internal static class UpdateProbe
         string swapScript2 = UpdateFeed.WriteSwapScript(swapDir2);
         var (nestedOk, nestedMsg) = RunSwapSandbox(swapScript2, nestedOld, newZip2);
         bool nestedArrived = File.Exists(Path.Combine(nestedMain, "new-marker.txt"));
-        int nestedDepth = Directory.GetDirectories(nestedRoot, "*.old-*.old-*").Length;
-        Check("换壳：从旧备份启动时改为更新稳定目录，不再嵌套 .old",
-              nestedOk && nestedArrived && nestedDepth == 0,
-              nestedMsg + $" / arrived={nestedArrived} / nested={nestedDepth}");
+        int nestedDepth = Directory.GetDirectories(nestedRoot, "*.old-*").Length;
+        Check("换壳：从旧备份启动时改为更新稳定目录，不再新建 .old",
+              nestedOk && nestedArrived && nestedDepth == 1,
+              nestedMsg + $" / arrived={nestedArrived} / oldDirs={nestedDepth}");
 
         // ---- ⑥b 加速站缓存：不能"第一个说已是最新"就收工 -------------------------
         // 2026-09-29 真机踩到：发了 8.0.2 之后 gh-proxy.com 还在送 8.0.1 的清单，

@@ -62,9 +62,9 @@ internal static class UnitTestsUiProfile
         string[] expectedMain =
         {
             "bar.ball", "tool.cursor", "board.toggle", "bar.divider.1",
-            "tool.pen", "tool.eraser", "bar.divider.2",
-            "tool.select", "panel.shapes", "bar.divider.3",
-            "action.undo", "panel.more",
+            "tool.pen", "tool.eraser", "page.clear", "bar.divider.2",
+            "tool.select", "action.capture", "panel.shapes", "bar.divider.3",
+            "action.undo", "bar.divider.4", "panel.more",
         };
         Check.Equal(expectedMain.Length, main.Items.Count);
         for (int i = 0; i < expectedMain.Length; i++)
@@ -73,12 +73,23 @@ internal static class UnitTestsUiProfile
         Check.Equal("1", p.Preferences[UiProfilePreferences.KeyCustomDividers]);
         var validation = UiProfileValidator.Validate(p, new UiLayoutContext());
         Check.Equal(0, validation.ErrorCount);
-        Check.Equal(0, validation.WarningCount);
+        // 11 工具 + 4 分割线带文字主栏在默认 1280 逻辑宽度下会与 PPT 左下页条产生 1 条重叠提示（非错误）；
+        // 常见教室 1920×1080 下无告警、无重叠。
+        Check.True(validation.WarningCount <= 1,
+            "warnings=" + validation.WarningCount + "：" +
+            string.Join("；", validation.Issues.ConvertAll(i => i.Severity + "/" + i.Code + "/" + i.Message)));
+        var wideValidation = UiProfileValidator.Validate(p, new UiLayoutContext { WorkWidth = 1920f, WorkHeight = 1080f });
+        Check.Equal(0, wideValidation.ErrorCount);
+        Check.True(wideValidation.WarningCount == 0,
+            "1920 warnings=" + wideValidation.WarningCount + "：" +
+            string.Join("；", wideValidation.Issues.ConvertAll(i => i.Severity + "/" + i.Code + "/" + i.Message)));
         Check.True(main.Items.Contains(UiActionIds.BoardToggle)
                    && main.Items.Contains(UiActionIds.ToolSelect)
                    && main.Items.Contains(UiActionIds.PanelShapes)
-                   && main.Items.Contains(UiActionIds.ActionUndo),
-            "全新用户 9 工具应含白板/选择/图形/撤销");
+                   && main.Items.Contains(UiActionIds.ActionUndo)
+                   && main.Items.Contains(UiActionIds.PageClear)
+                   && main.Items.Contains(UiActionIds.ActionCapture),
+            "全新用户 11 工具应含白板/选择/图形/撤销/清屏/截屏");
 
         var secondary = p.Surfaces["secondaryBar"];
         Check.True(!secondary.Enabled, "二级栏默认关闭");
@@ -89,7 +100,9 @@ internal static class UnitTestsUiProfile
         Check.Equal(0, disc.Items.Count);
 
         Check.Equal("bottomCorners", p.Preferences[UiProfilePreferences.KeyPageBarPos]);
-        Check.Equal("1", p.Preferences[UiProfilePreferences.KeyAssistiveDot]);
+        Check.True(!p.Preferences.ContainsKey(UiProfilePreferences.KeyAssistiveDot), "小白点默认关");
+        Check.Equal("0", p.Preferences[UiProfilePreferences.KeyPressure]);
+        Check.True(!p.Preferences.ContainsKey(UiProfilePreferences.KeyTaper), "笔锋保持默认开");
     }
 
     [UnitTest]

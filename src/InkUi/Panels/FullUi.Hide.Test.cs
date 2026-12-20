@@ -144,5 +144,42 @@ public sealed partial class FullUi
         check("未锁定属性卡打开期间不收，关卡片后恢复可收",
               cardKeepsOpen && canCollapse,
               $"卡开={cardKeepsOpen} 关后可收={canCollapse}");
+
+        // ---- 回归：贴边隐藏开启 + 非贴边位置，退出尾按钮必须始终可见 ----
+        bool boardWas = _host != null && _host.State.Board;
+        if (_host != null && !_host.State.Board) _host.Commands.SetBoard(true);
+        PrepareFrame();
+
+        SetHideEnabledForTest(true);
+        SetAnchorForTest(null);
+        SetExpandForTest(1f);
+        ForcePeekForTest(1f);
+        ExpirePeekHoldForTest();
+        PrepareFrame();
+        bool nonDockTail = PeekForTest >= 0.99f && PeekTargetForTest >= 0.99f && TailShownForTest;
+        check("非贴边：退出按钮常显不收起",
+              nonDockTail,
+              $"peek={PeekForTest:F2} target={PeekTargetForTest:F2} 尾按钮={TailShownForTest}");
+
+        // ---- 回归：贴底收起时退出尾按钮隐藏，露头展开后恢复可见 ----
+        SetAnchorForTest(new Vector2(left, _screen.MaxY - Tokens.BarHeight));
+        ForcePeekForTest(0f);
+        PrepareFrame();
+        bool dockedTailHidden = !TailShownForTest;
+        ForcePeekForTest(1f);
+        PrepareFrame();
+        bool dockedTailShown = TailShownForTest;
+        check("贴底收起尾按钮隐藏，露头恢复可见",
+              dockedTailHidden && dockedTailShown,
+              $"收起隐藏={dockedTailHidden} 展开可见={dockedTailShown}");
+
+        // 收尾还原白板态、贴边隐藏开关与锚点
+        if (_host != null && _host.State.Board != boardWas)
+            _host.Commands.SetBoard(boardWas);
+        SetHideEnabledForTest(false);
+        SetExpandForTest(1f);
+        ForcePeekForTest(1f);
+        SetAnchorForTest(null);
+        PrepareFrame();
     }
 }

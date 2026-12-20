@@ -2510,7 +2510,10 @@ internal sealed partial class App
         // 自定义最少 3 格：球 + 鼠标 + 更多。此时色带进入 3 格档：
         // 3 个色片（含自定义）+ 紧凑粗细按钮。
         {
-            ui.CloseMoreForTest();                 // 设置面板会挡住主条，先关掉再验色带
+            var closeMore = ui.MoreCloseRectForTest;   // 设置面板会挡住主条，先点 ✕ 关掉再验色带
+            ClickPhysical((closeMore.MinX + closeMore.MaxX) * 0.5f * DpiScale,
+                          (closeMore.MinY + closeMore.MaxY) * 0.5f * DpiScale);
+            SettleFrames(250);
             for (int c = 2; c <= 13; c++) ui.SetPinForTest(c, false);
             ui.SetPinForTest(15, false);           // 垃圾桶也取消钉住，才能压到 3 格
             ui.SetPinForTest(16, false);           // 定格也取消钉住（CellsVersion 7 新增格）
@@ -2586,9 +2589,11 @@ internal sealed partial class App
             SettleFrames(200);
         }
 
-        // 收尾：直接回到完整档、关面板，别把后面的用例带偏。
+        // 收尾：直接回到完整档、点 ✕ 关面板，别把后面的用例带偏。
         ui.SetProfileForTest(2);
-        ui.CloseMoreForTest();
+        var closeFinal = ui.MoreCloseRectForTest;
+        ClickPhysical((closeFinal.MinX + closeFinal.MaxX) * 0.5f * DpiScale,
+                      (closeFinal.MinY + closeFinal.MaxY) * 0.5f * DpiScale);
         SettleFrames(250);
         Check("收尾：回到完整档、面板已关",
               ui.ProfileForTest == 2 && ui.VisibleCountForTest == 17 && !ui.MoreOpenForTest,
@@ -3034,6 +3039,11 @@ internal sealed partial class App
                   tipRow.IsEmpty && !ui.IsToggleRowByLabelForTest("功能提示"),
                   $"行空 = {tipRow.IsEmpty}");
         }
+        // 关闭设置页统一走右上角 ✕。
+        var closeSettings = ui.MoreCloseRectForTest;
+        ClickPhysical((closeSettings.MinX + closeSettings.MaxX) * 0.5f * DpiScale,
+                      (closeSettings.MinY + closeSettings.MaxY) * 0.5f * DpiScale);
+        SettleFrames(250);
         SaveSettingsForTest();
 
         string prefsPath = InkSettings.PathOverride ?? "";

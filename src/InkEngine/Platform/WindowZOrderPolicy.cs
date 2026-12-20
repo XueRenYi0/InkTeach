@@ -21,6 +21,13 @@ internal static class WindowZOrderPolicy
     }
 
     /// <summary>
+    /// 主覆盖层是否应切为「标准全屏应用窗」（去 WS_EX_TOOLWINDOW、加 WS_EX_APPWINDOW 并登记全屏属性）：
+    /// 仅在白板 / PDF / 展台且未开启强制置顶时生效；桌面与 PPT 始终保持 TOOLWINDOW 置顶层。
+    /// </summary>
+    public static bool ShouldUseFullscreenAppWindow(bool boardOn, bool docOpen, bool docCamActive, bool pptMode, bool pinCanvasTopmost)
+        => !ShouldUseTopmost(boardOn, docOpen, docCamActive, pptMode, pinCanvasTopmost);
+
+    /// <summary>
     /// 判断外部置顶窗口类名是否属于 PowerPoint / WPS 放映窗（绝不可礼让到 PPT 放映窗下面，否则批注被吞）。
     /// </summary>
     public static bool IsSlideshowWindowClass(string className)
