@@ -1079,10 +1079,10 @@ public sealed partial class FullUi
     private bool IsActive(int i, in UiState st)
     {
         // 文档模式里那一格是**手掌**（不是穿透）：亮不亮看文档手掌开没开。
-        // 聚焦放大里它是"拖动平移"开关（聚焦中穿透始终禁止）：亮不亮看平移开没开。
+        // PPT（包括聚焦）亮不亮都由穿透状态决定；聚焦平移由缩放菜单显示勾选。
         if (i == 1) return st.DocCamActive ? st.DocCamHandMode
             : ((st.DocOpen || st.Board) ? st.DocPanMode
-               : (_host != null && _host.FocusActive ? _host.FocusPan : st.PassThrough));
+               : st.PassThrough);
         if (i == 2) return st.Board;
         if (i == 16) return st.FreezeOn;
         if (i == 11) return st.LibraryOpen && !st.LibraryShapesTab;
@@ -1363,11 +1363,9 @@ public sealed partial class FullUi
                 // 0 号收起格、球（-2）：自解释，不配（收窄）
                 // 1 号（鼠标 / 手掌）：文档模式里它**不是穿透**，是"拖页"（2026-11-15），
                 // 提示必须跟着换——不然悬停写着"打开后点击落到底下的程序"，点下去却是拖页。
-                // 聚焦放大里它是"拖动平移"开关（穿透在聚焦里禁止）：提示也跟着换。
+                // 聚焦放大时点鼠标会结束聚焦并交还操作权给 PPT。
                 1 => _host != null && _host.FocusActive
-                    ? ("拖动平移", "",
-                       _host.FocusPan ? "再点一次回到画笔书写；聚焦中不进入穿透"
-                                      : "点一下：按住画布拖动放大画面；聚焦中不进入穿透")
+                    ? (c.Tip, Key(KeyAction.TogglePassThrough), "退出聚焦放大，恢复滚轮翻页")
                     : _host != null && (_host.State.DocOpen || _host.State.Board || _host.State.DocCamActive)
                     ? ("拖动", "", "拖动画布 / 翻页（不落墨）")
                     : (_host != null && _host.State.ClearOnArrowActive ? "清屏并穿透" : c.Tip,

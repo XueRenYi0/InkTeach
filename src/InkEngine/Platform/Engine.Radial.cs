@@ -136,6 +136,7 @@ public partial class InkEngine
     }
     internal void LoadRadialPrefs()
     {
+        _radialPaletteEnabled = GetUiPref("radialPalette") != "0";
         AssistiveDot.Enabled = GetUiPref("assistiveDot") == "1";
         AssistiveDot.LoadPos(GetUiPref("assistiveDotPos"));
         AssistiveDot.Sectors = RadialCatalog.ParseSectors(GetUiPref("radialSectors"));
@@ -144,7 +145,7 @@ public partial class InkEngine
     }
     internal void OpenRadialPaletteFromDot(float screenX, float screenY)
     {
-        if (RadialPaletteActive || CaptureActive || _drawing) return;
+        if (!RadialPaletteEnabled || RadialPaletteActive || CaptureActive || _drawing) return;
         var c = RadialCatalog.ClampRadialCenter(screenX, screenY, ScreenRectPhysical(), DpiScale);
         RadialPaletteActive = true;
         RadialPaletteVisible = true;
@@ -217,7 +218,7 @@ public partial class InkEngine
     /// </summary>
     private void OpenRadialPaletteFromTouch(float x, float y, bool sticky)
     {
-        if (RadialPaletteActive) return;
+        if (!RadialPaletteEnabled || RadialPaletteActive) return;
         if (CaptureActive) return;
 
         RadialPaletteActive = true;
@@ -646,7 +647,7 @@ public partial class InkEngine
                 // 上一次单次图形/收藏插入还留着“点空白回原工具”的尾巴，Esc 一起收干净。
                 ExitLibraryPlacementSelection();
             }
-            else if (_shapeFromPanel && IsShapeTool(Tool))
+            else if (_shapeFromPanel && (IsShapeTool(Tool) || Tool == Tool.Polyline))
             {
                 var back = _shapeOneShotReturn;
                 if (back == Tool.Capture || back == Tool.Laser) back = Tool.Pen;

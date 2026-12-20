@@ -14,8 +14,8 @@ namespace InkEngine;
 /// **收藏库**（2026-10-25 从"图形库"升级；用户定的名字是「收藏」，内部类名先不动）。
 ///
 /// 一条收藏 = 一个 `.ink`（对象存档）＋ 一个 `.meta`（标题 / 分类 / 指纹 / 时间）。
-/// 两样都在 `%APPDATA%\InkTeach\Library\` 根下：
-///   · 教室机上程序目录往往只读，所以**绝不放程序目录**；
+/// 两样都在 UserDataPaths.RoamingRoot 的 Library 目录下：
+///   · 系统盘沿用 AppData，非系统盘使用专用数据目录；
 ///   · 分类是**一条目一个分类**（meta 里的 `category`），不是文件夹树；
 ///     这样同一张图不可能同时出现在两个分类里，和用户 2026-10-25 的口径一致；
 ///   · 全局备份只要打包这个目录即可（PDF/PPT 不是我们的，不进这里）。
@@ -32,8 +32,7 @@ internal static class ShapeLibrary
     /// <summary>图库目录。没有就建（存的时候建；列的时候没有＝空库）。</summary>
     public static string Dir => DirOverride
         ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "InkTeach", "Library");
+            UserDataPaths.RoamingRoot, "Library");
 
     /// <summary>条目文件后缀。挑一个和"页面存档"能区分开的，方便用户自己进目录看/备份。</summary>
     public const string FileExt = ".ink";

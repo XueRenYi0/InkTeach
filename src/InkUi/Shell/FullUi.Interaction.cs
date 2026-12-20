@@ -2648,11 +2648,12 @@ public sealed partial class FullUi
         switch (idx)
         {
             case 1:
-                // 聚焦放大里：这一格改成**拖动平移**开关（穿透在聚焦里是禁止的，
-                // 否则输入全落到 PPT 上，放大画面拖不动——2026-12-01 用户实测）。
+                // 聚焦放大时点鼠标：退出放大再穿透，让 PPT 自己处理滚轮翻页。
+                // 拖动放大画面仍可从缩放百分比菜单、选择工具或手势进入。
                 if (_host.FocusActive)
                 {
-                    cmd.ToggleFocusPan();
+                    HideCardsForChrome();
+                    cmd.SetPassThrough(true);
                     break;
                 }
                 // 展台 / 文档手掌是模式切换，卡片全收；穿透只收临时卡，锁定卡隐藏、退出后回来。

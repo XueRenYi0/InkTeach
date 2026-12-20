@@ -238,9 +238,8 @@ public interface IUiHost
     bool IsReattach { get; }
 
     /// <summary>
-    /// 本次进程是不是由开机自启的 `--startup` 参数拉起来的。
-    /// 界面首次 Attach 时据此决定“后台待命”形态：穿透 + 小球收起；
-    /// 手动启动仍然是原来的“画笔 + 工具条展开”。
+    /// 开机自启且尚未唤醒时，界面 Attach 进入“箭头 + 小球收起”；
+    /// 手动启动或唤醒后展开工具条。
     /// </summary>
     bool StartupMode => false;
 
@@ -249,7 +248,7 @@ public interface IUiHost
 /// </summary>
 bool FocusActive => false;
 
-    /// <summary>聚焦里的箭头格是不是"拖动平移"（点亮状态用）。默认 false。</summary>
+    /// <summary>聚焦缩放菜单里的拖动平移状态（工具格高亮用）。默认 false。</summary>
     bool FocusPan => false;
 
     /// <summary>
@@ -674,7 +673,7 @@ public interface IEngineCommands
     /// </summary>
     void SetPageEdge(bool on);
 
-    /// <summary>白板 / PDF / 展台窗口是否强制置顶（默认关：普通窗口层礼让会议/录屏置顶窗）。</summary>
+    /// <summary>白板 / PDF / 展台窗口是否强制置顶（2026-12-20 起默认开；关 = 普通窗口层礼让会议/录屏置顶窗）。</summary>
     void SetCanvasTopmost(bool on);
     /// <summary>翻页/缩放条待机半透明开关（默认开；立即生效并落盘 pageBarIdleFade）。</summary>
     void SetPageBarIdleFade(bool on);
@@ -684,6 +683,8 @@ public interface IEngineCommands
     void SetPageBarPosition(PageZoomBarPosition pos);
     /// <summary>悬浮呼出圆点（小白点）开关（设置 → 工具栏）。</summary>
     void SetAssistiveDot(bool on);
+    /// <summary>「呼出盘」总开关（默认开；关 = 小白点隐藏 + 快捷键 / 两指手势都不呼出；落盘 radialPalette）。</summary>
+    void SetRadialPaletteEnabled(bool on);
     /// <summary>呼出盘扇区显示文字开关（设置 → 快捷呼出，默认关＝简洁纯图标）。</summary>
     void SetRadialLabels(bool on);
     /// <summary>设置 8 扇区中第 index 个槽的动作 ID（设置 → 工具栏）。</summary>
@@ -713,7 +714,7 @@ public interface IEngineCommands
     /// </summary>
     void ToggleFocus();
 
-    /// <summary>聚焦里的箭头格：开/关"拖动平移"（不是穿透）。</summary>
+    /// <summary>聚焦缩放菜单的拖动平移开关。</summary>
     void ToggleFocusPan();
 
     /// <summary>
@@ -1752,7 +1753,7 @@ public readonly struct UiState
     /// 只有 PPT 放映和白板会画它（文档底部本来就有翻页条，不再加第二套）。
     /// </summary>
     public bool PageEdgeOn { get; init; }
-    /// <summary>「白板 / PDF 窗口置顶」开关状态（默认关：白板/PDF/展台礼让会议与录屏置顶窗）。</summary>
+    /// <summary>「白板 / PDF 窗口置顶」开关状态（2026-12-20 起默认开；关 = 白板/PDF/展台礼让会议与录屏置顶窗）。</summary>
     public bool CanvasTopmostOn { get; init; }
     /// <summary>翻页/缩放条待机半透明开关（默认开：未操作自动 42%，移入或点击立刻变实）。</summary>
     public bool PageBarIdleFadeOn { get; init; }
@@ -1762,6 +1763,8 @@ public readonly struct UiState
     public PageZoomBarPosition PageBarPosition { get; init; }
     /// <summary>悬浮呼出圆点（小白点）开关状态（设置 → 工具栏）。</summary>
     public bool AssistiveDotOn { get; init; }
+    /// <summary>「呼出盘」总开关状态（默认开；关的时候 <see cref="AssistiveDotOn"/> 那一行在设置里变灰）。</summary>
+    public bool RadialPaletteOn { get; init; }
     /// <summary>呼出盘扇区显示文字开关状态（设置 → 快捷呼出，默认关）。</summary>
     public bool RadialLabelsOn { get; init; }
     /// <summary>自定义 8 扇区动作 ID（逗号拼接；null = 出厂默认），直接缓存字符串引用，零分配 O(1)。</summary>

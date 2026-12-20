@@ -2614,6 +2614,7 @@ public sealed partial class FullUi
     private const int MoreHitToolbarRadialReset = 391;  // 呼出盘 8 扇区恢复默认
     private const int MoreHitToolbarRadialSector = 392; // 392..399 8 扇区
     private const int MoreHitToolbarRadialPool = 460;   // 460..478 19 项可选功能池
+    private const int MoreHitToolbarRadialMaster = 479; // 呼出盘总开关（2026-12-20；389..399、460..478 都占满了）
 
     private sealed class ToolbarSettingsUiState
     {
@@ -2651,6 +2652,7 @@ public sealed partial class FullUi
            || (hit >= MoreHitToolbarPageBarPos && hit < MoreHitToolbarPageBarPos + 9)
            || hit == MoreHitToolbarRadialLabels
            || hit == MoreHitToolbarAssistiveDot
+           || hit == MoreHitToolbarRadialMaster
            || hit == MoreHitToolbarRadialReset
            || (hit >= MoreHitToolbarRadialSector && hit < MoreHitToolbarRadialSector + 8)
            || (hit >= MoreHitToolbarRadialPool
@@ -2667,6 +2669,7 @@ public sealed partial class FullUi
         MoreHitToolbarPageBarToggle => "settings.toolbar.pageBarToggle",
         MoreHitToolbarRadialLabels => "settings.toolbar.radialLabels",
         MoreHitToolbarAssistiveDot => "settings.toolbar.assistiveDot",
+        MoreHitToolbarRadialMaster => "settings.toolbar.radialPalette",
         MoreHitToolbarRadialReset => "settings.toolbar.radialReset",
         _ => hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5
              ? $"settings.toolbar.layoutPreset{hit - MoreHitToolbarLayoutPreset}"
@@ -2802,7 +2805,7 @@ public sealed partial class FullUi
     }
 
     private int QuickRadialSettingsSignature(float left, float width, float top,
-        bool dotOn, string radialSectorsRaw, int selectedSlot, bool radialLabelsOn)
+        bool dotOn, string radialSectorsRaw, int selectedSlot, bool radialLabelsOn, bool radialPaletteOn)
     {
         unchecked
         {
@@ -2814,6 +2817,7 @@ public sealed partial class FullUi
             h = h * 31 + (radialSectorsRaw?.GetHashCode() ?? 0);
             h = h * 31 + selectedSlot;
             h = h * 31 + (radialLabelsOn ? 1 : 0);
+            h = h * 31 + (radialPaletteOn ? 1 : 0);
             return h;
         }
     }
@@ -2864,12 +2868,13 @@ public sealed partial class FullUi
         var uiState = _host != null ? _host.State : default;
         bool dotOn = uiState.AssistiveDotOn;
         bool radialLabelsOn = uiState.RadialLabelsOn;
+        bool radialPaletteOn = uiState.RadialPaletteOn;
         string radialRaw = uiState.RadialSectorsRaw;
         int selectedSlot = Math.Clamp(_toolbarUi.RadialSelectedSlot, 0, RadialCatalog.SectorCount - 1);
-        int key = QuickRadialSettingsSignature(left, width, top, dotOn, radialRaw, selectedSlot, radialLabelsOn);
+        int key = QuickRadialSettingsSignature(left, width, top, dotOn, radialRaw, selectedSlot, radialLabelsOn, radialPaletteOn);
         var state = _toolbarUi;
         if (state.QuickValid && state.QuickGeom != null && state.QuickKey == key) return state.QuickGeom;
-        state.QuickGeom = QuickRadialSettingsLayout.Compute(left, width, top, dotOn, radialRaw, selectedSlot, radialLabelsOn);
+        state.QuickGeom = QuickRadialSettingsLayout.Compute(left, width, top, dotOn, radialRaw, selectedSlot, radialLabelsOn, radialPaletteOn);
         state.QuickKey = key;
         state.QuickValid = true;
         return state.QuickGeom;
@@ -3148,6 +3153,7 @@ public sealed partial class FullUi
             case MoreHitToolbarPageBarToggle: ActivateToolbarPageBarToggle(); break;
             case MoreHitToolbarRadialLabels: ActivateToolbarRadialLabels(); break;
             case MoreHitToolbarAssistiveDot: ActivateToolbarAssistiveDot(); break;
+            case MoreHitToolbarRadialMaster: ActivateToolbarRadialMaster(); break;
             case MoreHitToolbarRadialReset: ResetToolbarRadialSectors(); break;
             default:
                 if (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
@@ -3224,6 +3230,21 @@ public sealed partial class FullUi
         var p = EnsureToolbarProfileSnapshot();
         if (next) p.Preferences[UiProfilePreferences.KeyAssistiveDot] = "1";
         else p.Preferences.Remove(UiProfilePreferences.KeyAssistiveDot);
+        SavePrefs();
+        _toolbarUi.Invalidate();
+        Invalidate();
+        SyncRadialPreview();
+    }
+
+    /// <summary>「呼出盘」总开关：小白点 / 快捷键 / 两指手势三个入口一处关（2026-12-20 用户："直接加一个关闭开启圆盘"）。</summary>
+    private void ActivateToolbarRadialMaster()
+    {
+        bool next = !_host.State.RadialPaletteOn;
+        _host.Commands.SetRadialPaletteEnabled(next);
+        var p = EnsureToolbarProfileSnapshot();
+        // 默认开：开 = 删项，关才写 "0"（小白点自己的 ui.assistiveDot 不动，重新打开时它还在）。
+        if (next) p.Preferences.Remove(UiProfilePreferences.KeyRadialPalette);
+        else p.Preferences[UiProfilePreferences.KeyRadialPalette] = "0";
         SavePrefs();
         _toolbarUi.Invalidate();
         Invalidate();
@@ -3320,7 +3341,9 @@ public sealed partial class FullUi
                 return MoreHitToolbarLayoutPreset + i;
 
         var q = EnsureQuickRadialGeometry();
-        if (!q.DotRow.IsEmpty && q.DotRow.Contains(x, y)) return MoreHitToolbarAssistiveDot;
+        if (!q.MasterRow.IsEmpty && q.MasterRow.Contains(x, y)) return MoreHitToolbarRadialMaster;
+        // 总开关关着时小白点那一行只是展示（变灰）：不给命中，免得点出一个"看不见的小白点"开关。
+        if (q.RadialPaletteOn && !q.DotRow.IsEmpty && q.DotRow.Contains(x, y)) return MoreHitToolbarAssistiveDot;
         if (!q.LabelsRow.IsEmpty && q.LabelsRow.Contains(x, y)) return MoreHitToolbarRadialLabels;
         if (!q.ResetLink.IsEmpty && q.ResetLink.Contains(x, y)) return MoreHitToolbarRadialReset;
         for (int i = 0; i < q.SectorButtons.Length; i++)
@@ -3639,9 +3662,27 @@ public sealed partial class FullUi
     private void DrawQuickRadialDotCard(ID2D1DeviceContext ctx, QuickRadialSettingsGeometry g)
     {
         DrawToolbarSoftCard(ctx, RectFromUi(g.DotCard));
+        // 第一行：「呼出盘」总开关（2026-12-20）。关掉后小白点隐藏、快捷键和两指手势都不呼出。
+        var master = RectFromUi(g.MasterRow);
+        if (!master.IsEmpty)
+        {
+            if (_moreHover == MoreHitToolbarRadialMaster)
+                ctx.FillRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(master.MinX, master.MinY, master.MaxX, master.MaxY), 8f, 8f),
+                    Brush(ctx, HoverCol));
+            var msw = RectFromUi(g.MasterSwitch);
+            float mTextRight = msw.IsEmpty ? master.MaxX - 8f : msw.MinX - 10f;
+            _widgets.TextLeftMiddle(ctx, "呼出盘（圆盘快捷菜单）",
+                new RectF { MinX = master.MinX + 4f, MinY = master.MinY, MaxX = mTextRight, MaxY = master.MaxY },
+                12.5f, Brush(ctx, InkCol));
+            DrawSwitch(ctx, msw, g.RadialPaletteOn);
+        }
+
         var row = RectFromUi(g.DotRow);
         if (row.IsEmpty) return;
-        if (_moreHover == MoreHitToolbarAssistiveDot)
+        // 总开关关着时这一行只是展示：不给悬停、字变灰、开关画成关（命中那边同样不给）。
+        bool dotInteractive = g.RadialPaletteOn;
+        if (dotInteractive && _moreHover == MoreHitToolbarAssistiveDot)
             ctx.FillRoundedRectangle(
                 new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
                 Brush(ctx, HoverCol));
@@ -3649,8 +3690,8 @@ public sealed partial class FullUi
         float textRight = sw.IsEmpty ? row.MaxX - 8f : sw.MinX - 10f;
         _widgets.TextLeftMiddle(ctx, "悬浮呼出圆点（小白点）",
             new RectF { MinX = row.MinX + 4f, MinY = row.MinY, MaxX = textRight, MaxY = row.MaxY },
-            12.5f, Brush(ctx, InkCol));
-        DrawSwitch(ctx, sw, g.AssistiveDotOn);
+            12.5f, Brush(ctx, dotInteractive ? InkCol : MutedCol));
+        DrawSwitch(ctx, sw, dotInteractive && g.AssistiveDotOn);
 
         var labelsRow = RectFromUi(g.LabelsRow);
         if (!labelsRow.IsEmpty)
@@ -3676,7 +3717,9 @@ public sealed partial class FullUi
         }
 
         var hint = RectFromUi(g.DotHint);
-        string hintText = g.AssistiveDotOn
+        string hintText = !g.RadialPaletteOn
+            ? "呼出盘已关闭：小白点隐藏，快捷键和两指手势都不再呼出；下面的扇区设置会保留"
+            : g.AssistiveDotOn
             ? "单击小白点呼出圆盘（穿透 PPT 可用），全屏任意拖动；也可两指轻点/长按或按 Ctrl+Alt+Shift+Q 呼出"
             : "已隐藏小白点；仍可通过两指轻点/长按或按 Ctrl+Alt+Shift+Q 呼出快捷圆盘";
         _widgets.Text(ctx, hintText, hint, 11.5f, Brush(ctx, MutedCol), center: false);
@@ -3806,6 +3849,10 @@ public sealed partial class FullUi
     internal int ToolbarActiveLayoutPresetForTest => EnsureToolbarSettingsGeometry().ActiveLayoutPreset;
     internal RectF ToolbarDotRowRectForTest
         => RectFromUi(EnsureQuickRadialGeometry().DotRow);
+    /// <summary>自检用：呼出盘总开关那一行（在小白点一行上面）。</summary>
+    internal RectF ToolbarRadialMasterRowRectForTest
+        => RectFromUi(EnsureQuickRadialGeometry().MasterRow);
+    internal bool ToolbarRadialMasterOnForTest => EnsureQuickRadialGeometry().RadialPaletteOn;
     internal RectF ToolbarRadialLabelsRowRectForTest
         => RectFromUi(EnsureQuickRadialGeometry().LabelsRow);
     internal RectF ToolbarRadialDotCardRectForTest

@@ -1680,8 +1680,7 @@ internal sealed partial class App
                   + $"（应 {(work.MinX + work.MaxX) * 0.5f:F0}）");
         }
 
-        // 聚焦里开「拖动平移」：箭头格亮，工具格一律熄灭（亮着笔却拖出平移，
-        // 老师会以为坏了——2026-12-01 用户截图指出）；关掉平移 = 画笔格亮回来。
+        // 聚焦里由缩放菜单进入拖动平移；鼠标格只反映穿透，点击它退出聚焦。
         {
             Tool tool0 = Tool;
             Host.Commands.SetTool(Tool.Pen);
@@ -1689,17 +1688,24 @@ internal sealed partial class App
             SettleFrames(150);
             Check("（前提）放映里进入聚焦，画笔格亮着", FocusActive && ui.CellActiveForTest(3),
                   $"聚焦={FocusActive} 画笔格={ui.CellActiveForTest(3)}");
-            ToggleFocusPan();
+            RunBarZoomPreset(BarZoomPresetCount - 1);
             SettleFrames(80);
-            Check("聚焦里拖动平移：箭头格亮，画笔格熄灭",
-                  ui.CellActiveForTest(1) && FocusActive && !ui.CellActiveForTest(3),
+            Check("聚焦里拖动平移：鼠标和画笔格均熄灭",
+                  !ui.CellActiveForTest(1) && FocusActive && !ui.CellActiveForTest(3),
                   $"箭头 {ui.CellActiveForTest(1)} 聚焦 {FocusActive} 画笔 {ui.CellActiveForTest(3)}");
-            ToggleFocusPan();
+            RunBarZoomPreset(BarZoomPresetCount - 1);
             SettleFrames(80);
             Check("聚焦里关掉拖动平移：画笔格亮回来",
                   !ui.CellActiveForTest(1) && ui.CellActiveForTest(3),
                   $"箭头 {ui.CellActiveForTest(1)} 画笔 {ui.CellActiveForTest(3)}");
-            ExitFocus("自检");
+            FocusZoomAt(2f, 0f, 0f);
+            var cursorCell = ui.CellRectForTest(1);
+            ClickPhysical((cursorCell.MinX + cursorCell.MaxX) * 0.5f * DpiScale,
+                          (cursorCell.MinY + cursorCell.MaxY) * 0.5f * DpiScale);
+            SettleFrames(100);
+            Check("聚焦里点鼠标：放大退出且箭头格亮",
+                  PassThrough && !FocusActive && ui.CellActiveForTest(1) && !ui.CellActiveForTest(3),
+                  $"穿透={PassThrough} 聚焦={FocusActive} 箭头格={ui.CellActiveForTest(1)}");
             Host.Commands.SetTool(tool0);
             SettleFrames(150);
         }

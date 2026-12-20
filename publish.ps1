@@ -187,6 +187,10 @@ if (-not (Test-Path $ico)) {
 # 正确做法：**先整体改名**（原子操作，不动内容），改不动就干干净净地报错退出；
 # 改名成功之后那个 `-old-xxx` 目录才慢慢删（删不掉也只是留下一点垃圾，不影响这次发布）。
 if (Test-Path $outDir) {
+    # 在非系统盘试用发行目录会创建真实用户数据。不能把它当成旧产物一起改名、删除。
+    if (Test-Path -LiteralPath (Join-Path $outDir 'InkTeach-data')) {
+        throw "发布目录包含用户数据，已原样保留：$outDir。请使用不同的 -Label 发布到新目录。"
+    }
     $leaf = Split-Path $outDir -Leaf
     $trash = Join-Path (Split-Path $outDir -Parent) ("$leaf-old-" + [guid]::NewGuid().ToString('N').Substring(0, 6))
     try {
@@ -443,7 +447,8 @@ InkTeach $pkgTag（win-x64$(if ($isTest) { "，测试版；内部版本号 $ver"
    可以把 InkTeach 加进 PDF / PPT 的右键菜单（不改变系统默认打开程序）。
 
 数据在哪：设置和自动存档都在 %LOCALAPPDATA%\InkTeach\ 与 %APPDATA%\InkTeach\，
-删掉这个软件目录本身不影响它们（想彻底清干净就把这两个目录也删了）。
+绿色版请解压到专用独立文件夹。不要把桌面、Downloads 或其他含有个人文件的目录整体删除。
+如需迁移旧版，请先关闭旧程序，再手动安装或解压新版到新的独立目录；首次安全升级必须手动完成。
 
 PPT 批注：需要这台机器装了 PowerPoint 或 WPS，放映时工具条会跟着翻页。
 （没装也能正常批注，只是不联动。）
@@ -463,6 +468,22 @@ $licenseSrc = Join-Path $root "LICENSE"
 if (Test-Path $licenseSrc) { Copy-Item $licenseSrc (Join-Path $outDir "LICENSE.txt") -Force }
 $noticesSrc = Join-Path $root "src\InkEngine\THIRD-PARTY-NOTICES.md"
 if (Test-Path $noticesSrc) { Copy-Item $noticesSrc (Join-Path $outDir "THIRD-PARTY-NOTICES.md") -Force }
+
+# 发布文件清单：绿色版和安装版共用，后续更新只替换仍与旧清单相符的文件。
+if (Test-Path -LiteralPath (Join-Path $outDir 'InkTeach-data')) {
+    throw "发布目录出现用户数据，停止打包：$outDir"
+}
+$ownershipPath = Join-Path $outDir "assets\inkteach-files.sha256"
+$payloadRoot = [IO.Path]::GetFullPath($outDir).TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar
+$ownership = @(Get-ChildItem -LiteralPath $outDir -Recurse -File |
+    Where-Object { $_.FullName -ne $ownershipPath } | Sort-Object FullName |
+    ForEach-Object {
+        $relative = $_.FullName.Substring($payloadRoot.Length).Replace('\','/')
+        $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+        "$hash`t$relative"
+    })
+if (-not ($ownership -match "`tInkTeach.exe$")) { throw "所有权清单缺少 InkTeach.exe" }
+[IO.File]::WriteAllLines($ownershipPath, [string[]]$ownership, (New-Object Text.UTF8Encoding($true)))
 
 # ---- 压 zip ---------------------------------------------------------------------------
 $zip = Join-Path $root "dist\$name.zip"

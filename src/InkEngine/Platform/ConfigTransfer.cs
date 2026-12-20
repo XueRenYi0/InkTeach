@@ -446,6 +446,9 @@ public partial class InkEngine
         ProtectEraserShapes = GetUiPref("eraserProtectShapes") != "0";
         BarIdleMode = ParseBarIdleMode(GetUiPref("barOnlyPpt"));
         if (GetUiPref("selMode") == "lasso") SelMode = SelectMode.Lasso;
+        // 白板 / PDF 窗口置顶：导入后立刻按新值归位（以前不重读，导入的值要重开软件才生效）。
+        bool pinCanvas = GetUiPref("canvasTopmost") != "0";
+        if (pinCanvas != CanvasTopmostOn) SetCanvasTopmostFromUi(pinCanvas);
     }
 
     private void ReRegisterHotkeysAfterConfig()

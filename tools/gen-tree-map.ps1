@@ -50,7 +50,7 @@ $sb.Add('')
 
 $currentDir = ''
 foreach ($f in $files) {
-    $rel = $f.FullName.Substring($srcRoot.Length).TrimStart('\').Replace('\', '/')
+    $rel = $f.FullName.Substring($srcRoot.Length).TrimStart('\','/').Replace('\', '/')
     $dir = if ($rel.Contains('/')) { $rel.Substring(0, $rel.LastIndexOf('/')) } else { '' }
     if ($dir -ne $currentDir) {
         $currentDir = $dir

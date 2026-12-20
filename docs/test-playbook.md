@@ -57,9 +57,13 @@
 | 实笔轨迹 | `--trailtest` | 委托墨迹 |
 | 穿透 | `--passtest`、`--uitest` | 跨进程点击、界面输入通路 |
 | 产品界面 | `--paneltest`、`--shapepaneltest`、`--shapeaudittest`、`--bandactiontest`、`--qrtest` | 球→带、图形面板、动作条 |
+| 折线 / 多边形 | `--polylinetest`、`--polylineshow [路径]` | 逐点点击落点（按下位置）、悬停橡皮筋、手指闭合半径、双击 / Esc / Backspace / Ctrl+Z、清屏换页前收尾；出图看草稿预览 |
+| 呼出盘总开关 | `--radialmastertest`、`--unittest ToolbarSettings` / `UiProfile` | 默认开；关 = 小白点隐藏 + `Ctrl+Alt+Shift+Q` / 两指手势不呼出；设置页「快捷呼出」那一行的命中与点击 |
 | 键位 | `--keytest` | 表 / 冲突 / 落盘 / 注册 |
 | 图形动作 | `--snaptest` | 对象吸附 |
 | 启动 / 自启 | `--autostarttest`、`--startupcheck` | Run 键、待命态 |
+| 窗口置顶 | `--topmosttest`、`--unittest WindowZOrder` | 白板 / PDF 置顶默认开；关 = 普通窗口层；弹框后不残留置顶 |
+| 用户数据目录 / 还原卡 | `--unittest UserDataPaths`、`--datapathprobe` | 根目录选择与迁移；探针要把输出目录拷到非系统盘连跑两次（不建窗口、不碰注册表） |
 | 停顿成型 | `--dwelltest` | 一笔停一下 → 图形 |
 | 识别 | `--inktest` | 一笔墨迹 → 认出什么图形 |
 | 收藏 / 图形库 | `--librarytest`、`--libraryshow` | 收藏增删改查 |

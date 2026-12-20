@@ -744,7 +744,7 @@ public partial class InkEngine
         // **两指轻点优先于"变换提交"**：点按没有位移，不该走变换那条路。
         // （2026-10-05 实测：画布上有选中对象时，轻点会被 `_g2Transform` 分支吃掉——
         //   老顺序把 transform 放在前面，轻点永远轮不到。）
-        if (_g2Tap && !_docTouch.Pinch && !_docTouch.Pan && !_g2Turned && _g2Axis == 0 && _touch.Views.Count >= 2)
+        if (_g2Tap && RadialPaletteEnabled && !_docTouch.Pinch && !_docTouch.Pan && !_g2Turned && _g2Axis == 0 && _touch.Views.Count >= 2)
         {
             if (SelDragging) EndSelDrag();     // 万一 transform 那条已经起了拖动（零位移=不进撤销栈）
             _g2Transform = false;
@@ -826,7 +826,9 @@ public partial class InkEngine
     private void TouchTick()
     {
         _touch.Tick(NowMs, DpiScale);
-        if (_touch.LongPressFired && _touchMode == TouchMode.Write) TouchLongPressFire();
+        // 折线：点一下就是一个顶点，长按不升级成"点选 / 框选"——否则手指按住瞄准的那一下会被抢走
+        // （2026-12-20 用户反馈触屏上"点了没反应"）。
+        if (_touch.LongPressFired && _touchMode == TouchMode.Write && Tool != Tool.Polyline) TouchLongPressFire();
 
         // 捏合 / 平移分支已经锁住：两指长按在这条分支里没有意义（不许半路冒出盘）。
         if ((_docTouch.Pinch || _docTouch.Pan) && _touchMode == TouchMode.Gesture2) _touch.ClearLongPress();
@@ -836,6 +838,9 @@ public partial class InkEngine
         if (_touch.TwoFingerHoldFired && _touchMode == TouchMode.Gesture2)
         {
             _touch.ClearLongPress();
+            // 设置里关了呼出盘：两指长按不出盘。必须在改触摸模式之前问——进了 Radial 模式却没有盘，
+            // 这两根手指就卡在一个不存在的盘上。
+            if (!RadialPaletteEnabled) return;
             // 呼出盘的位置用**钉住的那两根**（2026-10-09）；钉子不在时退回"表里前两个"。
             TouchGestures.PairView pair = default;
             bool pairOk = _g2IdA != 0 ? _touch.TryPair(_g2IdA, _g2IdB, out pair)

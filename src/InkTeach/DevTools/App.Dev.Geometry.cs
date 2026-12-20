@@ -335,9 +335,9 @@ internal sealed partial class App
         foreach (var w in _windows) { w.ViewOffsetX = 0f; w.ViewOffsetY = 0f; }
 
         float x0 = _virtualX + 260f, y0 = _virtualY + 560f;
-        PolylinePointerDown(x0, y0); PolylinePointerUp(x0, y0);
-        PolylinePointerDown(x0 + 330f, y0 - 260f); PolylinePointerUp(x0 + 330f, y0 - 260f);
-        PolylinePointerDown(x0 + 680f, y0 + 120f); PolylinePointerUp(x0 + 680f, y0 + 120f);
+        PolylinePointerDown(x0, y0); PolylinePointerUp();
+        PolylinePointerDown(x0 + 330f, y0 - 260f); PolylinePointerUp();
+        PolylinePointerDown(x0 + 680f, y0 + 120f); PolylinePointerUp();
         PolylinePointerMove(x0 + 160f, y0 + 40f);   // 指针在远端：末端虚线
 
         Doc.InvalidateAll();

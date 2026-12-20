@@ -282,6 +282,27 @@ internal static class UnitTestsToolbarSettings
     }
 
     [UnitTest]
+    internal static void ToolbarSettings_QuickRadialMasterRow_AboveDotRow()
+    {
+        // 「呼出盘」总开关（2026-12-20）：呼出盘卡最上面一行，在小白点一行上面；
+        // 总开关 / 小白点 / 显示文字 / 说明 从上到下不重叠、都落在卡内。
+        var g = QuickRadialSettingsLayout.Compute(0f, 480f, 0f, dotOn: true, null, selectedSlot: 0,
+            radialLabelsOn: true, radialPaletteOn: false);
+        Check.True(!g.MasterRow.IsEmpty && !g.MasterSwitch.IsEmpty, "总开关行和开关矩形应存在");
+        Check.True(!g.RadialPaletteOn, "radialPaletteOn=false 应原样带进几何（绘制 / 命中靠它变灰）");
+        Check.True(QuickRadialSettingsLayout.Compute(0f, 480f, 0f, dotOn: true, null, selectedSlot: 0).RadialPaletteOn,
+            "不传 = 默认开");
+        Check.True(g.MasterRow.MaxY <= g.DotRow.MinY + 0.01f
+                   && g.DotRow.MaxY <= g.LabelsRow.MinY + 0.01f
+                   && g.LabelsRow.MaxY <= g.DotHint.MinY + 0.01f,
+            "总开关 / 小白点 / 显示文字 / 说明 从上到下不重叠");
+        Check.True(g.MasterRow.MinY >= g.DotCard.MinY - 0.01f && g.DotHint.MaxY <= g.DotCard.MaxY - 0.01f,
+            "四块都落在呼出盘卡内");
+        Check.Near(QuickRadialSettingsLayout.DotRowH, g.MasterRow.Height, 0.01f);
+        Check.Near(g.MasterRow.MaxX - QuickRadialSettingsLayout.SwitchW, g.MasterSwitch.MinX, 0.01f);
+    }
+
+    [UnitTest]
     internal static void ToolbarSettings_QuickRadialAndCoursewareGeometry()
     {
         var q = QuickRadialSettingsLayout.Compute(0f, 480f, 0f, dotOn: true, null, selectedSlot: 0);

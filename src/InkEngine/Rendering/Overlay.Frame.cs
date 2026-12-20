@@ -2108,9 +2108,10 @@ internal sealed partial class OverlayWindow
         }
 
         // 起点闭合提示：点数 ≥3 且指针靠近起点时，画一圈强调色。
+        // 半径和引擎的闭合判定同一个来源（随画布缩放）：圈画多大，点进去就闭合。
         if (list.Length >= 3)
         {
-            float snap = 8f * dpi;
+            float snap = app.PolylineSnapRadiusCanvas;
             if (Vector2.Distance(cursor, list[0]) <= snap)
             {
                 _scratch.Color = app.FloatingTheme.ActiveBg;

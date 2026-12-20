@@ -1107,7 +1107,7 @@ internal sealed partial class OverlayWindow : IDisposable
 
     private static readonly Color4 Transparent = new(0f, 0f, 0f, 0f);
 
-    public string Create(IntPtr hInstance, string className, int x, int y, int w, int h)
+    public string Create(IntPtr hInstance, string className, int x, int y, int w, int h, long passThroughStyle = 0)
     {
         OriginX = x; OriginY = y; Width = w; Height = h;
 
@@ -1145,6 +1145,9 @@ internal sealed partial class OverlayWindow : IDisposable
             return ex.Message;
         }
 
+        // 在 DComp 资源创建完成后、窗口首次可见前启用穿透，避免启动时抢桌面输入。
+        if (passThroughStyle != 0)
+            Native.SetWindowLongPtr(Hwnd, Native.GWL_EXSTYLE, new IntPtr(exStyle | passThroughStyle));
         Native.SetWindowPos(Hwnd, Native.HWND_TOPMOST, x, y, w, h,
             Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
 

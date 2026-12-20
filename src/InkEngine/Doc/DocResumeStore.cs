@@ -51,8 +51,7 @@ internal static class DocResumeStore
     public static string RootOverride;
 
     public static string Root => RootOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InkTeach", "DocResume");
+        UserDataPaths.LocalRoot, "DocResume");
 
     /// <summary>
     /// 本进程启动时刻（Unix 秒，UTC）。启动时抓一次：跨会话提示的判据是

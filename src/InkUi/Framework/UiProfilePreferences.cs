@@ -29,8 +29,11 @@ internal sealed class UiPreferenceValues
     public string BarOnlyPpt;
     public bool EraserProtectShapes = true;
     public bool ClearOnArrow;
-    public bool CanvasTopmost;
+    /// <summary>白板 / PDF 窗口置顶（2026-12-20 起默认开：开不写项，关才写 "0"；和引擎 <c>canvasTopmost</c> 同一个口径）。</summary>
+    public bool CanvasTopmost = true;
     public bool AssistiveDot;
+    /// <summary>「呼出盘」总开关（2026-12-20，默认开：开不写项，关才写 "0"；和引擎 <c>radialPalette</c> 同一个口径）。</summary>
+    public bool RadialPalette = true;
     public string RadialSectors;
     public bool RadialLabels;
 }
@@ -68,6 +71,7 @@ internal static class UiProfilePreferences
     public const string KeyClearOnArrow = "ui.clearOnArrow";
     public const string KeyCanvasTopmost = "ui.canvasTopmost";
     public const string KeyAssistiveDot = "ui.assistiveDot";
+    public const string KeyRadialPalette = "ui.radialPalette";
     public const string KeyRadialSectors = "ui.radialSectors";
     public const string KeyRadialLabels = "ui.radialLabels";
     public const string KeyCustomDividers = "ui.customDividers";
@@ -117,20 +121,26 @@ internal static class UiProfilePreferences
             BarOnlyPpt = NormalizeBarOnlyPpt(getLegacy("barOnlyPpt")),
             EraserProtectShapes = getLegacy("eraserProtectShapes") != "0",
             ClearOnArrow = getLegacy("clearOnArrow") == "1",
-            CanvasTopmost = getLegacy("canvasTopmost") == "1",
+            CanvasTopmost = getLegacy("canvasTopmost") != "0",
             AssistiveDot = getLegacy("assistiveDot") == "1",
+            RadialPalette = getLegacy("radialPalette") != "0",
             RadialSectors = NormalizeRadialSectors(getLegacy("radialSectors")),
             RadialLabels = getLegacy("radialLabels") == "1",
         };
     }
 
-    /// <summary>解析有效界面偏好：旧 prefs 回退为底；useProfilePreferences 为真且 Profile 有键时用 Profile 值。</summary>
+    /// <summary>解析有效界面偏好：旧 prefs 回退为底；独立的默认开启开关在生效 Profile 中缺键即为开启。</summary>
     public static UiPreferenceValues Resolve(UiProfile profile, Func<string, string> getLegacy,
                                               bool useProfilePreferences)
     {
         var values = ReadLegacy(getLegacy);
         if (useProfilePreferences && profile?.Preferences != null)
+        {
+            // 这两个键在 Profile 中的默认开启状态以缺键表示，不能继承另一 Profile 的旧全局镜像。
+            values.CanvasTopmost = true;
+            values.RadialPalette = true;
             OverlayProfile(values, profile.Preferences);
+        }
         return values;
     }
 
@@ -160,8 +170,9 @@ internal static class UiProfilePreferences
         if (prefs.TryGetValue(KeyBarOnlyPpt, out v)) values.BarOnlyPpt = NormalizeBarOnlyPpt(v);
         if (prefs.TryGetValue(KeyEraserProtectShapes, out v)) values.EraserProtectShapes = v != "0";
         if (prefs.TryGetValue(KeyClearOnArrow, out v)) values.ClearOnArrow = v == "1";
-        if (prefs.TryGetValue(KeyCanvasTopmost, out v)) values.CanvasTopmost = v == "1";
+        if (prefs.TryGetValue(KeyCanvasTopmost, out v)) values.CanvasTopmost = v != "0";
         if (prefs.TryGetValue(KeyAssistiveDot, out v)) values.AssistiveDot = v == "1";
+        if (prefs.TryGetValue(KeyRadialPalette, out v)) values.RadialPalette = v != "0";
         if (prefs.TryGetValue(KeyRadialSectors, out v)) values.RadialSectors = NormalizeRadialSectors(v);
         if (prefs.TryGetValue(KeyRadialLabels, out v)) values.RadialLabels = v == "1";
     }
@@ -203,8 +214,9 @@ internal static class UiProfilePreferences
         SetOrRemove(prefs, KeyBarOnlyPpt, NormalizeBarOnlyPpt(values.BarOnlyPpt));
         SetOrRemove(prefs, KeyEraserProtectShapes, values.EraserProtectShapes ? null : "0");
         SetOrRemove(prefs, KeyClearOnArrow, values.ClearOnArrow ? "1" : null);
-        SetOrRemove(prefs, KeyCanvasTopmost, values.CanvasTopmost ? "1" : null);
+        SetOrRemove(prefs, KeyCanvasTopmost, values.CanvasTopmost ? null : "0");
         SetOrRemove(prefs, KeyAssistiveDot, values.AssistiveDot ? "1" : null);
+        SetOrRemove(prefs, KeyRadialPalette, values.RadialPalette ? null : "0");
         SetOrRemove(prefs, KeyRadialSectors, NormalizeRadialSectors(values.RadialSectors));
         SetOrRemove(prefs, KeyRadialLabels, values.RadialLabels ? "1" : null);
     }
@@ -235,8 +247,9 @@ internal static class UiProfilePreferences
         setPref("barOnlyPpt", NormalizeBarOnlyPpt(values.BarOnlyPpt));
         setPref("eraserProtectShapes", values.EraserProtectShapes ? null : "0");
         setPref("clearOnArrow", values.ClearOnArrow ? "1" : null);
-        setPref("canvasTopmost", values.CanvasTopmost ? "1" : null);
+        setPref("canvasTopmost", values.CanvasTopmost ? null : "0");
         setPref("assistiveDot", values.AssistiveDot ? "1" : null);
+        setPref("radialPalette", values.RadialPalette ? null : "0");
         setPref("radialSectors", NormalizeRadialSectors(values.RadialSectors));
         setPref("radialLabels", values.RadialLabels ? "1" : null);
     }

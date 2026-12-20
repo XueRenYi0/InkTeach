@@ -4,28 +4,22 @@
 ;  几条设计决定，都和"自动更新"绑在一起看：
 ;
 ;   1. PrivilegesRequired=lowest → **每用户安装**（默认装到
-;      %LOCALAPPDATA%\Programs\InkTeach）。三个理由：
+;      %LOCALAPPDATA%\Programs\InkTeach-Safe）。三个理由：
 ;        ① 教室机器多半没有管理员权限，装"只给当前用户"不用输密码；
 ;        ② 不弹 UAC：双击 → 直接装完（用户 2026-09-29 要的"简单点操作"；
-;           2026-10-09 再简化：**五页全关**——欢迎/目录/任务/就绪/完成都不出现，
-;           桌面图标不再问、直接建，装完自动把软件拉起来。老师只需要"双击一次"）；
+;           目录页允许教室还原卡用户选 D 盘的专用安装目录；其他页面沿用简化流程）；
 ;        ③ **最关键**：App 的"下载 → 换壳 → 重启"更新需要能写自己的目录。
 ;           装到 Program Files 就得每次更新弹 UAC（或者干脆失败）。
 ;
-;   2. [UninstallDelete] 整目录删：换壳更新之后目录里是新版文件（不在原始安装
-;      清单里），按"整目录"删才能干净。卸载列表里的版本号是**安装时**记的，
-;      换壳更新后不会变——这是换壳路线的已知小瑕疵（功能不受影响，README 记了）。
+;   2. 卸载仅处理 Inno 安装清单内的文件，禁止递归删除安装目录。
 ;
-;   3. 装之前 taskkill InkTeach.exe：它是常驻的透明覆盖层，Restart Manager
-;      "礼貌关窗口"那套未必关得掉。
+;   3. 请先正常退出 InkTeach，安装器交给 Restart Manager 处理占用，不强杀进程。
 ;
 ;   4. 中文界面用社区翻译 ChineseSimplified.isl（Inno 官方不带中文；取自
 ;      kira-96/Inno-Setup-Chinese-Simplified-Translation，MIT），随仓库放在
 ;      installer\ 下，见 THIRD-PARTY-NOTICES.md。
 ;
-;   5. 卸载时顺带删掉自动更新留下的 {app}.old-* 备份：它们不在安装清单里，
-;      [UninstallDelete] 的 {app} 管不到；不删的话用户卸载后还会剩二十多 MB。
-;      只删这个前缀的目录，不碰用户自己的文件，也不影响更新流程。
+;   5. 保留所有历史更新备份，避免清理用户个人文件。
 ;
 ;  版本号 / 包目录由 publish.ps1 用 /D 传进来（保证和 exe 里的版本同源）。
 ; ============================================================================
@@ -62,14 +56,16 @@ AppUpdatesURL={#AppUrl}
 ; 多语言文案见 [Languages]；App 自己的语言在设置里另选（安装语言只做首次默认值）。
 ShowLanguageDialog=yes
 UsePreviousLanguage=no
-DefaultDirName={localappdata}\Programs\{#AppName}
+DefaultDirName={localappdata}\Programs\InkTeach-Safe
+UsePreviousAppDir=yes
+; 旧版卸载日志包含整目录删除规则，必须覆盖而非继续追加。
+UninstallLogMode=overwrite
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-; 2026-10-09 用户："安装还要点好几次，有点烦" → **整套向导页全关**：
-; 双击 = 直接开始装（只剩一张进度页），装完自动打开软件。
+; 除目录页之外继续保留简化流程，用户可以把程序和数据装到非系统盘。
 ; 桌面图标不再问（原来是个 checkedonce 任务页），直接建——教室机器上没人会拒绝它。
 DisableWelcomePage=yes
-DisableDirPage=yes
+DisableDirPage=no
 DisableReadyPage=yes
 DisableFinishedPage=yes
 PrivilegesRequired=lowest
@@ -106,6 +102,8 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Files]
+; 预检用清单也保存在安装器内，安装前提取到临时目录。
+Source: "{#PayloadDir}\assets\inkteach-files.sha256"; Flags: dontcopy
 ; 递归包含 payload
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -150,23 +148,105 @@ Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.ppsx\shell\InkTeac
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
-[UninstallRun]
-Filename: "taskkill.exe"; Parameters: "/IM {#AppExeName} /F"; Flags: runhidden; RunOnceId: "killapp"
-
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}"
-
 [Code]
 procedure SHChangeNotify(EventId: Integer; Flags: Cardinal; Item1: Integer; Item2: Integer);
   external 'SHChangeNotify@shell32.dll stdcall';
 
-function InitializeSetup(): Boolean;
-var
-  ResultCode: Integer;
+function GetFileAttributesW(Path: String): LongWord;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function PlainPath(P: String): Boolean;
+var Parent: String; Attr: LongWord;
 begin
-  { 装 / 升级之前先关掉正在运行的 InkTeach（覆盖层常驻，礼貌关窗口未必管用）。 }
-  Exec('taskkill.exe', '/IM {#AppExeName} /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := False;
+  while P <> '' do
+  begin
+    Attr := GetFileAttributesW(P);
+    if (Attr <> $FFFFFFFF) and ((Attr and $400) <> 0) then Exit;
+    Parent := ExtractFileDir(P);
+    if Parent = P then Break;
+    P := Parent;
+  end;
   Result := True;
+end;
+
+function EmptyOrDataOnlyDir(P: String): Boolean;
+var Rec: TFindRec;
+begin
+  Result := False;
+  if FindFirst(AddBackslash(P) + '*', Rec) then
+  try
+    Result := True;
+    repeat
+      if (Rec.Name <> '.') and (Rec.Name <> '..') then
+        if (CompareText(Rec.Name, 'InkTeach-data') <> 0) or ((Rec.Attributes and $10) = 0)
+          or ((Rec.Attributes and $400) <> 0) then
+        begin Result := False; Exit; end;
+    until not FindNext(Rec);
+  finally FindClose(Rec); end;
+end;
+
+function ManifestHash(const Lines: TArrayOfString; Name: String): String;
+var I, Tab: Integer;
+begin
+  Result := '';
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    Tab := Pos(#9, Lines[I]);
+    if (Tab = 65) and (CompareText(Copy(Lines[I], Tab + 1, MaxInt), Name) = 0) then
+    begin Result := Copy(Lines[I], 1, 64); Exit; end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Root, OldManifest, NewManifest, Relative, Target, Expected: String;
+  OldLines, NewLines: TArrayOfString;
+  I, Tab: Integer;
+  Attr: LongWord;
+begin
+  Root := RemoveBackslash(WizardDirValue);
+  Result := '请选择专用安装目录（如 D:\InkTeach-Safe）。已有其他文件或非安全安装记录的目录不能覆盖。';
+  { 允许其他盘，但仍要求安全版专用目录名，不复用旧的任意安装目录。 }
+  if CompareText(ExtractFileName(Root), 'InkTeach-Safe') <> 0 then Exit;
+  if Length(ExtractFileDrive(Root)) <> 2 then Exit;
+  if not PlainPath(Root) then Exit;
+  if not PlainPath(AddBackslash(Root) + 'InkTeach-data') then Exit;
+  OldManifest := AddBackslash(Root) + 'assets\inkteach-files.sha256';
+  if not PlainPath(OldManifest) then Exit;
+  if (not DirExists(Root)) or EmptyOrDataOnlyDir(Root) then
+  begin Result := ''; Exit; end;
+  if not LoadStringsFromFile(OldManifest, OldLines) then Exit;
+  Expected := ManifestHash(OldLines, 'InkTeach.exe');
+  if (Expected = '') or (not FileExists(AddBackslash(Root) + 'InkTeach.exe')) then Exit;
+  if not PlainPath(AddBackslash(Root) + 'InkTeach.exe') then Exit;
+  if CompareText(GetSHA256OfFile(AddBackslash(Root) + 'InkTeach.exe'), Expected) <> 0 then Exit;
+
+  ExtractTemporaryFile('inkteach-files.sha256');
+  NewManifest := ExpandConstant('{tmp}\inkteach-files.sha256');
+  if not LoadStringsFromFile(NewManifest, NewLines) then Exit;
+  for I := 0 to GetArrayLength(NewLines) - 1 do
+  begin
+    Tab := Pos(#9, NewLines[I]);
+    if Tab <> 65 then Exit;
+    Relative := Copy(NewLines[I], Tab + 1, MaxInt);
+    if Relative = '' then Exit;
+    if (Relative[1] = '/') or (Pos('..', Relative) > 0)
+      or (Pos(':', Relative) > 0) or (Pos('\', Relative) > 0) then Exit;
+    Target := Relative;
+    StringChangeEx(Target, '/', '\', True);
+    Target := AddBackslash(Root) + Target;
+    if not PlainPath(Target) then Exit;
+    Attr := GetFileAttributesW(Target);
+    if Attr <> $FFFFFFFF then
+    begin
+      if (Attr and $10) <> 0 then Exit;
+      Expected := ManifestHash(OldLines, Relative);
+      if Expected = '' then Exit;
+      if CompareText(GetSHA256OfFile(Target), Expected) <> 0 then Exit;
+    end;
+  end;
+  Result := '';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -177,32 +257,17 @@ begin
     这里只是“没设置过时的默认值”。 }
   if CurStep = ssPostInstall then
   begin
-    LangFile := ExpandConstant('{userappdata}\InkTeach\install-language.txt');
-    ForceDirectories(ExtractFileDir(LangFile));
-    SaveStringToFile(LangFile, ActiveLanguage, False);
+    if CompareText(ExtractFileDrive(ExpandConstant('{app}')), ExtractFileDrive(ExpandConstant('{win}'))) <> 0 then
+      LangFile := ExpandConstant('{app}\InkTeach-data\install-language.txt')
+    else
+      LangFile := ExpandConstant('{userappdata}\InkTeach\install-language.txt');
+    if PlainPath(LangFile) and not FileExists(LangFile) then
+    begin
+      ForceDirectories(ExtractFileDir(LangFile));
+      SaveStringToFile(LangFile, ActiveLanguage, False);
+    end;
     { 让资源管理器立刻刷新“打开方式/右键菜单”。 }
     SHChangeNotify($08000000, 0, 0, 0);
-  end;
-end;
-
-procedure DeleteOldBackups();
-var
-  BaseDir, Pattern: String;
-  FindRec: TFindRec;
-begin
-  { 自动更新会把旧目录改名成 AppDir.old-YYYYMMDD-HHMMSS；
-    这些目录不在安装清单里，[UninstallDelete] 只删 AppDir 清不到。
-    只按固定前缀找，删不掉（被占用/权限）就跳过，不影响卸载结果。 }
-  BaseDir := ExtractFileDir(ExpandConstant('{app}'));
-  Pattern := AddBackslash(BaseDir) + ExtractFileName(ExpandConstant('{app}')) + '.old-*';
-  if FindFirst(Pattern, FindRec) then
-  try
-    repeat
-      if (FindRec.Attributes and $10) <> 0 then
-        DelTree(AddBackslash(BaseDir) + FindRec.Name, True, True, True);
-    until not FindNext(FindRec);
-  finally
-    FindClose(FindRec);
   end;
 end;
 
@@ -216,6 +281,5 @@ begin
     RegDeleteValue(HKCU,
       'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
       'InkTeach');
-    DeleteOldBackups();
   end;
 end;

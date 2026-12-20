@@ -83,27 +83,30 @@ internal static class UnitTestsOverlay
     }
 
     [UnitTest]
-    internal static void WindowZOrderPolicy_BoardPdfNotTopmostByDefault_DesktopPptTopmost()
+    internal static void WindowZOrderPolicy_BoardPdfFollowPref_DesktopPptTopmost()
     {
         // 桌面批注：必须置顶（点 PPT 翻页不能被幻灯片盖住）
         Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, false, false, false, false), "桌面批注应置顶");
+        Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, false, false, true, true), "桌面批注置顶与偏好无关");
         // PPT 放映（非白板）：必须置顶
         Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, false, false, true, false), "PPT 放映应置顶");
-        // 白板 / PDF / 展台：默认降普通窗口层礼让会议/录屏置顶窗
-        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(true, false, false, false, false), "白板默认不置顶");
-        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(false, true, false, false, false), "PDF 默认不置顶");
-        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(false, false, true, false, false), "展台默认不置顶");
-        // 显式开启「白板/PDF 窗口置顶」才强制置顶
-        Check.True(WindowZOrderPolicy.ShouldUseTopmost(true, false, false, false, true), "白板开启置顶");
-        Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, true, false, false, true), "PDF 开启置顶");
+        // 白板 / PDF / 展台：跟着「白板/PDF 窗口置顶」偏好走。
+        // 偏好本身默认开（2026-12-20，任务栏有时盖在白板上）——这里只验"传进来什么就按什么走"；
+        // 默认值由 UiProfilePreferences / 引擎启动读值那两处卡（--unittest UiProfile、--topmosttest）。
+        Check.True(WindowZOrderPolicy.ShouldUseTopmost(true, false, false, false, true), "白板：偏好开 = 置顶");
+        Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, true, false, false, true), "PDF：偏好开 = 置顶");
+        Check.True(WindowZOrderPolicy.ShouldUseTopmost(false, false, true, false, true), "展台：偏好开 = 置顶");
+        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(true, false, false, false, false), "白板：偏好关 = 普通窗口层");
+        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(false, true, false, false, false), "PDF：偏好关 = 普通窗口层");
+        Check.True(!WindowZOrderPolicy.ShouldUseTopmost(false, false, true, false, false), "展台：偏好关 = 普通窗口层");
 
-        // 方案 A：白板 / PDF / 展台且未强制置顶时切标准全屏应用窗；桌面 / PPT / 开启置顶保持 TOOLWINDOW
+        // 方案 A：白板 / PDF / 展台且关闭「窗口置顶」时切标准全屏应用窗；桌面 / PPT / 置顶保持 TOOLWINDOW
         Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, false, false, false), "桌面不用全屏应用窗");
         Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, false, true, false), "PPT 不用全屏应用窗");
-        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(true, false, false, false, false), "白板默认全屏应用窗");
-        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, true, false, false, false), "PDF 默认全屏应用窗");
-        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, true, false, false), "展台默认全屏应用窗");
         Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(true, false, false, false, true), "白板置顶不用全屏应用窗");
+        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(true, false, false, false, false), "白板关置顶 = 全屏应用窗");
+        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, true, false, false, false), "PDF 关置顶 = 全屏应用窗");
+        Check.True(WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, true, false, false), "展台关置顶 = 全屏应用窗");
         Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, true, false, false, true), "PDF 置顶不用全屏应用窗");
         Check.True(!WindowZOrderPolicy.ShouldUseFullscreenAppWindow(false, false, true, false, true), "展台置顶不用全屏应用窗");
 

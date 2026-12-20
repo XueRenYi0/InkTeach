@@ -508,6 +508,13 @@ internal sealed partial class App
             StartupCheck();
             return null;
         }),
+        new("--topmosttest", "白板 / PDF 窗口置顶层自检（默认开 / 关 = 普通窗口层 / 弹框借还焦点不残留置顶 / 桌面批注不受影响）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            TopmostTest();
+            return null;
+        }),
         new("--shellforwardtest", "[pdf]  打开方式 / 单实例文件转交自检（第二实例把 --doc 发给已运行实例）", args =>
         {
             _autoExitAt = double.MaxValue;

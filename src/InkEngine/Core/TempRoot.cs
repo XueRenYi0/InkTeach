@@ -48,8 +48,7 @@ internal static class TempRoot
                 if (CanWrite(systemTemp)) { s_root = systemTemp; return s_root; }
 
                 var appTemp = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "InkTeach", "Temp");
+                    UserDataPaths.LocalRoot, "Temp");
                 if (TryUse(appTemp)) return s_root;
 
                 var cwdTemp = Path.Combine(Environment.CurrentDirectory, "reports", "_selftest-tmp");

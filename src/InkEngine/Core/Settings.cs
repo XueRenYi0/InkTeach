@@ -56,8 +56,7 @@ internal sealed class SettingsSaveGate
 ///   2. **手写解析，不引 System.Text.Json**。引擎现在的原则是"不引依赖、不靠反射"
 ///      （见 `InkSerializer.cs` 开头那段），配置这么小的东西不值得破例；
 ///      而且自己写才能做到"文件被改坏了也照常用默认值跑起来，并且告诉用户哪儿坏了"。
-///   3. **放 %APPDATA%**，不是程序目录。教室机上程序目录往往是只读的
-///      （装在 Program Files 或者投影仪的共享盘上），写配置会失败。
+///   3. 配置根由 UserDataPaths 统一选择：系统盘保留 AppData，非系统盘用可写的程序同级专用目录。
 /// </summary>
 internal static class InkSettings
 {
@@ -68,8 +67,7 @@ internal static class InkSettings
 
     public static string FilePath => PathOverride
         ?? System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "InkTeach", "settings.json");
+            UserDataPaths.RoamingRoot, "settings.json");
 
     /// <summary>本次启动前 settings.json 是否已经存在（新安装 / 老用户迁移用）。</summary>
     public static bool ExistedAtLoad;
@@ -121,8 +119,7 @@ internal static class InkSettings
         try
         {
             string path = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "InkTeach", "install-language.txt");
+                UserDataPaths.RoamingRoot, "install-language.txt");
             if (!File.Exists(path)) return null;
             string s = File.ReadAllText(path).Trim();
             return string.IsNullOrEmpty(s) ? null : s;

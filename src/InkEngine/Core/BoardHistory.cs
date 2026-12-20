@@ -23,8 +23,7 @@ internal static class BoardHistory
     public static string DirOverride;
 
     public static string Dir => DirOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InkTeach", "History");
+        UserDataPaths.LocalRoot, "History");
 
     /// <summary>文件名前缀（老师自己进目录看时一眼认得出这是板书快照）。</summary>
     public const string FilePrefix = "板书-";

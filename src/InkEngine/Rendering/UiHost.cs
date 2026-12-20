@@ -117,13 +117,13 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     /// <summary>当前是否处于自检/离屏出图模式（仅 Attach 启动时读一次，不进每帧）。</summary>
     public bool IsSelfCheck => _engine.SelfCheckMode;
 
-    /// <summary>本次进程由 `--startup` 拉起时，界面首次 Attach 进入后台待命形态。</summary>
-    public bool StartupMode => _engine.StartupMode;
+    /// <summary>开机自启后尚未被唤醒，界面 Attach 时才进入后台待命形态。</summary>
+    public bool StartupMode => _engine.StartupPassive;
 
     /// <summary>聚焦放大开着吗（「聚焦」格点亮 / 提示文案用）。</summary>
     public bool FocusActive => _engine.FocusActive;
 
-    /// <summary>聚焦里的箭头格是不是"拖动平移"（点亮状态用）。</summary>
+    /// <summary>聚焦缩放菜单的拖动平移状态。</summary>
     public bool FocusPan => _engine.FocusPanActive;
 
     public IDWriteFactory TextFactory => Gfx.WriteFactory;
@@ -300,6 +300,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void SetPageBarEnabled(bool on) => _engine.PageBarEnabled = on;
     public void SetPageBarPosition(PageZoomBarPosition pos) => _engine.PageBarPosition = pos;
     public void SetAssistiveDot(bool on) => _engine.AssistiveDotOn = on;
+    public void SetRadialPaletteEnabled(bool on) => _engine.RadialPaletteEnabled = on;
     public void SetRadialLabels(bool on) => _engine.RadialLabelsOn = on;
     public void SetRadialSector(int index, string actionId) => _engine.SetRadialSectorFromUi(index, actionId);
     public void ResetRadialSectors() => _engine.ResetRadialSectorsFromUi();
@@ -311,7 +312,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     /// <summary>聚焦放大：开 / 关（PPT 翻页条上的放大镜格）。</summary>
     public void ToggleFocus() => _engine.ToggleFocus();
 
-    /// <summary>聚焦里的箭头格：开 / 关拖动平移。</summary>
+    /// <summary>聚焦缩放菜单：开 / 关拖动平移。</summary>
     public void ToggleFocusPan() => _engine.ToggleFocusPan();
 
     /// <summary>「设置 → 导出日志…」：运行日志打包 zip（2026-10-16）。</summary>

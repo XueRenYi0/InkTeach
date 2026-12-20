@@ -20,8 +20,7 @@ internal static class DocStore
     public static string RootOverride;
 
     public static string Root => RootOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InkTeach", "Doc");
+        UserDataPaths.LocalRoot, "Doc");
 
     /// <summary>把"打开的这批文件"算成稳定键（与顺序无关：先排序）。</summary>
     public static string KeyOf(IReadOnlyList<string> paths)

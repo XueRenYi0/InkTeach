@@ -426,6 +426,12 @@ public partial class InkEngine
     {
         if (!_focusBorrowed) return;
         _focusBorrowed = false;
+        // 「白板 / PDF 窗口置顶」关着、且正在白板 / PDF / 展台：覆盖层本来就在普通窗口层
+        //（见 SyncOverlayZOrder）。这时**不把置顶装回去**——装回去就是强制置顶，而
+        // _overlayIsTopmost 还记着 false，之后每 250ms 的重申不会再把它降回来：关掉置顶的
+        // 老师一弹"另存为 / 备份"，白板就又盖住会议窗口了（2026-12-20 默认改成开之后一并修）。
+        bool canvasNormalLayer = !WindowZOrderPolicy.ShouldUseTopmost(
+            BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
         foreach (var w in _windows)
         {
             // **置顶必须无条件装回去**（2026-12-02 用户报"打开 PPT 有时不出现工具栏"）。
@@ -441,9 +447,12 @@ public partial class InkEngine
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
             }
             // 把"置顶"装回去（覆盖层平时必须浮在所有程序上面）
-            Native.SetWindowPos(w.Hwnd, new IntPtr(-1) /*HWND_TOPMOST*/, 0, 0, 0, 0,
-                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            if (!canvasNormalLayer)
+                Native.SetWindowPos(w.Hwnd, new IntPtr(-1) /*HWND_TOPMOST*/, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
+        // 普通窗口层：回到普通层的最上面（仍然在会议浮窗之下），不碰置顶层。
+        if (canvasNormalLayer) BringOverlayToTopOfNormalLayer();
     }
 
     /// <summary>

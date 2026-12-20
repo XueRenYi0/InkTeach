@@ -618,8 +618,8 @@ public partial class InkEngine
     {
         if (ShapeRepeatContinuous == continuous) return;
         ShapeRepeatContinuous = continuous;
-        // 当前手里正好是从面板选的图形：立即改这一笔之后的去留，不用重选卡片。
-        if (_shapeFromPanel && IsShapeTool(Tool))
+        // 当前手里正好是从面板选的图形（折线也是面板卡）：立即改这一条之后的去留，不用重选卡片。
+        if (_shapeFromPanel && (IsShapeTool(Tool) || Tool == Tool.Polyline))
             _shapeOneShot = !continuous;
         SetInkStatus(continuous
             ? "图形：连续画（画完继续，Esc 结束）"

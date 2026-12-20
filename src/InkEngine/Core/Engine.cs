@@ -58,8 +58,8 @@ public partial class InkEngine
     /// <summary>主循环线程 id（后台线程叫醒用；<see cref="Loop"/> 第一句填）。</summary>
     private volatile uint _mainThreadId;
 
-    /// <summary>启动后清一次旧版备份目录（只跑一次，后台线程）。</summary>
-    private bool _oldBackupCleanupStarted;
+    /// <summary>启动后只读检测旧版备份（只跑一次）。</summary>
+    private bool _oldBackupNoticeStarted;
 
     /// <summary>后台渲完一页的"叫醒"标记（渲染线程写、主循环读）。</summary>
     private volatile bool _docPageReady;
@@ -114,12 +114,13 @@ public partial class InkEngine
 
     /// <summary>
     /// 本次进程由开机自启拉起（命令行带 `--startup`）。产品启动态：
-    /// 穿透先开着、工具条收成小球、不抢焦点；手动双击仍然是画笔 + 展开。
+    /// 穿透先开着、工具条收成小球、不抢焦点；手动双击为箭头 + 展开。
     /// </summary>
     internal bool StartupMode;
 
-    /// <summary>第一次退出穿透时还要把后台待命的小球展开（只做一次）。</summary>
+    /// <summary>后台待命尚未展开（打开工具栏或选择工具时解除）。</summary>
     private bool _startupPassive;
+    internal bool StartupPassive => _startupPassive;
 
     /// <summary>开机自启当前真实生效（HKCU Run 有值且未被任务管理器禁用）。</summary>
     internal bool AutoStartOn;

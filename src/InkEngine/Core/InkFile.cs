@@ -21,8 +21,7 @@ internal static class InkFileStore
     public static string BackupDirOverride;
 
     public static string BackupDir => BackupDirOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InkTeach", "Backup");
+        UserDataPaths.LocalRoot, "Backup");
 
     /// <summary>保留几份"打开前备份"。5 份 ≈ 最近几次打开操作，够找回一次误点。</summary>
     public const int BackupKeep = 5;

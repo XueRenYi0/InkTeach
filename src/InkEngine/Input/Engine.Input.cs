@@ -1678,6 +1678,9 @@ public partial class InkEngine
         {
             // 悬停路径。以前这里直接 return，"没落笔"时引擎完全不知道指针在哪儿，
             // 于是悬停光标、滚动条悬停、落点预览都无从谈起。
+            // 折线的橡皮筋也在这一条上：两次点击之间鼠标是抬着的，预览末端必须跟着悬停走，
+            // 不然老师点了第一个点以后什么提示都看不到（2026-12-20 用户反馈）。
+            if (Tool == Tool.Polyline) PolylinePointerMove(x, y);
             UpdateScrollBarHover(screenX, screenY);
             UpdateBarHover(x, y);                  // 操作条九格的 hover 态（画与命中同源）
             UpdateEngineTooltip();                 // 引擎侧悬停提示（操作条 / PPT 条）
@@ -2066,17 +2069,10 @@ public partial class InkEngine
         Native.ReleaseCapture();
         _drawing = false;
 
-        // 折线：抬起这一刻才落点 / 闭合 / 双击结束（拖动超过容差只算预览）。
+        // 折线：抬起这一刻才落点 / 闭合 / 双击结束。落点取**按下时**的位置（见 PolylinePointerUp）；
+        // 手指抬的闭合半径放大一圈。
         if (Tool == Tool.Polyline)
-        {
-            float plx = PointerX, ply = PointerY;
-            if (ReadPointer(id, out float prx, out float pry, out _, out _, out _))
-            {
-                plx = prx; ply = pry;
-                ScreenToCanvas(ref plx, ref ply);
-            }
-            PolylinePointerUp(plx, ply);
-        }
+            PolylinePointerUp(_activePointerType == Native.PT_TOUCH);
 
         EndStroke();
     }

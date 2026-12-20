@@ -45,9 +45,10 @@ internal sealed class AssistiveDotBar : IDisposable
     private bool _inputShown;
     private RectF _inputRect = RectF.Empty;
 
-    /// <summary>可见性：穿透 / 主条自动隐藏 / 桌面常驻时仍可见；截图、吸管、放置、扫码、回放、呼出盘时让路。</summary>
+    /// <summary>可见性：穿透 / 主条自动隐藏 / 桌面常驻时仍可见；截图、吸管、放置、扫码、回放、呼出盘时让路；
+    /// 「呼出盘」总开关关着时也藏（2026-12-20）。</summary>
     internal bool IsVisible(InkEngine app)
-        => Enabled && !app.RadialPaletteActive && !app.CaptureActive && !app.ColorPickActive
+        => app.RadialPaletteEnabled && Enabled && !app.RadialPaletteActive && !app.CaptureActive && !app.ColorPickActive
            && !app.LibraryPlacementMode && !app.FeedbackQrVisible && !app.ReplayActive;
 
     /// <summary>按下小白点：命中才吃；记下起始位置与圆心。</summary>

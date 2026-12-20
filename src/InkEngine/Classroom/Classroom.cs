@@ -2225,7 +2225,7 @@ public partial class InkEngine
     internal string[] Names { get; private set; } = Array.Empty<string>();
     internal static string NamesPathOverride;
     internal static string NamesFilePath => NamesPathOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InkTeach", "Names.txt");
+        UserDataPaths.RoamingRoot, "Names.txt");
 
     private void LoadNames()
     {

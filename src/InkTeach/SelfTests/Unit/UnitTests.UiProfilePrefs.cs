@@ -42,6 +42,7 @@ internal static class UnitTestsUiProfilePrefs
         Check.Near(1f, def.WindowOpacity);
         Check.True(def.Lang == null && def.BarOnlyPpt == null, "缺省 lang/barOnlyPpt 必须为空");
         Check.True(def.EraserProtectShapes && !def.ClearOnArrow, "缺省 eraserProtectShapes 开 / clearOnArrow 关");
+        Check.True(def.CanvasTopmost, "缺省 canvasTopmost 必须开（2026-12-20 起）");
 
         // 旧 prefs 精确解析（"1"/"0"/数值；非法数字回默认）
         var legacy = new Dictionary<string, string>
@@ -198,5 +199,91 @@ internal static class UnitTestsUiProfilePrefs
                    && oldPrefs["pressure"] == "0" && oldPrefs["taper"] == "0"
                    && oldPrefs["predict2"] == "1" && oldPrefs["pageEdge"] == "0",
             "旧 prefs 双写格式应与旧 SavePrefs 一致");
+    }
+
+    [UnitTest]
+    internal static void UiProfilePreferences_CanvasTopmost_DefaultOn_OffWritesZero()
+    {
+        // 「白板 / PDF 窗口置顶」2026-12-20 起默认开（关着时任务栏有时盖在白板上，用户反馈）。
+        // 存储口径沿用 pageEdge 那一档：开不写项，关才写 "0"；读值只有 "0" 算关
+        //（"1" 是 11.0.0 / 11.0.1 存过的"开"，非法值回默认）。引擎启动读值是同一句，见 --topmosttest。
+        Check.True(UiProfilePreferences.ReadLegacy(null).CanvasTopmost, "缺省 = 开");
+        var legacy = new Dictionary<string, string>();
+        string GetLegacy(string key) => legacy.TryGetValue(key, out var v) ? v : null;
+        legacy["canvasTopmost"] = "0";
+        Check.True(!UiProfilePreferences.ReadLegacy(GetLegacy).CanvasTopmost, "旧 prefs \"0\" = 关");
+        legacy["canvasTopmost"] = "1";
+        Check.True(UiProfilePreferences.ReadLegacy(GetLegacy).CanvasTopmost, "旧 prefs \"1\" = 开");
+        legacy["canvasTopmost"] = "x";
+        Check.True(UiProfilePreferences.ReadLegacy(GetLegacy).CanvasTopmost, "旧 prefs 非法值回默认（开）");
+
+        var overlay = new UiPreferenceValues();
+        UiProfilePreferences.OverlayProfile(overlay,
+            new UiProfile { Preferences = { [UiProfilePreferences.KeyCanvasTopmost] = "0" } }.Preferences);
+        Check.True(!overlay.CanvasTopmost, "Profile ui.canvasTopmost=\"0\" = 关");
+        var overlayDefault = new UiPreferenceValues { CanvasTopmost = false };
+        UiProfilePreferences.OverlayProfile(overlayDefault,
+            new UiProfile { Preferences = { [UiProfilePreferences.KeyCanvasTopmost] = "1" } }.Preferences);
+        Check.True(overlayDefault.CanvasTopmost, "Profile ui.canvasTopmost=\"1\" 覆盖旧 prefs 的关");
+
+        var prefs = new Dictionary<string, string>();
+        UiProfilePreferences.WriteToDictionary(prefs, new UiPreferenceValues());
+        Check.True(!prefs.ContainsKey(UiProfilePreferences.KeyCanvasTopmost), "默认（开）不写 ui.canvasTopmost");
+        UiProfilePreferences.WriteToDictionary(prefs, new UiPreferenceValues { CanvasTopmost = false });
+        Check.Equal("0", prefs[UiProfilePreferences.KeyCanvasTopmost]);
+        UiProfilePreferences.WriteToDictionary(prefs, new UiPreferenceValues { CanvasTopmost = true });
+        Check.True(!prefs.ContainsKey(UiProfilePreferences.KeyCanvasTopmost), "再开 = 删项");
+
+        var old = new Dictionary<string, string>();
+        UiProfilePreferences.WriteLegacy((k, v) => { if (v == null) old.Remove(k); else old[k] = v; },
+            new UiPreferenceValues { CanvasTopmost = false });
+        Check.Equal("0", old["canvasTopmost"]);
+        UiProfilePreferences.WriteLegacy((k, v) => { if (v == null) old.Remove(k); else old[k] = v; },
+            new UiPreferenceValues { CanvasTopmost = true });
+        Check.True(!old.ContainsKey("canvasTopmost"), "旧 prefs：开不写项");
+    }
+
+    [UnitTest]
+    internal static void UiProfilePreferences_RadialPalette_DefaultOn_OffWritesZero()
+    {
+        // 「呼出盘」总开关（2026-12-20 用户："直接加一个关闭开启圆盘"）：默认开，开不写项，关才写 "0"。
+        // 小白点自己的 assistiveDot 各管各的——关掉总开关不动它，重新打开时小白点还在。
+        Check.True(UiProfilePreferences.ReadLegacy(null).RadialPalette, "缺省 = 开");
+        var legacy = new Dictionary<string, string> { ["radialPalette"] = "0", ["assistiveDot"] = "1" };
+        string GetLegacy(string key) => legacy.TryGetValue(key, out var v) ? v : null;
+        var off = UiProfilePreferences.ReadLegacy(GetLegacy);
+        Check.True(!off.RadialPalette && off.AssistiveDot, "旧 prefs \"0\" = 关；小白点开关不受影响");
+        legacy["radialPalette"] = "1";
+        Check.True(UiProfilePreferences.ReadLegacy(GetLegacy).RadialPalette, "\"1\" 算开");
+
+        var prefs = new Dictionary<string, string>();
+        UiProfilePreferences.WriteToDictionary(prefs, new UiPreferenceValues { AssistiveDot = true });
+        Check.True(!prefs.ContainsKey(UiProfilePreferences.KeyRadialPalette)
+                   && prefs[UiProfilePreferences.KeyAssistiveDot] == "1",
+            "默认（开）不写 ui.radialPalette；小白点照常写");
+        UiProfilePreferences.WriteToDictionary(prefs, new UiPreferenceValues { RadialPalette = false });
+        Check.Equal("0", prefs[UiProfilePreferences.KeyRadialPalette]);
+
+        var overlay = new UiPreferenceValues();
+        UiProfilePreferences.OverlayProfile(overlay,
+            new UiProfile { Preferences = { [UiProfilePreferences.KeyRadialPalette] = "0" } }.Preferences);
+        Check.True(!overlay.RadialPalette, "Profile ui.radialPalette=\"0\" = 关");
+
+        var old = new Dictionary<string, string>();
+        UiProfilePreferences.WriteLegacy((k, v) => { if (v == null) old.Remove(k); else old[k] = v; },
+            new UiPreferenceValues { RadialPalette = false });
+        Check.Equal("0", old["radialPalette"]);
+        UiProfilePreferences.WriteLegacy((k, v) => { if (v == null) old.Remove(k); else old[k] = v; },
+            new UiPreferenceValues { RadialPalette = true });
+        Check.True(!old.ContainsKey("radialPalette"), "旧 prefs：开不写项");
+
+        // A Profile 关闭两项后，镜像 settings 留下 0；B Profile 缺键表示默认开启。
+        legacy["radialPalette"] = "0";
+        legacy["canvasTopmost"] = "0";
+        var profileB = new UiProfile();
+        var enabled = UiProfilePreferences.Resolve(profileB, GetLegacy, true);
+        Check.True(enabled.RadialPalette && enabled.CanvasTopmost, "切换到默认开启的 Profile，不继承上一份的关闭状态");
+        var legacyOnly = UiProfilePreferences.Resolve(profileB, GetLegacy, false);
+        Check.True(!legacyOnly.RadialPalette && !legacyOnly.CanvasTopmost, "未启用 Profile 偏好时保留旧配置状态");
     }
 }

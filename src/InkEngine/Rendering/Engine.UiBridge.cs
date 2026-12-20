@@ -218,6 +218,7 @@ public partial class InkEngine
         BoardOpacity = BoardOpacity, WindowOpacity = WindowOpacity,
         PageEdgeOn = _pageEdge.Enabled, PageBarEnabled = PageBarEnabled, PageBarPosition = PageBarPosition,
         AssistiveDotOn = AssistiveDot.Enabled, RadialSectorsRaw = AssistiveDot.SectorsRaw,
+        RadialPaletteOn = RadialPaletteEnabled,
         RadialLabelsOn = AssistiveDot.ShowRadialLabels,
         BarIdleMode = BarIdleMode, BarSuppressed = BarSuppressedNow,
         CaptureHideInk = CaptureHideInk, CaptureFullScreen = CaptureFullScreen,
@@ -237,7 +238,8 @@ public partial class InkEngine
         PrivacyConsentOn = PrivacyConsentGranted, // 设备与性能统计的同意状态
         // [删除 2026-10-05] PredictOn（墨迹预测）：随老预测系统移除。
         ScreenIndex = ScreenIndex, CanFlipPageUp = CanFlipPageUp, IsDrawing = _drawing,
-        UndoDepth = Doc.UndoDepth, RedoDepth = Doc.RedoDepth,
+        UndoDepth = PolylineDraft?.Points.Count ?? Doc.UndoDepth,
+        RedoDepth = PolylineActive ? 0 : Doc.RedoDepth,
         StrokeCount = Doc.Strokes.Count, SelectionCount = Doc.Selected.Count,
         UpdateStage = UpdateState,
         UpdateText = UpdateText,
@@ -771,7 +773,8 @@ public partial class InkEngine
     internal void UndoFromUi()
     {
         ExitReplayForEdit("撤销");
-        Doc.Undo();
+        if (PolylineActive) PolylineBackspace();
+        else Doc.Undo();
         Laser.Clear();
         _dirty = true;
         NotifyUiStateChanged();
@@ -779,6 +782,7 @@ public partial class InkEngine
 
     internal void RedoFromUi()
     {
+        if (PolylineActive) return;
         ExitReplayForEdit("重做");
         Doc.Redo();
         _dirty = true;
@@ -852,6 +856,8 @@ public partial class InkEngine
         // 清空只把它从 Doc 里删掉，之后继续输入/提交会留下一个“文档里没有、
         // 屏幕上还能画”的幽灵框（2026-11-15 主条垃圾桶可达这条路径）。
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
+        // 折线草稿也先收进文档：清空连它一起清，撤销一步就一起回来。
+        if (PolylineActive) PolylineFinish();
         ExitReplayForEdit("清空墨迹");
 
         int n = 0;

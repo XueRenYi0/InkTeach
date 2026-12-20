@@ -438,6 +438,8 @@ internal sealed class DocCamSession : IDisposable
         // 展台是另一页槽：PDF 开着时先把文档会话存好再切走，
         // 否则展台页上的内容变化会让文档自动保存误判“文档变了”。
         engine.SaveDocIfOnOwnPage();
+        // 折线画到一半开展台：草稿先收成开放折线，留在原来的页槽（白板开着时上面 SetBoardFromUi 已经收过）。
+        if (engine.PolylineActive) engine.PolylineFinish();
         if (engine.Doc.PageKey != InkDocument.DocCamPageKey)
             engine.Doc.SwitchPage(InkDocument.DocCamPageKey);
 

@@ -109,10 +109,10 @@ public partial class InkEngine
         // （默认不接，见 RestoreAutoSaveIfAny）。
         // 自检/基准模式**不读**——判据要确定，而且不该拿用户的设置去跑自检。
         string dataDirArg = StartupArgs.GetDataDirArg(args);
+        string dataDirNotice = UserDataPaths.Configure(dataDirArg, !SelfCheckMode && !args.Contains("--nosettings"));
         if (!string.IsNullOrEmpty(dataDirArg))
         {
-            string fullDir = Path.GetFullPath(dataDirArg);
-            Directory.CreateDirectory(fullDir);
+            string fullDir = UserDataPaths.RoamingRoot;
             InkSettings.PathOverride = Path.Combine(fullDir, "settings.json");
             Recovery.AutoSavePathOverride = Path.Combine(fullDir, "autosave.ink");
             PptStore.RootOverride = Path.Combine(fullDir, "ppt");
@@ -120,6 +120,9 @@ public partial class InkEngine
             BoardHistory.DirOverride = Path.Combine(fullDir, "history");
             DiagLog.Retarget(Path.Combine(fullDir, "logs"));
         }
+        else if (UserDataPaths.HasCustomRoot)
+            DiagLog.Retarget(Path.Combine(UserDataPaths.LocalRoot, "Logs"));
+        if (!SelfCheckMode) Console.WriteLine($"用户数据目录：{UserDataPaths.RoamingRoot} / {UserDataPaths.LocalRoot}");
         if (InkSettings.PathOverride == null && args.Contains("--nosettings"))
             InkSettings.PathOverride = TempRoot.Combine("inkteach-nosettings.json");
         // [P2] 启动期只读窗口：接下来对 settings.json 的三段读取（ui / keys / update）
@@ -604,6 +607,10 @@ public partial class InkEngine
         Console.WriteLine($"virtual desktop: {_virtualW}x{_virtualH} at ({_virtualX},{_virtualY})"
                           + $"；主屏 {_primaryW}x{_primaryH}");
 
+        // 桌面启动应从第一个覆盖窗口出现时就是箭头。直接进入白板、文档或展台仍保留其交互模式。
+        PassThrough |= StartupMode || StartupArgs.ShouldStartInPassThrough(
+            SelfCheckMode, false, BoardOn || args.Contains("--board"),
+            DocView.IsOpen || args.Contains("--doc"), DocCam.Active || args.Contains("--doccam"), PptMode);
         if (!headlessSettingsAudit && !CreateOverlays())
             return 3;
         StartupTrace.Mark("CreateOverlays（每屏交换链 + DComp）");
@@ -809,8 +816,11 @@ public partial class InkEngine
             LineDash = (StrokeDash)dash;
         // 「箭头清屏」（2026-11-12）：只在桌面批注生效。
         ClearOnArrow = GetUiPref("clearOnArrow") == "1";
-        // 白板 / PDF 窗口置顶（默认关）：关=普通窗口层礼让会议/录屏置顶窗；开=强制置顶。
-        CanvasTopmostOn = GetUiPref("canvasTopmost") == "1";
+        // 白板 / PDF 窗口置顶（2026-12-20 起**默认开**）：开不写项，关才写 "0"。
+        // 改默认的原因：关着时白板靠"全屏应用窗 + 请系统隐藏任务栏"撑着，任务栏时不时不隐藏、
+        // 反过来盖在白板上（用户反馈）；用腾讯会议 / 录屏上课的老师到设置里自己关。
+        // ⚠ 11.0.0 / 11.0.1 里"关"不落盘，那两版手动关过的老师升级后要再关一次（两版无法区分）。
+        CanvasTopmostOn = GetUiPref("canvasTopmost") != "0";
         // 翻页条待机半透明（默认开）：开不写项，关才写 "0"。
         PageBarIdleFadeOn = GetUiPref("pageBarIdleFade") != "0";
         // **粗细的"数值"版**：滑条拖动现在**吸附在档上**，所以这份数值正常就等于某档；
@@ -872,6 +882,7 @@ public partial class InkEngine
         try
         {
             string done = Path.Combine(UpdateFeed.UpdateDirFor(UpdateFeed.CurrentVersion), "done.txt");
+            UpdateInstall.EnsurePlainPath(done);
             if (File.Exists(done))
             {
                 File.Delete(done);
@@ -960,6 +971,7 @@ public partial class InkEngine
             ShowToast("AI 功能已升级为独立插件，请前往「更多 → 插件」一键安装", 5000);
             SetUiPref("plugin.aiHintShown", "1");
         }
+        if (!SelfCheckMode && dataDirNotice != null) ShowToast(dataDirNotice, 6000);
         if (Keys.GlobalFailures.Count > 0)
         {
             Console.WriteLine("  ！这些全局键没注册上（被别的程序占了？换一个键）：");
@@ -1243,7 +1255,7 @@ public partial class InkEngine
         Native.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr hdc, ref Native.RECT r, IntPtr data) =>
         {
             var w = new OverlayWindow();
-            var err = w.Create(_hInstance, _className, r.Left, r.Top, r.Width, r.Height);
+            var err = w.Create(_hInstance, _className, r.Left, r.Top, r.Width, r.Height, PassThroughWindowStyle);
             if (err != null)
             {
                 Console.WriteLine($"overlay create failed on monitor {hMon}: {err}");
@@ -1550,39 +1562,15 @@ public partial class InkEngine
         // 主循环线程 id：后台线程（文档页渲染 / PPT 轮询）用它 PostThreadMessage 叫醒我们。
         _mainThreadId = Native.GetCurrentThreadId();
 
-        // 旧版换壳脚本只按“当前目录名.old-*”清备份；如果用户从旧备份启动过，
-        // 目录会变成 X.old-A.old-B.old-C，老脚本就再也匹配不到。新版本启动后
-        // 自己清一遍；等 5 秒确认这次启动不是“刚起来就崩”，再全删，后台做。
-        if (!_oldBackupCleanupStarted)
+        // 旧备份可能含个人文件。只提示保留位置，避免在事故磁盘自动搬运或写入。
+        if (!_oldBackupNoticeStarted && !SelfCheckMode)
         {
-            _oldBackupCleanupStarted = true;
+            _oldBackupNoticeStarted = true;
             Task.Run(() =>
             {
-                if (UpdateFeed.MigrateFromOldBackups() > 0)
-                {
-                    Pdfium.ResetLoadState();
-                    PluginHost.Shared.RefreshInstalled();
-                }
-                // 立即抢救旧版覆盖升级留下的 .old-* 备份里的个人文件（不能等 5 秒后才做）。
                 var rescue = UpdateFeed.RescueUserFilesFromOldBackups();
-                if (rescue.RescuedCount > 0 || rescue.PreservedBackupCount > 0)
-                {
-                    Console.WriteLine($"自动更新安全保护：已从旧备份找回 {rescue.RescuedCount} 项个人文件"
-                                      + (rescue.PreservedBackupCount > 0 ? $"，并保留 {rescue.PreservedBackupCount} 个含个人文件的旧备份目录未删" : ""));
-                    if (rescue.RescuedCount > 0)
-                    {
-                        UpdateSafety.NotifyShellDirectoryUpdated(Path.GetDirectoryName(Environment.ProcessPath ?? ""));
-                        PostRescueToast($"已自动找回 {rescue.RescuedCount} 项个人文件（建议将软件放在独立文件夹）");
-                    }
-                    else
-                    {
-                        PostRescueToast("检测到旧更新备份含个人文件，已安全保留未删除");
-                    }
-                }
-                Thread.Sleep(5000);
-                UpdateFeed.CleanupOldBackups();
-                UpdateFeed.CleanupStaleFonts();      // 旧版本留下的包内字体，升级后删掉
-                UpdateFeed.CleanupStaleRootSkia();   // 10.1.0 精简版覆盖老安装目录后的残留 libSkiaSharp.dll
+                if (rescue.PreservedBackupCount > 0)
+                    PostRescueToast("检测到旧更新备份，已原样保留。请检查 .old-* 目录并将资料复制到其他磁盘");
             });
         }
 
@@ -2568,7 +2556,7 @@ public partial class InkEngine
             return IntPtr.Zero;
         }
 
-        // 第二个进程双击启动：叫醒已有实例（退出穿透 + 展开工具条）。
+        // 第二个进程双击启动：叫醒已有实例（只展开工具条，保持工具/穿透状态）。
         if (msg == Native.WM_INKTEACH_ACTIVATE)
         {
             ActivateFromExternal();
@@ -3146,7 +3134,7 @@ public partial class InkEngine
         return true;
     }
 
-    /// <summary>「白板 / PDF 窗口置顶」偏好（默认关）：开启后白板/PDF/展台也强制留在 TOPMOST 层。</summary>
+    /// <summary>「白板 / PDF 窗口置顶」偏好（2026-12-20 起默认开）：关=白板/PDF/展台降普通窗口层礼让会议/录屏置顶窗；开=强制置顶。</summary>
     internal bool CanvasTopmostOn;
 
     /// <summary>翻页/缩放条待机半透明开关（默认开；关才落盘 "0"）。</summary>
@@ -3222,14 +3210,14 @@ public partial class InkEngine
     internal void SetCanvasTopmostFromUi(bool on)
     {
         CanvasTopmostOn = on;
-        SetUiPref("canvasTopmost", on ? "1" : null);
+        SetUiPref("canvasTopmost", on ? null : "0");   // 默认开：开不写项，关才写 "0"
         SyncOverlayZOrder();
         NotifyUiStateChanged();
     }
 
     /// <summary>
-    /// 状态切换（白板/文档/展台）时立即同步窗口 Z 序：白板/PDF/展台默认降普通层，
-    /// 桌面/PPT 保持置顶并智能礼让外部置顶悬浮窗。
+    /// 状态切换（白板/文档/展台）时立即同步窗口 Z 序：白板/PDF/展台跟着「白板 / PDF 窗口置顶」
+    /// 偏好走（默认开 = 强制置顶；关 = 普通窗口层），桌面/PPT 始终置顶并智能礼让外部置顶悬浮窗。
     /// </summary>
     internal void SyncOverlayZOrder()
     {

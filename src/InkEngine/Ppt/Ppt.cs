@@ -46,8 +46,7 @@ internal static class PptStore
     public static string RootOverride;
 
     public static string Root => RootOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InkTeach", "Ppt");
+        UserDataPaths.LocalRoot, "Ppt");
 
     private static string DirOf(string key) => Path.Combine(Root, SafeName(key));
 
@@ -345,8 +344,7 @@ public partial class InkEngine
     /// <summary>聚焦放大开着吗（冻结图 + 相机缩放）。</summary>
     internal bool FocusActive { get; private set; }
     /// <summary>
-    /// 聚焦里的箭头格 = **拖动平移**开关（2026-12-01：用户点箭头没反应——聚焦里
-    /// 穿透是被禁止的，于是把这一格改成"拖动画布"）。默认关（笔照常写）。
+    /// 聚焦缩放菜单里的拖动平移开关。主条箭头负责结束聚焦并恢复穿透。
     /// </summary>
     internal bool FocusPanActive { get; private set; }
     /// <summary>冻结的整屏图（内容层画在笔迹下面；退出时释放）。</summary>
@@ -376,7 +374,7 @@ public partial class InkEngine
         EnterFocus();
     }
 
-    /// <summary>聚焦里的箭头格：开/关"拖动平移"（不碰穿透；穿透在聚焦里始终禁止）。</summary>
+    /// <summary>聚焦缩放菜单：开/关拖动平移。</summary>
     internal void ToggleFocusPan()
     {
         if (!FocusActive) return;
@@ -384,7 +382,7 @@ public partial class InkEngine
         _dirty = true;
         ApplyCursor();              // 箭头顶着笔尖却拖画面最容易看错：立刻换成手型/笔
         NotifyUiStateChanged();
-        SetInkStatus(FocusPanActive ? "聚焦：拖动平移（再点箭头回到画笔）" : "聚焦：回到画笔");
+        SetInkStatus(FocusPanActive ? "聚焦：拖动平移（选择工具或再次切换平移结束）" : "聚焦：回到画笔");
     }
 
     private void EnterFocus()
@@ -480,11 +478,13 @@ public partial class InkEngine
     }
 
     /// <summary>退出聚焦：相机/穿透还原、图释放、整层重画。翻页 / 退出放映 / Esc 都走它。</summary>
-    internal void ExitFocus(string why)
+    internal void ExitFocus(string why, bool restorePassThrough = true)
     {
         if (!FocusActive) return;
         FocusActive = false;
         FocusPanActive = false;
+        PptZoomMenuOpen = false;
+        PptBarHover = -1;
         SyncFocusHotkey(false);
         _focusPanning = false;
         _focusImage?.Release();
@@ -492,7 +492,7 @@ public partial class InkEngine
         _focusCanvasRect = RectF.Empty;
         RestoreFocusCamera();
         // 进聚焦时退的穿透在这里还回去（只还原它自己，不碰用户偏好）。
-        if (_focusPrevPassThrough && PptMode && !PassThrough) SetPassThrough(true);
+        if (restorePassThrough && _focusPrevPassThrough && PptMode && !PassThrough) SetPassThrough(true);
         Doc.InvalidateAll();
         RequestFullFrames();
         _dirty = true;
@@ -598,12 +598,16 @@ public partial class InkEngine
         : DocZoomOutEnabled;
     // 白板缩放档位浮层与 PDF 共用同一套 7 档（50~300%，不含「适合整页」）。
     internal int BarZoomPresetCount => PptZoomMode
-        ? PptZoomPresets.Length
+        ? PptZoomPresets.Length + (FocusActive ? 1 : 0)
         : BoardOn ? DocZoomSteps.Length : DocZoomPresets.Length;
 
     internal string BarZoomPresetText(int i)
     {
-        if (PptZoomMode) return i >= 0 && i < PptZoomPresets.Length ? PptZoomPresets[i] : "";
+        if (PptZoomMode)
+        {
+            if (IsFocusPanMenuItem(i)) return "拖动平移";
+            return i >= 0 && i < PptZoomPresets.Length ? PptZoomPresets[i] : "";
+        }
         if (BoardOn)
             return i >= 0 && i < DocZoomSteps.Length
                 ? $"{MathF.Round(DocZoomSteps[i] * 100f):F0}%" : "";
@@ -614,6 +618,7 @@ public partial class InkEngine
     {
         if (PptZoomMode)
         {
+            if (IsFocusPanMenuItem(i)) return FocusPanActive;
             if (i < 0 || i >= PptZoomSteps.Length) return false;
             return MathF.Abs(BarZoomValue - PptZoomSteps[i]) < 0.006f;
         }
@@ -629,6 +634,11 @@ public partial class InkEngine
     {
         if (PptZoomMode)
         {
+            if (IsFocusPanMenuItem(i))
+            {
+                ToggleFocusPan();
+                return;
+            }
             if (i < 0 || i >= PptZoomSteps.Length) return;
             SetPptZoomFromUi(PptZoomSteps[i]);
             return;
@@ -641,6 +651,8 @@ public partial class InkEngine
         }
         RunDocZoomPreset(i);
     }
+
+    private bool IsFocusPanMenuItem(int i) => FocusActive && i == PptZoomPresets.Length;
 
     internal void BarZoomIn()
     {
@@ -1014,6 +1026,7 @@ public partial class InkEngine
             // 翻页那一瞬间不能让磁盘/杀软扫描卡住画面（退出放映仍走同步，见 ExitPptMode）。
             // 聚焦放大里翻页：先退出聚焦（冻结图是上一页，留着只会"翻不动"）。
             ExitFocus("外部翻页");
+            if (PolylineActive) PolylineFinish();
             SaveCurrentPptPage(deferred: true);
             PptSlide = s.Slide;
             PptTotal = s.Total;
@@ -1155,6 +1168,8 @@ public partial class InkEngine
         // 文本编辑中换页（遥控器 / 放映翻页 / 页号面板）：先提交文本框，
         // 否则编辑宿主会挂在上一页的框上，下一页继续输入就写错对象。
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
+        // 折线画到一半换页：草稿先收成开放折线，落在换页前的那一页（已落的点不能丢）。
+        if (PolylineActive) PolylineFinish();
         // 任何换页（翻页键 / 点箭头 / 页号面板 / 进退出放映）都先让回放退场：
         // 回放是"当前这一页的只读重演"，页一换它就失去意义（用户 2026-10-01 拍板）。
         ExitReplayForEdit("翻页");
@@ -1254,6 +1269,9 @@ public partial class InkEngine
 
     private void SaveAllPptPages()
     {
+        // 换稿、退放映或退出软件都先完成当前 PPT 页上的草稿，再保存旧 Key。
+        // 白板 / 文档上的草稿与 PPT 无关，不在这里提前结束。
+        if (PolylineActive && InkDocument.IsPptPageKey(Doc.PageKey)) PolylineFinish();
         if (_pptKey.Length == 0) return;
         int saved = 0;
         foreach (int key in Doc.PageKeys())

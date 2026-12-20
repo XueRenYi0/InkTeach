@@ -201,105 +201,19 @@ internal static class UpdateSafety
         return list;
     }
 
-    /// <summary>
-    /// 旧版本换壳脚本可能已经把桌面/混放目录改名为 &lt;Dir&gt;.old-*。新版本一启动就把其中
-    /// 非本软件的个人文件搬回当前目录；冲突不覆盖，搬不干净就保留整个旧备份绝不删除。
-    /// </summary>
+    /// <summary>仅枚举可能保存用户文件的旧备份，保留完整现场。</summary>
     public static RescueResult RescueUserFilesFromOldBackups(string appDir = null)
     {
-        int rescued = 0, failed = 0, preserved = 0;
-        try
-        {
-            appDir ??= Path.GetDirectoryName(Environment.ProcessPath ?? "");
-            if (string.IsNullOrWhiteSpace(appDir)) return default;
-            string current = Path.GetFullPath(appDir).TrimEnd('\\', '/');
-
-            foreach (string backupDir in FindMatchingOldBackups(current))
-            {
-                if (!TryFindNonAppEntries(backupDir, out var nonApp))
-                {
-                    preserved++;
-                    Console.WriteLine($"自动更新：保留旧备份目录 {backupDir}（无法读取内容，跳过自动清理）");
-                    continue;
-                }
-                if (nonApp.Count == 0)
-                    continue;   // 纯软件备份，交给 CleanupOldBackups 处理
-
-                int localFailed = 0;
-                foreach (var (srcPath, name, isDir) in nonApp)
-                {
-                    string dstPath = Path.Combine(current, name);
-                    if (!isDir && name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (File.Exists(dstPath)) continue;   // 当前目录已有 desktop.ini，静默跳过
-                    }
-                    if (File.Exists(dstPath) || Directory.Exists(dstPath))
-                    {
-                        localFailed++;
-                        failed++;
-                        Console.WriteLine($"自动更新：保留旧备份目录 {backupDir}（冲突条目 {name} 未覆盖）");
-                        continue;
-                    }
-                    try
-                    {
-                        if (isDir) Directory.Move(srcPath, dstPath);
-                        else File.Move(srcPath, dstPath);
-                        rescued++;
-                    }
-                    catch (Exception ex)
-                    {
-                        localFailed++;
-                        failed++;
-                        Console.WriteLine($"自动更新：保留旧备份目录 {backupDir}（条目 {name} 搬回失败：{ex.Message}）");
-                    }
-                }
-
-                bool hasRemaining = false;
-                if (!TryFindNonAppEntries(backupDir, out var remaining))
-                {
-                    hasRemaining = true;
-                }
-                else
-                {
-                    bool currentHasDesktopIni = File.Exists(Path.Combine(current, "desktop.ini"));
-                    foreach (var (_, name, isDir) in remaining)
-                    {
-                        if (!isDir && name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) && currentHasDesktopIni)
-                            continue;
-                        hasRemaining = true;
-                        break;
-                    }
-                }
-                if (hasRemaining || localFailed > 0)
-                {
-                    preserved++;
-                    Console.WriteLine($"自动更新：保留旧备份目录 {backupDir}（仍含非本软件文件，严禁自动删除）");
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            preserved++;
-            Console.WriteLine("自动更新安全保护：抢救旧备份个人文件异常：" + ex.Message);
-        }
-        return new RescueResult(rescued, failed, preserved);
+        appDir ??= Path.GetDirectoryName(Environment.ProcessPath ?? "");
+        if (string.IsNullOrWhiteSpace(appDir)) return default;
+        int count = FindMatchingOldBackups(appDir).Count;
+        if (count > 0)
+            Console.WriteLine($"自动更新安全保护：原样保留 {count} 个历史备份目录");
+        return new RescueResult(0, 0, count);
     }
 
-    /// <summary>二次安全闸门：删除旧备份前逐个校验，含任何非本软件文件就拒绝删除。</summary>
-    public static bool IsSafeToDeleteOldBackup(string backupDir, string currentAppDir)
-    {
-        if (IsProtectedSystemDir(backupDir)) return false;
-        if (!TryFindNonAppEntries(backupDir, out var nonApp)) return false;
-        bool currentHasDesktopIni = !string.IsNullOrWhiteSpace(currentAppDir)
-                                    && File.Exists(Path.Combine(currentAppDir, "desktop.ini"));
-        foreach (var (_, name, isDir) in nonApp)
-        {
-            if (!isDir && name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) && currentHasDesktopIni)
-                continue;
-            return false;
-        }
-        return true;
-    }
+    /// <summary>历史更新备份可能混有个人资料，禁止自动递归删除。</summary>
+    public static bool IsSafeToDeleteOldBackup(string backupDir, string currentAppDir) => false;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern void SHChangeNotify(int wEventId, uint uFlags, string dwItem1, IntPtr dwItem2);

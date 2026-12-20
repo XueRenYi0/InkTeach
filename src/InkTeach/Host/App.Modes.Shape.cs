@@ -212,7 +212,7 @@ internal sealed partial class App
             ShapeMeltTest();
             return null;
         }),
-        new("--polylinetest", "折线 / 多边形状态机（点击落点 / 双击 / 闭合 / 退点 / 取消 / 换工具提交）", args =>
+        new("--polylinetest", "折线 / 多边形状态机（点击落点 / 按下位置 / 悬停 / 手指闭合 / 双击 / 退点 / 取消 / 连续 Esc / 清屏收尾 / 换工具提交）", args =>
         {
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;

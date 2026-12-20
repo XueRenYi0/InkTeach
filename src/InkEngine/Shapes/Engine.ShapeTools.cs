@@ -1793,7 +1793,7 @@ public partial class InkEngine
     //  和图形工具（一按一拖）不是一条路：这里每次**点击**落一个点、点间自动连线。
     //  结束方式：
     //    · 双击 / Enter / 右键 → 开放折线；
-    //    · 最后一下点回起点附近（8 逻辑像素）→ 闭合多边形；
+    //    · 最后一下点回起点附近（鼠标 8 / 手指 18 逻辑像素）→ 闭合多边形；
     //    · Esc → 整条取消；Backspace → 撤掉上一个点。
     //
     //  画出来的对象是**精确折线笔迹**（Freehand + ExactPolyline=true）：
@@ -1804,15 +1804,18 @@ public partial class InkEngine
     /// <summary>双击判定窗口（毫秒）。和截图那边同量级：太短点不出来、太长会误并。</summary>
     private const double PolylineDoubleClickMs = 350;
 
-    /// <summary>落点/闭合的吸附半径（逻辑像素）。和点选容差同一档。</summary>
+    /// <summary>落点 / 双击结束的吸附半径（逻辑像素）。和点选容差同一档。</summary>
     private const float PolylineSnapLogical = 8f;
+
+    /// <summary>**手指**点回起点的闭合半径：指尖没有悬停提示、落点也粗，8 像素在触控一体机上基本点不中
+    /// （2026-12-20 用户反馈）。双击结束仍然用 8——连着点两个很近的顶点不该被当成"结束"。</summary>
+    private const float PolylineTouchSnapLogical = 18f;
 
     private Stroke _polylineDraft;
     private Vector2 _polylineCursor;
     private Vector2 _polylinePressPoint;
     private Vector2 _polylineLastClickPoint;
     private double _polylineLastClickMs = double.NegativeInfinity;
-    private bool _polylinePressMoved;
 
     /// <summary>正在逐点画折线（草稿还没进文档）。</summary>
     internal bool PolylineActive => _polylineDraft != null;
@@ -1823,7 +1826,10 @@ public partial class InkEngine
     /// <summary>当前指针（画布坐标）：预览末端那一段用。</summary>
     internal Vector2 PolylineCursor => _polylineCursor;
 
-    /// <summary>折线激活时这一块要重画（已落点 ∪ 指针 ∪ 半笔宽）。</summary>
+    /// <summary>"够到起点就算闭合"的半径（画布单位；随画布缩放，屏幕上手感不变）。预览的提示圈也画这么大。</summary>
+    internal float PolylineSnapRadiusCanvas => PolylineSnapLogical * DpiScale / MathF.Max(0.25f, ViewScale);
+
+    /// <summary>折线激活时这一块要重画（已落点 ∪ 指针 ∪ 半笔宽 ∪ 闭合提示圈）。</summary>
     internal RectF PolylineDraftBounds()
     {
         if (_polylineDraft == null) return RectF.Empty;
@@ -1831,37 +1837,32 @@ public partial class InkEngine
         foreach (var p in _polylineDraft.Points) b.Add(p.X, p.Y);
         b.Add(_polylineCursor.X, _polylineCursor.Y);
         if (b.IsEmpty) return b;
-        return b.Inflate(MathF.Max(6f, _polylineDraft.Width) * 0.5f + 6f);
+        // 提示圈比半笔宽大得多：按笔宽算会把圈裁掉一截（高分屏细笔时看得出来）。
+        float ring = PolylineTouchSnapLogical * DpiScale / MathF.Max(0.25f, ViewScale);
+        return b.Inflate(MathF.Max(6f, _polylineDraft.Width) * 0.5f + ring + 4f);
     }
 
-    /// <summary>折线工具按下：只记起点，**等抬起再判"点击还是拖动"**。</summary>
+    /// <summary>折线工具按下：记下**这一个**位置——落点以它为准（见 <see cref="PolylinePointerUp"/>）。</summary>
     internal void PolylinePointerDown(float x, float y)
     {
         _polylinePressPoint = new Vector2(x, y);
-        _polylinePressMoved = false;
         _polylineCursor = _polylinePressPoint;
         _dirty = true;
     }
 
-    /// <summary>移动：更新预览末端；拖动超过点选容差就不再算"点击"。</summary>
+    /// <summary>移动：只更新预览末端。**没按下时的悬停也走这里**，不然两次点击之间橡皮筋不跟手（2026-12-20 用户反馈）。</summary>
     internal void PolylinePointerMove(float x, float y)
     {
         _polylineCursor = new Vector2(x, y);
-        if (Vector2.Distance(_polylineCursor, _polylinePressPoint) > ClickToleranceLogical * DpiScale)
-            _polylinePressMoved = true;
         if (PolylineActive) _dirty = true;
     }
 
-    /// <summary>抬起：点击才落点。拖动（超过容差）只当预览，不落点。</summary>
-    internal void PolylinePointerUp(float x, float y)
+    /// <summary>抬起：**按下的那个位置**落点——老师瞄准的是按下去的地方，按下后手抖几像素不作数。
+    /// 以前"挪动超过点选容差就废掉这一次点击"，表现就是"点了没反应"（2026-12-20 用户反馈）。
+    /// <paramref name="touch"/>：手指抬的，闭合半径放大一圈（<see cref="PolylineTouchSnapLogical"/>）。</summary>
+    internal void PolylinePointerUp(bool touch = false)
     {
-        if (_polylinePressMoved)
-        {
-            _polylinePressMoved = false;
-            return;
-        }
-
-        var p = new Vector2(x, y);
+        var p = _polylinePressPoint;
         if (_polylineDraft == null)
         {
             BeginPolylineDraft(p);
@@ -1870,20 +1871,23 @@ public partial class InkEngine
 
         // 点回起点附近 = 闭合多边形（至少三个点；两个点闭合没有意义）。
         var first = new Vector2(_polylineDraft.Points[0].X, _polylineDraft.Points[0].Y);
-        float snap = PolylineSnapLogical * DpiScale;
-        if (_polylineDraft.Points.Count >= 3 && Vector2.Distance(p, first) <= snap)
+        float close = (touch ? PolylineTouchSnapLogical : PolylineSnapLogical)
+                      * DpiScale / MathF.Max(0.25f, ViewScale);
+        if (_polylineDraft.Points.Count >= 3 && Vector2.Distance(p, first) <= close)
         {
             CommitPolyline(closed: true);
             return;
         }
 
-        // 双击 = 结束开放折线（第二次点击不重复建点）。
-        bool doubleClick = _polylineDraft.Points.Count >= 2
+        // 双击 = 结束开放折线（第二次点击不重复建点）。刚落第一个点就又点了一下同一个地方
+        // 也算：不留一条零长度的"线段"。
+        float snap = PolylineSnapRadiusCanvas;
+        bool doubleClick = _polylineDraft.Points.Count >= 1
             && NowMs - _polylineLastClickMs <= PolylineDoubleClickMs
             && Vector2.Distance(p, _polylineLastClickPoint) <= snap;
         if (doubleClick)
         {
-            CommitPolyline(closed: false);
+            if (_polylineDraft.Points.Count >= 2) CommitPolyline(closed: false);
             return;
         }
 
@@ -1919,7 +1923,6 @@ public partial class InkEngine
     {
         if (_polylineDraft == null) return;
         _polylineDraft = null;
-        _polylinePressMoved = false;
         _polylineLastClickMs = double.NegativeInfinity;
         SetInkStatus("已取消折线");
         _dirty = true;
@@ -1962,12 +1965,14 @@ public partial class InkEngine
     {
         var s = _polylineDraft;
         _polylineDraft = null;
-        _polylinePressMoved = false;
         _polylineLastClickMs = double.NegativeInfinity;
 
         if (s == null || s.Points.Count < 2)
         {
+            // 只点了一个点就结束 / 换页：不成线，按取消处理，别让老师以为画上了。
+            SetInkStatus("折线已取消：不足两个点");
             _dirty = true;
+            NotifyUiStateChanged();
             return;
         }
 

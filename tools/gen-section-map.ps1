@@ -47,7 +47,7 @@ foreach ($f in $files) {
     $lines = [System.IO.File]::ReadAllLines($f.FullName)
     $n = $lines.Length
     if ($n -lt $minLines) { continue }
-    $rel = $f.FullName.Substring($repoRoot.Length).TrimStart('\').Replace('\', '/')
+    $rel = $f.FullName.Substring($repoRoot.Length).TrimStart('\','/').Replace('\', '/')
     $sections = New-Object System.Collections.ArrayList
     $types = New-Object System.Collections.ArrayList
 

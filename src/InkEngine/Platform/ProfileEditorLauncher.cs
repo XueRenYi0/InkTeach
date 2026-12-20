@@ -42,8 +42,7 @@ public static class ProfileEditorLauncher
                 return Path.GetFullPath(Path.Combine(dir, "profiles"));
         }
         return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "InkTeach", "profiles");
+            UserDataPaths.RoamingRoot, "profiles");
     }
 
     /// <summary>拼装命令行：始终带 --profiles "&lt;root&gt;"；<paramref name="extraArgs"/> 仅自检追加。</summary>

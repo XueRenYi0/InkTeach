@@ -140,6 +140,13 @@ public partial class InkEngine
     internal void ApplyUpdateFromUi()
     {
         if (_updBusy || UpdateState != UpdateStage.Available || _updDownloads.Count == 0) return;
+        if (!UpdateInstall.HasOwnership(Environment.ProcessPath))
+        {
+            UpdateText = "请手动更新一次";
+            ShowToast("当前安装缺少安全文件清单，请从官网下载新版，解压到新的独立目录", 6000);
+            NotifyUiStateChanged();
+            return;
+        }
 
         UpdateState = UpdateStage.Downloading;
         UpdateProgress = 0f;
@@ -152,8 +159,18 @@ public partial class InkEngine
         _updBusy = true;
         var th = new System.Threading.Thread(() =>
         {
-            string dir = UpdateFeed.UpdateDirFor(ver);
-            string zip = Path.Combine(dir, $"InkTeach-{UpdateFeed.SafeVer(ver)}-win-x64.zip");
+            string zip;
+            try
+            {
+                string dir = UpdateInstall.NewDownloadDirectory(UpdateFeed.UpdateDirFor(ver));
+                zip = Path.Combine(dir, "update.zip");
+            }
+            catch (Exception ex)
+            {
+                lock (_updLock) { _updZipPath = ""; _updError = ex.Message; }
+                _updApplyPosted = true;
+                return;
+            }
             bool ok = false;
             string err = "没有可用的下载地址";
             foreach (var (url, useProxy) in urls)
@@ -161,6 +178,7 @@ public partial class InkEngine
                 System.Threading.Interlocked.Exchange(ref _updGot, 0);
                 System.Threading.Interlocked.Exchange(ref _updTotal, 0);
                 Console.WriteLine($"自动更新：试 {UpdateFeed.HostOf(url)}");
+                zip = Path.Combine(Path.GetDirectoryName(zip), Guid.NewGuid().ToString("N") + ".zip");
                 ok = UpdateFeed.Download(url, zip, sha,
                     (got, total) =>
                     {
@@ -197,6 +215,7 @@ public partial class InkEngine
                 NotifyUiStateChanged();
             }
         }
+
         if (_updPost)
         {
             _updPost = false;
@@ -221,7 +240,7 @@ public partial class InkEngine
                 UpdateText = "已是最新";
                 Console.WriteLine($"自动更新：已是最新（{UpdateFeed.CurrentVersion}；源 {UpdateFeed.HostOf(_updUsedUrl)}）");
             }
-            else if (m.Url.Length == 0 || m.Sha256.Length == 0)
+            else if (m.Url.Length == 0 || m.Sha256.Length == 0 || !UpdateInstall.ValidVersion(m.Version))
             {
                 UpdateState = UpdateStage.Failed;
                 UpdateText = "清单不完整";
@@ -255,52 +274,55 @@ public partial class InkEngine
             if (needApply) ApplyUpdateFromUi();
         }
 
-        if (_updApplyPosted)
+        if (_updApplyPosted) CompleteUpdateDownload();
+    }
+
+    private void CompleteUpdateDownload()
+    {
+        _updApplyPosted = false;
+        _updBusy = false;
+        string zip, err;
+        lock (_updLock) { zip = _updZipPath; err = _updError; }
+
+        if (zip.Length == 0)
         {
-            _updApplyPosted = false;
-            _updBusy = false;
-            string zip, err;
-            lock (_updLock) { zip = _updZipPath; err = _updError; }
+            UpdateState = UpdateStage.Failed;
+            UpdateText = "下载失败，再点重试";
+            Console.WriteLine("自动更新：下载失败：" + err + "（软件保持原样）");
+            NotifyUiStateChanged();
+            return;
+        }
 
-            if (zip.Length == 0)
+        // 换壳：脚本**等我们退出之后**才动文件（见 UpdateFeed.LaunchSwap）。
+        // 拉不起来就留在原地——"更新没装成、软件也没了"是最坏的结果。
+        string exe = Environment.ProcessPath;
+        string appDir = Path.GetDirectoryName(exe);
+        try
+        {
+            string script = UpdateFeed.WriteSwapScript(Path.GetDirectoryName(zip));
+            string done = Path.Combine(UpdateFeed.UpdateDirFor(_updVersion), "done.txt");
+            if (UpdateFeed.LaunchSwap(script, appDir, zip, exe, _updSha, done, out string lerr))
             {
-                UpdateState = UpdateStage.Failed;
-                UpdateText = "下载失败，再点重试";
-                Console.WriteLine("自动更新：下载失败：" + err + "（软件保持原样）");
+                UpdateState = UpdateStage.Ready;
+                UpdateText = "正在重启…";
+                Console.WriteLine($"自动更新：{_updVersion} 已下载并校验，换壳脚本已拉起，本进程退出");
                 NotifyUiStateChanged();
-                return;
+                _quit = true;                       // 退出 → 脚本逐文件更新并重启
             }
-
-            // 换壳：脚本**等我们退出之后**才动文件（见 UpdateFeed.LaunchSwap）。
-            // 拉不起来就留在原地——"更新没装成、软件也没了"是最坏的结果。
-            string exe = Environment.ProcessPath;
-            string appDir = Path.GetDirectoryName(exe);
-            try
-            {
-                string script = UpdateFeed.WriteSwapScript(Path.GetDirectoryName(zip));
-                if (UpdateFeed.LaunchSwap(script, appDir, zip, exe, out string lerr))
-                {
-                    UpdateState = UpdateStage.Ready;
-                    UpdateText = "正在重启…";
-                    Console.WriteLine($"自动更新：{_updVersion} 已下载并校验，换壳脚本已拉起，本进程退出");
-                    NotifyUiStateChanged();
-                    _quit = true;                       // 退出 → 脚本接手：改名旧目录、解压、重启
-                }
-                else
-                {
-                    UpdateState = UpdateStage.Failed;
-                    UpdateText = "换壳失败（保持原样）";
-                    Console.WriteLine("自动更新：换壳启动失败：" + lerr);
-                    NotifyUiStateChanged();
-                }
-            }
-            catch (Exception ex)
+            else
             {
                 UpdateState = UpdateStage.Failed;
                 UpdateText = "换壳失败（保持原样）";
-                Console.WriteLine("自动更新：换壳失败：" + ex.Message);
+                Console.WriteLine("自动更新：换壳启动失败：" + lerr);
                 NotifyUiStateChanged();
             }
+        }
+        catch (Exception ex)
+        {
+            UpdateState = UpdateStage.Failed;
+            UpdateText = "换壳失败（保持原样）";
+            Console.WriteLine("自动更新：换壳失败：" + ex.Message);
+            NotifyUiStateChanged();
         }
     }
 
@@ -604,14 +626,17 @@ public partial class InkEngine
 
     /// <summary>
     /// 第二个进程发来的“用户又启动了 InkTeach”：把后台待命态叫醒。
-    /// 单实例互斥体挡住了第二个进程，但它不能只会 SetForegroundWindow——
-    /// 穿透 + 收起的小球被提到前面仍然点不到桌面上的东西，看起来就像没启动。
+    /// 单实例唤醒只展开界面，保留当前工具/穿透状态；桌面待命时用户仍能操作其他软件。
     /// </summary>
     internal void ActivateFromExternal()
     {
         Console.WriteLine("启动：收到第二个实例的激活请求");
         if (BarSuppressedNow) BarTempShown = true;
-        if (PassThrough) SetPassThroughFromUi(false, toPen: true);
+        if (_startupPassive)
+        {
+            _startupPassive = false;
+            KeyboardMode = true; // 仅记下批注时的键盘模式，当前仍穿透、不抢前台。
+        }
         if (Ui != null) UiGuard("Activate", () => Ui.Activate());
         NotifyUiStateChanged();
     }
@@ -810,6 +835,9 @@ public partial class InkEngine
             && (on ? Doc.PageKey == InkDocument.BoardPageKey
                    : Doc.PageKey != InkDocument.BoardPageKey))
             return;
+
+        // 折线画到一半切白板：草稿先收成开放折线，落在切之前的那一页（同换工具 / 换页）。
+        if (PolylineActive) PolylineFinish();
 
         // 切槽 = 整页内容换了：回放是"当前这一页的只读重演"，先收掉（同 Ppt.GotoPage 的"翻页"）。
         ExitReplayForEdit("切白板");
@@ -1189,7 +1217,7 @@ public partial class InkEngine
             var args = Environment.GetCommandLineArgs();
             // 重启后应该回到“用户正在用”的形态，而不是因为原始命令行带着
             // --startup 又变回后台待命。只有当前确实还是穿透待命时才保留它。
-            bool keepStartup = StartupMode && PassThrough;
+            bool keepStartup = StartupPassive && PassThrough;
             for (int i = 1; i < args.Length; i++)
                 if (args[i] != "--startup") psi.ArgumentList.Add(args[i]);
             if (keepStartup) psi.ArgumentList.Add("--startup");

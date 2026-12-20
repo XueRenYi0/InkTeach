@@ -656,4 +656,40 @@ internal static class UnitTestsCore
             catch { /* 有意忽略：清理临时测试目录失败不影响断言结果（ADR-005 D5） */ }
         }
     }
+
+    [UnitTest]
+    internal static void UserDataPaths_NonSystemDrive_AndConfigurationMigration()
+    {
+        Check.True(UserDataPaths.ShouldUsePortableDirectory(@"D:\", @"C:\"));
+        Check.True(!UserDataPaths.ShouldUsePortableDirectory(@"c:\", @"C:\"));
+        Check.True(!UserDataPaths.ShouldUsePortableDirectory(null, @"C:\"));
+
+        string root = Path.Combine(SelfTestTemp.Root, "inkteach-userdata-ut-" + Guid.NewGuid().ToString("N"));
+        string legacy = Path.Combine(root, "legacy");
+        string portable = Path.Combine(root, "InkTeach-data");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(legacy, "profiles"));
+            Directory.CreateDirectory(Path.Combine(portable, "profiles"));
+            File.WriteAllText(Path.Combine(legacy, "settings.json"), "original-settings");
+            File.WriteAllText(Path.Combine(legacy, "profiles", "active.txt"), "teacher");
+            File.WriteAllText(Path.Combine(legacy, "profiles", "teacher.inkprofile.json"), "original-profile");
+            File.WriteAllText(Path.Combine(portable, "profiles", "teacher.inkprofile.json"), "newer-profile");
+
+            UserDataPaths.CopyInitialConfiguration(legacy, portable);
+            Check.Equal("original-settings", File.ReadAllText(Path.Combine(portable, "settings.json")));
+            Check.Equal("teacher", File.ReadAllText(Path.Combine(portable, "profiles", "active.txt")));
+            Check.Equal("newer-profile", File.ReadAllText(Path.Combine(portable, "profiles", "teacher.inkprofile.json")));
+            Check.Equal("original-settings", File.ReadAllText(Path.Combine(legacy, "settings.json")));
+
+            File.Delete(Path.Combine(portable, "settings.json"));
+            UserDataPaths.CopyInitialConfiguration(legacy, portable);
+            Check.True(!File.Exists(Path.Combine(portable, "settings.json")), "用户清除配置后不能从旧盘恢复它");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            catch { /* 只清理本次测试专用目录。 */ }
+        }
+    }
 }

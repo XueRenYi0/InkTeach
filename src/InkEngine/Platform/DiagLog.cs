@@ -42,8 +42,7 @@ internal static class DiagLog
     public static int MaxPerSecOverride;
 
     public static string Dir => DirOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InkTeach", "Logs");
+        UserDataPaths.LocalRoot, "Logs");
 
     public static string CurrentPath => Path.Combine(Dir, "inkteach.log");
 
@@ -240,8 +239,7 @@ internal static class DiagLog
         string stage = Path.Combine(Path.GetTempPath(),
             "inkteach-log-" + Environment.ProcessId + "-" + DateTime.Now.ToString("HHmmss"));
         string crashPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "InkTeach", "last-crash.txt");
+            UserDataPaths.LocalRoot, "last-crash.txt");
         bool copiedCrash = false;
         try
         {

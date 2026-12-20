@@ -28,7 +28,7 @@ $files = @(Get-ChildItem -Path $srcRoot -Recurse -File -Filter *.cs |
     Sort-Object FullName)
 
 function Get-RelPath([string]$full) {
-    $full.Substring($repoRoot.Length).TrimStart('\').Replace('\', '/')
+    $full.Substring($repoRoot.Length).TrimStart('\','/').Replace('\', '/')
 }
 
 $filesOver800 = New-Object System.Collections.Generic.List[string]

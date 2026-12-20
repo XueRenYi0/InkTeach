@@ -614,7 +614,7 @@ public sealed partial class FullUi : IOverlayUi
         (Row.PageBarIdleFade, "翻页条待机半透明", false, false,
          "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页"),
         (Row.CanvasTopmost, "白板 / PDF 窗口置顶", false, false,
-         "关闭时礼让腾讯会议头像框、录屏条与截图工具；开启后强制置顶"),
+         "开启时白板与 PDF 始终盖在任务栏之上；用腾讯会议、录屏上课时可关闭，让会议头像框、录屏条显示在前面"),
         (Row.Language, "语言", false, false, "界面语言；切换后重启软件生效"),
         // 停顿成型（2026-09-23 第二十批，见 计划-图形工具.md §四十二）：
         // 手写一笔停住 400ms → 把它变成规整图形。**默认开**（用户定的：
@@ -800,8 +800,7 @@ public sealed partial class FullUi : IOverlayUi
         _lastTool = host.State.Tool;        // **手动启动即展开**（用户 2026-09-27 定："第一次打开以后，默认就展开"）。
         //
         // 开机自启是另一回事：那时老师和学生还没开始用，工具条展开会挡桌面，
-        // 所以后台待命态收成小球 + 穿透。判据同时看 StartupMode 和当前穿透，
-        // 用户激活之后（穿透关掉）界面重建也不会再无故收起。
+        // 所以后台待命态收成小球 + 穿透。唤醒后即使仍是箭头，重建界面也保持展开。
         bool startupPassive = host.StartupMode && host.State.PassThrough;
         _expand.Jump(startupPassive ? 0f : 1f);
         _peek.Jump(1f);
@@ -835,7 +834,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>
     /// 第二个进程“又启动了一次”或后台待命被叫醒：把小球展开成完整工具条。
-    /// 退出穿透由引擎先做（它会顺带把键盘/前台要回来），这里只负责外观。
+    /// 唤醒只展开工具栏，批注由用户主动选择工具后进入。
     /// </summary>
     public void Activate()
     {
@@ -1020,14 +1019,14 @@ public sealed partial class FullUi : IOverlayUi
             _host.Commands.SetWindowOpacity(ui.WindowOpacity);
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyBarOnlyPpt, "barOnlyPpt"))
             _host.Commands.SetBarIdleMode(ParseBarOnlyPptPref(ui.BarOnlyPpt));
-        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyCanvasTopmost, "canvasTopmost"))
-            _host.Commands.SetCanvasTopmost(ui.CanvasTopmost);
+        _host.Commands.SetCanvasTopmost(ui.CanvasTopmost);
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyEraserProtectShapes, "eraserProtectShapes"))
             _host.Commands.SetEraserProtectShapes(ui.EraserProtectShapes);
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyClearOnArrow, "clearOnArrow"))
             _host.Commands.SetClearOnArrow(ui.ClearOnArrow);
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarPos, "pageBarPos"))
             _host?.Commands.SetPageBarPosition(ParsePageBarPosPref(ui.PageBarPos));
+        _host.Commands.SetRadialPaletteEnabled(ui.RadialPalette);
         _host.Commands.SetAssistiveDot(ui.AssistiveDot);
         if (string.IsNullOrEmpty(ui.RadialSectors))
         {
@@ -1798,6 +1797,7 @@ public sealed partial class FullUi : IOverlayUi
             EraserProtectShapes = st.EraserProtectShapes,
             ClearOnArrow = st.ClearOnArrow,
             AssistiveDot = st.AssistiveDotOn,
+            RadialPalette = st.RadialPaletteOn,
             RadialSectors = st.RadialSectorsRaw,
             RadialLabels = st.RadialLabelsOn,
         };

@@ -781,6 +781,8 @@ internal static class ProfileTest
         {
             WindowOpacity = 1f, PressureOn = true, TaperOn = true,
             DwellShapeOn = true, EraserProtectShapes = true, PageEdgeOn = true, PageBarEnabled = true,
+            // 和产品的默认值保持一致（2026-12-20）：置顶、呼出盘总开关都是默认开。
+            CanvasTopmostOn = true, RadialPaletteOn = true,
         };
         public RectF Screen => _screen;
         public RectF WorkArea => _screen;
@@ -829,6 +831,7 @@ internal static class ProfileTest
                 case "SetClearOnArrow": State = st with { ClearOnArrow = (bool)args[0] }; break;
                 case "SetPageBarPosition": State = st with { PageBarPosition = (PageZoomBarPosition)args[0] }; break;
                 case "SetAssistiveDot": State = st with { AssistiveDotOn = (bool)args[0] }; break;
+                case "SetRadialPaletteEnabled": State = st with { RadialPaletteOn = (bool)args[0] }; break;
                 case "SetRadialSector":
                 {
                     var secs = RadialCatalog.ParseSectors(st.RadialSectorsRaw);

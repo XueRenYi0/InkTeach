@@ -58,7 +58,7 @@ public partial class InkEngine
         foreach (var w in _windows)
         {
             long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
-            if (on) ex &= ~Native.WS_EX_NOACTIVATE;
+            if (on && !PassThrough) ex &= ~Native.WS_EX_NOACTIVATE;
             else if (!(appWindowMain && w.Hwnd == _windows[0].Hwnd))
                 ex |= Native.WS_EX_NOACTIVATE;
             Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
@@ -69,7 +69,7 @@ public partial class InkEngine
             // （真机症状：动画第一帧被卡住/直接跳页）。放映期的工具键与方向键由
             // `RegisterPptHotkeys` 的临时全局热键接管，不需要键盘焦点；这里只落样式。
             // 退出放映时 `ExitPptMode` 已先把 `PptMode` 置 false 再调本方法，正常要回焦点。
-            if (on && (!PptMode || BoardOn))
+            if (on && !PassThrough && (!PptMode || BoardOn))
                 ForceForeground(w.Hwnd);
         }
         Console.WriteLine($"批注键盘模式 = {on}"

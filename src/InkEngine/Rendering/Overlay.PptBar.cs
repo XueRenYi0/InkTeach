@@ -297,8 +297,9 @@ internal sealed partial class OverlayWindow
         {
             app.PptZoomMenuItemRectAt(i, out var item);
 
-            // 组间分隔线：PDF/图片的「适合×2 | 固定百分比」才有；PPT 是纯百分比列表。
-            if (!app.PptZoomMode && i == 2)
+            // PDF/图片的适合选项、PPT 聚焦时的拖动平移与百分比档位分别分组。
+            if ((!app.PptZoomMode && i == 2)
+                || (app.PptZoomMode && app.FocusActive && i == app.BarZoomPresetCount - 1))
             {
                 app.PptZoomMenuItemRectAt(i - 1, out var prev);
                 float y = (prev.MaxY + item.MinY) * 0.5f;

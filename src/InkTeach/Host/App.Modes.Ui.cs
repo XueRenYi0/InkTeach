@@ -261,6 +261,13 @@ internal sealed partial class App
             _quit = true;
             return null;
         }),
+        new("--radialmastertest", "呼出盘总开关自检（默认开 / 关 = 小白点隐藏 + 快捷键与两指手势不呼出 / 设置页那一行的命中与点击）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            RadialMasterTest();
+            return null;
+        }),
         new("--paneltest", "产品界面自检（球 → 按钮带这条最小闭环）", args =>
         {
             _autoExitAt = double.MaxValue;

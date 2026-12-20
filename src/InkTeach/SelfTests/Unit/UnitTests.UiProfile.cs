@@ -101,6 +101,7 @@ internal static class UnitTestsUiProfile
 
         Check.Equal("bottomCorners", p.Preferences[UiProfilePreferences.KeyPageBarPos]);
         Check.True(!p.Preferences.ContainsKey(UiProfilePreferences.KeyAssistiveDot), "小白点默认关");
+        Check.True(!p.Preferences.ContainsKey(UiProfilePreferences.KeyRadialPalette), "呼出盘总开关默认开（不写项）");
         Check.Equal("0", p.Preferences[UiProfilePreferences.KeyPressure]);
         Check.True(!p.Preferences.ContainsKey(UiProfilePreferences.KeyTaper), "笔锋保持默认开");
     }

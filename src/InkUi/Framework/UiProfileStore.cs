@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using InkEngine;
 
 namespace InkUi;
 
@@ -88,7 +89,7 @@ internal sealed class UiProfileStore
     }
 
     public static string DefaultRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InkTeach", "profiles");
+        UserDataPaths.RoamingRoot, "profiles");
 
     public string ActiveFilePath => Path.Combine(Root, ActiveFileName);
 

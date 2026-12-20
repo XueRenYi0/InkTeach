@@ -414,6 +414,30 @@ internal static class SettingsAudit
             ui.SettingsSetCategoryForTest(0);
         }
 
+        // 8.7 快捷呼出 / 课件与白板（2026-12-20）：前者新增「呼出盘」总开关一行，
+        //     后者的「白板 / PDF 窗口置顶」改成默认开——两页都出图核对。
+        {
+            ui.SettingsSetCategoryForTest(1);
+            var master = ui.ToolbarRadialMasterRowRectForTest;
+            var dot = ui.ToolbarDotRowRectForTest;
+            Check("快捷呼出：总开关一行在小白点一行上面",
+                  !master.IsEmpty && !dot.IsEmpty && master.MaxY <= dot.MinY + 0.01f,
+                  $"总开关 y {master.MinY:F0}..{master.MaxY:F0}，小白点 y {dot.MinY:F0}..{dot.MaxY:F0}");
+            Check("快捷呼出：总开关和小白点两行各命中自己",
+                  ui.MoreHitAtForTest((master.MinX + master.MaxX) * 0.5f, (master.MinY + master.MaxY) * 0.5f) == 479
+                  && ui.MoreHitAtForTest((dot.MinX + dot.MaxX) * 0.5f, (dot.MinY + dot.MaxY) * 0.5f) == 390,
+                  "总开关应 479、小白点应 390");
+            Check("快捷呼出页离屏绘制", RenderSettingsPng(ui, "settings-quickradial.png"),
+                  "reports/settings-quickradial.png");
+
+            ui.SettingsSetCategoryForTest(2);
+            Check("课件与白板：「白板 / PDF 窗口置顶」默认开",
+                  ui.IsToggleRowByLabelForTest("白板 / PDF 窗口置顶"), "开关应为开");
+            Check("课件与白板页离屏绘制", RenderSettingsPng(ui, "settings-courseware.png"),
+                  "reports/settings-courseware.png");
+            ui.SettingsSetCategoryForTest(0);
+        }
+
         // 9) 日志页：绘制已搬到 LogPage，PageHost 渲染通路必须仍然出图。
         {
             ui.OpenLogPageForTest();
@@ -485,7 +509,8 @@ internal static class SettingsAudit
     }
 
     /// <summary>离屏渲染：用 D2D device context 画到一张 CPU 可读位图，再写 PNG。</summary>
-    private static bool RenderSettingsPng(FullUi ui, string fileName)
+    /// <summary>把设置面板离屏画成 PNG（落在 exe 旁的 reports\）。窗口化自检也能借它出图。</summary>
+    internal static bool RenderSettingsPng(FullUi ui, string fileName)
     {
         const int pad = 16;
         var panel = ui.MoreRectForTest;
@@ -543,6 +568,8 @@ internal static class SettingsAudit
             PressureOn = true, TaperOn = true, DwellShapeOn = true,
             EraserProtectShapes = true, PageBarEnabled = true,
             PressureMin = 0.22f, PressureMax = 2.00f, PressureGamma = 1.00f,
+            // 和产品默认一致（2026-12-20）：白板 / PDF 置顶、呼出盘总开关都是默认开。
+            CanvasTopmostOn = true, RadialPaletteOn = true,
         };
         public RectF Screen => _screen;
         public RectF WorkArea => _screen;

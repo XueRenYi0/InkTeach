@@ -1,4 +1,4 @@
-// [职责] 覆盖层窗口 Z 序策略（纯逻辑）：白板/PDF/展台默认降普通窗口层礼让腾讯会议头像框与录屏条，桌面/PPT 保持置顶并精准礼让外部置顶窗。
+// [职责] 覆盖层窗口 Z 序策略（纯逻辑）：白板/PDF/展台跟着「白板/PDF 窗口置顶」偏好走（默认开 = 强制置顶；关 = 普通窗口层礼让腾讯会议头像框与录屏条），桌面/PPT 保持置顶并精准礼让外部置顶窗。
 // [测试] --unittest WindowZOrder
 
 using System;
@@ -10,9 +10,9 @@ internal static class WindowZOrderPolicy
     /// <summary>
     /// 覆盖层主窗口当前是否应处于 WS_EX_TOPMOST 层：
     /// · 桌面批注 / PPT 放映（非白板）：必须置顶，否则点击 PPT 翻页会被幻灯片盖住；
-    /// · 白板 / PDF / 视频展台：默认降到普通全屏窗口层（HWND_NOTOPMOST），天然礼让
-    ///   腾讯会议学生头像框、会议共享条、录屏控制条、系统/第三方截图工具，且支持 Alt+Tab 切窗；
-    ///   仅当用户显式开启「白板/PDF 窗口置顶」偏好时才强制置顶。
+    /// · 白板 / PDF / 视频展台：跟着「白板/PDF 窗口置顶」偏好（2026-12-20 起**默认开** = 强制置顶，
+    ///   免得任务栏盖在白板上）；关掉时降到普通全屏窗口层（HWND_NOTOPMOST），天然礼让
+    ///   腾讯会议学生头像框、会议共享条、录屏控制条、系统/第三方截图工具，且支持 Alt+Tab 切窗。
     /// </summary>
     public static bool ShouldUseTopmost(bool boardOn, bool docOpen, bool docCamActive, bool pptMode, bool pinCanvasTopmost)
     {
@@ -22,7 +22,7 @@ internal static class WindowZOrderPolicy
 
     /// <summary>
     /// 主覆盖层是否应切为「标准全屏应用窗」（去 WS_EX_TOOLWINDOW、加 WS_EX_APPWINDOW 并登记全屏属性）：
-    /// 仅在白板 / PDF / 展台且未开启强制置顶时生效；桌面与 PPT 始终保持 TOOLWINDOW 置顶层。
+    /// 仅在白板 / PDF / 展台且关闭了「窗口置顶」时生效；桌面与 PPT 始终保持 TOOLWINDOW 置顶层。
     /// </summary>
     public static bool ShouldUseFullscreenAppWindow(bool boardOn, bool docOpen, bool docCamActive, bool pptMode, bool pinCanvasTopmost)
         => !ShouldUseTopmost(boardOn, docOpen, docCamActive, pptMode, pinCanvasTopmost);

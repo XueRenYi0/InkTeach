@@ -8,6 +8,8 @@ namespace InkUi;
 /// <summary>快捷呼出分类一次布局的完整几何与状态（绘制 / 命中 / 自检共用）。</summary>
 internal sealed class QuickRadialSettingsGeometry
 {
+    /// <summary>「呼出盘」总开关那一行（2026-12-20，在小白点一行上面）。</summary>
+    public UiRect MasterRow, MasterSwitch;
     public UiRect DotCard, DotRow, DotSwitch, DotHint;
     public UiRect LabelsRow, LabelsSwitch;
     public UiRect SectorsCard, SectorsTitle, ResetLink;
@@ -15,6 +17,8 @@ internal sealed class QuickRadialSettingsGeometry
     public UiRect PoolCard, PoolTitle;
     public readonly UiRect[] PoolButtons = new UiRect[RadialCatalog.Candidates.Length];
     public bool AssistiveDotOn, RadialLabelsOn, IsDefault;
+    /// <summary>「呼出盘」总开关；关着时小白点那一行只做展示（变灰、不可点）。</summary>
+    public bool RadialPaletteOn = true;
     public int SelectedSlot;
     public string[] SectorIds = RadialCatalog.CloneDefault();
     public float ContentHeight;
@@ -45,12 +49,14 @@ internal static class QuickRadialSettingsLayout
         => Math.Max(1, (count + cols - 1) / cols);
 
     public static QuickRadialSettingsGeometry Compute(float left, float width, float top,
-        bool dotOn, string radialSectorsRaw, int selectedSlot, bool radialLabelsOn = false)
+        bool dotOn, string radialSectorsRaw, int selectedSlot, bool radialLabelsOn = false,
+        bool radialPaletteOn = true)
     {
         var g = new QuickRadialSettingsGeometry
         {
             AssistiveDotOn = dotOn,
             RadialLabelsOn = radialLabelsOn,
+            RadialPaletteOn = radialPaletteOn,
             SectorIds = RadialCatalog.ParseSectors(radialSectorsRaw),
             SelectedSlot = Math.Clamp(selectedSlot, 0, RadialCatalog.SectorCount - 1),
         };
@@ -64,15 +70,20 @@ internal static class QuickRadialSettingsLayout
         return g;
     }
 
+    /// <summary>呼出盘卡：三行开关（总开关 / 小白点 / 显示文字）+ 两行说明。</summary>
     private static void LayoutDotCard(QuickRadialSettingsGeometry g, float left, float width, ref float y)
     {
         float innerLeft = left + CardPadX;
         float innerW = MathF.Max(1f, width - CardPadX * 2f);
         float cardTop = y;
-        float cardH = CardPadY * 2f + DotRowH * 2f + DotHintH;
+        float cardH = CardPadY * 2f + DotRowH * 3f + DotHintH;
         g.DotCard = UiRect.FromXYWH(left, cardTop, width, cardH);
 
         float rowY = cardTop + CardPadY;
+        g.MasterRow = UiRect.FromXYWH(innerLeft, rowY, innerW, DotRowH);
+        g.MasterSwitch = UiRect.FromXYWH(innerLeft + innerW - SwitchW,
+            rowY + (DotRowH - SwitchH) * 0.5f, SwitchW, SwitchH);
+        rowY += DotRowH;
         g.DotRow = UiRect.FromXYWH(innerLeft, rowY, innerW, DotRowH);
         g.DotSwitch = UiRect.FromXYWH(innerLeft + innerW - SwitchW,
             rowY + (DotRowH - SwitchH) * 0.5f, SwitchW, SwitchH);

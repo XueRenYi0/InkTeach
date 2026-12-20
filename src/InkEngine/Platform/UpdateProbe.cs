@@ -64,7 +64,7 @@ internal static class UpdateProbe
         // 2026-12-14：走统一的 TempRoot（%TEMP% 被沙箱封掉时自动退到可写目录），
         // 不要直接用 Path.GetTempPath()——本机自检环境里 %TEMP% 不可写，
         // 原来会在这里直接 FATAL，更新自检根本跑不完。
-        string dir = TempRoot.Combine("inkteach-updatetest");
+        string dir = TempRoot.Combine("inkteach-updatetest-" + Guid.NewGuid().ToString("N"));
         try { Directory.CreateDirectory(dir); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
         string manifestPath = Path.Combine(dir, "update.json");
         File.WriteAllText(manifestPath, """
@@ -179,139 +179,102 @@ internal static class UpdateProbe
         }
         finally { InkSettings.PathOverride = oldOverride; }
 
-        // ---- ⑥ 换壳脚本：**在沙箱里真跑一遍**（不碰真目录、不真重启）------------
-        //
-        // ⚠ 这条以前只做"语法解析"，结果漏掉一个真 bug：Windows PowerShell 5.1 把
-        //   没有 BOM 的 UTF-8 脚本按 ANSI 读，中文吃掉引号 → 整份脚本语法错、一行都不跑
-        //   （2026-09-29 实测：更新下载完了但装不上）。当时那条"语法检查"还是**通过**的——
-        //   因为它用 Get-Content 读文件，解码路径和 PowerShell 宿主不一样。
-        //   所以现在改成**真跑**：假安装目录 + 一个能解出 marker 的小 zip + 不存在的 Exe，
-        //   跑完验"备份留了、新文件到位、日志里有 extracted"。
-        string sandbox = Path.Combine(dir, "sandbox");
-        try { if (Directory.Exists(sandbox)) Directory.Delete(sandbox, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
+        // ---- ⑥ 文件级更新的安全回归 ----
+        string sandbox = Path.Combine(dir, "incident-safety-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(sandbox);
-        string instDir = Path.Combine(sandbox, "App-1.0");
-        Directory.CreateDirectory(instDir);
-        File.WriteAllText(Path.Combine(instDir, "old-marker.txt"), "old");
-        File.WriteAllText(Path.Combine(instDir, "InkTeach.exe"), "old-exe");
-        // 用户把绿色包放在混有个人文件的文件夹（桌面/下载/课件目录）时，原地更新必须
-        // 原封不动保留这些个人文件，绝不重命名/删除整个目录。
-        File.WriteAllText(Path.Combine(instDir, "我的课件.pptx"), "user-pptx-data");
-        Directory.CreateDirectory(Path.Combine(instDir, "教案"));
-        File.WriteAllText(Path.Combine(instDir, "教案", "第1课.txt"), "user-lesson-data");
-        File.WriteAllText(Path.Combine(instDir, "desktop.ini"), "user-desktop-ini");
-        string portablePluginDir = Path.Combine(instDir, "plugins", "custom-tool");
-        Directory.CreateDirectory(portablePluginDir);
-        File.WriteAllText(Path.Combine(portablePluginDir, "manifest.json"), "portable-plugin");
-        // 安装版特有：卸载程序 unins000.* 住在 AppDir 里，而更新包里**没有**它们——
-        // 原地更新不能删掉它们，否则"Apps & 功能"里的卸载按钮会指向不存在的文件。
-        foreach (var un in new[] { "unins000.exe", "unins000.dat", "unins000.msg" })
-            File.WriteAllText(Path.Combine(instDir, un), "fake-uninstaller");
-        string stage = Path.Combine(sandbox, "stage");
-        Directory.CreateDirectory(stage);
-        File.WriteAllText(Path.Combine(stage, "new-marker.txt"), "new");
-        // 换壳脚本最后会 Start-Process 这个 exe；文本假 exe 会弹
-        // “不是有效的 Win32 应用”对话框把自检挂住。放一个真能启动的小程序。
-        File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"),
-                  Path.Combine(stage, "InkTeach.exe"), overwrite: true);
-        string newZip = Path.Combine(sandbox, "new.zip");
-        System.IO.Compression.ZipFile.CreateFromDirectory(stage, newZip);
-        string swapDir = Path.Combine(sandbox, "upd");
-        string swapScript = UpdateFeed.WriteSwapScript(swapDir);
-
-        var (swapOk, swapMsg) = RunSwapSandbox(swapScript, instDir, newZip);
-        bool newArrived = File.Exists(Path.Combine(instDir, "new-marker.txt"));
-        bool newExeArrived = File.Exists(Path.Combine(instDir, "InkTeach.exe"))
-                          && new FileInfo(Path.Combine(instDir, "InkTeach.exe")).Length > 1024;
-        int oldDirCount = Directory.GetDirectories(sandbox, "App-1.0.old-*").Length;
-        bool userPptxKept = File.Exists(Path.Combine(instDir, "我的课件.pptx"))
-                         && File.ReadAllText(Path.Combine(instDir, "我的课件.pptx")) == "user-pptx-data";
-        bool userLessonKept = File.Exists(Path.Combine(instDir, "教案", "第1课.txt"))
-                           && File.ReadAllText(Path.Combine(instDir, "教案", "第1课.txt")) == "user-lesson-data";
-        bool desktopIniKept = File.Exists(Path.Combine(instDir, "desktop.ini"))
-                           && File.ReadAllText(Path.Combine(instDir, "desktop.ini")) == "user-desktop-ini";
-        bool portablePluginKept = File.Exists(Path.Combine(portablePluginDir, "manifest.json"))
-                               && File.ReadAllText(Path.Combine(portablePluginDir, "manifest.json")) == "portable-plugin";
-        bool uninsKept = File.Exists(Path.Combine(instDir, "unins000.exe"))
-                      && File.Exists(Path.Combine(instDir, "unins000.dat"))
-                      && File.Exists(Path.Combine(instDir, "unins000.msg"));
-        string swapLog = "";
-        try { swapLog = File.ReadAllText(Path.Combine(swapDir, "swap.log")); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
-
-        Check("换壳（沙箱真跑）：跑得起来且解压到位", swapOk && newArrived && newExeArrived, swapMsg);
-        Check("换壳（沙箱真跑）：原地换壳，绝不在父目录产生 .old-*（目录从未被重命名）",
-              oldDirCount == 0, $"App-1.0.old-* 数量 {oldDirCount}");
-        Check("换壳（沙箱真跑）：用户个人文件原封不动（课件 / 教案 / desktop.ini）",
-              userPptxKept && userLessonKept && desktopIniKept,
-              $"pptx={userPptxKept} lesson={userLessonKept} ini={desktopIniKept}");
-        Check("换壳（沙箱真跑）：便携插件 plugins\\custom-tool 完好保留", portablePluginKept);
-        Check("换壳（沙箱真跑）：日志里记着 extracted",
-              swapLog.Contains("extracted", StringComparison.Ordinal),
-              swapLog.Replace('\r', ' ').Replace('\n', ' ').Trim());
-        Check("换壳：脚本内容**纯 ASCII**（PS 5.1 按 ANSI 读无 BOM 脚本，中文会吃掉引号）",
-              UpdateFeed.SwapScriptBody.All(c => c < 128),
-              "含非 ASCII 字符");
-        Check("换壳（沙箱真跑）：安装版的卸载程序 unins000.* 被完好保留", uninsKept,
-              uninsKept ? "" : "新目录里缺 unins000.*（卸载按钮会失效）");
-        bool doneWrote = File.Exists(Path.Combine(swapDir, "done.txt"));
-        Check("换壳（沙箱真跑）：写了 done.txt（下次启动显示「已更新到 x.y.z」）", doneWrote,
-              doneWrote ? "内容 " + (File.ReadAllText(Path.Combine(swapDir, "done.txt")).Trim()) : "没写");
-        Check("换壳（沙箱真跑）：更新包用完就删（不留 33 MB 的 zip）", !File.Exists(newZip),
-              File.Exists(newZip) ? "zip 还在" : "");
-
-        // ---- ⑥a 旧备份清理（2026-10-29 用户截图：同一目录堆了 3 个 .old）----
-        string cleanupRoot = Path.Combine(dir, "cleanup");
-        try { if (Directory.Exists(cleanupRoot)) Directory.Delete(cleanupRoot, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
-        Directory.CreateDirectory(cleanupRoot);
-        string cleanupMain = Path.Combine(cleanupRoot, "InkTeach-9.4.2-win-x64");
-        Directory.CreateDirectory(cleanupMain);
-        File.WriteAllText(Path.Combine(cleanupMain, "InkTeach.exe"), "main");
-        for (int i = 0; i < 3; i++)
+        void Put(string root, string relative, string value)
         {
-            string b = Path.Combine(cleanupRoot, $"InkTeach-9.4.2-win-x64.old-2026010{i + 1}-000000");
-            Directory.CreateDirectory(b);
-            File.WriteAllText(Path.Combine(b, "InkTeach.exe"), "old");
-            Directory.SetLastWriteTimeUtc(b, DateTime.UtcNow.AddMinutes(-30 + i));
+            string file = Path.Combine(root, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllText(file, value);
         }
-        string mixedBackup = Path.Combine(cleanupRoot, "InkTeach-9.4.2-win-x64.old-20260104-000000");
-        Directory.CreateDirectory(mixedBackup);
-        File.WriteAllText(Path.Combine(mixedBackup, "InkTeach.exe"), "old");
-        File.WriteAllText(Path.Combine(mixedBackup, "重要资料.docx"), "user-data");
-        int cleaned = UpdateFeed.CleanupOldBackups(cleanupMain);
-        int backupsLeft = Directory.GetDirectories(cleanupRoot, "*.old-*").Length;
-        bool mixedKept = Directory.Exists(mixedBackup)
-                      && File.Exists(Path.Combine(mixedBackup, "重要资料.docx"));
-        Check("旧备份清理：纯软件 .old-* 全部删掉", cleaned == 3 && backupsLeft == 1,
-              $"删了 {cleaned}，还剩 {backupsLeft}");
-        Check("旧备份清理：含个人文件的混放备份拒绝删除", mixedKept,
-              mixedKept ? "重要资料.docx 仍在备份目录中" : "混放备份被误删！");
+        void Ownership(string root, params string[] files)
+        {
+            string manifest = Path.Combine(root, UpdateInstall.ManifestPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(manifest));
+            File.WriteAllLines(manifest, files.Select(f => Sha(Path.Combine(root, f)) + "\t" + f));
+        }
+        string Old(string name, bool owned = true)
+        {
+            string root = Path.Combine(sandbox, name);
+            Put(root, "InkTeach.exe", "old");
+            Put(root, "assets/icon.txt", "old-icon");
+            Put(root, "plugins/pdfium/data.txt", "old-plugin");
+            if (owned) Ownership(root, "InkTeach.exe", "assets/icon.txt", "plugins/pdfium/data.txt");
+            Put(root, "personal.txt", "personal");
+            Put(root, "assets/personal.txt", "nested-personal");
+            Put(root, "unins000.dat", "old-uninstaller");
+            return root;
+        }
+        string stage = Path.Combine(sandbox, "stage");
+        Put(stage, "InkTeach.exe", "new");
+        Put(stage, "assets/icon.txt", "new-icon");
+        Put(stage, "assets/added.txt", "new-file");
+        Put(stage, "plugins/pdfium/data.txt", "new-plugin");
+        Ownership(stage, "InkTeach.exe", "assets/icon.txt", "assets/added.txt", "plugins/pdfium/data.txt");
+        string zip = Path.Combine(sandbox, "new.zip");
+        System.IO.Compression.ZipFile.CreateFromDirectory(stage, zip);
+        string script = UpdateFeed.WriteSwapScript(Path.Combine(sandbox, "update"));
 
-        // ---- ⑥b 从 .old 备份启动时，改更新稳定目录，不再新建 .old ----
-        string nestedRoot = Path.Combine(dir, "nested");
-        try { if (Directory.Exists(nestedRoot)) Directory.Delete(nestedRoot, true); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
-        Directory.CreateDirectory(nestedRoot);
-        string nestedMain = Path.Combine(nestedRoot, "InkTeach-9.4.2-win-x64");
-        Directory.CreateDirectory(nestedMain);
-        // 换壳脚本从 .old 备份启动时会改成启动稳定目录里的 InkTeach.exe。
-        // 这里放一个**真能启动**的小程序：用文本假 exe 时 Windows 会弹
-        // “不是有效的 Win32 应用”对话框，把自检挂住（2026-12-14 实测）。
-        File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"),
-                  Path.Combine(nestedMain, "InkTeach.exe"), overwrite: true);
-        string nestedOld = Path.Combine(nestedRoot,
-            "InkTeach-9.4.2-win-x64.old-20260101-000000.old-20260102-000000.old-20260103-000000");
-        Directory.CreateDirectory(nestedOld);
-        File.WriteAllText(Path.Combine(nestedOld, "InkTeach.exe"), "old");
-        File.WriteAllText(Path.Combine(nestedOld, "old-marker.txt"), "old");
-        string newZip2 = Path.Combine(nestedRoot, "new2.zip");
-        System.IO.Compression.ZipFile.CreateFromDirectory(stage, newZip2);
-        string swapDir2 = Path.Combine(nestedRoot, "upd");
-        string swapScript2 = UpdateFeed.WriteSwapScript(swapDir2);
-        var (nestedOk, nestedMsg) = RunSwapSandbox(swapScript2, nestedOld, newZip2);
-        bool nestedArrived = File.Exists(Path.Combine(nestedMain, "new-marker.txt"));
-        int nestedDepth = Directory.GetDirectories(nestedRoot, "*.old-*").Length;
-        Check("换壳：从旧备份启动时改为更新稳定目录，不再新建 .old",
-              nestedOk && nestedArrived && nestedDepth == 1,
-              nestedMsg + $" / arrived={nestedArrived} / oldDirs={nestedDepth}");
+        foreach (string name in new[] { "Downloads", "Desktop" })
+        {
+            string root = Old(name);
+            string historical = Old(name + ".old-20261220-120000", false);
+            var (ok, message) = RunSwapSandbox(script, root, zip);
+            Check("共享目录文件级升级成功 " + name, ok, message);
+            Check("新版程序与资源已到位", File.ReadAllText(Path.Combine(root, "InkTeach.exe")) == "new"
+                  && File.ReadAllText(Path.Combine(root, "assets/icon.txt")) == "new-icon"
+                  && File.Exists(Path.Combine(root, "assets/added.txt")));
+            Check("个人文件、插件、卸载程序和旧备份保持原样",
+                  File.ReadAllText(Path.Combine(root, "personal.txt")) == "personal"
+                  && File.ReadAllText(Path.Combine(root, "assets/personal.txt")) == "nested-personal"
+                  && File.ReadAllText(Path.Combine(root, "plugins/pdfium/data.txt")) == "old-plugin"
+                  && File.ReadAllText(Path.Combine(root, "unins000.dat")) == "old-uninstaller"
+                  && UpdateFeed.CleanupOldBackups(root) == 0
+                  && File.ReadAllText(Path.Combine(historical, "personal.txt")) == "personal");
+            Check("保留事务备份", Directory.GetFiles(root, "committed", SearchOption.AllDirectories).Length == 1);
+        }
+        string legacy = Old("legacy", false);
+        Check("缺少旧清单的客户端拒绝自动安装", !UpdateInstall.HasOwnership(Path.Combine(legacy, "InkTeach.exe"))
+              && !RunSwapSandbox(script, legacy, zip).ok && File.ReadAllText(Path.Combine(legacy, "personal.txt")) == "personal");
+        string collision = Old("collision");
+        Put(collision, "assets/added.txt", "personal-collision");
+        Check("未登记的重名文件阻断整个更新", !RunSwapSandbox(script, collision, zip).ok
+              && File.ReadAllText(Path.Combine(collision, "InkTeach.exe")) == "old"
+              && File.ReadAllText(Path.Combine(collision, "assets/added.txt")) == "personal-collision");
+        string edited = Old("edited");
+        Put(edited, "assets/icon.txt", "modified");
+        Check("已修改的文件阻断整个更新", !RunSwapSandbox(script, edited, zip).ok
+              && File.ReadAllText(Path.Combine(edited, "assets/icon.txt")) == "modified"
+              && File.ReadAllText(Path.Combine(edited, "InkTeach.exe")) == "old");
+        foreach (int after in new[] { 1, 2, 3, 4 })
+        {
+            string root = Old("rollback-" + after);
+            string m = Sha(Path.Combine(root, UpdateInstall.ManifestPath));
+            var (ok, msg) = RunSwapSandbox(script, root, zip, after);
+            Check("第 " + after + " 步故障自动回滚", !ok && msg.Contains("Rollback complete")
+                  && File.ReadAllText(Path.Combine(root, "InkTeach.exe")) == "old"
+                  && File.ReadAllText(Path.Combine(root, "assets/icon.txt")) == "old-icon"
+                  && !File.Exists(Path.Combine(root, "assets/added.txt"))
+                  && Sha(Path.Combine(root, UpdateInstall.ManifestPath)) == m
+                  && File.ReadAllText(Path.Combine(root, "personal.txt")) == "personal", msg);
+        }
+        string wrong = Old("bad-sha");
+        Check("下载后 ZIP 被篡改时拒绝更新", !RunSwapSandbox(script, wrong, zip, expectedSha: new string('0', 64)).ok
+              && File.ReadAllText(Path.Combine(wrong, "InkTeach.exe")) == "old");
+        string badZip = Path.Combine(sandbox, "bad.zip");
+        File.Copy(zip, badZip);
+        using (var archive = System.IO.Compression.ZipFile.Open(badZip, System.IO.Compression.ZipArchiveMode.Update))
+        using (var writer = new StreamWriter(archive.CreateEntry("../escape.txt").Open()))
+            writer.Write("escape");
+        string traversal = Old("traversal");
+        Check("拒绝 ZIP 路径越界", !RunSwapSandbox(script, traversal, badZip).ok
+              && !Directory.EnumerateFiles(traversal, "escape.txt", SearchOption.AllDirectories).Any()
+              && File.ReadAllText(Path.Combine(traversal, "InkTeach.exe")) == "old");
+        Check("ZIP 不由更新脚本删除", File.Exists(zip));
+        Check("更新版本路径校验拒绝越界", !UpdateInstall.ValidVersion("..") && !UpdateInstall.ValidVersion("1/2")
+              && UpdateInstall.ValidVersion("11.0.1"));
+        Check("脚本纯 ASCII", UpdateFeed.SwapScriptBody.All(c => c < 128));
 
         // ---- ⑥b 加速站缓存：不能"第一个说已是最新"就收工 -------------------------
         // 2026-09-29 真机踩到：发了 8.0.2 之后 gh-proxy.com 还在送 8.0.1 的清单，
@@ -383,7 +346,7 @@ internal static class UpdateProbe
     /// 在沙箱里跑一遍换壳脚本：`-Exe` 指向一个不存在的程序，所以只验
     /// "等进程退出 → 改名留备份 → 解压 → 重启那一步失败但不崩"。
     /// </summary>
-    private static (bool ok, string msg) RunSwapSandbox(string script, string instDir, string zip)
+    private static (bool ok, string msg) RunSwapSandbox(string script, string instDir, string zip, int failAfter = 0, string expectedSha = null)
     {
         try
         {
@@ -407,7 +370,15 @@ internal static class UpdateProbe
             psi.ArgumentList.Add("-Zip");
             psi.ArgumentList.Add(zip);
             psi.ArgumentList.Add("-Exe");
-            psi.ArgumentList.Add(Path.Combine(instDir, "no-such-app.exe"));
+            psi.ArgumentList.Add(Path.Combine(instDir, "InkTeach.exe"));
+            psi.ArgumentList.Add("-ExpectedSha");
+            psi.ArgumentList.Add(expectedSha ?? Sha(zip));
+            psi.ArgumentList.Add("-NoRestart");
+            if (failAfter > 0)
+            {
+                psi.ArgumentList.Add("-TestFailAfter");
+                psi.ArgumentList.Add(failAfter.ToString());
+            }
             using var p = Process.Start(psi);
             string outp = p.StandardOutput.ReadToEnd();
             string err = p.StandardError.ReadToEnd();

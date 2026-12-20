@@ -26,10 +26,8 @@ internal static class AppBackup
     public static string RoamingRootOverride;
     public static string LocalRootOverride;
 
-    public static string RoamingRoot => RoamingRootOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "InkTeach");
-    public static string LocalRoot => LocalRootOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InkTeach");
+    public static string RoamingRoot => RoamingRootOverride ?? UserDataPaths.RoamingRoot;
+    public static string LocalRoot => LocalRootOverride ?? UserDataPaths.LocalRoot;
 
     private static readonly string[] RoamingItems = { "Library", "settings.json", "Names.txt", "profiles" };
     private static readonly string[] LocalItems = { "History", "Ppt", "Doc" };

@@ -29,8 +29,7 @@ internal static class PluginPaths
     public static string PortablePluginsDirOverride;
 
     public static string UserPluginsDir => UserPluginsDirOverride
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "InkTeach", "plugins");
+        ?? Path.Combine(UserDataPaths.LocalRoot, "plugins");
 
     public static string PortablePluginsDir => PortablePluginsDirOverride
         ?? Path.Combine(AppContext.BaseDirectory, "plugins");

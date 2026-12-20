@@ -290,6 +290,11 @@ internal static class Program
         // P2 数据层自检：Profile 存储/旧设置迁移/备份（不建窗口、不碰用户设置）。
         if (args.Length > 0 && args[0] == "--profiletest")
             return ProfileTest.Run(args);
+        // 非系统盘数据目录探针：exe 放在非系统盘的临时目录里连跑两次，验自动选目录、
+        // 写入、重启读回、系统盘旧配置不动。不建窗口、不抢单实例、不碰注册表
+        //（引擎启动段——含开机自启"修路径"——整段不执行）。
+        if (args.Length > 0 && args[0] == "--datapathprobe")
+            return DataPathProbe.Run(args);
         // P3.3b 独立配置编辑器探针：路径/参数解析 + InkTeachProfileEditor --smoke 拉起验证。
         if (args.Length > 0 && args[0] == "--profileeditorprobe")
             return ProfileEditorProbe.Run(args);
@@ -639,8 +644,7 @@ internal static class Program
         try
         {
             path = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "InkTeach", "last-crash.txt");
+                UserDataPaths.LocalRoot, "last-crash.txt");
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\n{ex}\n");
         }

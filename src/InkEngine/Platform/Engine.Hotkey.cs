@@ -38,6 +38,38 @@ public partial class InkEngine
         _dirty = true;
     }
 
+    private bool _radialPaletteEnabled = true;
+
+    /// <summary>
+    /// 「呼出盘」总开关（2026-12-20 用户："直接加一个关闭开启圆盘"；默认开）。
+    /// 关 = 小白点隐藏、`Ctrl+Alt+Shift+Q` 和两指轻点 / 长按都不呼出——三个入口一处管
+    /// （以前只能藏小白点，快捷键和手势照样能呼出）。快捷键入口在下面 <see cref="RunAction"/> 里判；
+    /// 小白点 / 两指手势入口在 <c>OpenRadialPaletteFromDot</c> / <c>OpenRadialPaletteFromTouch</c> 开头判
+    ///（两指长按那个调用点在调它之前就改了触摸模式，所以 <c>TouchTick</c> 里也先问了一次）。
+    /// 落盘 radialPalette（开不写项，关才写 "0"）；小白点自己的开关 assistiveDot 原样留着，重新打开时它还在。
+    /// </summary>
+    internal bool RadialPaletteEnabled
+    {
+        get => _radialPaletteEnabled;
+        set
+        {
+            if (_radialPaletteEnabled == value) return;
+            _radialPaletteEnabled = value;
+            SetUiPref("radialPalette", value ? null : "0");
+            if (!value)
+            {
+                if (RadialPaletteActive) CancelRadialPalette("呼出盘已关闭");
+                AssistiveDot.HideInputWindow();
+                AssistiveDot.CancelGesture();
+            }
+            _dirty = true;
+            NotifyUiStateChanged();
+        }
+    }
+
+    /// <summary>自检用：走两指手势那个入口（判据和正式路径同一句；合成触摸在没触摸屏的机器上喂不进去）。</summary>
+    internal void RadialOpenFromTouchForTest(float x, float y, bool sticky) => OpenRadialPaletteFromTouch(x, y, sticky);
+
     /// <summary>
     /// 执行一个动作。**全局热键和批注内快捷键走同一个入口**——否则同一个动作
     /// 会有两份实现，早晚会不一致（"按 Ctrl+Alt+1 换笔换得好好的，按 Ctrl+1 却少清了激光"）。
@@ -69,9 +101,11 @@ public partial class InkEngine
                 SetPassThrough(!PassThrough, restoreBoard: true, toPen: PassThrough);
                 break;
             // 呼出盘：按住才出来的"标迹菜单"（松手确认，见 OpenRadialPalette）。
+            // 设置里关了总开关：不呼出，留一句状态 / 日志（免得老师以为键位坏了，2026-12-20）。
             case KeyAction.RadialPalette:
                 if (BarSuppressedNow) break;
-                OpenRadialPalette();
+                if (!RadialPaletteEnabled) { SetInkStatus("呼出盘已在设置里关闭"); Console.WriteLine("呼出盘：已在设置里关闭，快捷键不响应"); }
+                else OpenRadialPalette();
                 break;
             // 工具键统一走 ToolKeyPress：**不管是应用内键还是"放映时的临时全局热键"**，
             // 都要有"已经是它 → 换色/换档"这条逻辑（用户 2026-09-30 实测：放映里 Ctrl+P
@@ -94,8 +128,10 @@ public partial class InkEngine
             // 图形**没有键位动作**（用户 2026-09-19 定：图形通通不要快捷键），
             // 换种类只有面板上带那一条路（`FullUi.ActivateSegment` → `SwitchTool`）。
             case KeyAction.SelectShape: ToggleSelectMode(); break;
-            case KeyAction.Undo: Doc.Undo(); Laser.Clear(); break;
-            case KeyAction.Redo: Doc.Redo(); break;
+            // 折线画到一半：撤销 = 撤掉刚落的那一个点（和 Backspace 同一条路），不碰文档的撤销栈；
+            // 重做在这一段里没有对应的动作，按了不作数。
+            case KeyAction.Undo: UndoFromUi(); break;
+            case KeyAction.Redo: RedoFromUi(); break;
             case KeyAction.Copy: CopySelectionToClipboard(); break;
             // 键盘这一条 = 橡皮带那个「清空墨迹」：只清当前页；
             // 整份文档/演示文稿的清空在翻页条菜单（2026-10-25 拆开）。
@@ -447,12 +483,14 @@ public partial class InkEngine
     {
         // 硬不变量（「仅 PPT 显示」藏条时只能保持穿透，绝不允许无工具栏时在桌面全屏批注）
         if (!on && BarSuppressedNow) return;
-        // 聚焦放大里不许进穿透：那块冻结画面要靠我们收笔/缩放，穿透后输入全落到 PPT 上。
-        // （退出聚焦还原穿透那一下已经先把 FocusActive 置假，不会被这条挡住。）
-        if (on && FocusActive) return;
+        // 用户要把输入交还 PPT 时，先撤掉冻结画面和聚焦相机，再进入穿透。
+        // 此次已明确指定穿透，退出聚焦不必再恢复进入聚焦前的穿透状态。
+        if (on && FocusActive) ExitFocus("穿透", restorePassThrough: false);
         // 进穿透 = 离开"文档模式"的交互（2026-11-15）：手掌先收掉，
         // 免得退回来时是"手里是笔、一动却是拖页"的混合态。
         if (on) ExitDocPan("进穿透");
+        // 折线画到一半进穿透：指针交给下层了，草稿先收成开放折线（同换工具）。
+        if (on && PolylineActive) PolylineFinish();
         // 进穿透先记下板态（要被"开关退出"用来恢复）。
         // 只在"真的从关到开"这一下记——重复调 SetPassThrough(true) 时 BoardOn 已经被关掉了，
         // 再记一次就会把外面的快照覆盖成 false，退出时反而不恢复。
@@ -536,11 +574,8 @@ public partial class InkEngine
             // 用户第一次用小球/工具/快捷键退出穿透时，在这里把键盘模式补回来。
             // PPT 联动从启动时就接（不然「仅 PPT 显示」会把穿透锁死、永远等不到这一步），
             // 这里的 StartPptLink 只是幂等兜底。
-            if (StartupMode && !_pptLinkStarted)
-            {
-                KeyboardMode = true;
-                StartPptLink();
-            }
+            if (_startupPassive) KeyboardMode = true;
+            if (StartupMode && !_pptLinkStarted) StartPptLink();
             if (_windows.Count > 0) SetKeyboardMode(KeyboardMode);
 
             // 第一次退出穿透 = 用户开始用了：后台待命的小球展开成完整条。
@@ -563,19 +598,18 @@ public partial class InkEngine
     }
 
 
+    private long PassThroughWindowStyle => !PassThrough ? 0 : PassMode switch
+    {
+        PassThroughMode.ExTransparent => Native.WS_EX_TRANSPARENT,
+        PassThroughMode.LayeredTransparent => Native.WS_EX_TRANSPARENT | Native.WS_EX_LAYERED,
+        _ => 0,
+    };
+
     internal void ApplyPassThroughStyle(OverlayWindow w)
     {
         long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
         const long clear = Native.WS_EX_TRANSPARENT | Native.WS_EX_LAYERED;
-        ex &= ~clear;
-
-        if (PassThrough)
-        {
-            if (PassMode == PassThroughMode.ExTransparent)
-                ex |= Native.WS_EX_TRANSPARENT;
-            else if (PassMode == PassThroughMode.LayeredTransparent)
-                ex |= Native.WS_EX_TRANSPARENT | Native.WS_EX_LAYERED;
-        }
+        ex = (ex & ~clear) | PassThroughWindowStyle;
 
         Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
         Native.SetWindowPos(w.Hwnd, IntPtr.Zero, 0, 0, 0, 0,

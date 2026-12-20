@@ -1411,11 +1411,16 @@ internal sealed partial class App
             SettleFrames(250);
             var uiTail = CurrentUi as InkUi.FullUi;
             var tail = uiTail?.TailRectForTest ?? default;
-            var barNow = PptBarRect();
+            // 参照物是**主工具条**：尾按钮就挂在它右侧、和它同一行，两者都是界面逻辑坐标。
+            // 以前拿 PptBarRect()（左下角翻页条，物理坐标）当「条右」比——11.0.0 起主条
+            // 贴底留 10、翻页条留 16，100% 缩放下底边差 6px，这条恒红（原始 11.0.2 同环境
+            // 对照同样失败）；缩放 ≠100% 时两边单位又对不上。
+            var barNow = UiBarBoundsNow();
             Check("放映中：主条外面有独立「结束放映」尾按钮",
-                  uiTail?.TailShownForTest == true && !tail.IsEmpty
-                  && tail.MinX >= barNow.MaxX && tail.MaxY <= barNow.MaxY + 1f,
-                  $"显示={uiTail?.TailShownForTest} 矩形={(tail.IsEmpty ? "空" : $"{tail.MinX:F0}..{tail.MaxX:F0}")} 条右={barNow.MaxX:F0}");
+                  uiTail?.TailShownForTest == true && !tail.IsEmpty && !barNow.IsEmpty
+                  && tail.MinX >= barNow.MaxX
+                  && tail.MinY >= barNow.MinY - 1f && tail.MaxY <= barNow.MaxY + 1f,
+                  $"显示={uiTail?.TailShownForTest} 尾按钮={(tail.IsEmpty ? "空" : $"{tail.MinX:F0}..{tail.MaxX:F0} × {tail.MinY:F0}..{tail.MaxY:F0}")} 主条={barNow.MaxX:F0} 右 / {barNow.MinY:F0}..{barNow.MaxY:F0}");
 
             if (uiTail != null && !tail.IsEmpty)
             {
@@ -1965,27 +1970,27 @@ internal sealed partial class App
                 }
             }
 
-            // 箭头格 = 拖动平移开关（聚焦里穿透是禁止的，这一格不再当穿透用）。
+            // 拖动平移仍然可从聚焦缩放菜单进入，换工具时自动退出平移。
             {
                 Tool tool0 = Tool;
-                ToggleFocusPan();
-                Check("聚焦：箭头格 → 拖动平移开，穿透仍然禁止",
+                int panMenuItem = BarZoomPresetCount - 1;
+                Check("聚焦：缩放菜单包含拖动平移入口", BarZoomPresetText(panMenuItem) == "拖动平移", BarZoomPresetText(panMenuItem));
+                RunBarZoomPreset(panMenuItem);
+                Check("聚焦：缩放菜单 → 拖动平移开，仍可放大",
                       FocusPanActive && !PassThrough, $"平移={FocusPanActive} 穿透={PassThrough}");
-                SetPassThroughFromUi(true);
-                Check("聚焦：平移开着也进不了穿透", FocusPanActive && !PassThrough,
-                      $"平移={FocusPanActive} 穿透={PassThrough}");
+                Check("聚焦：菜单中的拖动平移勾选", BarZoomPresetChecked(panMenuItem), $"平移={FocusPanActive}");
                 // 点任何工具格 = 要写字/要工具：平移这个临时态自动退出。
                 Tool other = tool0 == Tool.Marquee ? Tool.Pen : Tool.Marquee;
                 SetToolFromUi(other);
                 Check("聚焦：换工具 → 拖动平移自动退出", !FocusPanActive && Tool == other,
                       $"平移={FocusPanActive} 工具={Tool}");
                 SetToolFromUi(tool0);
-                ToggleFocusPan();
-                Check("聚焦：再点箭头 → 拖动平移开",
+                RunBarZoomPreset(panMenuItem);
+                Check("聚焦：再点菜单 → 拖动平移开",
                       FocusPanActive && Tool == tool0, $"平移={FocusPanActive} 工具={Tool}");
-                ToggleFocusPan();
-                Check("聚焦：再点一次箭头 → 拖动平移关", !FocusPanActive, $"平移={FocusPanActive}");
-                ToggleFocusPan();       // 留着开：下面验证退出聚焦时一并清掉
+                RunBarZoomPreset(panMenuItem);
+                Check("聚焦：再点一次菜单 → 拖动平移关", !FocusPanActive, $"平移={FocusPanActive}");
+                RunBarZoomPreset(panMenuItem);       // 留着开：下面验证退出聚焦时一并清掉
             }
 
             // 退出 = 相机/穿透还原、冻结图释放（同一次聚焦里验证：翻页会换页，换页本身会动相机）。
@@ -1997,6 +2002,25 @@ internal sealed partial class App
                   && PassThrough == pt0,
                   $"开={FocusActive} 倍率={ViewScaleSafe:F2}（应 {scale0:F2}） 偏移={ViewOffsetX:F0},{ViewOffsetY:F0}"
                   + $"（应 {offX0:F0},{offY0:F0}） 穿透={PassThrough}（应 {pt0}）");
+
+            // 主条鼠标与穿透快捷键共用底层切换；无论开始时是不是穿透，都要离开放大态。
+            foreach (bool beforeFocus in new[] { false, true })
+            {
+                SetPassThroughFromUi(beforeFocus);
+                ToggleFocus();
+                SettleFrames(60);
+                FocusZoomAt(2f, 0f, 0f);
+                RunBarZoomPreset(BarZoomPresetCount - 1);
+                Check($"穿透回归前提：聚焦已放大（原穿透={beforeFocus}）", FocusActive && ViewScaleSafe > 1.5f,
+                    $"聚焦={FocusActive} 倍率={ViewScaleSafe:F2}");
+                SetPassThroughFromUi(true);
+                Check($"聚焦：切穿透后恢复放映（原穿透={beforeFocus}）",
+                    PassThrough && !FocusActive && !FocusPanActive && FocusImageData == null
+                    && MathF.Abs(BarZoomValue - 1f) < 0.001f && MathF.Abs(ViewScaleSafe - scale0) < 0.001f,
+                    $"穿透={PassThrough} 聚焦={FocusActive} 平移={FocusPanActive} 倍率={BarZoomValue:F2}");
+                Check("聚焦：退出后滚轮不再被放大功能消费", !FocusWheelFromUi(120, 0f, 0f), $"聚焦={FocusActive}");
+            }
+            SetPassThroughFromUi(pt0);
 
             // 翻页 = 自动退出聚焦（冻结的还是上一页）。
             ToggleFocus();
@@ -2012,7 +2036,7 @@ internal sealed partial class App
             ToggleFocus();
             Check("聚焦：不在放映时是空操作", !FocusActive && !PptMode, $"开={FocusActive} 放映={PptMode}");
             ToggleFocusPan();
-            Check("聚焦：不在聚焦时箭头格的平移开关是空操作", !FocusPanActive, $"平移={FocusPanActive}");
+            Check("聚焦：不在聚焦时平移开关是空操作", !FocusPanActive, $"平移={FocusPanActive}");
         }
 
         // ---- 放映期间笔 / 手指按下不抢前台 ----
@@ -2096,6 +2120,43 @@ internal sealed partial class App
             Step();
             Check("换演示文稿：之后照常退出放映", !PptMode && Doc.PageKey == 0,
                   $"PptMode={PptMode} 页键={Doc.PageKey}");
+            fake.Key = "假演示文稿";
+        }
+
+        // ---- 折线草稿必须在旧页保存、旧稿页槽清空之前提交 ----
+        {
+            int desktopCount = Doc.Strokes.Count;
+            fake.Showing = true; fake.Key = "折线收尾-A"; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
+            Step();
+            void MakeDraft()
+            {
+                SetToolFromUi(Tool.Polyline);
+                PolylinePointerDown(200, 200); PolylinePointerUp();
+                PolylinePointerDown(500, 300); PolylinePointerUp();
+            }
+            bool HasSavedPolyline(string key, int page)
+            {
+                var bytes = PptStore.LoadPage(key, page);
+                return bytes != null && InkSerializer.LoadStrokes(bytes, out _).Exists(s => s.ExactPolyline);
+            }
+
+            MakeDraft();
+            fake.Slide = 2; fake.SlideId = 257; Step();
+            BackgroundSaver.Flush(5000);
+            Check("折线翻页：上一页落盘时已收尾", HasSavedPolyline("折线收尾-A", 256) && !PolylineActive,
+                  $"草稿={PolylineActive} 页键={Doc.PageKey}");
+
+            MakeDraft();
+            fake.Key = "折线收尾-B"; fake.Slide = 1; fake.SlideId = 256; Step();
+            Check("折线换稿：旧稿批注已保存、新稿无旧折线", HasSavedPolyline("折线收尾-A", 257)
+                  && !PolylineActive && Doc.Strokes.Count == 0, $"草稿={PolylineActive} 新稿笔迹={Doc.Strokes.Count}");
+
+            MakeDraft();
+            fake.Showing = false; Step();
+            Check("折线退出放映：最后一页已保存、桌面没有混入笔迹",
+                  HasSavedPolyline("折线收尾-B", 256) && !PolylineActive && Doc.Strokes.Count == desktopCount,
+                  $"草稿={PolylineActive} 桌面笔迹={Doc.Strokes.Count}/{desktopCount}");
+            SetToolFromUi(Tool.Pen);
             fake.Key = "假演示文稿";
         }
 

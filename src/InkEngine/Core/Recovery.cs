@@ -42,8 +42,7 @@ internal static class Recovery
     public static string AutoSavePathOverride;
 
     public static string AutoSavePath => AutoSavePathOverride ?? System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "InkTeach", "autosave.ink");
+        UserDataPaths.LocalRoot, "autosave.ink");
 
     public static bool AutoSaveExists => File.Exists(AutoSavePath);
 

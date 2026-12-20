@@ -158,8 +158,7 @@ internal static class OcrClient
     internal static string ConfigPathOverride;
     internal static string ConfigPath
         => ConfigPathOverride ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "InkTeach", "ai.json");
+            UserDataPaths.RoamingRoot, "ai.json");
 
     /// <summary>保存当前生效的 BYOK 配置（写回 ai.json 的 active provider）。</summary>
     internal static void SaveConfig(OcrConfig cfg)

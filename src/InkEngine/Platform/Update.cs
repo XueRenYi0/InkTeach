@@ -354,11 +354,8 @@ internal static class UpdateFeed
     /// <summary>版本号里可能有路径非法字符（清单是外来的）——化作安全文件名。</summary>
     internal static string SafeVer(string ver)
     {
-        if (string.IsNullOrWhiteSpace(ver)) return "0";
-        var bad = Path.GetInvalidFileNameChars();
-        var sb = new System.Text.StringBuilder(ver.Length);
-        foreach (char c in ver) sb.Append(Array.IndexOf(bad, c) >= 0 ? '_' : c);
-        return sb.ToString();
+        if (!UpdateInstall.ValidVersion(ver)) throw new ArgumentException("更新版本格式非法", nameof(ver));
+        return ver;
     }
 
     /// <summary>
@@ -367,50 +364,14 @@ internal static class UpdateFeed
     /// </summary>
     public static string UpdateDirFor(string ver) =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "InkTeach", "update", SafeVer(ver));
+            UserDataPaths.LocalRoot, "update", SafeVer(ver));
 
-    /// <summary>
-    /// 启动后清理安装目录旁边遗留的 `...old-YYYYMMDD-HHMMSS` 备份。
-    ///
-    /// 为什么放在 App 侧而不是只靠换壳脚本：换壳脚本是**旧版本**写出来并执行的，
-    /// 修好脚本只能保证“下一次更新”不再堆；用户机器上已经堆出来的旧目录，需要
-    /// 新版本启动后自己扫一遍。只删“名字带 .old- 且里面有 InkTeach.exe”的同级目录，
-    /// 不碰用户自己的其它文件夹；删不掉（被占用/权限）就跳过，下次再试。
-    ///
-    /// 新版本已经启动成功，旧备份不再需要，**全部删掉**；如果当前进程本身就是从
-    /// `.old-*` 启动的，跳过自己（这一份还在用），其余照删。
-    /// </summary>
-    public static int CleanupOldBackups(string appDir = null)
-    {
-        try
-        {
-            appDir ??= Path.GetDirectoryName(Environment.ProcessPath ?? "");
-            if (string.IsNullOrWhiteSpace(appDir)) return 0;
-            string current = Path.GetFullPath(appDir);
-            var backups = UpdateSafety.FindMatchingOldBackups(current);
-
-            int removed = 0;
-            foreach (string dir in backups)
-            {
-                if (!UpdateSafety.IsSafeToDeleteOldBackup(dir, current))
-                {
-                    Console.WriteLine($"自动更新：保留旧备份目录 {dir}（检测到非本软件文件，跳过自动清理）");
-                    continue;
-                }
-                try { Directory.Delete(dir, true); removed++; }
-                catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }                                      // 被占用就下次再清
-            }
-            if (removed > 0)
-                Console.WriteLine($"自动更新：清理了 {removed} 个旧备份目录");
-            return removed;
-        }
-        catch { return 0; }
-    }
-
-    /// <summary>启动期立即抢救旧备份里的用户个人文件（薄包装，供 Engine.Host.cs 与单测调用）。</summary>
+    /// <summary>启动期只读检查旧备份，绝不自动搬运、覆盖或删除个人文件。</summary>
     public static UpdateSafety.RescueResult RescueUserFilesFromOldBackups(string appDir = null)
         => UpdateSafety.RescueUserFilesFromOldBackups(appDir);
+
+    /// <summary>事故止损：历史备份可能包含用户个人文件，禁止自动删除。</summary>
+    public static int CleanupOldBackups(string appDir = null) => 0;
 
     /// <summary>
     /// 删除升级后残留的包内字体（2026-11-16 起不再随包分发 `assets/fonts`）。
@@ -767,14 +728,19 @@ internal static class UpdateFeed
                                 Action<long, long> progress, out string error, bool useProxy = false)
     {
         error = null;
+        bool created = false;
         try
         {
+            UpdateInstall.EnsurePlainPath(destFile);
             var dir = Path.GetDirectoryName(destFile);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
             if (IsLocal(url, out string path))
             {
-                File.Copy(path, destFile, overwrite: true);
+                using var input = File.OpenRead(path);
+                using var output = new FileStream(destFile, FileMode.CreateNew, FileAccess.Write);
+                created = true;
+                input.CopyTo(output);
                 progress?.Invoke(1, 1);
             }
             else
@@ -785,7 +751,8 @@ internal static class UpdateFeed
                 resp.EnsureSuccessStatusCode();
                 long total = resp.Content.Headers.ContentLength ?? -1;
                 using var src = resp.Content.ReadAsStream();
-                using var dst = File.Create(destFile);
+                using var dst = new FileStream(destFile, FileMode.CreateNew, FileAccess.Write);
+                created = true;
                 var buf = new byte[81920];
                 long got = 0;
 
@@ -821,22 +788,21 @@ internal static class UpdateFeed
                 catch (OperationCanceledException) when (stall.IsCancellationRequested)
                 {
                     error = $"下载卡住（{(int)DownloadStall.TotalSeconds} 秒没有数据）：{HostOf(url)}";
-                    TryDelete(destFile);
-                    return false;
+                    throw; // 退出 using 后由外层清理自己创建的半包
                 }
                 finally { stall.Cancel(); }
             }
         }
         catch (Exception ex)
         {
-            error = "下载失败：" + Flatten(ex);
-            TryDelete(destFile);
+            error ??= "下载失败：" + Flatten(ex);
+            if (created) TryDelete(destFile);
             return false;
         }
 
         if (!VerifySha256(destFile, sha256, out error))
         {
-            TryDelete(destFile);          // 校验不过的包绝不留下
+            if (created) TryDelete(destFile); // 仅清理自己本次创建的包
             return false;
         }
         return true;
@@ -872,7 +838,7 @@ internal static class UpdateFeed
 
     private static void TryDelete(string f)
     {
-        try { if (File.Exists(f)) File.Delete(f); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
+        try { UpdateInstall.EnsurePlainPath(f); if (File.Exists(f)) File.Delete(f); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
     }
 
     private static string Flatten(Exception ex)
@@ -884,266 +850,8 @@ internal static class UpdateFeed
 
     // ---- 换壳 ----------------------------------------------------------------
 
-    /// <summary>
-    /// 换壳脚本的内容（固定；路径与 PID 由命令行参数传，避免引号地狱）。
-    ///
-    /// ⚠ **这份内容必须是纯 ASCII**（2026-09-29 踩过，代价是"更新装不上"）：
-    /// Windows PowerShell 5.1 会把**没有 BOM 的 UTF-8 脚本按 ANSI 代码页读**，
-    /// 中文字符的字节会把后面那个引号"吃掉"→ 整份脚本语法错误、一行都不执行。
-    /// 写文件时另外补一个 BOM 做双保险（见 <see cref="WriteSwapScript"/>）。
-    /// </summary>
-    internal const string SwapScriptBody = """
-        param(
-          [Parameter(Mandatory=$true)][int]$AppPid,
-          [Parameter(Mandatory=$true)][string]$AppDir,
-          [Parameter(Mandatory=$true)][string]$Zip,
-          [Parameter(Mandatory=$true)][string]$Exe
-        )
-        # ASCII-ONLY. Windows PowerShell 5.1 reads a BOM-less UTF-8 script using the
-        # ANSI code page; a multi-byte char can swallow the next quote and the script
-        # then fails to parse (measured 2026-09-29). Keep this file ASCII.
-        $ErrorActionPreference = 'Continue'
-        $log = Join-Path (Split-Path -Parent $PSCommandPath) 'swap.log'
-        function Log($m) { try { Add-Content -LiteralPath $log -Value ("{0}  {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) } catch { /* ignore log failure (ADR-005 D5) */ } }
-
-        Log "waiting for pid $AppPid (dir=$AppDir)"
-        $deadline = (Get-Date).AddSeconds(90)
-        while ((Get-Date) -lt $deadline) {
-            if (-not (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)) { break }
-            Start-Sleep -Milliseconds 300
-        }
-        if (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) {
-            Log "app still running after 90s; abort (no files touched)"
-            exit 2
-        }
-        Start-Sleep -Milliseconds 800
-
-        $parent = Split-Path -Parent $AppDir
-        $leaf = Split-Path -Leaf $AppDir
-        $baseLeaf = $leaf -replace '(\.old-\d{8}-\d{6})+$', ''
-
-        # If this copy was launched from an .old-* backup, update the stable
-        # sibling instead of touching the backup.
-        if ($baseLeaf -ne $leaf) {
-            $stable = Join-Path $parent $baseLeaf
-            $stableExe = Join-Path $stable 'InkTeach.exe'
-            if (Test-Path -LiteralPath $stableExe) {
-                Log "running from backup; target stable dir $stable"
-                $AppDir = $stable
-                $Exe = $stableExe
-                $leaf = $baseLeaf
-            } else {
-                Log "running from backup but stable dir is missing; abort"
-                exit 3
-            }
-        }
-
-        # Validate the package before touching the install dir. A zip without
-        # InkTeach.exe at its root would otherwise leave a half-updated folder.
-        $zipHasExe = $false
-        try {
-            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
-            $z = [System.IO.Compression.ZipFile]::OpenRead($Zip)
-            try {
-                foreach ($e in $z.Entries) {
-                    if ($e.FullName -eq 'InkTeach.exe') { $zipHasExe = $true; break }
-                }
-            } finally { $z.Dispose() }
-        } catch { Log ("zip check failed: " + $_.Exception.Message) }
-        if (-not $zipHasExe) {
-            Log "zip does not contain InkTeach.exe at root; abort"
-            exit 4
-        }
-
-        $updDir = Split-Path -Parent $PSCommandPath
-        $stage = Join-Path $updDir 'stage'
-        $bak = Join-Path $updDir ('bak-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-
-        function Remove-DirQuiet([string]$dir) {
-            if (Test-Path -LiteralPath $dir) {
-                try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { <# // ignore #> }
-            }
-        }
-
-        # Extract into a staging dir inside the update dir first. Any failure here
-        # leaves the install dir completely untouched.
-        Remove-DirQuiet $stage
-        try {
-            New-Item -ItemType Directory -Path $stage -Force -ErrorAction Stop | Out-Null
-            Expand-Archive -LiteralPath $Zip -DestinationPath $stage -Force -ErrorAction Stop
-        } catch {
-            Log ("stage extract failed: " + $_.Exception.Message + " (no files touched)")
-            Remove-DirQuiet $stage
-            exit 1
-        }
-        $stageExe = Join-Path $stage 'InkTeach.exe'
-        if (-not (Test-Path -LiteralPath $stageExe)) {
-            Log "InkTeach.exe is missing in staged package; abort (no files touched)"
-            Remove-DirQuiet $stage
-            exit 1
-        }
-
-        # Replace InkTeach.exe first with retries (antivirus / OS can briefly lock it).
-        $targetExe = Join-Path $AppDir 'InkTeach.exe'
-        $exeExisted = Test-Path -LiteralPath $targetExe
-        try { New-Item -ItemType Directory -Path $bak -Force -ErrorAction Stop | Out-Null } catch { Log ("create bak failed: " + $_.Exception.Message) }
-        if ($exeExisted) {
-            try { Copy-Item -LiteralPath $targetExe -Destination (Join-Path $bak 'InkTeach.exe') -Force -ErrorAction Stop }
-            catch { Log ("backup exe failed: " + $_.Exception.Message) }
-        }
-        $exeCopied = $false
-        for ($i = 0; $i -lt 40; $i++) {
-            try { Copy-Item -LiteralPath $stageExe -Destination $targetExe -Force -ErrorAction Stop; $exeCopied = $true; break }
-            catch { Start-Sleep -Milliseconds 500 }
-        }
-        if (-not $exeCopied) {
-            Log "replace InkTeach.exe failed (file locked); giving up (no other files touched)"
-            Remove-DirQuiet $stage
-            exit 1
-        }
-
-        $replaced = New-Object System.Collections.ArrayList
-        try {
-            [void]$replaced.Add(@{ Rel = 'InkTeach.exe'; Existed = $exeExisted })
-
-            # Top-level files (except InkTeach.exe, already replaced above).
-            Get-ChildItem -LiteralPath $stage -File -ErrorAction Stop | ForEach-Object {
-                if ($_.Name -ine 'InkTeach.exe') {
-                    $dst = Join-Path $AppDir $_.Name
-                    $existed = Test-Path -LiteralPath $dst
-                    if ($existed) {
-                        Copy-Item -LiteralPath $dst -Destination (Join-Path $bak $_.Name) -Force -ErrorAction Stop
-                    }
-                    Copy-Item -LiteralPath $_.FullName -Destination $dst -Force -ErrorAction Stop
-                    [void]$replaced.Add(@{ Rel = $_.Name; Existed = $existed })
-                }
-            }
-
-            # Top-level directories. Never delete AppDir\plugins wholesale: only
-            # update plugin subdirs/files shipped by the new package, keeping extra
-            # portable plugins untouched.
-            Get-ChildItem -LiteralPath $stage -Directory -ErrorAction Stop | ForEach-Object {
-                if ($_.Name -ieq 'plugins') {
-                    $dstPlugins = Join-Path $AppDir 'plugins'
-                    if (-not (Test-Path -LiteralPath $dstPlugins)) {
-                        New-Item -ItemType Directory -Path $dstPlugins -Force -ErrorAction Stop | Out-Null
-                    }
-                    $bakPlugins = Join-Path $bak 'plugins'
-                    Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction Stop | ForEach-Object {
-                        $rel = 'plugins\' + $_.Name
-                        $dstSub = Join-Path $AppDir $rel
-                        $existed = Test-Path -LiteralPath $dstSub
-                        if ($existed) {
-                            if (-not (Test-Path -LiteralPath $bakPlugins)) {
-                                New-Item -ItemType Directory -Path $bakPlugins -Force -ErrorAction Stop | Out-Null
-                            }
-                            Copy-Item -LiteralPath $dstSub -Destination (Join-Path $bakPlugins $_.Name) -Recurse -Force -ErrorAction Stop
-                            Remove-Item -LiteralPath $dstSub -Recurse -Force -ErrorAction Stop
-                        }
-                        Copy-Item -LiteralPath $_.FullName -Destination $dstSub -Recurse -Force -ErrorAction Stop
-                        [void]$replaced.Add(@{ Rel = $rel; Existed = $existed })
-                    }
-                    Get-ChildItem -LiteralPath $_.FullName -File -ErrorAction Stop | ForEach-Object {
-                        $rel = 'plugins\' + $_.Name
-                        $dstFile = Join-Path $AppDir $rel
-                        $existed = Test-Path -LiteralPath $dstFile
-                        if ($existed) {
-                            if (-not (Test-Path -LiteralPath $bakPlugins)) {
-                                New-Item -ItemType Directory -Path $bakPlugins -Force -ErrorAction Stop | Out-Null
-                            }
-                            Copy-Item -LiteralPath $dstFile -Destination (Join-Path $bakPlugins $_.Name) -Force -ErrorAction Stop
-                        }
-                        Copy-Item -LiteralPath $_.FullName -Destination $dstFile -Force -ErrorAction Stop
-                        [void]$replaced.Add(@{ Rel = $rel; Existed = $existed })
-                    }
-                } else {
-                    $dstDir = Join-Path $AppDir $_.Name
-                    $existed = Test-Path -LiteralPath $dstDir
-                    if ($existed) {
-                        Copy-Item -LiteralPath $dstDir -Destination (Join-Path $bak $_.Name) -Recurse -Force -ErrorAction Stop
-                        Remove-Item -LiteralPath $dstDir -Recurse -Force -ErrorAction Stop
-                    }
-                    Copy-Item -LiteralPath $_.FullName -Destination $dstDir -Recurse -Force -ErrorAction Stop
-                    [void]$replaced.Add(@{ Rel = $_.Name; Existed = $existed })
-                }
-            }
-
-            if (-not (Test-Path -LiteralPath (Join-Path $AppDir 'InkTeach.exe'))) {
-                throw "InkTeach.exe is missing after in-place replace"
-            }
-            Log "extracted $Zip (in-place)"
-        } catch {
-            Log ("in-place replace failed: " + $_.Exception.Message + " -- rolling back")
-            for ($i = $replaced.Count - 1; $i -ge 0; $i--) {
-                $r = $replaced[$i]
-                try {
-                    $dst = Join-Path $AppDir $r.Rel
-                    $old = Join-Path $bak $r.Rel
-                    if (Test-Path -LiteralPath $dst) {
-                        Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue
-                    }
-                    if ($r.Existed -and (Test-Path -LiteralPath $old)) {
-                        $parentDir = Split-Path -Parent $dst
-                        if (-not (Test-Path -LiteralPath $parentDir)) {
-                            New-Item -ItemType Directory -Path $parentDir -Force -ErrorAction SilentlyContinue | Out-Null
-                        }
-                        Copy-Item -LiteralPath $old -Destination $dst -Recurse -Force -ErrorAction Stop
-                    }
-                } catch { Log ("rollback item failed: " + $r.Rel + " : " + $_.Exception.Message) }
-            }
-            Remove-DirQuiet $stage
-            exit 1
-        }
-
-        # Migrate legacy root pdfium.dll (pre-slim installs) into plugins\pdfium so
-        # existing users keep PDF support seamlessly.
-        $oldPdfium = Join-Path $AppDir 'pdfium.dll'
-        $newPdfiumPlugin = Join-Path $AppDir 'plugins\pdfium\pdfium.dll'
-        if ((Test-Path -LiteralPath $oldPdfium) -and -not (Test-Path -LiteralPath $newPdfiumPlugin)) {
-            $dstPdfDir = Join-Path $AppDir 'plugins\pdfium'
-            try {
-                New-Item -ItemType Directory -Path $dstPdfDir -Force -ErrorAction Stop | Out-Null
-                Copy-Item -LiteralPath $oldPdfium -Destination $newPdfiumPlugin -Force -ErrorAction Stop
-                $oldLic = Join-Path $AppDir 'pdfium-licenses'
-                if (Test-Path -LiteralPath $oldLic) {
-                    Copy-Item -LiteralPath $oldLic -Destination (Join-Path $dstPdfDir 'pdfium-licenses') -Recurse -Force -ErrorAction SilentlyContinue
-                }
-                $pdfVer = "0.0.0"
-                try {
-                    $fv = (Get-Item -LiteralPath $oldPdfium).VersionInfo.FileVersion
-                    if (-not [string]::IsNullOrWhiteSpace($fv)) { $pdfVer = $fv.Trim() }
-                } catch { $pdfVer = "0.0.0" }
-                # ASCII-only script: JSON \u escapes keep the Chinese display name
-                # without putting non-ASCII bytes into this PowerShell file.
-                $mfJson = '{"id":"pdfium","name":"PDF \u6279\u6ce8\u5f15\u64ce","version":"' + $pdfVer + '","pluginVersion":"1.0.0","kind":0,"entry":"pdfium.dll","capabilities":["pdf.render"]}'
-                [System.IO.File]::WriteAllText((Join-Path $dstPdfDir 'plugin.json'), $mfJson, (New-Object System.Text.UTF8Encoding($false)))
-                try { Remove-Item -LiteralPath $oldPdfium -Force -ErrorAction Stop } catch { Log ("remove legacy pdfium failed: " + $_.Exception.Message) }
-                if (Test-Path -LiteralPath $oldLic) {
-                    try { Remove-Item -LiteralPath $oldLic -Recurse -Force -ErrorAction Stop } catch { Log ("remove legacy pdfium-licenses failed: " + $_.Exception.Message) }
-                }
-                Log "migrated legacy pdfium.dll -> plugins\pdfium"
-            } catch { Log ("migrate pdfium failed: " + $_.Exception.Message) }
-        }
-
-        # Tell the next startup that this launch came from an auto-update: the app shows
-        # "updated to x.y.z" once and deletes the file. Written next to this script,
-        # i.e. into the update dir (same place as swap.log).
-        try {
-            Set-Content -LiteralPath (Join-Path $updDir 'done.txt') -Value (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') -Encoding ASCII -ErrorAction Stop
-            Log "wrote done.txt"
-        } catch { Log ("done.txt failed: " + $_.Exception.Message) }
-
-        # The downloaded update package (~33 MB) has served its purpose -- drop it so the
-        # update dir does not grow by one copy per version. The log and done.txt stay.
-        try { Remove-Item -LiteralPath $Zip -Force -ErrorAction Stop; Log "removed update zip" }
-        catch { Log ("zip cleanup failed: " + $_.Exception.Message) }
-
-        Remove-DirQuiet $stage
-        Remove-DirQuiet $bak
-
-        try { Start-Process -FilePath $Exe; Log "restarted $Exe" }
-        catch { Log ("restart failed: " + $_.Exception.Message) }
-        """;
+    /// <summary>安全文件级更新脚本。</summary>
+    internal const string SwapScriptBody = UpdateInstall.Script;
 
     /// <summary>
     /// 把换壳脚本写到更新目录里，返回脚本路径。
@@ -1151,10 +859,13 @@ internal static class UpdateFeed
     /// </summary>
     public static string WriteSwapScript(string updateDir)
     {
+        UpdateInstall.EnsurePlainPath(updateDir);
         Directory.CreateDirectory(updateDir);
         string path = Path.Combine(updateDir, "swap.ps1");
-        File.WriteAllText(path, SwapScriptBody,
-                          new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        UpdateInstall.EnsurePlainPath(path);
+        using var writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write),
+                                            new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        writer.Write(SwapScriptBody);
         return path;
     }
 
@@ -1162,38 +873,32 @@ internal static class UpdateFeed
     /// 拉起换壳脚本（隐藏窗口，脚本自己等我们退出）。返回 false = 没拉起来，
     /// 调用方**不要退出**（留在原地继续跑，总比"更新没装成、软件也没了"强）。
     /// </summary>
-    public static bool LaunchSwap(string script, string appDir, string zip, string exe, out string error)
+    public static bool LaunchSwap(string script, string appDir, string zip, string exe,
+                                  string sha256, string donePath, out string error)
     {
         error = null;
         try
         {
+            if (!UpdateInstall.HasOwnership(exe)) throw new IOException("缺少安装文件清单，请手动更新一次");
+            UpdateInstall.EnsurePlainPath(script);
+            UpdateInstall.EnsurePlainPath(zip);
+            UpdateInstall.EnsurePlainPath(donePath);
             var psi = new ProcessStartInfo("powershell.exe")
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
+                UseShellExecute = false, CreateNoWindow = true,
                 WorkingDirectory = Path.GetDirectoryName(script),
             };
-            psi.ArgumentList.Add("-NoProfile");
-            psi.ArgumentList.Add("-ExecutionPolicy");
-            psi.ArgumentList.Add("Bypass");
-            psi.ArgumentList.Add("-WindowStyle");
-            psi.ArgumentList.Add("Hidden");
-            psi.ArgumentList.Add("-File");
-            psi.ArgumentList.Add(script);
-            psi.ArgumentList.Add("-AppPid");
-            psi.ArgumentList.Add(Environment.ProcessId.ToString());
-            psi.ArgumentList.Add("-AppDir");
-            psi.ArgumentList.Add(appDir);
-            psi.ArgumentList.Add("-Zip");
-            psi.ArgumentList.Add(zip);
-            psi.ArgumentList.Add("-Exe");
-            psi.ArgumentList.Add(exe);
-            Process.Start(psi);
+            foreach (string arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-WindowStyle", "Hidden", "-File", script, "-AppPid", Environment.ProcessId.ToString(),
+                "-AppDir", appDir, "-Zip", zip, "-Exe", exe, "-ExpectedSha", sha256, "-DonePath", donePath })
+                psi.ArgumentList.Add(arg);
+            using var process = Process.Start(psi);
+            if (process == null) throw new IOException("未启动更新进程");
             return true;
         }
         catch (Exception ex)
         {
-            error = "拉换壳脚本失败：" + Flatten(ex);
+            error = "启动更新失败：" + Flatten(ex);
             return false;
         }
     }

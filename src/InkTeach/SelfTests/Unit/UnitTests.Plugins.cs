@@ -300,29 +300,21 @@ internal static class UnitTestsPlugins
     }
 
     [UnitTest]
-    internal static void UpdateSwapScript_PreservesPortablePluginsAndMigratesLegacyPdfium()
+    internal static void UpdateSwapScript_PreservesPortablePluginsAndPersonalFiles()
     {
         string tmpDir = NewTestRoot("swap");
         try
         {
             string scriptPath = UpdateFeed.WriteSwapScript(tmpDir);
             string body = File.ReadAllText(scriptPath);
-            Check.True(body.Contains("Join-Path $AppDir 'plugins'", StringComparison.Ordinal),
-                "原地换壳脚本应保留并使用 AppDir\\plugins 目录");
-            Check.True(body.Contains(@"Join-Path $AppDir 'pdfium.dll'", StringComparison.Ordinal),
-                "换壳脚本应检测老版本根目录 pdfium.dll");
-            Check.True(body.Contains(@"plugins\pdfium\pdfium.dll", StringComparison.Ordinal),
-                "换壳脚本应将老版本 pdfium.dll 迁移到 plugins\\pdfium");
-            Check.True(!body.Contains("\"version\":\"migrated\"", StringComparison.Ordinal),
-                "迁移脚本不能再写 migrated 版本");
-            Check.True(body.Contains("VersionInfo.FileVersion", StringComparison.Ordinal),
-                "迁移脚本应读取真实文件版本");
-            Check.True(body.Contains("\"pluginVersion\":\"1.0.0\"", StringComparison.Ordinal),
-                "迁移脚本应写 pluginVersion 基线");
-            Check.True(!body.Contains("Rename-Item -LiteralPath $AppDir", StringComparison.Ordinal),
-                "原地换壳脚本绝不能重命名整个程序目录");
-            Check.True(body.All(c => c < 128),
-                "换壳脚本内容必须是 100% 纯 ASCII");
+            Check.True(body.Contains("IsPlugin", StringComparison.Ordinal),
+                "独立插件目录应跳过文件级更新");
+            Check.True(!body.Contains("Rename-Item", StringComparison.Ordinal)
+                       && !body.Contains("Remove-Item", StringComparison.Ordinal),
+                "更新脚本禁止移动或递归删除程序目录");
+            Check.True(body.Contains("[IO.File]::Replace", StringComparison.Ordinal)
+                       && body.Contains("Rollback", StringComparison.Ordinal),
+                "文件级替换应有备份及回滚");
         }
         finally
         {
@@ -378,70 +370,27 @@ internal static class UnitTestsPlugins
         string root = NewTestRoot("updsafety");
         try
         {
-            // 场景 A：模拟旧版把桌面改名为 Desktop.old-*，个人文件应完整搬回并可安全清理纯软件备份。
-            string rootA = Path.Combine(root, "a");
-            string desktopDir = Path.Combine(rootA, "Desktop");
-            Directory.CreateDirectory(desktopDir);
-            File.WriteAllText(Path.Combine(desktopDir, "InkTeach.exe"), "new");
-            string backupA = Path.Combine(rootA, "Desktop.old-20261220-120000");
-            Directory.CreateDirectory(Path.Combine(backupA, "教案"));
-            File.WriteAllText(Path.Combine(backupA, "InkTeach.exe"), "old");
-            File.WriteAllText(Path.Combine(backupA, "学生名单.xlsx"), "student-roster");
-            File.WriteAllText(Path.Combine(backupA, "教案", "第1课.txt"), "lesson-1");
-            File.WriteAllText(Path.Combine(backupA, "desktop.ini"), "ini-data");
-
-            var rescueA = UpdateFeed.RescueUserFilesFromOldBackups(desktopDir);
-            Check.Equal(3, rescueA.RescuedCount);
-            Check.Equal(0, rescueA.FailedCount);
-            Check.True(File.Exists(Path.Combine(desktopDir, "学生名单.xlsx"))
-                       && File.ReadAllText(Path.Combine(desktopDir, "学生名单.xlsx")) == "student-roster",
-                "学生名单.xlsx 应完整回到桌面目录");
-            Check.True(File.Exists(Path.Combine(desktopDir, "教案", "第1课.txt"))
-                       && File.ReadAllText(Path.Combine(desktopDir, "教案", "第1课.txt")) == "lesson-1",
-                "教案\\第1课.txt 应完整回到桌面目录");
-            int cleanedA = UpdateFeed.CleanupOldBackups(desktopDir);
-            Check.True(cleanedA == 1 && !Directory.Exists(backupA),
-                "搬空个人文件后的纯软件旧备份应可安全清理");
-
-            // 场景 B：同名冲突绝不覆盖，且含个人文件的旧备份必须保留不删。
-            string rootB = Path.Combine(root, "b");
-            string desktopB = Path.Combine(rootB, "Desktop");
-            Directory.CreateDirectory(desktopB);
-            File.WriteAllText(Path.Combine(desktopB, "InkTeach.exe"), "new");
-            File.WriteAllText(Path.Combine(desktopB, "学生名单.xlsx"), "current-version");
-            string backupB = Path.Combine(rootB, "Desktop.old-20261220-120000");
-            Directory.CreateDirectory(backupB);
-            File.WriteAllText(Path.Combine(backupB, "InkTeach.exe"), "old");
-            File.WriteAllText(Path.Combine(backupB, "学生名单.xlsx"), "backup-version");
-
-            var rescueB = UpdateFeed.RescueUserFilesFromOldBackups(desktopB);
-            Check.True(rescueB.FailedCount >= 1 && rescueB.PreservedBackupCount >= 1,
-                "冲突文件不应覆盖，且应保留整个旧备份");
-            Check.True(File.ReadAllText(Path.Combine(desktopB, "学生名单.xlsx")) == "current-version",
-                "当前目录同名文件绝不能被旧备份覆盖");
-            int cleanedB = UpdateFeed.CleanupOldBackups(desktopB);
-            Check.True(cleanedB == 0 && Directory.Exists(backupB)
-                       && File.Exists(Path.Combine(backupB, "学生名单.xlsx")),
-                "含个人文件的旧备份必须拒绝自动删除（零数据丢失）");
-
-            // 场景 C：纯软件备份（仅程序文件）正常清理。
-            string rootC = Path.Combine(root, "c");
-            string mainC = Path.Combine(rootC, "InkTeach");
-            Directory.CreateDirectory(mainC);
-            File.WriteAllText(Path.Combine(mainC, "InkTeach.exe"), "new");
-            string backupC = Path.Combine(rootC, "InkTeach.old-20260101-000000");
-            Directory.CreateDirectory(Path.Combine(backupC, "assets"));
-            File.WriteAllText(Path.Combine(backupC, "InkTeach.exe"), "old");
-            File.WriteAllText(Path.Combine(backupC, "assets", "x.png"), "asset");
-            File.WriteAllText(Path.Combine(backupC, "LICENSE.txt"), "license");
-
-            int cleanedC = UpdateFeed.CleanupOldBackups(mainC);
-            Check.True(cleanedC == 1 && !Directory.Exists(backupC),
-                "纯软件旧备份应被正常清理");
+            string desktop = Path.Combine(root, "Desktop");
+            string backup = Path.Combine(root, "Desktop.old-20261220-120000");
+            Directory.CreateDirectory(desktop);
+            Directory.CreateDirectory(Path.Combine(backup, "assets"));
+            File.WriteAllText(Path.Combine(desktop, "InkTeach.exe"), "new");
+            File.WriteAllText(Path.Combine(backup, "InkTeach.exe"), "old");
+            File.WriteAllText(Path.Combine(backup, "student.xlsx"), "old-student");
+            File.WriteAllText(Path.Combine(backup, "assets", "personal.docx"), "nested");
+            File.WriteAllText(Path.Combine(desktop, "student.xlsx"), "current");
+            var result = UpdateFeed.RescueUserFilesFromOldBackups(desktop);
+            Check.Equal(0, result.RescuedCount);
+            Check.True(result.PreservedBackupCount >= 1);
+            Check.Equal(0, UpdateFeed.CleanupOldBackups(desktop));
+            Check.True(!UpdateSafety.IsSafeToDeleteOldBackup(backup, desktop));
+            Check.Equal("old-student", File.ReadAllText(Path.Combine(backup, "student.xlsx")));
+            Check.Equal("current", File.ReadAllText(Path.Combine(desktop, "student.xlsx")));
+            Check.Equal("nested", File.ReadAllText(Path.Combine(backup, "assets", "personal.docx")));
         }
         finally
         {
-            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 有意忽略：清理临时目录 */ }
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { /* 临时测试目录 */ }
         }
     }
 
