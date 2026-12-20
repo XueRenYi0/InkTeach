@@ -1,15 +1,15 @@
 {
-    "version":  "11.0.1",
+    "version":  "11.0.3",
     "date":  "2026-12-20",
     "setup":  {
                   "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe",
-                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.1/InkTeach-Setup.exe",
+                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.3/InkTeach-Setup.exe",
                   "mb":  14.2
               },
     "zip":  {
                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-win-x64.zip",
-                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.1/InkTeach-win-x64.zip",
-                "mb":  17
+                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.3/InkTeach-win-x64.zip",
+                "mb":  17.1
             },
     "highlights":  [
                        {
