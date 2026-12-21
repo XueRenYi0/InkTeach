@@ -743,7 +743,8 @@ internal sealed class DocCamSession : IDisposable
         });
     }
 
-    public void OpenCurrentDevice(int prefW = 1920, int prefH = 1080)
+    public void OpenCurrentDevice(int prefW = 0, int prefH = 0,
+        int fallbackW = 0, int fallbackH = 0)
     {
         if (DeviceIndex < 0 || DeviceIndex >= Devices.Count) return;
         var dev = Devices[DeviceIndex];
@@ -753,12 +754,26 @@ internal sealed class DocCamSession : IDisposable
         MarkDirty();
         _host?.InvalidateDocCamFrame();
 
+        // 0×0 = 没指定分辨率（首次打开 / 换设备）：交给相机枚举器挑最大的可用分辨率，
+        // 不再默认钉死 1080p——2K/4K 展台被压成 1080p 观感会明显糊（2026-12-21 用户反馈）。
+        // fallbackW/H：显式切分辨率失败时的回退档（旧档），不让相机停在打不开的状态。
         Camera.OpenAsync(
             dev.SymbolicLink, prefW, prefH,
             onOpened: () => _host?.PostUi(() =>
             {
                 Connecting = false;
                 _autoFallback = false;
+                // 设备给出的实际分辨率和请求不符（设备悄悄换了档）：有旧档就回退，
+                // 否则按实际值如实显示——不能让下拉显示的档位和画面不一致。
+                if (prefW > 0 && prefH > 0
+                    && (Camera.CurrentWidth != prefW || Camera.CurrentHeight != prefH)
+                    && fallbackW > 0 && fallbackH > 0
+                    && (Camera.CurrentWidth != fallbackW || Camera.CurrentHeight != fallbackH))
+                {
+                    _host?.ShowToast($"该设备不支持 {prefW}×{prefH}，已回到 {fallbackW}×{fallbackH}", 2600);
+                    OpenCurrentDevice(fallbackW, fallbackH);
+                    return;
+                }
                 ResolutionIndex = 0;
                 for (int i = 0; i < Camera.Resolutions.Count; i++)
                 {
@@ -775,6 +790,15 @@ internal sealed class DocCamSession : IDisposable
             }),
             onError: err => _host?.PostUi(() =>
             {
+                // 切分辨率失败：先退回旧档（旧档能开），而不是把相机留在关闭状态。
+                if (!string.IsNullOrEmpty(err) && fallbackW > 0 && fallbackH > 0
+                    && (prefW != fallbackW || prefH != fallbackH))
+                {
+                    _autoFallback = false;
+                    _host?.ShowToast($"切换 {prefW}×{prefH} 失败：{err}，已回到 {fallbackW}×{fallbackH}", 3200);
+                    OpenCurrentDevice(fallbackW, fallbackH);
+                    return;
+                }
                 if (_autoFallback && DeviceIndex + 1 < Devices.Count)
                 {
                     DeviceIndex++;
@@ -813,19 +837,31 @@ internal sealed class DocCamSession : IDisposable
     {
         var list = Camera.Resolutions;
         if (list == null || idx < 0 || idx >= list.Count) return;
+        int prevIdx = ResolutionIndex;
+        int prevW = Camera.CurrentWidth, prevH = Camera.CurrentHeight;
+        if ((prevW <= 0 || prevH <= 0) && prevIdx >= 0 && prevIdx < list.Count)
+        { prevW = list[prevIdx].Width; prevH = list[prevIdx].Height; }
+        var r = list[idx];
+        if (idx == prevIdx && Camera.IsRunning && prevW == r.Width && prevH == r.Height)
+        {
+            ResDropdown = CamDropdown.None;
+            MarkDirty();
+            return;
+        }
         ResolutionIndex = idx;
         ResDropdown = CamDropdown.None;
-        var r = list[idx];
-        OpenCurrentDevice(r.Width, r.Height);
+        // 旧档做回退：
+        OpenCurrentDevice(r.Width, r.Height, fallbackW: prevW, fallbackH: prevH);
     }
 
     public void SwitchResolution()
     {
         var list = Camera.Resolutions;
         if (list == null || list.Count <= 1) { _host?.ShowToast("当前设备仅支持单一分辨率", 1800); return; }
+        int prevW = Camera.CurrentWidth, prevH = Camera.CurrentHeight;
         ResolutionIndex = (ResolutionIndex + 1) % list.Count;
         var r = list[ResolutionIndex];
-        OpenCurrentDevice(r.Width, r.Height);
+        OpenCurrentDevice(r.Width, r.Height, fallbackW: prevW, fallbackH: prevH);
     }
 
     /// <summary>
@@ -1508,6 +1544,11 @@ internal sealed class DocCamSession : IDisposable
             }
         }
 
+        // 展台画面区（不在 HandMode 时）：放行给 InkTeach 原生画笔/橡皮/图形/选择。
+        // ⚠ 选择工具（Marquee）放大后也必须放行给框选——以前这里写成
+        //   `Tool.Marquee && Zoom > 1.02` 就直接起平移，结果老师一选墨迹画面先被拖走
+        //   （2026-12-21 用户反馈"选择不能选中墨迹，而是在移动图片"）。
+        //   放大后拖画面统一走底栏「移动」（HandMode），不再和选择工具抢手势。
         int paneCount = Layout == DocCamLayout.Grid4 ? 4 : (Layout == DocCamLayout.Split2 ? 2 : 1);
         for (int i = 0; i < paneCount; i++)
         {
@@ -1515,7 +1556,7 @@ internal sealed class DocCamSession : IDisposable
             {
                 if (ActivePane != i) { ActivePane = i; MarkDirty(); }
 
-                if (HandMode || (engine.Tool == Tool.Marquee && Panes[i].Zoom > 1.02f))
+                if (HandMode)
                 {
                     long now = Environment.TickCount64;
                     if (HandMode && now - _lastHandClickTick < 320)

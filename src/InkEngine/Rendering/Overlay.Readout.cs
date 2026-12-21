@@ -774,7 +774,7 @@ internal sealed partial class OverlayWindow
         var rr = new RoundedRectangle(
             new Vortice.RawRectF(cell.MinX + inset, cell.MinY + inset,
                                  cell.MaxX - inset, cell.MaxY - inset),
-            8f * dpi, 8f * dpi);
+            7f * dpi, 7f * dpi);
         _scratch.Color = active ? theme.ActiveBg
                         : hover ? new Color4(theme.ActiveBg.R, theme.ActiveBg.G, theme.ActiveBg.B, 0.12f)
                         : theme.Hover;
@@ -785,8 +785,8 @@ internal sealed partial class OverlayWindow
 
         var glyph = new RectF
         {
-            MinX = cell.MinX + 6f * dpi, MinY = cell.MinY + 5f * dpi,
-            MaxX = cell.MaxX - 6f * dpi, MaxY = cell.MaxY - 5f * dpi,
+            MinX = cell.MinX + 5f * dpi, MinY = cell.MinY + 5f * dpi,
+            MaxX = cell.MaxX - 5f * dpi, MaxY = cell.MaxY - 5f * dpi,
         };
         _ctx.PushAxisAlignedClip(
             new Vortice.RawRectF(cell.MinX + 2f * dpi, cell.MinY + 2f * dpi,
@@ -811,7 +811,7 @@ internal sealed partial class OverlayWindow
     {
         var s = ShapePreviewFor(preset);
         s.Color = color;
-        s.Width = MathF.Max(1.4f, 2.1f * dpi);
+        s.Width = MathF.Max(1.3f, 1.85f * dpi);
 
         // 统一 1:1 视觉框：量**实际轮廓**再等比缩到同一个正方形里居中。
         // 不能用 InkBounds：圆/椭圆的控制点只有"圆心 + 边上一点"，量出来会漏掉整个圆。
@@ -824,11 +824,10 @@ internal sealed partial class OverlayWindow
         if (b.IsEmpty) b = s.InkBounds;
         b = b.Inflate(s.Width * 0.5f);
         float w = box.MaxX - box.MinX, h = box.MaxY - box.MinY;
-        // 2026-12-14 用户反馈"图形图标都偏大"：卡片是 72×82，小样按 **44×38**
-        //（2026-11-02 定的图标区）等比缩放。原来是短边 × 0.92 ≈ 55，
-        // 几乎顶满卡片，坐标系 / 锥体这些还会贴到边上。
-        float maxW = MathF.Min(w, 44f * dpi);
-        float maxH = MathF.Min(h, 38f * dpi);
+        // 2026-12-21：卡片 56×56 正方形，小样框按 34×32 收敛（四周约 11px 呼吸感，
+        // 立体/坐标系不贴边），线宽同步略减。
+        float maxW = MathF.Min(w, 34f * dpi);
+        float maxH = MathF.Min(h, 32f * dpi);
         float cx = (box.MinX + box.MaxX) * 0.5f;
         float cy = (box.MinY + box.MaxY) * 0.5f;
 

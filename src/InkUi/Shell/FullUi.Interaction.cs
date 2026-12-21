@@ -1636,6 +1636,7 @@ public sealed partial class FullUi
     public bool PointerDown(in UiPointerEvent e)
     {
         if (BandSuppressed && !_moreOpen && !_aiOpen) return false;
+        if (IsDocCamMode && !_moreOpen && !_aiOpen && !_more.Running && !_ai.Running) return false;
         var p = Local(e);
         _settingsFocusVisible = false;        // 鼠标/触摸一按，键盘焦点环先让位（保留 FocusedId）
         _pressId = e.PointerId;                // 这一按是谁按的（长按期间挡别的指针）
@@ -2018,6 +2019,12 @@ public sealed partial class FullUi
     public bool PointerMove(in UiPointerEvent e)
     {
         if (BandSuppressed && !_moreOpen && !_aiOpen)
+        {
+            if (_hover != -1) { _hover = -1; Invalidate(); }
+            HideTip();
+            return false;
+        }
+        if (IsDocCamMode && !_moreOpen && !_aiOpen && !_more.Running && !_ai.Running)
         {
             if (_hover != -1) { _hover = -1; Invalidate(); }
             HideTip();

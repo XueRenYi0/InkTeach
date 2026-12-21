@@ -623,13 +623,19 @@ internal sealed unsafe class DocCamCamera : IDisposable
             ComRelease(nativeMt);
             if (TrySetSubtype(reader, MFVideoFormat_RGB32, chosen.Width, chosen.Height) >= 0) return true;
         }
-        // 3) 不限尺寸请求 RGB32
+        // 3) 目标尺寸的 YUY2 / NV12 软解码（兼容不支持 MF RGB32 转换的 UVC 展台）。
+        //    必须排在"不限尺寸"前面：不限尺寸 RGB32 可能让设备退回别的档，
+        //    表现就是用户选了分辨率却没切过去（或画面按别的档打开）。
+        if (chosen != null && TrySetSubtype(reader, MFVideoFormat_YUY2, chosen.Width, chosen.Height) >= 0)
+        { pixFmt = 1; return true; }
+        if (chosen != null && TrySetSubtype(reader, MFVideoFormat_NV12, chosen.Width, chosen.Height) >= 0)
+        { pixFmt = 2; return true; }
+        // 4) 不限尺寸回退（兼容不支持精确尺寸协商的展台）
         int hrRgb = TrySetSubtype(reader, MFVideoFormat_RGB32, 0, 0);
         if (hrRgb >= 0) return true;
-        // 4) 回退 YUY2 / NV12 软解码（兼容不支持 MF RGB32 转换的 UVC 展台）
-        if ((chosen != null && TrySetSubtype(reader, MFVideoFormat_YUY2, chosen.Width, chosen.Height) >= 0) || TrySetSubtype(reader, MFVideoFormat_YUY2, 0, 0) >= 0)
+        if (TrySetSubtype(reader, MFVideoFormat_YUY2, 0, 0) >= 0)
         { pixFmt = 1; return true; }
-        if ((chosen != null && TrySetSubtype(reader, MFVideoFormat_NV12, chosen.Width, chosen.Height) >= 0) || TrySetSubtype(reader, MFVideoFormat_NV12, 0, 0) >= 0)
+        if (TrySetSubtype(reader, MFVideoFormat_NV12, 0, 0) >= 0)
         { pixFmt = 2; return true; }
 
         err = $"摄像头视频格式协商失败 (0x{hrRgb:X8})";
@@ -819,8 +825,11 @@ internal sealed unsafe class DocCamCamera : IDisposable
     private static DocCamResolution PickBestResolution(List<DocCamResolution> list, int prefW, int prefH)
     {
         if (list == null || list.Count == 0) return null;
+        // 0×0 = 没指定偏好：直接取最大分辨率（清晰度优先；学校展台多为 2K/4K，
+        // 原先把默认钉在 ≤1920×1080 会把 2K/4K 画面压成 1080p，观感明显糊）。
+        if (prefW <= 0 || prefH <= 0) return list[0];
         return list.FirstOrDefault(r => r.Width == prefW && r.Height == prefH)
-            ?? list.FirstOrDefault(r => r.Width <= 1920 && r.Height <= 1080)
+            ?? list.FirstOrDefault(r => r.Width <= prefW && r.Height <= prefH)
             ?? list[0];
     }
 

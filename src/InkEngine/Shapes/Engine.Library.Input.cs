@@ -27,15 +27,19 @@ public partial class InkEngine
         // 换横竖后，旧的“按页签高度”已经不适用；两页都回到新方向的默认高度。
         _libraryHeightShapes = 0f;
         _libraryHeightFavorites = 0f;
-        float w = (LibraryMode == LibraryPanelMode.Horizontal ? 752f : 384f) * dpi;
+        float w = (LibraryMode == LibraryPanelMode.Horizontal
+            ? LibraryLayout.DefaultHorizontalWidthLogical : LibraryLayout.DefaultVerticalWidthLogical) * dpi;
         float h = DefaultTabHeightLogical(LibraryTab) * dpi;
         var desired = new RectF { MinX = cx - w * 0.5f, MinY = cy - h * 0.5f,
                                   MaxX = cx + w * 0.5f, MaxY = cy + h * 0.5f };
         var screen = UiLogicalScreen;
         var ui = UiBarBoundsNow();
         float uiTop = ui.IsEmpty ? screen.MaxY - 80f : ui.MinY;
-        var snapped = LibraryLayout.Snap(desired, dpi, LibraryMode, LibraryLayout.CellWLogical,
-            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical);
+        var snapped = LibraryLayout.Snap(desired, dpi, LibraryMode,
+            LibraryLayout.ShapeCellWLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
+            LibraryLayout.ShapeCellGapLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
         snapped = ClampLibraryPanel(snapped, screen, uiTop, dpi, LibraryMode);
         _libraryPanelLogical = new RectF { MinX = snapped.MinX / dpi, MinY = snapped.MinY / dpi,
                                            MaxX = snapped.MaxX / dpi, MaxY = snapped.MaxY / dpi };

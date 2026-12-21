@@ -454,7 +454,7 @@
 | 638 | 后台渲染线程 |
 | 767 | 几何小工具 |
 
-## src/InkEngine/DocCam/DocCamCamera.cs（976 行）
+## src/InkEngine/DocCam/DocCamCamera.cs（985 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -464,7 +464,7 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 937 | COM Vtable Helpers |
+| 946 | COM Vtable Helpers |
 
 ## src/InkEngine/DocCam/DocCamRender.cs（1,434 行）
 
@@ -482,7 +482,7 @@
 | 893 | 列表：从下往上，**最新的贴底**；列表上方留出「导入」那一条 |
 | 929 | 列表底部：＋ 导入本地图片（始终在动作条上方，不随列表滚走） |
 
-## src/InkEngine/DocCam/DocCamSession.cs（1,655 行）
+## src/InkEngine/DocCam/DocCamSession.cs（1,696 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1041,7 +1041,7 @@
 | 22 | 呼出盘（Ctrl+Q）：按住 → 划向扇区 → 松手 |
 | 24 | 和落点反馈一样画在**浮动层**、坐标和指针同源（画布坐标 + CanvasToWindow）， |
 
-## src/InkEngine/Rendering/Overlay.Readout.cs（1,755 行）
+## src/InkEngine/Rendering/Overlay.Readout.cs（1,754 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1050,7 +1050,7 @@
 | 行 | 段落 |
 | --- | --- |
 | 23 | 多边形读数（规格 9.7）：三角形的三个内角 / 平行四边形的两个夹角 |
-| 1464 | 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头） |
+| 1463 | 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头） |
 
 ## src/InkEngine/Rendering/Overlay.SelectionBar.cs（1,081 行）
 
@@ -1114,7 +1114,7 @@
 | 206 | 触摸上下滚动（单指拖卡片区；点一下仍是选中） |
 | 215 | 页签拖动 / 滚动 |
 
-## src/InkEngine/Shapes/Engine.Library.Input.cs（1,050 行）
+## src/InkEngine/Shapes/Engine.Library.Input.cs（1,054 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1122,12 +1122,12 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 487 | 整理模式 |
-| 524 | 回收站（使用态） |
-| 632 | 指针移动 / 抬起（整理、页签、滚动条） |
-| 814 | 页签拖动 / 点击 |
-| 882 | 整理模式：点击 / 框选 |
-| 943 | 整理模式：拖把手排序 |
+| 491 | 整理模式 |
+| 528 | 回收站（使用态） |
+| 636 | 指针移动 / 抬起（整理、页签、滚动条） |
+| 818 | 页签拖动 / 点击 |
+| 886 | 整理模式：点击 / 框选 |
+| 947 | 整理模式：拖把手排序 |
 
 ## src/InkEngine/Shapes/Engine.ShapeTools.cs（1,998 行）
 
@@ -2155,7 +2155,7 @@
 | --- | --- |
 | 449 | 卡片外：先看是不是色片，再关 |
 
-## src/InkUi/Shell/FullUi.cs（3,218 行）
+## src/InkUi/Shell/FullUi.cs（3,226 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2167,8 +2167,8 @@
 | 241 | `private sealed class ResolvedModeSurfaces` |
 | 362 | `private enum BandDensity { Minimal = 0, Compact = 1, Regular = 2, Full = 3 }` |
 | 584 | `private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost }` |
-| 1060 | `private sealed class ProfileStartupContext` |
-| 2115 | `private enum DockEdge { None = 0, Bottom = 1, Top = 2, Left = 3, Right = 4 }` |
+| 1068 | `private sealed class ProfileStartupContext` |
+| 2123 | `private enum DockEdge { None = 0, Bottom = 1, Top = 2, Left = 3, Right = 4 }` |
 
 | 行 | 段落 |
 | --- | --- |
@@ -2180,14 +2180,14 @@
 | 451 | 工具带自定义色取色板（2026-10-23） |
 | 526 | 笔的虚实线切换（用户 2026-09-19 第 2 件） |
 | 688 | 静态底缓存：**想清楚了再做，现在没做** |
-| 882 | 界面自己的偏好（存哪儿、怎么存由引擎负责，这里只管键的含义） |
-| 1319 | P3.4c-part2：三区运行时 override 解析/缓存/应用 |
-| 2204 | 主条外面的统一退出尾按钮（白板 / PPT / PDF 共用） |
-| 2645 | 上带（当前工具的设置条） |
-| 2813 | 白板那一格的色带（2026-09-27 重排） |
-| 2875 | 字号菜单（点按钮弹出） |
+| 890 | 界面自己的偏好（存哪儿、怎么存由引擎负责，这里只管键的含义） |
+| 1327 | P3.4c-part2：三区运行时 override 解析/缓存/应用 |
+| 2212 | 主条外面的统一退出尾按钮（白板 / PPT / PDF 共用） |
+| 2653 | 上带（当前工具的设置条） |
+| 2821 | 白板那一格的色带（2026-09-27 重排） |
+| 2883 | 字号菜单（点按钮弹出） |
 
-## src/InkUi/Shell/FullUi.Interaction.cs（3,064 行）
+## src/InkUi/Shell/FullUi.Interaction.cs（3,071 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2203,12 +2203,12 @@
 | 807 | 启动器绘制 |
 | 1126 | 设置子页绘制 |
 | 1412 | 贴边隐藏 |
-| 1888 | 触摸/笔长按（2026-10-02 第二轮） |
-| 2499 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
-| 2934 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
-| 2946 | 收藏弹窗开合：**不切换、不展开色带** |
-| 2957 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
-| 2981 | 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定） |
+| 1889 | 触摸/笔长按（2026-10-02 第二轮） |
+| 2506 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
+| 2941 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
+| 2953 | 收藏弹窗开合：**不切换、不展开色带** |
+| 2964 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
+| 2988 | 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定） |
 
 ---
 

@@ -70,12 +70,12 @@
 
     **InkEngine/DocCam/**
       - `CamControls.cs` 211 行 — UVC 相机属性控制（亮度/对比度/饱和度/曝光等）——能力探测 + 读写，全部经 IAMVideoProcAmp / IAMCameraC…
-      - `DocCamCamera.cs` 976 行 — 内嵌视频展台的纯 Windows Media Foundation 采集器（NativeAOT 零反射 COM 封装，异步秒开与毫秒级强退释…
+      - `DocCamCamera.cs` 985 行 — 内嵌视频展台的纯 Windows Media Foundation 采集器（NativeAOT 零反射 COM 封装，异步秒开与毫秒级强退释…
       - `DocCamFilters.cs` 587 行 — 内嵌视频展台的图像处理 / 滤镜增强 / 旋转镜像 / 多屏拼图合成与零依赖 PNG 编码。
       - `DocCamIconHook.cs` 26 行 — 让宿主界面（InkUi）把主图标表注入展台渲染器的挂钩。
       - `DocCamIcons.cs` 105 行 — 展台底栏的图标出口：优先走宿主统一图标表（IconAtlas），只补上游没有的几张。
       - `DocCamRender.cs` 1,434 行 — 内嵌视频展台的希沃大屏高对比 Direct2D 渲染器：实时多屏画面底图、贴底三段条（与主条间隔 20dp）、白色设置浮窗与右侧全高抽屉。
-      - `DocCamSession.cs` 1,655 行 — 内嵌视频展台会话控制：与 InkEngine 页槽/输入/撤销/白板协同，管理异步摄像头、延时倒计时与相册状态。
+      - `DocCamSession.cs` 1,696 行 — 内嵌视频展台会话控制：与 InkEngine 页槽/输入/撤销/白板协同，管理异步摄像头、延时倒计时与相册状态。
 
     **InkEngine/Export/**
       - `ClipboardImage.cs` 239 行
@@ -199,7 +199,7 @@
       - `Overlay.PptBar.BoardBg.cs` 115 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
       - `Overlay.PptBar.cs` 799 行 — PPT 条/回放条/滚动条绘制。
       - `Overlay.Radial.cs` 800 行 — 呼出盘绘制。
-      - `Overlay.Readout.cs` 1,755 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
+      - `Overlay.Readout.cs` 1,754 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
       - `Overlay.SelectionBar.cs` 1,081 行 — 选中操作条/色板/字体/图层/菜单的绘制。
       - `Overlay.Toast.cs` 343 行
       - `Overlay.Ui.cs` 1,650 行 — 界面层合成与界面位图上传。
@@ -219,15 +219,15 @@
     **InkEngine/Shapes/**
       - `CollectionFingerprint.cs` 99 行
       - `Engine.Library.cs` 1,137 行 — 收藏库：面板开合/页签/分类/选择/落盘。
-      - `Engine.Library.Input.cs` 1,050 行 — 收藏库指针输入：拖拽/整理/排序/页签拖动。
-      - `Engine.Library.Layout.cs` 583 行 — 收藏面板插入/几何/尺寸/拖拽落位。
+      - `Engine.Library.Input.cs` 1,054 行 — 收藏库指针输入：拖拽/整理/排序/页签拖动。
+      - `Engine.Library.Layout.cs` 599 行 — 收藏面板插入/几何/尺寸/拖拽落位。
       - `Engine.Library.Menu.cs` 407 行 — 收藏库 ⋯ 菜单、过滤、滚动。
       - `Engine.Library.Pair.cs` 580 行 — 收藏库杂项：双支配对/隐藏配对/结束笔画。
       - `Engine.ShapeTools.cs` 1,998 行 — 图形工具：直线/矩形/椭圆/箭头/曲线绘制。
       - `FavoriteTransfer.cs` 149 行
       - `FigureParamBar.cs` 126 行
       - `FigureRenderer.cs` 188 行
-      - `LibraryLayout.cs` 541 行
+      - `LibraryLayout.cs` 554 行
       - `PlotExpression.cs` 260 行
       - `PlotRenderer.cs` 59 行 — AI 作图数据模型（PlotSpec / PlotSeries / PlotConic）与无 Skia 渲染桩（ADR-006）。
       - `PlotSampling.cs` 335 行
@@ -466,8 +466,8 @@
 
     **InkUi/Shell/**
       - `Anim.cs` 89 行
-      - `FullUi.cs` 3,218 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 3,064 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.cs` 3,226 行 — 工具条/球/上带/色带的主体布局与绘制。
+      - `FullUi.Interaction.cs` 3,071 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Ai/**
       - `AiFormulaRenderer.cs` 49 行 — 独立插件内的 LaTeX 公式高清渲染器（基于 CSharpMath.SkiaSharp）。

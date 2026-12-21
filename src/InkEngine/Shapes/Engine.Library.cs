@@ -643,11 +643,11 @@ public partial class InkEngine
     {
         if (LibraryMode == LibraryPanelMode.Horizontal)
             return tab == LibraryTab.Shapes
-                ? LibraryLayout.HeightForRows(5, 1f, LibraryLayout.ShapeCellHLogical)
+                ? LibraryLayout.HeightForRows(5, 1f, LibraryLayout.ShapeCellHLogical, LibraryLayout.ShapeRowGapLogical)
                 : 286f;
         // 竖排：图形页默认露 5 行（拖过之后按用户那一档记，允许更矮并滚动），收藏默认 5 行。
         return tab == LibraryTab.Shapes
-            ? LibraryLayout.HeightForRows(5, 1f, LibraryLayout.ShapeCellHLogical)
+            ? LibraryLayout.HeightForRows(5, 1f, LibraryLayout.ShapeCellHLogical, LibraryLayout.ShapeRowGapLogical)
             : 582f;
     }
 

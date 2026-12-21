@@ -720,7 +720,15 @@ public sealed partial class FullUi : IOverlayUi
         _host != null && _host.State.BarSuppressed
         && !_moreOpen && !_more.Running && !_aiOpen && !_ai.Running;
 
-    public bool Visible => !ToolbarHidden;
+    /// <summary>
+    /// 整层主界面此刻不该出现：要么被「仅 PPT 显示」藏掉，要么正处在内嵌视频展台
+    /// （展台底栏 / 抽屉 / 浮层全由 `DocCamRender` 画；模态面板打开时仍照常渲染）。
+    /// 令 HIDDEN 时连**接输入小窗**和命中测试一起收掉，否则主界面的旧矩形仍会吃掉展台按钮的点击。
+    /// </summary>
+    private bool ChromeHidden =>
+        ToolbarHidden || (IsDocCamMode && !_moreOpen && !_more.Running && !_aiOpen && !_ai.Running);
+
+    public bool Visible => !ChromeHidden;
 
     /// <summary>工具栏本身此刻被「仅 PPT 显示」隐藏（哪怕模态面板打开，也只画模态面板、不画底栏）。</summary>
     /// [10.2.1 修复] 同 <see cref="IsDocCamMode"/>：走缓存字段，不在渲染路径重建 UiState。
@@ -745,7 +753,7 @@ public sealed partial class FullUi : IOverlayUi
     {
         get
         {
-            if (ToolbarHidden) return false;
+            if (ChromeHidden) return false;
             // 贴边隐藏那条"离开一会儿才收"是靠**继续要帧**实现的：
             // 没有帧就没有时机去收（引擎只在有脏区或界面说要动时才渲染）。
             if (_peek.Running) return true;
@@ -1919,7 +1927,7 @@ public sealed partial class FullUi : IOverlayUi
             if (!_screen.IsEmpty) into.Add(_screen);
             return;
         }
-        if (ToolbarHidden || BandSuppressed) return;
+        if (ToolbarHidden || BandSuppressed || IsDocCamMode) return;
         _inputRectsScratch.Clear();
         CollectInputRectsLocal(_inputRectsScratch);
         foreach (var r in _inputRectsScratch)
@@ -1936,7 +1944,7 @@ public sealed partial class FullUi : IOverlayUi
         if (_host == null) return false;
         if (_moreOpen || _more.Running || _aiOpen || _ai.Running)
             return _screen.Contains(x, y);
-        if (ToolbarHidden || BandSuppressed) return false;
+        if (ToolbarHidden || BandSuppressed || IsDocCamMode) return false;
         _inputRectsScratch.Clear();
         CollectInputRectsLocal(_inputRectsScratch);
         foreach (var r in _inputRectsScratch)
@@ -2010,7 +2018,7 @@ public sealed partial class FullUi : IOverlayUi
         if (_moreOpen || _more.Running) return _screen;
         // AI 面板也是全屏模态（遮罩 + 居中卡片），占用整屏。
         if (_aiOpen || _ai.Running) return _screen;
-        if (ToolbarHidden) return RectF.Empty;
+        if (ChromeHidden) return RectF.Empty;
 
         // 占用矩形必须跟着"实际画出来的东西"走：贴边隐藏时它就只剩露头那一条，
         // 输入小窗也跟着缩——这样指针扫过露头才算"碰到面板"，其余位置照旧穿透/画线。
@@ -2047,11 +2055,11 @@ public sealed partial class FullUi : IOverlayUi
     /// **主条本身**的占用矩形（不含下拉/动作菜单/粗细预览这些临时弹层）。
     /// 收藏面板定位只认它：否则一开菜单，面板会跟着弹层往上跳（见 IOverlayUi.ChromeBounds）。
     /// </summary>
-    public RectF ChromeBounds => BandSuppressed ? RectF.Empty : FinishBounds(BaseBoundsLocal());
+    public RectF ChromeBounds => ChromeHidden ? RectF.Empty : FinishBounds(BaseBoundsLocal());
 
-    public RectF BarBounds => BandSuppressed ? RectF.Empty : FinishBounds(BarRect());
+    public RectF BarBounds => ChromeHidden ? RectF.Empty : FinishBounds(BarRect());
 
-    public RectF BarAnchorBounds => BandSuppressed
+    public RectF BarAnchorBounds => ChromeHidden
         ? RectF.Empty
         : FinishBounds(SecondaryPanelVisible() ? Union(BaseBoundsLocal(), SecondaryPanelRect()) : BaseBoundsLocal());
 
@@ -2188,7 +2196,7 @@ public sealed partial class FullUi : IOverlayUi
     /// 只影响裁剪与脏区，不参与命中测试——不会出现"提示旁边点不动"。
     /// </summary>
     public float PaintMargin
-        => ToolbarHidden ? 0f
+        => ChromeHidden ? 0f
          : TipWanted || _tipFade.Value > 0f ? Tokens.TipPaintMargin : Tokens.PaintMargin;
 
     private RectF BarRect()

@@ -144,7 +144,7 @@ internal sealed partial class App
                   $"dash={Host.State.LineDash}");
             SetShapePresetFromUi(solidCard);         // 还原
         }
-        Check("图形页默认「全部」、9 列 × 5 行、卡片 72×82",
+        Check("图形页默认「全部」、9 列 × 5 行、卡片 56×56",
               ShapeCategoryId == "all" && m.Cols == 9 && m.Rows == 5
               && MathF.Abs(m.CellW - LibraryLayout.ShapeCellWLogical * UiUnit) < 0.5f
               && MathF.Abs(m.CellH - LibraryLayout.ShapeCellHLogical * UiUnit) < 0.5f,
@@ -154,7 +154,7 @@ internal sealed partial class App
         // 卡片缝里也能拖面板（和收藏页同一条逻辑）。
         {
             var card0 = LibraryLayout.CellRect(m, 0, 0f);
-            float gapX = card0.MaxX + LibraryLayout.CellGapLogical * UiUnit * 0.5f;
+            float gapX = card0.MaxX + LibraryLayout.ShapeCellGapLogical * UiUnit * 0.5f;
             float gapY = (card0.MinY + card0.MaxY) * 0.5f;
             var beforeDrag = LibraryPanelRectNow();
             LibraryPointerDown(gapX, gapY, Native.PT_MOUSE, 1);
@@ -475,10 +475,10 @@ internal sealed partial class App
               ShapeCatalog.CountFor("common") == 18 && ShapeCatalog.CountFor("curve") == 10
               && ShapeCatalog.CountFor("solid") == 17,
               $"常用={ShapeCatalog.CountFor("common")} 曲线={ShapeCatalog.CountFor("curve")} 立体={ShapeCatalog.CountFor("solid")}");
-        Check("图形页默认「全部」、9 列 × 5 行、卡片 72×82",
+        Check("图形页默认「全部」、9 列 × 5 行、卡片 56×56",
               ShapeCategoryId == "all" && m.Cols == 9
               && MathF.Abs((m.Panel.MaxY - m.Panel.MinY)
-                           - LibraryLayout.HeightForRows(5, UiUnit, LibraryLayout.ShapeCellHLogical)) < 1f
+                           - LibraryLayout.HeightForRows(5, UiUnit, LibraryLayout.ShapeCellHLogical, LibraryLayout.ShapeRowGapLogical)) < 1f
               && MathF.Abs(m.CellW - LibraryLayout.ShapeCellWLogical * UiUnit) < 0.5f
               && MathF.Abs(m.CellH - LibraryLayout.ShapeCellHLogical * UiUnit) < 0.5f,
               $"cat={ShapeCategoryId} cols={m.Cols} h={m.Panel.MaxY - m.Panel.MinY:F0} cell={m.CellW / UiUnit:F0}×{m.CellH / UiUnit:F0}");
@@ -509,7 +509,7 @@ internal sealed partial class App
         // 2a1. 卡片缝里也能拖面板（和收藏页同一条逻辑）。
         {
             var card0 = LibraryLayout.CellRect(m, 0, 0f);
-            float gapX = card0.MaxX + LibraryLayout.CellGapLogical * UiUnit * 0.5f;
+            float gapX = card0.MaxX + LibraryLayout.ShapeCellGapLogical * UiUnit * 0.5f;
             float gapY = (card0.MinY + card0.MaxY) * 0.5f;
             var beforeDrag = LibraryPanelRectNow();
             LibraryPointerDown(gapX, gapY, Native.PT_MOUSE, 1);
@@ -741,8 +741,8 @@ internal sealed partial class App
         Check("图形页切到「立体」→ 17 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 17,
               $"分类 {ShapeCategoryId}，{ShapeCardsNow().Length} 张");
 
-        ResizeBy(-2f * (LibraryLayout.CellWLogical + LibraryLayout.CellGapLogical),
-                 -2f * (LibraryLayout.ShapeCellHLogical + LibraryLayout.RowGapLogical), 9301u);
+        ResizeBy(-2f * (LibraryLayout.ShapeCellWLogical + LibraryLayout.ShapeCellGapLogical),
+                 -2f * (LibraryLayout.ShapeCellHLogical + LibraryLayout.ShapeRowGapLogical), 9301u);
         var shrunk = LibraryPanelRectNow();
         var shrunkInfo = LibraryPanelInfoNow();
         Check("图形页可以拖到 5 行以下（不再被硬卡回 5 行）",

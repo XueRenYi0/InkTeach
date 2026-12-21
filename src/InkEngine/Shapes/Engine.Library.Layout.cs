@@ -102,9 +102,12 @@ public partial class InkEngine
             MaxX = _libraryPanelLogical.MaxX * dpi, MaxY = _libraryPanelLogical.MaxY * dpi,
         };
         var panel = ClampLibraryPanel(desired, screen, uiTop, dpi, LibraryMode);
-        // 宽度和位置两页共用，统一按收藏卡的 84 吸附；图形卡更小，同一个宽度自然就是 9 列。
-        panel = LibraryLayout.Snap(panel, dpi, LibraryMode, LibraryLayout.CellWLogical,
-            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical);
+        // 宽度统一按图形卡（56 + 6 = 62）吸附，切图形/收藏宽度 0 抖动。
+        panel = LibraryLayout.Snap(panel, dpi, LibraryMode,
+            LibraryLayout.ShapeCellWLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
+            LibraryLayout.ShapeCellGapLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
         panel = ClampLibraryPanel(panel, screen, uiTop, dpi, LibraryMode);
         _libraryPanelLogical = new RectF { MinX = panel.MinX / dpi, MinY = panel.MinY / dpi,
                                            MaxX = panel.MaxX / dpi, MaxY = panel.MaxY / dpi };
@@ -122,6 +125,8 @@ public partial class InkEngine
             resizing ? _libraryResizeRows : 0,
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellWLogical : LibraryLayout.CellWLogical,
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellGapLogical : LibraryLayout.CellGapLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical,
             showRepeat: LibraryTab == LibraryTab.Shapes);
         if (!m.Tabbed) return m;
 
@@ -344,7 +349,8 @@ public partial class InkEngine
         // 顶边都在同一个位置，切页签时菜单栏不会上下跳；矮的那页下方自然留空。
         float hLog = MathF.Max(DefaultTabHeightLogical(LibraryTab.Shapes),
                                DefaultTabHeightLogical(LibraryTab.Favorites));
-        float w = (mode == LibraryPanelMode.Horizontal ? 752f : 384f) * dpi;
+        float w = (mode == LibraryPanelMode.Horizontal
+            ? LibraryLayout.DefaultHorizontalWidthLogical : LibraryLayout.DefaultVerticalWidthLogical) * dpi;
         float h = hLog * dpi;
         var desired = new RectF
         {
@@ -355,8 +361,10 @@ public partial class InkEngine
         desired.MaxX = desired.MinX + w;
         desired.MaxY = desired.MinY + h;
         var snapped = LibraryLayout.Snap(desired, dpi, mode,
-            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellWLogical : LibraryLayout.CellWLogical,
-            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical);
+            LibraryLayout.ShapeCellWLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
+            LibraryLayout.ShapeCellGapLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
         return ClampLibraryPanel(snapped, screen, uiTop, dpi, mode);
     }
 
@@ -381,12 +389,21 @@ public partial class InkEngine
         // 图钉：图形页默认不常驻，收藏页默认常驻；两个页签各记各的。
         LibraryPinnedShapes = GetUiPref("libPinShapes") == "1";
         LibraryPinnedFavorites = GetUiPref("libPinFav") != "0";
-        if (float.TryParse(GetUiPref("libHShapes"), NumberStyles.Float,
-                           CultureInfo.InvariantCulture, out float hs) && hs > 60f)
-            _libraryHeightShapes = hs;
         if (float.TryParse(GetUiPref("libHFav"), NumberStyles.Float,
                            CultureInfo.InvariantCulture, out float hf) && hf > 60f)
             _libraryHeightFavorites = hf;
+        if (GetUiPref("libVer") != "3")
+        {
+            // 老配置（72×82 卡片时代）不沿用旧的 752×532 libRect / libHShapes，
+            // 升级后直接体验新的 56×56 紧凑尺寸；收藏页高度 libHFav 和图钉状态保留。
+            _libraryHeightShapes = 0f;
+            _libraryPanelLogical = default;
+            SetUiPref("libVer", "3");
+            return;
+        }
+        if (float.TryParse(GetUiPref("libHShapes"), NumberStyles.Float,
+                           CultureInfo.InvariantCulture, out float hs) && hs > 60f)
+            _libraryHeightShapes = hs;
         string raw = GetUiPref("libRect");
         if (string.IsNullOrWhiteSpace(raw)) return;
         var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries);
@@ -397,13 +414,6 @@ public partial class InkEngine
             && float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float h)
             && w > 60f && h > 60f)
         {
-            // 2026-11-02：面板顶上加了一级页签。老 libRect 没这 34，补一次，
-            // 否则老用户打开收藏会只剩 1 行卡片。
-            if (GetUiPref("libVer") != "2")
-            {
-                h += LibraryLayout.TopTabHLogical + LibraryLayout.TopTabGapLogical;
-                SetUiPref("libVer", "2");
-            }
             _libraryPanelLogical = new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
             // 老配置没有按页签的高度：把这份高度先记给收藏页（启动默认页），
             // 不丢用户以前手动拖过的高度。
@@ -419,7 +429,7 @@ public partial class InkEngine
         SetUiPref("libMode", LibraryMode == LibraryPanelMode.Vertical ? "v" : "h");
         SetUiPref("libPinShapes", LibraryPinnedShapes ? "1" : null);
         SetUiPref("libPinFav", LibraryPinnedFavorites ? null : "0");
-        SetUiPref("libVer", "2");
+        SetUiPref("libVer", "3");
         SetUiPref("libHShapes", _libraryHeightShapes > 1f
             ? _libraryHeightShapes.ToString("F1", CultureInfo.InvariantCulture) : null);
         SetUiPref("libHFav", _libraryHeightFavorites > 1f
@@ -523,8 +533,11 @@ public partial class InkEngine
                 MaxX = _libraryResizePreviewLogical.MaxX * dpi,
                 MaxY = _libraryResizePreviewLogical.MaxY * dpi,
             };
-            var settled = LibraryLayout.SnapNearest(raw, dpi, LibraryMode, LibraryLayout.CellWLogical,
-                LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical);
+            var settled = LibraryLayout.SnapNearest(raw, dpi, LibraryMode,
+                LibraryLayout.ShapeCellWLogical,
+                LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
+                LibraryLayout.ShapeCellGapLogical,
+                LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
             settled = ClampLibraryPanel(settled, screen, uiTop, dpi, LibraryMode);
             _libraryPanelLogical = new RectF
             {
@@ -552,8 +565,11 @@ public partial class InkEngine
         // 老师只是想把弹窗挪个位置，卡片却突然全部重排。方向和大小只由右侧
         // 缩放角 + ☰ 里的“切换横排/竖排”决定；这里最多贴边，不改 LibraryMode。
         var desired = new RectF { MinX = p.MinX, MinY = p.MinY, MaxX = p.MaxX, MaxY = p.MaxY };
-        var snapped = LibraryLayout.Snap(desired, dpi, LibraryMode, LibraryLayout.CellWLogical,
-            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical);
+        var snapped = LibraryLayout.Snap(desired, dpi, LibraryMode,
+            LibraryLayout.ShapeCellWLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
+            LibraryLayout.ShapeCellGapLogical,
+            LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
         if (nearLeft)
             snapped = new RectF { MinX = screen.MinX * dpi + 8f * dpi, MinY = snapped.MinY,
                                   MaxX = screen.MinX * dpi + 8f * dpi + (snapped.MaxX - snapped.MinX),

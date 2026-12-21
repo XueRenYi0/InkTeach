@@ -31,11 +31,15 @@ internal static class LibraryLayout
     public const float HeaderHLogical = 28f;
     public const float CellWLogical = 84f;
     public const float CellHLogical = 92f;
-    /// <summary>图形页的卡比收藏小一档：72×82，9 列 × 5 行刚好 37 张。</summary>
-    public const float ShapeCellWLogical = 72f;
-    public const float ShapeCellHLogical = 82f;
+    /// <summary>图形页卡片：56×56 正方形、间距 6，9 列 × 5 行（576×394）一次展示全部 45 张。</summary>
+    public const float ShapeCellWLogical = 56f;
+    public const float ShapeCellHLogical = 56f;
+    public const float ShapeCellGapLogical = 6f;
+    public const float ShapeRowGapLogical = 6f;
     public const float CellGapLogical = 8f;
     public const float RowGapLogical = 8f;
+    public const float DefaultHorizontalWidthLogical = 576f; // 24 + 9×56 + 8×6
+    public const float DefaultVerticalWidthLogical = 328f;   // 24 + 5×56 + 4×6（≥292 页签档）
     public const float GapAboveUiLogical = 12f;
 
     public const float IconBtnLogical = 24f;
@@ -86,9 +90,11 @@ internal static class LibraryLayout
 
         public float Dpi { get; init; }
         public LibraryPanelMode Mode { get; init; }
-        /// <summary>当前页签的卡片尺寸（物理像素）。收藏 84×92，图形 72×82。</summary>
+        /// <summary>当前页签的卡片尺寸（物理像素）。收藏 84×92，图形 56×56。</summary>
         public float CellW { get; init; }
         public float CellH { get; init; }
+        public float CellGap { get; init; }
+        public float RowGap { get; init; }
         public int Cols { get; init; }
         public int Rows { get; init; }
         public int PageSize => Math.Max(1, Cols * Rows);
@@ -102,18 +108,20 @@ internal static class LibraryLayout
         => x >= r.MinX && x <= r.MaxX && y >= r.MinY && y <= r.MaxY;
 
     /// <summary>给定行数时面板应该多高（含一级页签 + 二级顶栏）。</summary>
-    public static float HeightForRows(int rows, float dpi, float cellHLogical = CellHLogical)
+    public static float HeightForRows(int rows, float dpi, float cellHLogical = CellHLogical,
+                                      float rowGapLogical = RowGapLogical)
         => PadLogical * 2 * dpi
            + (TopTabHLogical + TopTabGapLogical + HeaderHLogical + 4f) * dpi
-           + rows * cellHLogical * dpi + Math.Max(0, rows - 1) * RowGapLogical * dpi;
+           + rows * cellHLogical * dpi + Math.Max(0, rows - 1) * rowGapLogical * dpi;
 
     /// <summary>把任意大小吸附到“标题栏 + 整数张卡”的尺寸；只改宽高，不动左上角。</summary>
     public static RectF Snap(in RectF desired, float dpi, LibraryPanelMode mode,
-                             float cellWLogical = CellWLogical, float cellHLogical = CellHLogical)
+                             float cellWLogical = CellWLogical, float cellHLogical = CellHLogical,
+                             float cellGapLogical = CellGapLogical, float rowGapLogical = RowGapLogical)
     {
         float pad = PadLogical * dpi;
-        float gap = CellGapLogical * dpi;
-        float rowGap = RowGapLogical * dpi;
+        float gap = cellGapLogical * dpi;
+        float rowGap = rowGapLogical * dpi;
         float w = desired.MaxX - desired.MinX;
         float h = desired.MaxY - desired.MinY;
         int cols = Math.Max(1, (int)MathF.Floor((w - pad * 2 + gap) / (cellWLogical * dpi + gap) + 0.01f));
@@ -136,11 +144,12 @@ internal static class LibraryLayout
     /// 拖动中预览保持连续，只有松手这一下才重排卡片。
     /// </summary>
     public static RectF SnapNearest(in RectF desired, float dpi, LibraryPanelMode mode,
-                                    float cellWLogical = CellWLogical, float cellHLogical = CellHLogical)
+                                    float cellWLogical = CellWLogical, float cellHLogical = CellHLogical,
+                                    float cellGapLogical = CellGapLogical, float rowGapLogical = RowGapLogical)
     {
         float pad = PadLogical * dpi;
-        float gap = CellGapLogical * dpi;
-        float rowGap = RowGapLogical * dpi;
+        float gap = cellGapLogical * dpi;
+        float rowGap = rowGapLogical * dpi;
         float w = desired.MaxX - desired.MinX;
         float h = desired.MaxY - desired.MinY;
         int cols = Math.Max(1, (int)MathF.Round((w - pad * 2 + gap) / (cellWLogical * dpi + gap)));
@@ -162,12 +171,13 @@ internal static class LibraryLayout
     public static Info Measure(in RectF panel, float dpi, LibraryPanelMode mode,
                                int forceCols = 0, int forceRows = 0,
                                float cellWLogical = CellWLogical, float cellHLogical = CellHLogical,
+                               float cellGapLogical = CellGapLogical, float rowGapLogical = RowGapLogical,
                                bool showRepeat = false)
     {
         float pad = PadLogical * dpi;
         float headerH = HeaderHLogical * dpi;
-        float gap = CellGapLogical * dpi;
-        float rowGap = RowGapLogical * dpi;
+        float gap = cellGapLogical * dpi;
+        float rowGap = rowGapLogical * dpi;
         float cellW = cellWLogical * dpi;
         float cellH = cellHLogical * dpi;
         float icon = IconBtnLogical * dpi;
@@ -284,7 +294,8 @@ internal static class LibraryLayout
             RepeatContinuous = repeatContinuous,
             Header = header, Body = body, Grid = body,
             Menu = menu, Close = close, Tabs = tabs, CurrentCategory = current,
-            Dpi = dpi, Mode = mode, CellW = cellW, CellH = cellH, Cols = cols, Rows = rows,
+            Dpi = dpi, Mode = mode, CellW = cellW, CellH = cellH,
+            CellGap = gap, RowGap = rowGap, Cols = cols, Rows = rows,
         };
     }
 
@@ -341,7 +352,7 @@ internal static class LibraryLayout
         int cols = Math.Max(1, m.Cols);
         int rows = (count + cols - 1) / cols;
         float cellH = m.CellH;
-        float rowGap = RowGapLogical * m.Dpi;
+        float rowGap = m.RowGap > 0f ? m.RowGap : RowGapLogical * m.Dpi;
         return rows * cellH + (rows - 1) * rowGap;
     }
 
@@ -352,10 +363,11 @@ internal static class LibraryLayout
     {
         int col = index % Math.Max(1, m.Cols);
         int row = index / Math.Max(1, m.Cols);
-        float gap = CellGapLogical * m.Dpi;
+        float gap = m.CellGap > 0f ? m.CellGap : CellGapLogical * m.Dpi;
+        float rowGap = m.RowGap > 0f ? m.RowGap : RowGapLogical * m.Dpi;
         float w = m.CellW, h = m.CellH;
         float x = m.Grid.MinX + col * (w + gap);
-        float y = m.Grid.MinY - scrollY + row * (h + RowGapLogical * m.Dpi);
+        float y = m.Grid.MinY - scrollY + row * (h + rowGap);
         return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
     }
 
@@ -363,13 +375,14 @@ internal static class LibraryLayout
     public static int CellAt(in Info m, int count, float x, float y, float scrollY = 0f)
     {
         if (!Contains(m.Grid, x, y)) return -1;
-        float gap = CellGapLogical * m.Dpi;
+        float gap = m.CellGap > 0f ? m.CellGap : CellGapLogical * m.Dpi;
+        float rowGap = m.RowGap > 0f ? m.RowGap : RowGapLogical * m.Dpi;
         float w = m.CellW, h = m.CellH;
         float contentY = y + scrollY - m.Grid.MinY;
         if (contentY < 0) return -1;
-        int row = (int)MathF.Floor(contentY / (h + RowGapLogical * m.Dpi));
+        int row = (int)MathF.Floor(contentY / (h + rowGap));
         if (row < 0) return -1;
-        float localY = contentY - row * (h + RowGapLogical * m.Dpi);
+        float localY = contentY - row * (h + rowGap);
         if (localY > h) return -1;
         int col = (int)MathF.Floor((x - m.Grid.MinX) / (w + gap));
         if (col < 0 || col >= m.Cols) return -1;
