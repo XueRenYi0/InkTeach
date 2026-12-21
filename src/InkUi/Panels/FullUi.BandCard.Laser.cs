@@ -18,7 +18,7 @@ public sealed partial class FullUi
         var t = CardTitleRect();
         var col = st.LaserColor;
         var (min, max) = WidthRange(Tool.Laser);
-        float k = max > min ? Math.Clamp((st.Width - min) / (max - min), 0f, 1f) : 0f;
+        float k = max > min ? Math.Clamp((st.LaserWidth - min) / (max - min), 0f, 1f) : 0f;
         float h = 2.5f + 7f * k;
         float cy = (t.MinY + t.MaxY) * 0.5f;
         var a = new Vector2(t.MinX + 30f, cy);

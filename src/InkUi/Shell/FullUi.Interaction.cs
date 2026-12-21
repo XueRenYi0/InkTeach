@@ -853,6 +853,19 @@ public sealed partial class FullUi
         _ => ("", "", false, false),
     };
 
+    /// <summary>底栏「检查更新」格随状态换文案：查 → 检查更新，查到待装 → 安装更新。</summary>
+    private string BottomTileLabel(int idx)
+    {
+        if (idx != 2 || _host == null) return MoreBottomTiles[idx].Label;
+        return _host.State.UpdateStage switch
+        {
+            UpdateStage.Available => "安装更新",
+            UpdateStage.Downloading => "下载中",
+            UpdateStage.Ready => "重启更新",
+            _ => MoreBottomTiles[idx].Label,
+        };
+    }
+
     /// <summary>
     /// 底栏五格的唯一一份表（2026-10-02 第二批：小字搬进提示，格子上只留标题；
     /// 2026-10-17 加「日志」——放在「设置」后面，上传/导出合并成它一个入口）。
@@ -862,7 +875,7 @@ public sealed partial class FullUi
     {
         ("设置", "外观 / 书写 / 墨迹 / 工具条，都在里面", false),
         ("日志", "上传运行日志给开发；加群反馈也在这里", false),
-        ("检查更新", "当前 v{0}；有新版本会提示，也可以直接应用更新", false),
+        ("检查更新", "当前 v{0}；后台只提示稳定版更新，主动点这里可检查最新版", false),
         ("重启软件", "像电脑重启：不恢复本次板书（自动存档还在）", false),
         ("退出", "关掉批注（会先把键位落盘）", true),
     };
@@ -965,7 +978,7 @@ public sealed partial class FullUi
                            MoreHitTile + HelpTileCode, accent: false);
 
         for (int i = 1; i < MoreBottomTiles.Length; i++)
-            DrawHubUtilityButton(ctx, HubBottomRect(i), MoreBottomTiles[i].Label,
+            DrawHubUtilityButton(ctx, HubBottomRect(i), BottomTileLabel(i),
                                  MoreHitBottom + i, MoreBottomTiles[i].Danger);
 
         if (UpdateAvailable)
@@ -1646,20 +1659,34 @@ public sealed partial class FullUi
         if (QuickDiscPointerDown(p.X, p.Y)) return true;
         // 取色板先判：卡片开着时，取色板是从卡片里长出来的浮层，压在卡片上方。
         // 点它的那一下不能被当成"点卡片外面"（否则一碰取色板卡片就关了）。
+        // 点取色板外：只关取色板并把这一下**还给底层**（卡片 / 主条 / 画布），
+        // 否则"打开调色板后直接落笔"的第一笔会被当成关闭点击吃掉（用户 2026-12-21 报）。
         if (_penPickerOpen)
-        {
-            PenPickerPointerDown(p.X, p.Y);
-            return true;
-        }
+            return PenPickerPointerDown(p.X, p.Y);
         // 属性卡片（2026-12-09）：浮层，压在画布和主条上方。
         // 点卡片外会被"关掉但不吞这一下"（见 CardPointerDown），所以老师点画布照样能画。
         if (CardPointerDown(p.X, p.Y, e.FromTouch || e.FromPen)) return true;
         if (_textFontMenuOpen)
         {
             int fi = HitTextFontCell(p.X, p.Y);
-            if (fi >= 0) _host.Commands.SetTextFont(TextFontSizes[fi]);
+            if (fi >= 0)
+            {
+                _host.Commands.SetTextFont(TextFontSizes[fi]);
+                CloseTextFontMenu();
+                return true;
+            }
+            // 菜单内部的空白/标题：吃掉并关闭（旧行为）。
+            if (TextFontMenuRect().Contains(p.X, p.Y))
+            {
+                CloseTextFontMenu();
+                return true;
+            }
+            // 点菜单外：关闭但不吞这一下；若点的正是"字号按钮"本身则吃掉，
+            // 免得下面的按钮分支又用"已经关掉了"的状态把它重新打开。
+            bool onSizeBtn = BandOpen() && BandHasTextSize
+                             && TextSizeButtonRect().Contains(p.X, p.Y);
             CloseTextFontMenu();
-            return true;
+            return onSizeBtn;
         }
         // 拖动记的是**左上角**（和 RawAnchor 同一套语义：锚"带子的左端"）
         _dragStartAnchor = Anchor();

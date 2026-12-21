@@ -299,10 +299,43 @@ public sealed partial class FullUi
     /// 笔 = 3/6/11/15/20，荧光笔 = 16/28/48/68/88，默认值都在里面。
     /// 热键仍可到全档；卡片只给最常用的 5 档。
     /// </summary>
-    private float CardWidthPresetValue(int i)
+    private float CardWidthPresetValue(int i) => CardWidthPresetValue(i, _host.State);
+
+    /// <summary>这张卡片对应的工具（锁定卡片在其他工具下也要按自己的工具取档表/状态）。</summary>
+    private Tool CardTool(in UiState st) => CardCell switch
+    {
+        3 => Tool.Pen,
+        4 => Tool.Highlighter,
+        5 => Tool.Laser,
+        6 => st.Tool is Tool.Eraser or Tool.PixelEraser ? st.Tool : Tool.Eraser,
+        7 => Tool.Text,
+        _ => st.Tool,
+    };
+
+    /// <summary>这张卡片自己的当前粗细/字号（不读当前工具的 st.Width）。</summary>
+    private float CardCurrentWidth(in UiState st) => CardCell switch
+    {
+        3 => st.PenWidth,
+        4 => st.HighlighterWidth,
+        5 => st.LaserWidth,
+        7 => st.TextFontSize,
+        _ => st.Width,
+    };
+
+    /// <summary>这张卡片自己的底色（不读当前工具的 st.PaletteBase）。</summary>
+    private Color4 CardBaseColor(in UiState st) => CardCell switch
+    {
+        3 => st.PenColor.A > 0f ? st.PenColor : st.PaletteBase,
+        4 => new Color4(st.HighlighterColor.R, st.HighlighterColor.G, st.HighlighterColor.B, 1f),
+        5 => st.LaserColor,
+        7 => st.TextColor,
+        _ => st.PaletteBase,
+    };
+
+    private float CardWidthPresetValue(int i, in UiState st)
     {
         if (CardCell == 7) return CardTextFontSizes[i];
-        var all = WidthGrades(_host.State.Tool);
+        var all = WidthGrades(CardTool(st));
         int idx = (int)MathF.Round((all.Length - 1) * CardWidthFractions[i]);
         return all[Math.Clamp(idx, 0, all.Length - 1)];
     }
@@ -320,10 +353,10 @@ public sealed partial class FullUi
     {
         int best = 0;
         float bestD = float.MaxValue;
+        float cur = CardCurrentWidth(st);
         for (int i = 0; i < Tokens.CardWidthCount; i++)
         {
-            float cur = CardCell == 7 ? st.TextFontSize : st.Width;
-            float d = MathF.Abs(cur - CardWidthPresetValue(i));
+            float d = MathF.Abs(cur - CardWidthPresetValue(i, st));
             if (d < bestD) { bestD = d; best = i; }
         }
         return best;
@@ -747,7 +780,7 @@ public sealed partial class FullUi
             7 => -1,   // 文本没有“选中色位”：按当前色值反亮
             _ => st.PenSwatchSelected,
         };
-        var activeColor = CardCell == 5 ? st.LaserColor : st.PaletteBase;
+        var activeColor = CardBaseColor(st);
 
         const float dotR = Tokens.CardSwatchDot * 0.5f;   // 18
         const float ringR = Tokens.CardSwatchRing * 0.5f; // 22
@@ -811,7 +844,7 @@ public sealed partial class FullUi
                 ctx.DrawEllipse(new Ellipse(c, 18f, 18f),
                                 Brush(ctx, new Color4(ink.R, ink.G, ink.B, 0.28f)), 1.5f);
 
-            var col = st.PaletteBase;
+            var col = CardBaseColor(st);
             bool nearWhite = col.R > 0.9f && col.G > 0.9f && col.B > 0.9f;
             float luma = 0.299f * col.R + 0.587f * col.G + 0.114f * col.B;
             bool nearBlackOnDark = _dark && luma < 0.22f;

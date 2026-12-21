@@ -1,6 +1,7 @@
 // [职责] 界面接入契约：IOverlayUi / IEngineCommands / UiState。
 // [测试] --uitest
 
+using System.Collections.Generic;
 using Vortice.Direct2D1;
 using Vortice.DirectWrite;
 using Vortice.Mathematics;
@@ -64,15 +65,33 @@ public interface IOverlayUi
     void PrepareFrame() { }
 
     /// <summary>
-    /// 界面这一刻实际占用的矩形（逻辑屏幕坐标）。
+    /// 界面这一刻实际占用的外接矩形（逻辑屏幕坐标）。
     ///
     /// 和 <see cref="Layout"/> 的区别很重要：Layout 只在尺寸/DPI 变化时调用，
     /// 而界面的占位会随它自己的状态变——悬浮条被拖动、展开调色板、折叠收起、
-    /// 或者干脆暂时消失。引擎每帧都问这个方法一次，拿到的矩形用来做命中测试
-    /// 和脏区计算。返回空矩形表示"这一刻我不占地方"。
+    /// 或者干脆暂时消失。引擎每帧都问这个方法一次，拿到的矩形用来做**绘制裁剪与脏区计算**
+    /// （命中测试与接输入小窗用的是 <see cref="QueryInputRects"/>，避免弹层之间取并集
+    /// 后把空白也吞成"界面地盘"）。返回空矩形表示"这一刻我不占地方"。
     ///
     /// </summary>
     RectF QueryBounds();
+
+    /// <summary>
+    /// 界面**真正能接输入**的矩形（逻辑屏幕坐标，可多块；块与块之间的空白不算）。
+    ///
+    /// 和 <see cref="QueryBounds"/> 的区别：后者是绘制裁剪/脏区用的外接矩形，可能因为
+    /// 属性卡片、取色板、字号菜单同时打开而变成一大块并集；若拿它当输入地盘，弹层周围
+    /// 的空地就会写不上。这里只报实际可见、可交互的那几块。默认回退到 QueryBounds，
+    /// 老界面不受影响。
+    /// </summary>
+    void QueryInputRects(List<RectF> into)
+    {
+        var b = QueryBounds();
+        if (!b.IsEmpty) into.Add(b);
+    }
+
+    /// <summary>这一点（逻辑屏幕坐标）是不是界面自己的可交互地盘。</summary>
+    bool InputHitTest(float x, float y) => QueryBounds().Contains(x, y);
 
     /// <summary>主条**那一条**（不含上带/弹层）的占用矩形；收藏弹窗默认位置用它算上沿。</summary>
     RectF BarBounds => ChromeBounds;
@@ -878,7 +897,7 @@ public interface IEngineCommands
     /// </summary>
     /// <summary>
     /// 「更多」抽屉里的「检查更新」被点了一下。
-    ///
+    /// **手动检查最新版通道**；后台静默检查走稳定版通道（落后最新版一版）。
     /// **没配更新源就什么都不做**（只把状态文字改成"未配置更新源"）——这是默认状态，完全正常。
     /// 检查在**后台线程**做（网络最长 15 秒），所以界面绝不会卡。
     /// </summary>
@@ -1583,6 +1602,11 @@ public readonly struct UiState
     /// 界面的色板用它来判定"选中的是哪个色块"。
     /// </summary>
     public Color4 PaletteBase { get; init; }
+    /// <summary>
+    /// 画笔自己的底色（不随当前工具变）。属性卡片锁定后切到橡皮/荧光笔等工具时，
+    /// 画笔卡片仍要显示"画笔自己的颜色"，不能读当前工具的 <see cref="PaletteBase"/>。
+    /// </summary>
+    public Color4 PenColor { get; init; }
     /// <summary>
     /// 工具带里**自定义色片**保存的颜色（默认白色）。它和当前色分开：
     /// 用户切到红/蓝时，自定义槽仍保留原来的颜色，方便随时切回。

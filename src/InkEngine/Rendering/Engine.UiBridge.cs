@@ -191,6 +191,7 @@ public partial class InkEngine
         PaletteBase = Tool == Tool.Highlighter
             ? new Color4(HighlighterCurrent.R, HighlighterCurrent.G, HighlighterCurrent.B, 1f)
             : Tool == Tool.Text ? TextToolColor : CurrentColor,
+        PenColor = CurrentColor,
         CustomPenColor = CustomPenColor, CustomPenSelected = CustomPenSelected,
         PenSwatchColors = (Color4[])PenSwatchColors.Clone(), PenSwatchSelected = PenSwatchSelected,
         RecentPenColors = _recentPenColors.ToArray(),

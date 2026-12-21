@@ -448,8 +448,9 @@ public sealed partial class FullUi
 
         // ---- 卡片外：先看是不是色片，再关 ----
         //
-        // 点当前色片 = 只关；点别的色片 = 选中那个色位并关。两种都吃掉这一次按下，
-        // `ClosePenColorPicker` 会把抬起也记成"已消费"。
+        // 点色片 = 选中那个色位并关（吃掉这一次按下与抬起）；
+        // 点其余位置 = 只关取色板，**不吞这一下**（返回 false），让卡片 / 主条 / 画布接手——
+        // 打开调色板后直接落笔的第一笔不会再被关闭点击吃掉。
         return PenPickerOutsideDown(x, y);
     }
 
@@ -464,43 +465,48 @@ public sealed partial class FullUi
             && _host.State.Tool is Tool.Pen or Tool.Highlighter or Tool.Text or Tool.Laser)
         {
             int ci = CardSwatchHit(x, y);
-            if (ci >= 0 && ci != slot)
-            {
-                if (_pickerHighlighter) _host.Commands.SelectHighlighterSwatch(ci);
-                else if (_pickerText) _host.Commands.SelectTextSwatch(ci);
-                else if (_pickerLaser) _host.Commands.SelectLaserSwatch(ci);
-                else _host.Commands.SelectPenSwatch(ci);
-            }
             if (ci >= 0)
             {
+                if (ci != slot)
+                {
+                    if (_pickerHighlighter) _host.Commands.SelectHighlighterSwatch(ci);
+                    else if (_pickerText) _host.Commands.SelectTextSwatch(ci);
+                    else if (_pickerLaser) _host.Commands.SelectLaserSwatch(ci);
+                    else _host.Commands.SelectPenSwatch(ci);
+                }
                 ClosePenColorPicker(consumeUp: true);
                 return true;
             }
+            // 点在取色板外、但不在卡片色片上：**只关取色板，不吞这一下**——
+            // 这一下继续给卡片（标题拖动 / 关闭 / 粗细…）、主条或画布（直接落第一笔）。
+            ClosePenColorPicker();
+            return false;
         }
-        else
+
+        int sw = HitSwatch(x, y);
+        if (sw >= 0)
         {
-            int sw = HitSwatch(x, y);
-            if (sw >= 0)
+            if (_pickerText)
             {
-                if (_pickerText)
+                if (!SameColor(_host.State.TextColor, SwatchColor(sw)))
+                    _host.Commands.SetTextColor(SwatchColor(sw));
+            }
+            else
+            {
+                int hitSlot = SwatchIdx[sw];
+                if (hitSlot != slot)
                 {
-                    if (!SameColor(_host.State.TextColor, SwatchColor(sw)))
-                        _host.Commands.SetTextColor(SwatchColor(sw));
-                }
-                else
-                {
-                    int hitSlot = SwatchIdx[sw];
-                    if (hitSlot != slot)
-                    {
-                        if (_pickerHighlighter) _host.Commands.SelectHighlighterSwatch(hitSlot);
-                        else if (_pickerLaser) _host.Commands.SelectLaserSwatch(hitSlot);
-                        else _host.Commands.SelectPenSwatch(hitSlot);
-                    }
+                    if (_pickerHighlighter) _host.Commands.SelectHighlighterSwatch(hitSlot);
+                    else if (_pickerLaser) _host.Commands.SelectLaserSwatch(hitSlot);
+                    else _host.Commands.SelectPenSwatch(hitSlot);
                 }
             }
+            ClosePenColorPicker(consumeUp: true);
+            return true;
         }
-        ClosePenColorPicker(consumeUp: true);
-        return true;
+        // 普通色带下点色板外同理：关闭并把这一下还给底层（通常直接落笔）。
+        ClosePenColorPicker();
+        return false;
     }
 
     private bool PenPickerPointerMove(float x, float y)

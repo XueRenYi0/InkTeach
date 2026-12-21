@@ -53,6 +53,10 @@ public partial class InkEngine
     /// 这样“更多”上的红点不需要用户先手动点一次检查。
     /// </summary>
     private bool _autoUpdateCheck;
+    /// <summary>本次后台检查目标是哪个通道：true = 主动检查最新版，false = 静默检查稳定版。</summary>
+    private bool _updWantLatest = true;
+    /// <summary>静默检查进行中用户主动点了「检查更新」：那次稳定版检查收完后再补查一次最新版。</summary>
+    private bool _updQueuedManual;
     private double _nextUpdateCheckAtMs = -1;
     private const double UpdateCheckFirstDelayMs = 8_000;
     private const double UpdateCheckRepeatMs = 6 * 60 * 60 * 1000;
@@ -67,8 +71,13 @@ public partial class InkEngine
 
     internal void PostRescueToast(string msg) => _updRescueToast = msg;
 
-    /// <summary>「检查更新」被点了一下（见 <see cref="IEngineCommands.CheckUpdate"/>）。</summary>
-    internal void CheckUpdateFromUi()
+    /// <summary>
+    /// 「检查更新」被点了一下（见 <see cref="IEngineCommands.CheckUpdate"/>）：
+    /// **主动检查走最新版通道**；后台静默检查走稳定版通道（落后一版）。
+    /// </summary>
+    internal void CheckUpdateFromUi() => CheckUpdateFromUi(latest: true);
+
+    private void CheckUpdateFromUi(bool latest)
     {
         if (!UpdateFeed.HasAnySource)
         {
@@ -80,16 +89,25 @@ public partial class InkEngine
             Console.WriteLine("自动更新：没有可用的更新源（settings.json 的 update.url，或 UpdateFeed.Sources）");
             return;
         }
-        if (_updBusy) return;                           // 已经在查 / 在下，别叠加
+        if (_updBusy)
+        {
+            // 静默检查稳定版期间用户主动点了检查更新：等这一轮收完再补查最新版，
+            // 否则用户点了像没反应（最多等一次清单超时）。
+            if (latest && !_updWantLatest) _updQueuedManual = true;
+            return;
+        }
 
+        _updWantLatest = latest;
+        _autoUpdateCheck = !latest;
         UpdateState = UpdateStage.Checking;
-        UpdateText = "检查中…";
+        UpdateText = latest ? "检查最新版…" : "检查中…";
         NotifyUiStateChanged();
 
-        Console.WriteLine($"自动更新：检查（当前 {UpdateFeed.CurrentVersion}；"
+        Console.WriteLine($"自动更新：检查{(latest ? "最新版" : "稳定版")}（当前 {UpdateFeed.CurrentVersion}；"
                           + (UpdateFeed.Url.Length > 0 ? "用户配置源" : $"候选 {UpdateFeed.Sources.Length} 条，并行试")
                           + (UpdateFeed.Url.Length > 0 ? "" : "；加速站直连、GitHub 那条走系统代理") + "）");
         _updBusy = true;
+        bool wantLatest = latest;
         var th = new System.Threading.Thread(() =>
         {
             var m = UpdateFeed.FetchBest(UpdateFeed.CurrentVersion, out string used, out string err, out var dl);
@@ -100,13 +118,14 @@ public partial class InkEngine
             }
             _updPost = true;
         })
-        { IsBackground = true, Name = "InkTeach-Update-Check" };
+        { IsBackground = true, Name = wantLatest ? "InkTeach-Update-Check-Latest" : "InkTeach-Update-Check-Stable" };
         th.Start();
     }
 
     /// <summary>
     /// 主循环里的静默更新检查。自检 / `--updatecheck` 不跑；产品里启动 8 秒后
-    /// 查一次，之后每 6 小时一次。没有网络或没有配置源时什么都不显示。
+    /// 查一次，之后每 6 小时一次。**只看稳定版指针（落后最新版一版）**；
+    /// 没有网络或没有配置源时什么都不显示。
     /// </summary>
     private void MaybeAutoCheckUpdate()
     {
@@ -128,8 +147,7 @@ public partial class InkEngine
             return;
         }
         _nextUpdateCheckAtMs = NowMs + UpdateCheckRepeatMs;
-        _autoUpdateCheck = true;
-        CheckUpdateFromUi();
+        CheckUpdateFromUi(latest: false);
     }
 
     /// <summary>
@@ -225,6 +243,7 @@ public partial class InkEngine
             List<(string Url, bool UseProxy)> dl;
             lock (_updLock) (m, err, dl) = _updResult;
 
+            bool wantLatest = _updWantLatest;
             bool silent = _autoUpdateCheck;
             _autoUpdateCheck = false;
             bool needApply = false;
@@ -232,32 +251,40 @@ public partial class InkEngine
             {
                 UpdateState = UpdateStage.Failed;
                 UpdateText = "检查失败，再点重试";
-                Console.WriteLine("自动更新：检查失败：" + err);
-            }
-            else if (UpdateFeed.CompareVersions(m.Version, UpdateFeed.CurrentVersion) <= 0)
-            {
-                UpdateState = UpdateStage.UpToDate;
-                UpdateText = "已是最新";
-                Console.WriteLine($"自动更新：已是最新（{UpdateFeed.CurrentVersion}；源 {UpdateFeed.HostOf(_updUsedUrl)}）");
-            }
-            else if (m.Url.Length == 0 || m.Sha256.Length == 0 || !UpdateInstall.ValidVersion(m.Version))
-            {
-                UpdateState = UpdateStage.Failed;
-                UpdateText = "清单不完整";
-                Console.WriteLine($"自动更新：清单里 {m.Version} 缺 url 或 sha256，拒绝");
+                Console.WriteLine($"自动更新：检查{(wantLatest ? "最新版" : "稳定版")}失败：" + err);
             }
             else
             {
-                _updVersion = m.Version;
-                _updNotes = m.Notes;
-                _updDownloads = dl ?? new List<(string Url, bool UseProxy)>();
-                _updSha = m.Sha256;
-                UpdateState = UpdateStage.Available;
-                UpdateText = $"有新版本 {m.Version}";
-                Console.WriteLine($"自动更新：发现 {m.Version}（当前 {UpdateFeed.CurrentVersion}；"
-                                  + $"源 {UpdateFeed.HostOf(_updUsedUrl)}）"
-                                  + (m.Notes.Length > 0 ? "：" + Shorten(m.Notes) : ""));
-                needApply = AutoApplyUpdate;
+                var target = UpdateFeed.ResolveTarget(m, wantLatest);
+                if (UpdateFeed.CompareVersions(target.Version, UpdateFeed.CurrentVersion) <= 0)
+                {
+                    UpdateState = UpdateStage.UpToDate;
+                    UpdateText = "已是最新";
+                    Console.WriteLine($"自动更新：已是最新{(wantLatest ? "（最新版）" : "（稳定版）")}"
+                                      + $"（{UpdateFeed.CurrentVersion}；源 {UpdateFeed.HostOf(_updUsedUrl)}）");
+                }
+                else if (target.Url.Length == 0 || target.Sha256.Length == 0
+                         || !UpdateInstall.ValidVersion(target.Version))
+                {
+                    UpdateState = UpdateStage.Failed;
+                    UpdateText = "清单不完整";
+                    Console.WriteLine($"自动更新：{(wantLatest ? "最新版" : "稳定版")}清单里 {target.Version} 缺 url 或 sha256，拒绝");
+                }
+                else
+                {
+                    _updVersion = target.Version;
+                    _updNotes = target.Notes;
+                    _updDownloads = wantLatest
+                        ? (dl ?? new List<(string Url, bool UseProxy)>())
+                        : UpdateFeed.DownloadCandidatesFor(target.Url, target.Cn);
+                    _updSha = target.Sha256;
+                    UpdateState = UpdateStage.Available;
+                    UpdateText = wantLatest ? $"有最新版 {target.Version}" : $"有稳定版更新 {target.Version}";
+                    Console.WriteLine($"自动更新：发现{(wantLatest ? "最新版" : "稳定版")} {target.Version}"
+                                      + $"（当前 {UpdateFeed.CurrentVersion}；源 {UpdateFeed.HostOf(_updUsedUrl)}）"
+                                      + (target.Notes.Length > 0 ? "：" + Shorten(target.Notes) : ""));
+                    needApply = AutoApplyUpdate;
+                }
             }
 
             // 静默检查只负责把「有新版本」变成红点；已是最新 / 失败不占状态行。
@@ -272,6 +299,13 @@ public partial class InkEngine
             // 产品里没有这个开关（用户点一下查、再点一下装，界面当然要留着）。
             if (AutoCheckOnly) { _quit = true; return; }
             if (needApply) ApplyUpdateFromUi();
+
+            // 静默检查期间用户点过「检查更新」：这一轮已经收完，补跑一次主动查最新版。
+            if (_updQueuedManual && !AutoCheckOnly && !_updBusy)
+            {
+                _updQueuedManual = false;
+                CheckUpdateFromUi(latest: true);
+            }
         }
 
         if (_updApplyPosted) CompleteUpdateDownload();
@@ -1065,10 +1099,9 @@ public partial class InkEngine
     private bool UiContains(float x, float y)
     {
         if (LibraryPlacementMode) return false;   // 工具栏已让位，整屏归画布
-        x /= UiUnit; y /= UiUnit;   // 物理 → 界面逻辑（DPI × 界面缩放）
-        foreach (var w in _windows)
-            if (w.UiBoundsLogicalContains(x, y)) return true;
-        return false;
+        if (!UiVisibleNow || CaptureActive || ColorPickActive) return false;
+        float unit = UiUnit;
+        return UiGuard("InputHitTest", () => Ui.InputHitTest(x / unit, y / unit), false);
     }
 
     /// <summary>
@@ -1279,15 +1312,15 @@ public partial class InkEngine
     private bool InUiPopup(float x, float y)
     {
         if (LibraryPlacementMode) return false;   // 工具栏已让位
-        var q = UiQueryBoundsNow();
-        var c = UiChromeBoundsNow();
-        if (q.IsEmpty) return false;
+        if (!UiVisibleNow || CaptureActive || ColorPickActive) return false;
         float dpi = UiUnit;
-        bool inQ = x >= q.MinX * dpi && x <= q.MaxX * dpi
-                   && y >= q.MinY * dpi && y <= q.MaxY * dpi;
-        bool inC = x >= c.MinX * dpi && x <= c.MaxX * dpi
-                   && y >= c.MinY * dpi && y <= c.MaxY * dpi;
-        return inQ && !inC;
+        float lx = x / dpi, ly = y / dpi;
+        if (!UiGuard("InputHitTest", () => Ui.InputHitTest(lx, ly), false)) return false;
+        var c = UiChromeBoundsNow();
+        bool inC = !c.IsEmpty
+                && lx >= c.MinX && lx <= c.MaxX
+                && ly >= c.MinY && ly <= c.MaxY;
+        return !inC;
     }
     /// <summary>界面声明"我会画到占用矩形外面一圈"（投影/浮出预览），见 IOverlayUi.PaintMargin。</summary>
     internal float UiPaintMarginNow =>
@@ -1341,9 +1374,27 @@ public partial class InkEngine
             }
             return;
         }
-        RectF logical = uiActive ? UiQueryBoundsNow() : RectF.Empty;
 
-        if (logical.IsEmpty)
+        // **输入地盘不再取 QueryBounds 的外接矩形**：属性卡片 / 取色板 / 字号菜单参与
+        // QueryBounds 后会把并集空白也罩成"界面地盘"（弹层左右、拖走后原位置都写不上）。
+        // 这里只向界面要真正可交互的几块矩形，再用窗口 region 挖掉中间的空白。
+        _uiInputLocalRects.Clear();
+        if (uiActive && Ui != null)
+            UiGuard("InputRects", () => Ui.QueryInputRects(_uiInputLocalRects));
+
+        _uiInputPhysRectsNow.Clear();
+        foreach (var r in _uiInputLocalRects)
+        {
+            if (r.IsEmpty) continue;
+            int l = (int)MathF.Floor(r.MinX * UiUnit);
+            int t = (int)MathF.Floor(r.MinY * UiUnit);
+            int rr = (int)MathF.Ceiling(r.MaxX * UiUnit);
+            int bb = (int)MathF.Ceiling(r.MaxY * UiUnit);
+            if (rr <= l || bb <= t) continue;
+            _uiInputPhysRectsNow.Add(new RectF { MinX = l, MinY = t, MaxX = rr, MaxY = bb });
+        }
+
+        if (_uiInputPhysRectsNow.Count == 0)
         {
             // **不看 `_uiInputShown`**：HiddenOverlay 恢复窗口时不会同步这个标志，
             // 可能出现"窗口实际显示、标志是 false"的错位；那条透明的接输入小窗
@@ -1354,30 +1405,68 @@ public partial class InkEngine
                 _uiInputShown = false;
                 _uiHover = false;
             }
+            _uiInputPhysRectsLast.Clear();
             return;
         }
 
         EnsureUiInputWindow();
         if (_uiInputHwnd == IntPtr.Zero) return;
 
-        // 逻辑 → 物理只在这里做一次（界面的坐标系永远只有逻辑那一套）。
-        var phys = new RectF
+        RectF bound = _uiInputPhysRectsNow[0];
+        for (int i = 1; i < _uiInputPhysRectsNow.Count; i++)
         {
-            MinX = logical.MinX * UiUnit, MinY = logical.MinY * UiUnit,
-            MaxX = logical.MaxX * UiUnit, MaxY = logical.MaxY * UiUnit,
-        };
+            var r = _uiInputPhysRectsNow[i];
+            if (r.MinX < bound.MinX) bound.MinX = r.MinX;
+            if (r.MinY < bound.MinY) bound.MinY = r.MinY;
+            if (r.MaxX > bound.MaxX) bound.MaxX = r.MaxX;
+            if (r.MaxY > bound.MaxY) bound.MaxY = r.MaxY;
+        }
 
-        if (_uiInputShown && phys.Equals(_uiInputRect)) return;
+        bool same = _uiInputShown && SameRect(bound, _uiInputRect)
+                 && _uiInputPhysRectsLast.Count == _uiInputPhysRectsNow.Count;
+        if (same)
+        {
+            for (int i = 0; i < _uiInputPhysRectsNow.Count; i++)
+                if (!SameRect(_uiInputPhysRectsNow[i], _uiInputPhysRectsLast[i])) { same = false; break; }
+        }
+        if (same) return;
 
-        Native.SetWindowPos(_uiInputHwnd, Native.HWND_TOPMOST,
-            (int)MathF.Floor(phys.MinX), (int)MathF.Floor(phys.MinY),
-            Math.Max(1, (int)MathF.Ceiling(phys.MaxX - phys.MinX)),
-            Math.Max(1, (int)MathF.Ceiling(phys.MaxY - phys.MinY)),
+        int wx = (int)MathF.Floor(bound.MinX), wy = (int)MathF.Floor(bound.MinY);
+        int ww = Math.Max(1, (int)MathF.Ceiling(bound.MaxX) - wx);
+        int wh = Math.Max(1, (int)MathF.Ceiling(bound.MaxY) - wy);
+        Native.SetWindowPos(_uiInputHwnd, Native.HWND_TOPMOST, wx, wy, ww, wh,
             Native.SWP_NOACTIVATE | (_uiInputShown ? 0 : Native.SWP_SHOWWINDOW));
 
-        _uiInputRect = phys;
+        _uiInputRect = bound;
         _uiInputShown = true;
+        _uiInputPhysRectsLast.Clear();
+        foreach (var r in _uiInputPhysRectsNow) _uiInputPhysRectsLast.Add(r);
+
+        // 窗口按"真正可交互的那几块"设 region：并集外接矩形里的空白不接收任何输入。
+        // 非穿透模式下这些空白由主覆盖层收到并正常落墨；穿透模式下它们直接漏给下层程序。
+        IntPtr rgn = IntPtr.Zero;
+        foreach (var r in _uiInputPhysRectsNow)
+        {
+            int l = (int)r.MinX - wx, t = (int)r.MinY - wy;
+            int rr = (int)r.MaxX - wx, bb = (int)r.MaxY - wy;
+            IntPtr one = Native.CreateRectRgn(l, t, rr, bb);
+            if (one == IntPtr.Zero) continue;
+            if (rgn == IntPtr.Zero) rgn = one;
+            else
+            {
+                Native.CombineRgn(rgn, rgn, one, Native.RGN_OR);
+                Native.DeleteObject(one);
+            }
+        }
+        if (rgn == IntPtr.Zero || Native.SetWindowRgn(_uiInputHwnd, rgn, true) == 0)
+        {
+            if (rgn != IntPtr.Zero) Native.DeleteObject(rgn);
+            Console.WriteLine("界面接输入小窗区域设置失败：" + Marshal.GetLastWin32Error());
+        }
     }
+
+    private static bool SameRect(in RectF a, in RectF b)
+        => a.MinX == b.MinX && a.MinY == b.MinY && a.MaxX == b.MaxX && a.MaxY == b.MaxY;
 
     private void EnsureUiInputWindow()
     {

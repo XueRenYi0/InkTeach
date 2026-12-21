@@ -1204,6 +1204,15 @@ internal static class Native
     public static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom,
         int widthEllipse, int heightEllipse);
 
+    [DllImport("gdi32.dll")]
+    public static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+    /// <summary>CombineRgn 的合并方式：RGN_OR = 2（并集）。</summary>
+    public const int RGN_OR = 2;
+
+    [DllImport("gdi32.dll")]
+    public static extern int CombineRgn(IntPtr hrgnDst, IntPtr hrgnSrc1, IntPtr hrgnSrc2, int iMode);
+
     /// <summary>给窗口设置区域；成功后区域归系统所有，不要再 DeleteObject。</summary>
     [DllImport("user32.dll")]
     public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);

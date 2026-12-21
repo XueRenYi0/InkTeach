@@ -598,6 +598,34 @@ else {
            else { Join-Path $base "$name.zip" }
     # 国内直链（Gitee 发行版附件）：格式与 GitHub 同款，发布时即可推算，无需先上传。
     $cn = if ($mirrorReleaseBase) { "$($mirrorReleaseBase.TrimEnd('/'))/v$ver/$name.zip" } else { "" }
+    # ---- 稳定版指针（2026-12-21）：默认更新通道落后最新版一版 ------------------------------
+    # 正常用户后台只提示 stable*（上一版）；主动点「检查更新」才走 version（本次最新版）。
+    # 稳定版信息 = 仓库根 update.json 上一次发布那份（网址按 tag 精确指向，不重新打包）；
+    # 同版本重跑时保留上次写好的 stable*，保证发布脚本可重复执行。
+    $stableVer = ""; $stableUrl = ""; $stableCn = ""; $stableSha = ""; $stableNotes = ""
+    $rootManifestOld = Join-Path $root "update.json"
+    if (Test-Path $rootManifestOld) {
+        try {
+            $prevRaw = [System.IO.File]::ReadAllText($rootManifestOld, [System.Text.Encoding]::UTF8)
+            $prev = $prevRaw | ConvertFrom-Json
+            if ($prev.version -and ([string]$prev.version).Trim() -eq $ver) {
+                $stableVer = [string]$prev.stableVersion
+                $stableUrl = [string]$prev.stableUrl
+                $stableCn = [string]$prev.stableCn
+                $stableSha = [string]$prev.stableSha256
+                $stableNotes = [string]$prev.stableNotes
+            } elseif ($prev.version) {
+                $stableVer = ([string]$prev.version).Trim()
+                $stableUrl = [string]$prev.url
+                $stableCn = [string]$prev.cn
+                $stableSha = [string]$prev.sha256
+                $stableNotes = [string]$prev.notes
+            }
+        }
+        catch {
+            Write-Host "  ⚠ 读取旧 update.json 失败，stable* 字段本次留空：$($_.Exception.Message)" -ForegroundColor Yellow
+        }
+    }
     $body = @"
 {
   "version": "$ver",
@@ -605,20 +633,31 @@ else {
   "cn": "$cn",
   "sha256": "$hash",
   "notes": "",
-  "minVersion": ""
+  "minVersion": "",
+  "stableVersion": "$stableVer",
+  "stableUrl": "$stableUrl",
+  "stableCn": "$stableCn",
+  "stableSha256": "$stableSha",
+  "stableNotes": "$stableNotes"
 }
 "@
     Set-Content -Path $json -Value $body -Encoding UTF8
+    if ($stableVer) { Write-Host "  稳定版指针：$stableVer（默认更新通道，落后最新版一版）" -ForegroundColor Green }
     if ($cn) {
         # 镜像清单留档（App 实际用的是 GitHub 清单里的 "cn" 字段；这份给人核对/兜底用）。
         $mirrorJson = Join-Path $root "dist\update-mirror.json"
+        $mirrorStableUrl = if ($stableCn) { $stableCn } else { $stableUrl }
         $mirrorBody = @"
 {
   "version": "$ver",
   "url": "$cn",
   "sha256": "$hash",
   "notes": "",
-  "minVersion": ""
+  "minVersion": "",
+  "stableVersion": "$stableVer",
+  "stableUrl": "$mirrorStableUrl",
+  "stableSha256": "$stableSha",
+  "stableNotes": "$stableNotes"
 }
 "@
         Set-Content -Path $mirrorJson -Value $mirrorBody -Encoding UTF8

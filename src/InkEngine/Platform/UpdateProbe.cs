@@ -57,6 +57,45 @@ internal static class UpdateProbe
         Check("清单：缺 url / sha256 也能解析出来（由引擎判'不完整'）",
               m2 != null && m2.Version == "9.9.9" && m2.Url.Length == 0 && m2.Sha256.Length == 0);
 
+        // ---- ②b 稳定版指针（2026-12-21）：后台落后一版、手动检查最新版 ----
+        var mStable = UpdateFeed.ParseManifest("""
+            {
+              "version": "8.0.5",
+              "url": "new.zip",
+              "cn": "cn-new.zip",
+              "sha256": "AA",
+              "notes": "new",
+              "stableVersion": "8.0.4",
+              "stableUrl": "old.zip",
+              "stableCn": "cn-old.zip",
+              "stableSha256": "BB",
+              "stableNotes": "old"
+            }
+            """);
+        Check("清单：解析稳定版指针字段",
+              mStable != null && mStable.StableVersion == "8.0.4"
+              && mStable.StableUrl == "old.zip" && mStable.StableCn == "cn-old.zip"
+              && mStable.StableSha256 == "bb" && mStable.StableNotes == "old",
+              mStable?.StableVersion ?? "null");
+        var tLatest = UpdateFeed.ResolveTarget(mStable, latest: true);
+        var tStable = UpdateFeed.ResolveTarget(mStable, latest: false);
+        Check("更新目标：主动检查取最新版、静默检查取稳定版",
+              tLatest.Version == "8.0.5" && tLatest.Url == "new.zip"
+              && tStable.Version == "8.0.4" && tStable.Url == "old.zip"
+              && tStable.Cn == "cn-old.zip" && tStable.Sha256 == "bb",
+              $"{tLatest.Version} / {tStable.Version}");
+        var tFallback = UpdateFeed.ResolveTarget(m1, latest: false);
+        Check("更新目标：旧清单无 stable* 时回退最新字段",
+              tFallback.Version == "8.0.1" && tFallback.Url == m1.Url,
+              tFallback.Version);
+        var stableDl = UpdateFeed.DownloadCandidatesFor(
+            "https://github.com/a/b/releases/download/v8.0.4/x.zip",
+            "https://gitcode.com/a/b/releases/download/v8.0.4/x.zip");
+        Check("稳定版下载：cn 直连排最前，仍有兜底候选",
+              stableDl.Count >= 2 && stableDl[0].Url.StartsWith("https://gitcode.com/")
+              && !stableDl[0].UseProxy,
+              stableDl.Count == 0 ? "空" : stableDl[0].Url);
+
         Check("清单：不是 JSON → null（不崩）", UpdateFeed.ParseManifest("随便一段话") == null);
         Check("清单：null → null", UpdateFeed.ParseManifest(null) == null);
 

@@ -64,8 +64,8 @@ $manifest = Join-Path $root 'update.json'
 function Step([string]$n, [string]$what) { Write-Host "`n[$n] $what" -ForegroundColor Cyan }
 function Run([scriptblock]$sb) { & $sb; if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "上一步失败（exit=$LASTEXITCODE）" } }
 
-Step 1 "官网跟随版本（docs\release.json + JSON-LD + sitemap）"
-Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sync-site.ps1') -Version $ver }
+Step 1 "官网同步顺延到打包后（稳定版指针由 publish 写入 update.json）"
+Write-Host "  Step 2b 会同步官网：主下载默认上一版稳定包；当前版信息存 release.json.latest" -ForegroundColor DarkGray
 
 Step 2 "打包（全量版 + update.json）"
 $distArtifacts = @(
@@ -90,8 +90,8 @@ foreach ($f in @($zip, $setup, $manifest)) {
 }
 
 Step '2b' "官网大小回填 + 同步到阿里云 OSS"
-# 打包前那次 sync-site 读的是**上一版**的 dist（这一版的 zip/setup 还没生成），
-# 所以打完包再跑一次，把这一版的真实大小写进 release.json，然后整站传到 OSS。
+# 打包后 root update.json 已写入本次版本与 stableVersion（上一版）；sync-site 据此：
+# 主下载默认给上一版稳定包，当前版存进 release.json.latest 供下一轮晋升稳定版。
 # 没配 tools\oss-site.local.json 时 deploy-site 自己跳过，不影响 GitHub Pages 这条线。
 Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sync-site.ps1') -Version $ver }
 $deployArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'deploy-site.ps1'))

@@ -37,24 +37,47 @@ if (-not $Version) {
 }
 if (-not $Version) { throw '没读到版本号' }
 
-# 发布地址：GitHub 原仓库（恒定 latest 重定向）+ GitCode 国内镜像（按 tag）。
+# 发布地址：GitHub 原仓库 + GitCode 国内镜像。
+# 2026-12-21 起官网主下载默认给**上一版稳定包**（和客户端稳定通道一致）：
+# root update.json 里 stableVersion 就是上一版；当前版存进 release.json.latest，
+# 下一轮发布时它自动晋升为新的稳定版。
 $ghOwner = 'XueRenYi0'
 $ghRepo  = 'InkTeach'
 $gcOwner = 'XueRenYI0'
 $gcRepo  = 'InkTeach-Releases'
+$ghRelBase = "https://github.com/$ghOwner/$ghRepo/releases/download"
+$cnRelBase = "https://gitcode.com/$gcOwner/$gcRepo/releases/download"
 
-$setupGh     = "https://github.com/$ghOwner/$ghRepo/releases/latest/download/InkTeach-Setup.exe"
-$zipGh       = "https://github.com/$ghOwner/$ghRepo/releases/latest/download/InkTeach-win-x64.zip"
-$setupCn     = "https://gitcode.com/$gcOwner/$gcRepo/releases/download/v$Version/InkTeach-Setup.exe"
-$zipCn       = "https://gitcode.com/$gcOwner/$gcRepo/releases/download/v$Version/InkTeach-win-x64.zip"
+$latestVersion = $Version
+$stableVersion = $Version
+foreach ($mfPath in @((Join-Path $root 'dist\update.json'), (Join-Path $root 'update.json'))) {
+    if (-not (Test-Path $mfPath)) { continue }
+    try {
+        $mf = [System.IO.File]::ReadAllText($mfPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        if ($mf.version -and ([string]$mf.version).Trim() -eq $Version) {
+            if ($mf.stableVersion) { $stableVersion = ([string]$mf.stableVersion).Trim() }
+            break
+        }
+    }
+    catch {
+        Write-Host "  读 $mfPath 失败（稳定版指针按 $Version）：$($_.Exception.Message)" -ForegroundColor Yellow
+    }
+}
+$sameVersion = ($stableVersion -eq $latestVersion)
+$dateNow = (Get-Date -Format 'yyyy-MM-dd')
 
-# 大小：优先用 dist 里这次真打出来的文件；没有就留空（网页会隐藏"多大"那一句）。
+$setupGhStable = "$ghRelBase/v$stableVersion/InkTeach-Setup.exe"
+$zipGhStable   = "$ghRelBase/v$stableVersion/InkTeach-win-x64.zip"
+$setupCnStable = "$cnRelBase/v$stableVersion/InkTeach-Setup.exe"
+$zipCnStable   = "$cnRelBase/v$stableVersion/InkTeach-win-x64.zip"
+
+# 大小：优先用 dist 里这次真打出来的文件（当前最新版 N）；没有就留空（网页会隐藏"多大"那一句）。
 function Size-Mb([string]$path) {
     if (-not (Test-Path $path)) { return $null }
     return [math]::Round((Get-Item $path).Length / 1e6, 1)
 }
-$setupMb     = Size-Mb (Join-Path $root "dist\InkTeach-Setup.exe")
-$zipMb       = Size-Mb (Join-Path $root "dist\InkTeach-win-x64.zip")
+$latestSetupMb = Size-Mb (Join-Path $root "dist\InkTeach-Setup.exe")
+$latestZipMb   = Size-Mb (Join-Path $root "dist\InkTeach-win-x64.zip")
 
 # 首页"最近更新"三张卡：默认沿用页面里原来那三张静态卡（历史版本说明，不用每版改）。
 $hl = @()
@@ -68,8 +91,7 @@ if ($Highlights) {
         $hl = @($hl[0])
     }
 } else {
-    # 不带 -Highlights 时**不要清空**首页卡片：release.ps1 打包前后会各跑一次
-    # sync-site（重点是回填大小），以前这里直接把刚写好的三张卡清成空数组。
+    # 不带 -Highlights 时**不要清空**首页卡片。
     $old = Join-Path $docs 'release.json'
     if (Test-Path $old) {
         try {
@@ -82,31 +104,81 @@ if ($Highlights) {
     }
 }
 
+# 稳定版的日期 / 大小 / 卡片从上一轮 release.json 的 latest（或旧格式 version 匹配）取：
+# 当前 dist 里是本次 N 的产物，稳定版 N-1 的大小不能拿错。
+$stableDate = $dateNow
+$stableSetupMb = $latestSetupMb
+$stableZipMb = $latestZipMb
+$stableHighlights = $hl
+if (-not $sameVersion) {
+    $stableDate = $dateNow
+    $stableSetupMb = $null
+    $stableZipMb = $null
+    $stableHighlights = $hl
+    $old = Join-Path $docs 'release.json'
+    if (Test-Path $old) {
+        try {
+            $prev = Get-Content $old -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($prev.latest -and ([string]$prev.latest.version -eq $stableVersion)) {
+                if ($prev.latest.date) { $stableDate = [string]$prev.latest.date }
+                $stableSetupMb = $prev.latest.setup.mb
+                $stableZipMb = $prev.latest.zip.mb
+                if ($prev.latest.highlights) { $stableHighlights = @($prev.latest.highlights) }
+            } elseif ($prev.version -and ([string]$prev.version -eq $stableVersion)) {
+                if ($prev.date) { $stableDate = [string]$prev.date }
+                if ($prev.setup) { $stableSetupMb = $prev.setup.mb }
+                if ($prev.zip) { $stableZipMb = $prev.zip.mb }
+                if ($prev.highlights) {
+                    $stableHighlights = @($prev.highlights)
+                    if ($stableHighlights.Count -eq 1 -and $stableHighlights[0] -is [array]) {
+                        $stableHighlights = @($stableHighlights[0])
+                    }
+                }
+            }
+        } catch { /* 旧 JSON 坏了：稳定版大小留空，网页会隐藏"多大" */ }
+    }
+}
+
+$setupGh = $setupGhStable
+$zipGh   = $zipGhStable
+$setupCn = $setupCnStable
+$zipCn   = $zipCnStable
 $json = [ordered]@{
-    version    = $Version
-    date       = (Get-Date -Format 'yyyy-MM-dd')
-    setup      = [ordered]@{ gh = $setupGh;     cn = $setupCn;     mb = $setupMb }
-    zip        = [ordered]@{ gh = $zipGh;       cn = $zipCn;       mb = $zipMb }
-    highlights = $hl
+    version    = $stableVersion
+    date       = $stableDate
+    setup      = [ordered]@{ gh = $setupGh;     cn = $setupCn;     mb = $stableSetupMb }
+    zip        = [ordered]@{ gh = $zipGh;       cn = $zipCn;       mb = $stableZipMb }
+    highlights = $stableHighlights
+    latest     = [ordered]@{
+        version    = $latestVersion
+        date       = $dateNow
+        setup      = [ordered]@{ gh = "$ghRelBase/v$latestVersion/InkTeach-Setup.exe";
+                                 cn = "$cnRelBase/v$latestVersion/InkTeach-Setup.exe";
+                                 mb = $latestSetupMb }
+        zip        = [ordered]@{ gh = "$ghRelBase/v$latestVersion/InkTeach-win-x64.zip";
+                                 cn = "$cnRelBase/v$latestVersion/InkTeach-win-x64.zip";
+                                 mb = $latestZipMb }
+        highlights = $hl
+    }
 }
 $jsonPath = Join-Path $docs 'release.json'
 # **不带 BOM**：浏览器里 `JSON.parse()` 遇到 BOM 会直接抛（V8 不让），页面就永远读不到版本。
-[System.IO.File]::WriteAllText($jsonPath, (($json | ConvertTo-Json -Depth 5) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
-Write-Host "  已写 docs\release.json（$Version，安装包 $setupMb MB / 绿色包 $zipMb MB）" -ForegroundColor Green
+[System.IO.File]::WriteAllText($jsonPath, (($json | ConvertTo-Json -Depth 6) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "  已写 docs\release.json（主下载稳定版 $stableVersion；当前版 $latestVersion，安装包 $latestSetupMb MB / 绿色包 $latestZipMb MB）" -ForegroundColor Green
 
 if (-not $NoStamp) {
     # ---- JSON-LD / sitemap / 首屏兜底：这三处搜索引擎和首屏只认 HTML 里的字面值 ----
     $indexPath = Join-Path $docs 'index.html'
     $html = [System.IO.File]::ReadAllText($indexPath)
     $before = $html
-    $html = [regex]::Replace($html, '"softwareVersion":\s*"[^"]*"', "`"softwareVersion`": `"$Version`"")
+    $html = [regex]::Replace($html, '"softwareVersion":\s*"[^"]*"', "`"softwareVersion`": `"$stableVersion`"")
     $html = [regex]::Replace($html, '"downloadUrl":\s*"[^"]*"', "`"downloadUrl`": `"$setupGh`"")
     # 首屏兜底对象 window.INKTEACH_RELEASE_FALLBACK = { … }; 整段重写（见 docs\index.html 末尾）
-    $mb = if ($null -eq $setupMb) { 'null' } else { $setupMb.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
-    $zmb = if ($null -eq $zipMb) { 'null' } else { $zipMb.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
+    $mb = if ($null -eq $stableSetupMb) { 'null' } else { $stableSetupMb.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
+    $zmb = if ($null -eq $stableZipMb) { 'null' } else { $stableZipMb.ToString([System.Globalization.CultureInfo]::InvariantCulture) }
     $fallback = @"
 window.INKTEACH_RELEASE_FALLBACK = {
-  version: "$Version",
+  version: "$stableVersion",
   date: "$($json.date)",
   setup: { gh: "$setupGh",
            cn: "$setupCn",
@@ -124,10 +196,10 @@ window.INKTEACH_RELEASE_FALLBACK = {
 
     $siteMap = Join-Path $docs 'sitemap.xml'
     if (Test-Path $siteMap) {
-        $sm = [regex]::Replace([System.IO.File]::ReadAllText($siteMap), '<lastmod>[^<]*</lastmod>', "<lastmod>$($json.date)</lastmod>")
+        $sm = [regex]::Replace([System.IO.File]::ReadAllText($siteMap), '<lastmod>[^<]*</lastmod>', "<lastmod>$dateNow</lastmod>")
         [System.IO.File]::WriteAllText($siteMap, $sm, (New-Object System.Text.UTF8Encoding($false)))
     }
-    Write-Host '  JSON-LD / sitemap / 首屏兜底 已跟上这个版本' -ForegroundColor Green
+    Write-Host '  JSON-LD / sitemap / 首屏兜底 已跟上这个稳定版' -ForegroundColor Green
 }
 
 # ---- 自检：页面里不许再出现写死的版本号 ----
@@ -160,7 +232,9 @@ foreach ($f in $targets) {
             if ($line -match '</script>') { $skip = $false }
             continue
         }
-        if ($line.Contains($Version)) { $hard += "${f}:$($i + 1): $($line.Trim())" }
+        if ($line.Contains($stableVersion) -or ($latestVersion -ne $stableVersion -and $line.Contains($latestVersion))) {
+            $hard += "${f}:$($i + 1): $($line.Trim())"
+        }
     }
 }
 if ($hard.Count -gt 0) {

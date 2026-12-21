@@ -1,6 +1,6 @@
 # 目录树（自动生成，勿手改）
 
-> 生成：2026-12-20 ／ 脚本：`tools/gen-tree-map.ps1`
+> 生成：2026-12-21 ／ 脚本：`tools/gen-tree-map.ps1`
 > 用途：目录 = 功能域、文件名 = 功能块；先看树定位目录，再看行数决定读哪一段。
 > 语义导航（“某个需求该看哪 1–2 个文件”）看 `docs/module-map.md`；段落行号看 `docs/section-map.md`。
 
@@ -22,7 +22,7 @@
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 189 行
-      - `Engine.cs` 3,202 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.cs` 3,206 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
       - `Engine.Host.cs` 3,564 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
@@ -133,7 +133,7 @@
       - `Engine.Hotkey.cs` 735 行 — 热键处理：WM_HOTKEY → 动作。
       - `Engine.Keyboard.cs` 707 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 800 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
-      - `Engine.Update.cs` 1,590 行 — 自动更新：检查/下载/换壳。
+      - `Engine.Update.cs` 1,679 行 — 自动更新：检查/下载/换壳。
       - `EraserTelemetry.cs` 329 行
       - `FileOpenWith.cs` 139 行 — 把 InkTeach 注册到当前用户的“打开方式”和 PDF/PPT 右键菜单（不抢默认关联）。
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
@@ -142,7 +142,7 @@
       - `KeyBindings.cs` 579 行 — 键位表、作用域、冲突检测、解析。
       - `Latency.cs` 216 行
       - `LogFeedback.cs` 93 行
-      - `Native.cs` 1,768 行 — Win32 P/Invoke 集合。
+      - `Native.cs` 1,777 行 — Win32 P/Invoke 集合。
       - `Privacy.cs` 62 行
       - `ProfileEditorLauncher.cs` 86 行 — 独立界面配置编辑器（InkTeachProfileEditor.exe）的路径解析、--profiles 参数拼装与 fail-soft 启…
       - `RadialCatalog.cs` 183 行 — 8 扇区呼出盘动作目录、自定义配置序列化、盘心防裁切夹取与动作分发。
@@ -153,9 +153,9 @@
       - `Tooltip.cs` 302 行
       - `TrayIcon.cs` 186 行 — 系统托盘图标（非课件时工具栏设为「仅 PPT 显示」时的兜底入口：临时呼出/收起、恢复常驻、打开设置、退出）。
       - `UiScale.cs` 63 行
-      - `Update.cs` 927 行 — 自动更新：版本比较、清单解析、下载/换壳。
+      - `Update.cs` 1,004 行 — 自动更新：版本比较、清单解析、下载/换壳。
       - `UpdateInstall.cs` 381 行 — 安全更新：发布文件所有权、下载隔离、逐文件事务与回滚脚本。
-      - `UpdateProbe.cs` 398 行
+      - `UpdateProbe.cs` 437 行
       - `UpdateSafety.cs` 231 行 — 自动更新目录安全判定（系统高危目录/白名单文件识别）、旧 .old-* 备份个人文件抢救与资源管理器刷新。
       - `WindowOpacityPresets.cs` 49 行
       - `WindowZOrderPolicy.cs` 74 行 — 覆盖层窗口 Z 序策略（纯逻辑）：白板/PDF/展台跟着「白板/PDF 窗口置顶」偏好走（默认开 = 强制置顶；关 = 普通窗口层礼让腾讯会…
@@ -186,7 +186,7 @@
       - `CanvasTiles.cs` 737 行 — 内容层分块光栅缓存：画布空间分块、脏区/补画、分帧预算、预取与淘汰。
       - `Cursors.cs` 505 行
       - `Engine.Cursor.cs` 817 行 — 光标形状与滚动条交互。
-      - `Engine.UiBridge.cs` 1,247 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
+      - `Engine.UiBridge.cs` 1,248 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
       - `GlyphFill.cs` 280 行
       - `Icons.Paths.cs` 142 行
       - `Icons.Radial.cs` 42 行 — 呼出盘自定义动作补充图标路径（图形/截屏/重做/白板/鼠标/文本/定格/上下翻）。
@@ -208,7 +208,7 @@
       - `OverlayLayerRegistration.cs` 247 行
       - `StrokeTaper.cs` 281 行 — 收笔笔锋（速度尖尾）：抬笔前末段快 → 笔画末端渐尖；慢 → 等宽。
       - `SvgPath.cs` 271 行
-      - `Ui.cs` 2,138 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
+      - `Ui.cs` 2,162 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
       - `UiHost.cs` 387 行
       - `UiImageBytes.cs` 40 行
       - `WindowOpacityFx.cs` 96 行 — 窗口整体透明度的 DirectComposition 合成期状态（每个覆盖窗口一份）。
@@ -447,7 +447,7 @@
     **InkUi/Panels/**
       - `BandCardState.cs` 38 行 — 属性卡片独立状态：每张卡自己的开/锁/绝对位置/Z；位置只记本次进程。
       - `FullUi.BandCard.Capture.cs` 61 行 — 截屏属性卡片：无标题栏，一行「截图 / 隐窗截图 / 全屏截图」。
-      - `FullUi.BandCard.cs` 852 行 — 属性卡片（2026-12-09）：从主条工具格第二次点击弹出的独立浮层，
+      - `FullUi.BandCard.cs` 885 行 — 属性卡片（2026-12-09）：从主条工具格第二次点击弹出的独立浮层，
       - `FullUi.BandCard.Eraser.cs` 109 行 — 橡皮属性卡片：标题栏的实时落点样本 ＋ 一行「类型 2 段 + 5 档大小」。
       - `FullUi.BandCard.Highlighter.cs` 109 行 — 荧光笔属性卡片：8 色 × 5 档粗细 × 5 档浓度的绘制 / 布局。
       - `FullUi.BandCard.Hit.cs` 312 行 — 属性卡片的命中分区 + 每张卡独立状态（开/锁/位置/Z）。
@@ -460,14 +460,14 @@
       - `FullUi.Pages.cs` 670 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
       - `FullUi.PenShelf.cs` 364 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
       - `FullUi.Settings.cs` 3,881 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
-      - `FullUi.Settings.PenPicker.cs` 692 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
+      - `FullUi.Settings.PenPicker.cs` 698 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 500 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
 
     **InkUi/Shell/**
       - `Anim.cs` 89 行
-      - `FullUi.cs` 3,119 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 3,037 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.cs` 3,218 行 — 工具条/球/上带/色带的主体布局与绘制。
+      - `FullUi.Interaction.cs` 3,064 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Ai/**
       - `AiFormulaRenderer.cs` 49 行 — 独立插件内的 LaTeX 公式高清渲染器（基于 CSharpMath.SkiaSharp）。

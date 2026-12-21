@@ -227,6 +227,9 @@ internal static class UpdateFeed
             return null;
         }
 
+        // 镜像缓存不同步时，最高版清单可能来自缺 stable* 的旧镜像；同版本的另一条源带了就补上。
+        FillStableFromPeers(chosen, answered);
+
         usedUrl = chosen.Source.Prefix + chosen.Source.Url;
 
         // ---- 下载候选排序（2026-10-03 起"优先国内"）----------------------------------
@@ -284,6 +287,25 @@ internal static class UpdateFeed
             Manifest = m,
             Error = $"{HostOf(s.Url)}（{(noProxy ? "直连" : "走系统代理")}）：{e}",
         };
+    }
+
+    /// <summary>最高版清单缺 stable* 时，从同版本的另一条应答源补齐（镜像同步有滞后）。</summary>
+    private static void FillStableFromPeers(Probe chosen, List<Probe> answered)
+    {
+        if (!string.IsNullOrWhiteSpace(chosen.Manifest.StableVersion)) return;
+        foreach (var p in answered)
+        {
+            var q = p.Manifest;
+            if (q == null || ReferenceEquals(p, chosen)) continue;
+            if (CompareVersions(q.Version, chosen.Manifest.Version) != 0) continue;
+            if (string.IsNullOrWhiteSpace(q.StableVersion)) continue;
+            chosen.Manifest.StableVersion = q.StableVersion;
+            chosen.Manifest.StableUrl = q.StableUrl;
+            chosen.Manifest.StableCn = q.StableCn;
+            chosen.Manifest.StableSha256 = q.StableSha256;
+            chosen.Manifest.StableNotes = q.StableNotes;
+            break;
+        }
     }
 
     /// <summary>在所有应答里挑**版本号最高且高于当前版本**的那份；没有就返回 null。</summary>
@@ -579,6 +601,56 @@ internal static class UpdateFeed
         public string MinVersion = "";
         /// <summary>国内直链（Gitee 发行版附件；可空）。App 优先从它下载 zip，失败再退加速站。</summary>
         public string Cn = "";
+        /// <summary>
+        /// 稳定版指针（2026-12-21）：后台静默检查默认看的版本，即"落后一版"的上一版。
+        /// 空 = 旧清单 / 自定义局域网清单，静默检查回退到最新字段。
+        /// </summary>
+        public string StableVersion = "";
+        public string StableUrl = "";
+        public string StableCn = "";
+        public string StableSha256 = "";
+        public string StableNotes = "";
+    }
+
+    /// <summary>
+    /// 取本次检查要下载的目标：<paramref name="latest"/>=true 用最新字段；
+    /// false 用稳定版指针（没有就回退最新字段，兼容旧清单 / 局域网自配清单）。
+    /// </summary>
+    internal static (string Version, string Url, string Cn, string Sha256, string Notes)
+        ResolveTarget(Manifest m, bool latest)
+    {
+        if (latest || string.IsNullOrWhiteSpace(m.StableVersion))
+            return (m.Version, m.Url, m.Cn, m.Sha256, m.Notes);
+        return (m.StableVersion, m.StableUrl, m.StableCn, m.StableSha256, m.StableNotes);
+    }
+
+    /// <summary>
+    /// 给稳定版目标拼下载候选（走和最新版同一批镜像/加速站：cn 直连排最前，GitHub 加速站随后，
+    /// 最后是直链兜底）。最新版的候选由 <see cref="FetchBest"/> 按本次应答源顺手排好；
+    /// 稳定版是上一版地址，不来自本次应答的 url，所以单独按同一套前缀表重写。
+    /// </summary>
+    internal static List<(string Url, bool UseProxy)> DownloadCandidatesFor(string url, string cn)
+    {
+        var list = new List<(string Url, bool UseProxy)>();
+        if (string.IsNullOrWhiteSpace(url)) return list;
+        if (!string.IsNullOrWhiteSpace(cn)) AddDownload(list, cn, useProxy: false);
+
+        if (Url.Length > 0)
+        {
+            // 用户自配源（局域网共享 / 自定义网址）：沿用旧版规则——cn 直连，清单里的 url 走系统代理。
+            AddDownload(list, url, useProxy: true);
+            return list;
+        }
+
+        bool gh = url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)
+               || url.StartsWith("http://github.com/", StringComparison.OrdinalIgnoreCase);
+        foreach (var s in Sources)
+        {
+            if (s.Prefix.Length > 0)
+                AddDownload(list, RewriteZipUrl(url, s.Prefix), useProxy: false);
+        }
+        AddDownload(list, url, useProxy: gh);
+        return list;
     }
 
     // ---- 版本比较 ------------------------------------------------------------
@@ -708,6 +780,11 @@ internal static class UpdateFeed
                 case "notes": m.Notes = value; break;
                 case "minversion": m.MinVersion = value.Trim(); break;
                 case "cn": m.Cn = value.Trim(); break;
+                case "stableversion": m.StableVersion = value.Trim(); break;
+                case "stableurl": m.StableUrl = value.Trim(); break;
+                case "stablecn": m.StableCn = value.Trim(); break;
+                case "stablesha256": m.StableSha256 = value.Trim().ToLowerInvariant(); break;
+                case "stablenotes": m.StableNotes = value; break;
             }
             i = v2 + 1;
         }

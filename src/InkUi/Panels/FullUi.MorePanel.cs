@@ -1317,7 +1317,7 @@ public sealed partial class FullUi
             {
                 var t = MoreBottomTiles[hit - MoreHitBottom];
                 // 版本号是运行时拼进去的；模板留在表里，提示出口再格式化。
-                return (t.Label, "", Loc.T(t.Hint, ProductInfo.Version));
+                return (BottomTileLabel(hit - MoreHitBottom), "", Loc.T(t.Hint, ProductInfo.Version));
             }
             // 「最近文档」页的行：全名 + 完整路径（名字被省略号截过，这里给全）
             if (hit >= MoreHitRecentPageRow && hit < MoreHitRecentPageRow + RecentPageMax * RecentPageGroups)

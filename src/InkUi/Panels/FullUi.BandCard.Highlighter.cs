@@ -33,7 +33,7 @@ public sealed partial class FullUi
     private void DrawHighlighterTitleSample(ID2D1DeviceContext ctx, in UiState st)
     {
         var t = CardTitleRect();
-        var col = st.PaletteBase;
+        var col = CardBaseColor(st);
 
         float alpha = st.HighlighterColor.A > 0.01f ? st.HighlighterColor.A : 0.32f;
         if (st.HighlighterSwatchSelected >= 0
@@ -46,7 +46,7 @@ public sealed partial class FullUi
         }
 
         var (min, max) = WidthRange(Tool.Highlighter);
-        float k = max > min ? Math.Clamp((st.Width - min) / (max - min), 0f, 1f) : 0f;
+        float k = max > min ? Math.Clamp((st.HighlighterWidth - min) / (max - min), 0f, 1f) : 0f;
         float h = 6f + 12f * k;
         float cy = (t.MinY + t.MaxY) * 0.5f;
         float x0 = t.MinX + 30f, x1 = t.MinX + 150f;
@@ -69,7 +69,7 @@ public sealed partial class FullUi
             active = Math.Clamp(st.HighlighterSwatchOpacity[sel], 0,
                                 InkPalette.HighlighterOpacityLevels.Length - 1);
 
-        var col = st.PaletteBase;
+        var col = CardBaseColor(st);
         bool nearWhite = col.R > 0.93f && col.G > 0.93f && col.B > 0.93f;
 
         for (int i = 0; i < 5; i++)

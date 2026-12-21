@@ -1,6 +1,7 @@
 // [职责] 工具条/球/上带/色带的主体布局与绘制。
 // [测试] --paneltest
 
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Numerics;
@@ -1900,6 +1901,104 @@ public sealed partial class FullUi : IOverlayUi
         {
             if (cardsHidden) HideCardsForChrome();
             _cardsHiddenLast = cardsHidden;
+        }
+    }
+
+    private readonly List<RectF> _inputRectsScratch = new();
+
+    /// <summary>
+    /// 真正可交互的几块矩形（逻辑屏幕坐标，逐块给出，不取并集）。
+    /// 引擎拿它设接输入小窗的窗口区域 / 判"是不是界面地盘"；卡片、取色板、字号菜单
+    /// 之间的空白不在这里，所以不会被当成界面吃掉笔画。
+    /// </summary>
+    public void QueryInputRects(List<RectF> into)
+    {
+        if (_host == null) return;
+        if (_moreOpen || _more.Running || _aiOpen || _ai.Running)
+        {
+            if (!_screen.IsEmpty) into.Add(_screen);
+            return;
+        }
+        if (ToolbarHidden || BandSuppressed) return;
+        _inputRectsScratch.Clear();
+        CollectInputRectsLocal(_inputRectsScratch);
+        foreach (var r in _inputRectsScratch)
+        {
+            if (r.IsEmpty) continue;
+            var b = FinishBounds(r);
+            if (!b.IsEmpty) into.Add(b);
+        }
+    }
+
+    /// <summary>这一点（逻辑屏幕坐标）落在任意一块真正可交互的界面矩形里吗。</summary>
+    public bool InputHitTest(float x, float y)
+    {
+        if (_host == null) return false;
+        if (_moreOpen || _more.Running || _aiOpen || _ai.Running)
+            return _screen.Contains(x, y);
+        if (ToolbarHidden || BandSuppressed) return false;
+        _inputRectsScratch.Clear();
+        CollectInputRectsLocal(_inputRectsScratch);
+        foreach (var r in _inputRectsScratch)
+            if (!r.IsEmpty && FinishBounds(r).Contains(x, y)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// 界面这一刻实际占用的全部可见块（未平移的界面坐标）：
+    /// 主条＋上带、退出尾按钮、副栏、尺寸预览、取色板、字号菜单、AI 菜单、各属性卡片、快捷圆盘。
+    /// 与 <see cref="QueryBounds"/> 的区别：后者只取外接矩形给绘制裁剪/脏区用。
+    /// </summary>
+    private void CollectInputRectsLocal(List<RectF> dst)
+    {
+        dst.Add(PanelRect());
+        if (TailShown)
+        {
+            var t = TailRect();
+            if (!t.IsEmpty) dst.Add(t);
+        }
+        if (SecondaryPanelVisible())
+        {
+            var r = SecondaryPanelRect();
+            if (!r.IsEmpty) dst.Add(r);
+        }
+        if (SizePreviewVisible && _host != null)
+        {
+            var r = SizePreviewRect(_host.State);
+            if (!r.IsEmpty) dst.Add(r);
+        }
+        if (_penPickerOpen)
+        {
+            var r = PenPickerRect();
+            if (!r.IsEmpty) dst.Add(r);
+        }
+        if (_textFontMenuOpen)
+        {
+            var r = TextFontMenuRect();
+            if (!r.IsEmpty) dst.Add(r);
+        }
+        if (_aiMenuOpen)
+        {
+            var r = AiMenuRect();
+            if (!r.IsEmpty) dst.Add(r);
+        }
+        if (CardAnyOpen && !CardsHidden)
+        {
+            int savedCtx = _cardCtx;
+            foreach (var s in _cards.Values)
+            {
+                if (!s.Open) continue;
+                _cardCtx = s.Cell;
+                var r = CardRect();
+                if (!r.IsEmpty) dst.Add(r);
+            }
+            _cardCtx = savedCtx;
+        }
+        if (QuickDiscVisible())
+        {
+            EnsureQuickDiscLayout();
+            if (!_quickDiscCache.Button.IsEmpty) dst.Add(_quickDiscCache.Button);
+            if (_quickDiscOpen && !_quickDiscCache.Panel.IsEmpty) dst.Add(_quickDiscCache.Panel);
         }
     }
 

@@ -2977,7 +2977,11 @@ public partial class InkEngine
     private bool UiInputShown => _uiInputShown;
     // 界面当前按住的指针（触摸可以同时有两根；不能用一个 bool 把第一根抬手后的第二根丢掉）。
     private readonly HashSet<uint> _uiPointers = new();
-    private RectF _uiInputRect;                 // 物理像素
+    private RectF _uiInputRect;                 // 物理像素（小窗外接矩形）
+    // 可交互区域的逻辑坐标（每帧向界面要）与最近一次已套用的物理像素矩形（用来判断要不要改窗口区域）。
+    private readonly List<RectF> _uiInputLocalRects = new();
+    private readonly List<RectF> _uiInputPhysRectsNow = new();
+    private readonly List<RectF> _uiInputPhysRectsLast = new();
 
     /// <summary>
     /// 指针这一刻是不是停在界面自己那一块上。
