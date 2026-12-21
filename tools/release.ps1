@@ -38,7 +38,9 @@ param(
     # 第 6 步：只有显式传它才往 InkTeach-Releases 推过渡清单（2026-11-23 起默认不跑）
     [switch]$WithLegacy,
     # 兼容旧命令行：语义等于默认（跳第 6 步）
-    [switch]$NoLegacy
+    [switch]$NoLegacy,
+    # 紧急专用：传给 publish.ps1 -StableLatest（稳定通道直接指向本次版本）
+    [switch]$StableLatest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -83,6 +85,7 @@ if ($ReuseDist -and $missing.Count -eq 0) {
     Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'publish-plugin.ps1') -Plugin all -NoManifest }
     $pubArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'publish.ps1'))
     if ($SkipChecks) { $pubArgs += '-SkipChecks' }
+    if ($StableLatest) { $pubArgs += '-StableLatest' }
     Run { & powershell @pubArgs }
 }
 foreach ($f in @($zip, $setup, $manifest)) {

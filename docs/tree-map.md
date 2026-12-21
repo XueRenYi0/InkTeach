@@ -22,8 +22,8 @@
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 189 行
-      - `Engine.cs` 3,206 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 3,564 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.cs` 3,203 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.Host.cs` 3,552 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
       - `Engine.Selection.Gesture.cs` 1,504 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -133,7 +133,7 @@
       - `Engine.Hotkey.cs` 735 行 — 热键处理：WM_HOTKEY → 动作。
       - `Engine.Keyboard.cs` 707 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 800 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
-      - `Engine.Update.cs` 1,679 行 — 自动更新：检查/下载/换壳。
+      - `Engine.Update.cs` 1,675 行 — 自动更新：检查/下载/换壳。
       - `EraserTelemetry.cs` 329 行
       - `FileOpenWith.cs` 139 行 — 把 InkTeach 注册到当前用户的“打开方式”和 PDF/PPT 右键菜单（不抢默认关联）。
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
@@ -154,8 +154,8 @@
       - `TrayIcon.cs` 186 行 — 系统托盘图标（非课件时工具栏设为「仅 PPT 显示」时的兜底入口：临时呼出/收起、恢复常驻、打开设置、退出）。
       - `UiScale.cs` 63 行
       - `Update.cs` 1,004 行 — 自动更新：版本比较、清单解析、下载/换壳。
-      - `UpdateInstall.cs` 381 行 — 安全更新：发布文件所有权、下载隔离、逐文件事务与回滚脚本。
-      - `UpdateProbe.cs` 437 行
+      - `UpdateInstall.cs` 382 行 — 安全更新：发布文件所有权、下载隔离、逐文件事务与回滚脚本。
+      - `UpdateProbe.cs` 460 行
       - `UpdateSafety.cs` 231 行 — 自动更新目录安全判定（系统高危目录/白名单文件识别）、旧 .old-* 备份个人文件抢救与资源管理器刷新。
       - `WindowOpacityPresets.cs` 49 行
       - `WindowZOrderPolicy.cs` 74 行 — 覆盖层窗口 Z 序策略（纯逻辑）：白板/PDF/展台跟着「白板/PDF 窗口置顶」偏好走（默认开 = 强制置顶；关 = 普通窗口层礼让腾讯会…

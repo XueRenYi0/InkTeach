@@ -58,9 +58,6 @@ public partial class InkEngine
     /// <summary>主循环线程 id（后台线程叫醒用；<see cref="Loop"/> 第一句填）。</summary>
     private volatile uint _mainThreadId;
 
-    /// <summary>启动后只读检测旧版备份（只跑一次）。</summary>
-    private bool _oldBackupNoticeStarted;
-
     /// <summary>后台渲完一页的"叫醒"标记（渲染线程写、主循环读）。</summary>
     private volatile bool _docPageReady;
 

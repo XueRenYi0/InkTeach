@@ -1562,18 +1562,6 @@ public partial class InkEngine
         // 主循环线程 id：后台线程（文档页渲染 / PPT 轮询）用它 PostThreadMessage 叫醒我们。
         _mainThreadId = Native.GetCurrentThreadId();
 
-        // 旧备份可能含个人文件。只提示保留位置，避免在事故磁盘自动搬运或写入。
-        if (!_oldBackupNoticeStarted && !SelfCheckMode)
-        {
-            _oldBackupNoticeStarted = true;
-            Task.Run(() =>
-            {
-                var rescue = UpdateFeed.RescueUserFilesFromOldBackups();
-                if (rescue.PreservedBackupCount > 0)
-                    PostRescueToast("检测到旧更新备份，已原样保留。请检查 .old-* 目录并将资料复制到其他磁盘");
-            });
-        }
-
         // **自检模式那行诊断**（2026-10-07）：打在这里，而不是构造函数里。
         //
         // 构造函数跑在 `RunModeDispatch` **之前**，那时还不知道 `args[0]` 到底算不算 mode ——

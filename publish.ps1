@@ -36,6 +36,9 @@ param(
     # 为什么要有它：线上更新清单就是仓库根那份（App 从 raw.githubusercontent 取），
     # 演练时写进去 = 把"还没发布的 zip 的 sha256"广播给所有用户（下载校验必失败）。
     [switch]$NoManifest,
+    # 紧急/首次切换专用：让 stableVersion 直接等于本次版本（默认稳定版落后一版）。
+    # 例：上一版 zip 有兼容问题，需要让所有老客户端（含旧换壳脚本）直接从稳定通道升到本次版本。
+    [switch]$StableLatest,
     # 发版前置检查（2026-10-12 新规矩）：代码 vs 文档对账。
     # 默认跑一次并生成 dist\doc-audit-v<ver>.md；-StrictDocs 时"代码有改动但文档零更新"直接停。
     [switch]$StrictDocs,
@@ -489,17 +492,32 @@ if (-not ($ownership -match "`tInkTeach.exe$")) { throw "所有权清单缺少 I
 $zip = Join-Path $root "dist\$name.zip"
 if (-not $NoZip) {
     if (Test-Path $zip) { Remove-Item $zip -Force }
-    # 刚写出来的 dll 可能正被杀软/索引器扫着——2026-09-29 真踩过：Compress-Archive
-    # 报 PermissionDenied，整个发布卡在"压包"这一步（前面的目录已经重发过了）。
-    # 退一步重试三次；还不行就抛出去（那时的报错信息才是有用的）。
+    # **不用 Compress-Archive**（Windows PowerShell 5.1 版本会把 zip 条目名写成反斜杠
+    # `assets\xxx`，旧换壳脚本的安全路径校验只认 '/'，11.0.3→11.0.4 因此全部更新失败）。
+    # 这里用 ZipArchive 手动压，条目名显式用正斜杠，并保留失败重试。
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction Stop
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
     $zipped = $false
     for ($try = 1; $try -le 3 -and -not $zipped; $try++) {
         try {
-            Compress-Archive -Path (Join-Path $outDir "*") -DestinationPath $zip -ErrorAction Stop
+            if (Test-Path $zip) { Remove-Item $zip -Force }
+            $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+            try {
+                $files = @(Get-ChildItem -LiteralPath $outDir -Recurse -File | Sort-Object FullName)
+                foreach ($f in $files) {
+                    $rel = $f.FullName.Substring($payloadRoot.Length).Replace('\','/')
+                    $entry = $archive.CreateEntry($rel, [IO.Compression.CompressionLevel]::Optimal)
+                    $in = [IO.File]::OpenRead($f.FullName)
+                    try {
+                        $out = $entry.Open()
+                        try { $in.CopyTo($out) } finally { $out.Dispose() }
+                    } finally { $in.Dispose() }
+                }
+            } finally { $archive.Dispose() }
             $zipped = $true
         } catch {
             if ($try -ge 3) { throw }
-            Write-Host ("  压包被占用（第 $try 次失败），3 秒后重试…") -ForegroundColor Yellow
+            Write-Host ("  压包失败（第 $try 次：$($_.Exception.Message)），3 秒后重试…") -ForegroundColor Yellow
             Start-Sleep -Seconds 3
         }
     }
@@ -625,6 +643,14 @@ else {
         catch {
             Write-Host "  ⚠ 读取旧 update.json 失败，stable* 字段本次留空：$($_.Exception.Message)" -ForegroundColor Yellow
         }
+    }
+    if ($StableLatest) {
+        # 紧急：稳定通道直接指向本次版本（跳过落后一版）；下一版发布时会自然把本次版本当上一版。
+        $stableVer = $ver
+        $stableUrl = $url
+        $stableCn = $cn
+        $stableSha = $hash
+        $stableNotes = ""
     }
     $body = @"
 {

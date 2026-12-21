@@ -94,50 +94,50 @@
 | 541 | 底行：名单 / 学号范围 |
 | 567 | 绘制小工具 |
 
-## src/InkEngine/Core/Engine.cs（3,206 行）
+## src/InkEngine/Core/Engine.cs（3,203 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 20 | `public enum SelectMode` |
 | 28 | `internal enum PassThroughMode` |
 | 45 | `public partial class InkEngine` |
-| 662 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
-| 2490 | `internal enum VertexReadoutKind` |
-| 2620 | `internal enum AlignSnapKind` |
-| 2629 | `private enum AlignLineRole` |
-| 2636 | `private struct AlignAxisCandidate` |
-| 2741 | `private enum FrameDrive` |
+| 659 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
+| 2487 | `internal enum VertexReadoutKind` |
+| 2617 | `internal enum AlignSnapKind` |
+| 2626 | `private enum AlignLineRole` |
+| 2633 | `private struct AlignAxisCandidate` |
+| 2738 | `private enum FrameDrive` |
 
 | 行 | 段落 |
 | --- | --- |
 | 47 | document / interaction state |
-| 140 | 自动存档（崩溃恢复） |
-| 190 | 板书历史（**白板槽**的快照；见 BoardHistory，2026-10-14 加、10-16 改槽） |
-| 354 | 历史清理（墨迹 B）：启动后**首个空闲帧**做一次 |
-| 469 | 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛） |
-| 730 | 白板底纹（方格 / 横线） |
-| 797 | 「非课件时工具栏」（沿用 "barOnlyPpt" 落盘键，默认 Off） |
-| 1317 | 选择手势（框选工具 = 选择工具） |
-| 1411 | 停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。 |
-| 1455 | armed（幽灵期）"按住拖动"的两件事（**只给直线用**，见 ArmedStrokeMove） |
-| 1533 | `--clean N`：入笔前的净化 |
-| 1548 | 湿墨档位（2026-10-13 新增；2026-10-15 精简为两档：应用湿墨层撤除） |
-| 1622 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
-| 1710 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
-| 1971 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
-| 2303 | 交互矢量图的参数滑杆（v2.1） |
-| 2351 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
-| 2609 | 对象吸附（2026-10-18） |
-| 2767 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
-| 2790 | 书写期间的分配 / GC 仪表（低配机排查用） |
-| 2873 | perf accounting |
-| 2886 | 界面接入口 |
-| 2909 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
-| 2940 | 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8） |
-| 2964 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
-| 3052 | 延时探针（见 Latency.cs） |
+| 137 | 自动存档（崩溃恢复） |
+| 187 | 板书历史（**白板槽**的快照；见 BoardHistory，2026-10-14 加、10-16 改槽） |
+| 351 | 历史清理（墨迹 B）：启动后**首个空闲帧**做一次 |
+| 466 | 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛） |
+| 727 | 白板底纹（方格 / 横线） |
+| 794 | 「非课件时工具栏」（沿用 "barOnlyPpt" 落盘键，默认 Off） |
+| 1314 | 选择手势（框选工具 = 选择工具） |
+| 1408 | 停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。 |
+| 1452 | armed（幽灵期）"按住拖动"的两件事（**只给直线用**，见 ArmedStrokeMove） |
+| 1530 | `--clean N`：入笔前的净化 |
+| 1545 | 湿墨档位（2026-10-13 新增；2026-10-15 精简为两档：应用湿墨层撤除） |
+| 1619 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
+| 1707 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
+| 1968 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
+| 2300 | 交互矢量图的参数滑杆（v2.1） |
+| 2348 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
+| 2606 | 对象吸附（2026-10-18） |
+| 2764 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
+| 2787 | 书写期间的分配 / GC 仪表（低配机排查用） |
+| 2870 | perf accounting |
+| 2883 | 界面接入口 |
+| 2906 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
+| 2937 | 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8） |
+| 2961 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
+| 3049 | 延时探针（见 Latency.cs） |
 
-## src/InkEngine/Core/Engine.Host.cs（3,564 行）
+## src/InkEngine/Core/Engine.Host.cs（3,552 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -164,8 +164,8 @@
 | 1191 | "到底有没有中间点可捞"的自适应判据（2026-10-07 加） |
 | 1431 | 放映期间的"临时全局热键"（2026-09-30 用户定方案①） |
 | 1556 | Message loop |
-| 1935 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
-| 2534 | Window procedure |
+| 1923 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
+| 2522 | Window procedure |
 
 ## src/InkEngine/Core/Engine.Selection.Gesture.cs（1,504 行）
 
@@ -726,7 +726,7 @@
 | 19 | 来龙去脉：《调研-笔键方案.md》附录 C/D（键盘呼出版；笔身键版留待真机实测硬件）。 |
 | 535 | 呼出盘自检钩子（--radialtest / --radialshow） |
 
-## src/InkEngine/Platform/Engine.Update.cs（1,679 行）
+## src/InkEngine/Platform/Engine.Update.cs（1,675 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -736,8 +736,8 @@
 | --- | --- |
 | 18 | 自动更新（2026-09-29） |
 | 20 | 分工：**网络全在后台线程**，主线程只做两件事——把结果变成状态文字、 |
-| 1121 | 面板的"接输入小窗"（方案 B） |
-| 1123 | 界面回调的统一入口：**都是防弹的** |
+| 1117 | 面板的"接输入小窗"（方案 B） |
+| 1119 | 界面回调的统一入口：**都是防弹的** |
 
 ## src/InkEngine/Platform/Native.cs（1,777 行）
 

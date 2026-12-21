@@ -91,7 +91,8 @@ internal static class UpdateInstall
             return [IO.File]::Exists($p) -or [IO.Directory]::Exists($p)
         }
         function Relative([string]$name) {
-            if (!$name -or $name.Length -gt 220 -or $name -match '[\\:\x00-\x1f<>""|?*]' -or $name.StartsWith('/')) {
+            if ($name) { $name = $name.Replace('\','/') }
+            if (!$name -or $name.Length -gt 220 -or $name -match '[:\x00-\x1f<>""|?*]' -or $name.StartsWith('/')) {
                 throw "Invalid relative path: $name"
             }
             foreach ($part in $name.Split('/')) {

@@ -254,6 +254,29 @@ internal static class UpdateProbe
         string zip = Path.Combine(sandbox, "new.zip");
         System.IO.Compression.ZipFile.CreateFromDirectory(stage, zip);
         string script = UpdateFeed.WriteSwapScript(Path.Combine(sandbox, "update"));
+        // 11.0.4 事故回归：Windows PowerShell 5.1 的 Compress-Archive 会把条目名写成 `assets\xxx`。
+        // 换壳脚本必须把反斜杠归一成 '/' 后照常更新（旧客户端兼容），不能拒绝整包。
+        string backslashZip = Path.Combine(sandbox, "backslash.zip");
+        bool zipHadBackslash = false;
+        using (var za = System.IO.Compression.ZipFile.Open(backslashZip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            foreach (string bf in Directory.GetFiles(stage, "*", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(stage, bf).Replace('\\', '/');
+                string bsName = rel.Replace('/', '\\');
+                if (bsName.Contains('\\')) zipHadBackslash = true;
+                var ze = za.CreateEntry(bsName);
+                using var zin = File.OpenRead(bf);
+                using var zout = ze.Open();
+                zin.CopyTo(zout);
+            }
+        }
+        string backslashRoot = Old("backslash-entry");
+        var (bsOk, bsMsg) = RunSwapSandbox(script, backslashRoot, backslashZip);
+        Check("反斜杠 ZIP 条目（旧 Compress-Archive）可更新",
+              zipHadBackslash && bsOk
+              && File.ReadAllText(Path.Combine(backslashRoot, "InkTeach.exe")) == "new",
+              bsMsg);
 
         foreach (string name in new[] { "Downloads", "Desktop" })
         {
