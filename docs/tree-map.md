@@ -1,6 +1,6 @@
 # 目录树（自动生成，勿手改）
 
-> 生成：2026-12-21 ／ 脚本：`tools/gen-tree-map.ps1`
+> 生成：2026-12-22 ／ 脚本：`tools/gen-tree-map.ps1`
 > 用途：目录 = 功能域、文件名 = 功能块；先看树定位目录，再看行数决定读哪一段。
 > 语义导航（“某个需求该看哪 1–2 个文件”）看 `docs/module-map.md`；段落行号看 `docs/section-map.md`。
 
@@ -23,7 +23,7 @@
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 189 行
       - `Engine.cs` 3,203 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 3,552 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.Host.cs` 3,560 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 68 行
       - `Engine.Selection.Gesture.cs` 1,504 行 — 框选/套索/拖动/对齐吸附/美化入口。

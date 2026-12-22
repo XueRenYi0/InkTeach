@@ -2576,6 +2576,14 @@ public partial class InkEngine
                             SetInkStatus("打开失败：" + err);
                             ShowToast("打开失败：" + err, 4200);
                         }
+                        else
+                        {
+                            // 与界面里「打开…」同一条成功收尾（OpenDocumentFromUi / OpenBoardAnyCore）：
+                            // 已运行实例通常停在桌面穿透待命态；穿透下文档页不画、位图也会被放掉，
+                            // 只调 OpenDocuments 会出现“文件已打开但屏幕上没有内容”的假成功。
+                            // 这里补上准备批注组合：在穿透里就退出穿透并切回画笔，页面才会真正上屏。
+                            PrepareAnnotateAfterOpen();
+                        }
                     }
                     else if (ProfileHandoff.TryDecodeProfile(magic, payload, out string profileId))
                     {
