@@ -344,6 +344,7 @@ internal sealed partial class App
         {
             Tool = Tool.Hyperbola, Kind = StrokeKind.Hyperbola,
             Color = new Color4(0.95f, 0.18f, 0.18f, 1f), Width = 4f,
+            ShowAsymptotes = true,      // 11.1.0 起双曲线默认不再自动开渐近线，熔墨用例显式打开
         };
         hyp.SetHyperbolaFromAsymptote(cx, cy, cx + 300, cy + 200, 8f);
         // 经过点挑得离顶点远一点，右支才有足够长（曲线**只画到老师拖到的那个点为止**）

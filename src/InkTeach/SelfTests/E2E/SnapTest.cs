@@ -93,7 +93,10 @@ internal sealed partial class App
                 Kind = StrokeKind.Sine,
                 Width = 4f,
             };
-            s.SetWaveBox(x, y, x + width, y - 100f, 4f);
+            // 11.1.0 正弦走四向窗口（原点 + 窗口外角点 + 默认视野归一），不再用旧两点 SetWaveBox。
+            s.AddPoint(x, y, 1f, 0);
+            s.AddPoint(x + width, y - 100f, 1f, 0);
+            ElemFuncTrig.ApplyCreationView(s, keepUnit: false);
             Doc.AddStroke(s);
             return s;
         }
@@ -110,10 +113,22 @@ internal sealed partial class App
             Doc.AddStroke(s);
             return s;
         }
-        Vector2 WaveStartWorld(Stroke s)
-            => Vector2.Transform(s.WaveTracedPointAt(0f), s.Transform);
-        Vector2 WaveEndWorld(Stroke s)
-            => Vector2.Transform(s.WaveTracedPointAt(1f), s.Transform);
+        static RectF WorldCurveBox(Stroke s)
+        {
+            var b = ElemFuncGeometry.BoxLocal(s);
+            var m = s.Transform;
+            var r = RectF.Empty;
+            foreach (var p in new[]
+            {
+                new Vector2(b.MinX, b.MinY), new Vector2(b.MaxX, b.MinY),
+                new Vector2(b.MaxX, b.MaxY), new Vector2(b.MinX, b.MaxY),
+            })
+            {
+                var q = Vector2.Transform(p, m);
+                r.Add(q.X, q.Y);
+            }
+            return r;
+        }
         bool Drag(Stroke s, Vector2 from, Vector2 to)
         {
             Doc.SelectOnly(new[] { s });
@@ -179,22 +194,23 @@ internal sealed partial class App
               $"源左边 {fb.MinX:F1}，目标左边 {farTarget.WorldInkBounds.MinX:F1}");
 
         // ⑤ 两个正弦周期：右边对左边拼上。
-        // 拼缝看的是**曲线端点中心线**，不是含笔宽的外框；否则外沿相碰、
-        // 中心线还差一个笔宽，看起来就是一个小台阶（用户 2026-10-19）。
+        // 拼缝用**曲线中心线框**（CurveBoxLocal，不含笔宽）；11.1.0 正弦改四向窗口后，
+        // 框就是 ElemFuncGeometry.BoxLocal（[原点−负半宽, 原点+正半宽]），不再是旧 WaveStart/WaveEnd。
         ResetDoc();
         var sineA = AddSine(1000f, 1000f, 300f);
         var sineB = AddSine(1400f, 1000f, 300f);
         var sStart = FrameCenter(sineB);
+        var sBoxA = ElemFuncGeometry.BoxLocal(sineA);
+        var sBoxB = ElemFuncGeometry.BoxLocal(sineB);
         float gapWant = 3f * dpi;
-        float moveX = sineA.WorldInkBounds.MaxX - sineB.WorldInkBounds.MinX
-                      - sineB.Width + gapWant;
+        float moveX = sBoxA.MaxX + gapWant - sBoxB.MinX;
         var sEnd = sStart + new Vector2(moveX, 0f);
         bool sTook = Drag(sineB, sStart, sEnd);
-        var sAEnd = WaveEndWorld(sineA);
-        var sBStart = WaveStartWorld(sineB);
+        var sBoxA2 = WorldCurveBox(sineA);
+        var sBoxB2 = WorldCurveBox(sineB);
         Check("两个正弦周期拼缝（中心线）",
-              sTook && Near(sAEnd.X, sBStart.X) && Near(sAEnd.Y, sBStart.Y),
-              $"接缝 A({sAEnd.X:F1},{sAEnd.Y:F1}) / B({sBStart.X:F1},{sBStart.Y:F1})");
+              sTook && Near(sBoxA2.MaxX, sBoxB2.MinX) && Near(sBoxA2.MinY, sBoxB2.MinY),
+              $"接缝 A框右({sBoxA2.MaxX:F1},{sBoxA2.MinY:F1}) / B框左({sBoxB2.MinX:F1},{sBoxB2.MinY:F1})");
 
         // ⑥ 细线 / 轴类目标只认中心线：正弦中线应落到 X 轴中心，
         //    而不是被笔宽造成的上沿 / 下沿先吸走（用户 2026-10-19 报的场景）。

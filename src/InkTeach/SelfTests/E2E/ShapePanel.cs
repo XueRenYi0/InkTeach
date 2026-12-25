@@ -184,14 +184,14 @@ internal sealed partial class App
               && MathF.Abs((LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY) - shapesPageH) < 1f,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length} h={(LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY):F0}");
         ClickShapeTab("curve");
-        Check("点「曲线」→ 7 张", ShapeCategoryId == "curve" && ShapeCardsNow().Length == 7,
+        Check("点「曲线」→ 14 张", ShapeCategoryId == "curve" && ShapeCardsNow().Length == 14,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("solid");
         Check("点「立体」→ 17 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 17,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("all");
-        Check("点「全部」→ 42 张、仍是 5 行高",
-              ShapeCategoryId == "all" && ShapeCardsNow().Length == 42
+        Check("点「全部」→ 49 张、仍是 5 行高",
+              ShapeCategoryId == "all" && ShapeCardsNow().Length == 49
               && LibraryPanelInfoNow().Rows == 5,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length} rows={LibraryPanelInfoNow().Rows}");
 
@@ -528,7 +528,7 @@ internal sealed partial class App
               && MathF.Abs((LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY) - shapesPageH) < 1f,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("curve");
-        Check("点「曲线」→ 7 张", ShapeCategoryId == "curve" && ShapeCardsNow().Length == 7,
+        Check("点「曲线」→ 14 张", ShapeCategoryId == "curve" && ShapeCardsNow().Length == 14,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("solid");
         Check("点「立体」→ 17 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 17,

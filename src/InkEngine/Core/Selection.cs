@@ -3120,7 +3120,10 @@ internal static class SelectionHandles
         w *= dpi;
 
         // 统一上下文面板激活时，颜色面板挂在统一卡片上（锚点由引擎传入）；否则沿用原操作条。
-        var bar = barOverride.IsEmpty ? BarRect(sel, dpi, visible, BarButtonCountFor(textBar)) : barOverride;
+        // 注意默认参数是 default(RectF)=(0,0)-(0,0)，RectF.IsEmpty 只认 MaxX<MinX，
+        // 不能直接 IsEmpty 判空（参见 UnifiedShapePanel keepsOut 的同一条判据）。
+        bool hasBarOverride = barOverride.MaxX > barOverride.MinX && barOverride.MaxY > barOverride.MinY;
+        var bar = hasBarOverride ? barOverride : BarRect(sel, dpi, visible, BarButtonCountFor(textBar));
         float x = bar.MinX;                                       // 左对齐条（参考图）
         float y = bar.MaxY + PanelGapLogical * dpi;
 

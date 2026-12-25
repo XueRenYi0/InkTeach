@@ -1348,6 +1348,9 @@ public partial class InkEngine
             return;
         }
 
+        // 没起手势 / 手势已结束（例如自检直接发拖动）：没有可动的一批，不能继续往下算预览。
+        if (_dragTargets == null) return;
+
         // 缩放 / 旋转不参与对象吸附：只清掉上一次可能留下的“吸住”状态。
         if (!_dragIsMove) ResetAlignSnapLatch();
 

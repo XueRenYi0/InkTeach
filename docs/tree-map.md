@@ -26,7 +26,7 @@
       - `Engine.Host.cs` 3,550 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 529 行
-      - `Engine.Selection.Gesture.cs` 1,600 行 — 框选/套索/拖动/对齐吸附/美化入口。
+      - `Engine.Selection.Gesture.cs` 1,603 行 — 框选/套索/拖动/对齐吸附/美化入口。
       - `Engine.Selection.Vertex.cs` 1,699 行 — 图形端点编辑：起手/拖动/吸附/读数/提交。
       - `Engine.SelectionBar.Actions.cs` 180 行 — 操作条按钮动作分发（RunBarAction / RunBarButton）。
       - `Engine.SelectionBar.cs` 750 行 — 选中操作条的状态与动作：颜色/粗细/线型/锁定/层级/取色器/菜单。
@@ -45,7 +45,7 @@
       - `NoteSourceIdentity.cs` 156 行 — 笔记缓存的源文件身份：路径相同但文件被换掉时，拒绝继承旧笔记。
       - `ProfileSwitch.cs` 77 行 — 单实例 Profile 交接协议（WM_COPYDATA magic/负载校验）与运行时切换安全门（纯逻辑）。
       - `Recovery.cs` 184 行
-      - `Selection.cs` 3,704 行 — 选择框、手柄、变换矩阵、紧框与命中。
+      - `Selection.cs` 3,707 行 — 选择框、手柄、变换矩阵、紧框与命中。
       - `Settings.cs` 349 行
       - `SpatialGrid.cs` 109 行
       - `StartupArgs.cs` 171 行 — 启动参数解析：把 `string[] args` 变成一组**纯值结论**（mode / 开关 / 语言 / Profile / 路径覆盖）…
@@ -338,7 +338,7 @@
         - `DocMem.cs` 792 行 — PDF 缩放内存归因诊断（--docmem）：WS/私有/托管/LOH/GPU/页位图/分块，含 100ms 峰值与回收后快照。
         - `DocResume.cs` 194 行 — 文档「上次看到第 N 页」恢复提示 E2E（挂在 --doctest 末尾的 F 组）。
         - `Documents.cs` 1,587 行 — 文档导入 E2E。
-        - `Erasers.cs` 1,003 行 — 橡皮擦 E2E（整笔/像素/动态）。
+        - `Erasers.cs` 1,004 行 — 橡皮擦 E2E（整笔/像素/动态）。
         - `FacesProbe.cs` 282 行
         - `FreezeTest.cs` 137 行 — 定格自检：桌面/文档/白板都能冻结、墨迹保留、工具保持不变、翻页/穿透自动退出。
         - `GlyphEraseTest.cs` 59 行
@@ -399,7 +399,7 @@
         - `ShapeMelt.cs` 320 行 — 图形面积擦除"零变形"像素级 E2E：熔墨前后未擦区域逐像素对比。
         - `ShapePanel.cs` 846 行 — 图形面板专项 E2E。
         - `ShellForwardTest.cs` 220 行 — 右键打开方式 + 单实例文件转交自检（--shellforwardtest）。
-        - `SnapTest.cs` 219 行
+        - `SnapTest.cs` 235 行
         - `Startup.cs` 48 行
         - `TaperTest.cs` 354 行 — 收笔笔锋（速度尖尾）E2E：速度门控 / 尾长 / 上屏宽窄 / 开关往返。
         - `TextBoxSim.cs` 423 行
