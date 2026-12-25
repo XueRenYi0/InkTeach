@@ -1,47 +1,47 @@
 {
-    "version":  "11.0.6",
-    "date":  "2026-12-21",
+    "version":  "11.0.7",
+    "date":  "2026-12-22",
     "setup":  {
-                  "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.0.6/InkTeach-Setup.exe",
-                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.6/InkTeach-Setup.exe",
+                  "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.0.7/InkTeach-Setup.exe",
+                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.7/InkTeach-Setup.exe",
                   "mb":  14.2
               },
     "zip":  {
-                "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.0.6/InkTeach-win-x64.zip",
-                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.6/InkTeach-win-x64.zip",
+                "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.0.7/InkTeach-win-x64.zip",
+                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.7/InkTeach-win-x64.zip",
                 "mb":  17.1
             },
     "highlights":  [
                        {
-                           "title":  "导出 PDF：页边批注可回编",
-                           "body":  "修复页外圈画 / 批注导出后干净底页尺寸不一致、重开提示“底页尺寸不对”且无法继续编辑的问题；回编后批注位置与橡皮命中都准确。"
-                       },
-                       {
-                           "title":  "回编后再导出：墨迹不偏移",
-                           "body":  "带页外墨迹的 PDF 重新打开、继续批注后再次导出，墨迹不再整体平移一个白边宽度；再次扩展会保留已有白边。"
-                       },
-                       {
-                           "title":  "兼容旧版回编",
-                           "body":  "没有页外墨迹的普通导出继续使用旧格式，10.6.x 可正常回编；有扩展时旧版自动按只读主 PDF 打开，压平墨迹仍完整可见。"
+                           "title":  "已运行时右键打开 PDF 正常显示",
+                           "body":  "修复 InkTeach 已在运行时右键 PDF 选择「用 InkTeach 打开」后页面不显示的问题；文件转交成功后自动退出桌面穿透并切回画笔，文档内容立即上屏。"
                        }
                    ],
     "latest":  {
-                   "version":  "11.0.7",
-                   "date":  "2026-12-22",
+                   "version":  "11.1.0",
+                   "date":  "2026-12-25",
                    "setup":  {
-                                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.0.7/InkTeach-Setup.exe",
-                                 "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.7/InkTeach-Setup.exe",
-                                 "mb":  14.2
+                                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.1.0/InkTeach-Setup.exe",
+                                 "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.1.0/InkTeach-Setup.exe",
+                                 "mb":  14.3
                              },
                    "zip":  {
-                               "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.0.7/InkTeach-win-x64.zip",
-                               "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.0.7/InkTeach-win-x64.zip",
-                               "mb":  17.1
+                               "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.1.0/InkTeach-win-x64.zip",
+                               "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.1.0/InkTeach-win-x64.zip",
+                               "mb":  17.2
                            },
                    "highlights":  [
                                       {
-                                          "title":  "已运行时右键打开 PDF 正常显示",
-                                          "body":  "修复 InkTeach 已在运行时右键 PDF 选择「用 InkTeach 打开」后页面不显示的问题；文件转交成功后自动退出桌面穿透并切回画笔，文档内容立即上屏。"
+                                          "title":  "导出 PDF：页边批注可回编",
+                                          "body":  "修复页外圈画 / 批注导出后干净底页尺寸不一致、重开提示“底页尺寸不对”且无法继续编辑的问题；回编后批注位置与橡皮命中都准确。"
+                                      },
+                                      {
+                                          "title":  "回编后再导出：墨迹不偏移",
+                                          "body":  "带页外墨迹的 PDF 重新打开、继续批注后再次导出，墨迹不再整体平移一个白边宽度；再次扩展会保留已有白边。"
+                                      },
+                                      {
+                                          "title":  "兼容旧版回编",
+                                          "body":  "没有页外墨迹的普通导出继续使用旧格式，10.6.x 可正常回编；有扩展时旧版自动按只读主 PDF 打开，压平墨迹仍完整可见。"
                                       }
                                   ]
                }
