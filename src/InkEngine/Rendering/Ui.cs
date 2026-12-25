@@ -655,9 +655,6 @@ public interface IEngineCommands
     /// <summary>下一次进截图直接套满整个虚拟桌面（只生效一次）。</summary>
     void SetCaptureFullScreen(bool full);
 
-    /// <summary>面积擦是否保护参数化图形（默认开；关掉恢复"熔成笔迹再切"）。</summary>
-    void SetEraserProtectShapes(bool on);
-
     /// <summary>压感曲线的三个参数（轻写倍率 / 重写倍率 / Gamma）。</summary>
     void SetPressureCurve(float min, float max, float gamma);
 
@@ -1140,7 +1137,7 @@ public static class InkPalette
         Tool.NumberLine => "numberline",
         Tool.Parabola => "parabola",
         Tool.Hyperbola => "hyperbola",
-        Tool.ConicEllipse => "ovalFocusTri",
+        Tool.ConicEllipse => "ovalFocus",
         Tool.Sine => "sine",
         Tool.Cosine => "cosine",
         Tool.Wave => "wave",
@@ -1815,8 +1812,6 @@ public readonly struct UiState
 
     /// <summary>「设置 → 书写 → 收笔笔锋」开着吗（默认开）。</summary>
     public bool TaperOn { get; init; }
-    /// <summary>面积擦保护图形（默认开）：界面显示「设置 → 书写」那一行的开关。</summary>
-    public bool EraserProtectShapes { get; init; }
     /// <summary>压感曲线的当前参数（界面显示 / 子页滑条）。</summary>
     public float PressureMin { get; init; }
     public float PressureMax { get; init; }

@@ -7,7 +7,8 @@ using InkEngine;
 
 namespace InkUi;
 
-/// <summary>界面偏好值快照（21 项：深色/贴边/白板底纹系列/坐标系网格/停顿成型/压感/笔锋/预测/边缘翻页条/翻页缩放条位置 + 界面缩放/整体透明度/语言/退出PPT后/面积擦保护图形/箭头清屏 + 小白点开关/8 扇区自定义/呼出盘显示文字）。</summary>
+/// <summary>界面偏好值快照（深色/贴边/白板底纹系列/坐标系网格/停顿成型/压感/笔锋/预测/边缘翻页条/翻页缩放条位置 + 界面缩放/整体透明度/语言/退出PPT后/箭头清屏 + 小白点开关/8 扇区自定义/呼出盘显示文字）。
+/// 2026-12-23 起移除：面积擦恒保护图形、没有设置项（旧配置里残留的 eraserProtectShapes 键不读不写，按未知键原样保留）。</summary>
 internal sealed class UiPreferenceValues
 {
     public bool Dark;
@@ -27,8 +28,7 @@ internal sealed class UiPreferenceValues
     public float WindowOpacity = 1f;
     public string Lang;
     public string BarOnlyPpt;
-    public bool EraserProtectShapes = true;
-    public bool ClearOnArrow;
+        public bool ClearOnArrow;
     /// <summary>白板 / PDF 窗口置顶（2026-12-20 起默认开：开不写项，关才写 "0"；和引擎 <c>canvasTopmost</c> 同一个口径）。</summary>
     public bool CanvasTopmost = true;
     public bool AssistiveDot;
@@ -67,8 +67,7 @@ internal static class UiProfilePreferences
     public const string KeyWindowOpacity = "ui.windowOpacity";
     public const string KeyLang = "ui.lang";
     public const string KeyBarOnlyPpt = "ui.barOnlyPpt";
-    public const string KeyEraserProtectShapes = "ui.eraserProtectShapes";
-    public const string KeyClearOnArrow = "ui.clearOnArrow";
+        public const string KeyClearOnArrow = "ui.clearOnArrow";
     public const string KeyCanvasTopmost = "ui.canvasTopmost";
     public const string KeyAssistiveDot = "ui.assistiveDot";
     public const string KeyRadialPalette = "ui.radialPalette";
@@ -119,8 +118,7 @@ internal static class UiProfilePreferences
             WindowOpacity = ParseWindowOpacity(getLegacy("windowOpacity")),
             Lang = NormalizeLang(getLegacy("lang")),
             BarOnlyPpt = NormalizeBarOnlyPpt(getLegacy("barOnlyPpt")),
-            EraserProtectShapes = getLegacy("eraserProtectShapes") != "0",
-            ClearOnArrow = getLegacy("clearOnArrow") == "1",
+                        ClearOnArrow = getLegacy("clearOnArrow") == "1",
             CanvasTopmost = getLegacy("canvasTopmost") != "0",
             AssistiveDot = getLegacy("assistiveDot") == "1",
             RadialPalette = getLegacy("radialPalette") != "0",
@@ -168,8 +166,7 @@ internal static class UiProfilePreferences
         if (prefs.TryGetValue(KeyWindowOpacity, out v)) values.WindowOpacity = ParseWindowOpacity(v);
         if (prefs.TryGetValue(KeyLang, out v)) values.Lang = NormalizeLang(v);
         if (prefs.TryGetValue(KeyBarOnlyPpt, out v)) values.BarOnlyPpt = NormalizeBarOnlyPpt(v);
-        if (prefs.TryGetValue(KeyEraserProtectShapes, out v)) values.EraserProtectShapes = v != "0";
-        if (prefs.TryGetValue(KeyClearOnArrow, out v)) values.ClearOnArrow = v == "1";
+                if (prefs.TryGetValue(KeyClearOnArrow, out v)) values.ClearOnArrow = v == "1";
         if (prefs.TryGetValue(KeyCanvasTopmost, out v)) values.CanvasTopmost = v != "0";
         if (prefs.TryGetValue(KeyAssistiveDot, out v)) values.AssistiveDot = v == "1";
         if (prefs.TryGetValue(KeyRadialPalette, out v)) values.RadialPalette = v != "0";
@@ -212,8 +209,7 @@ internal static class UiProfilePreferences
         SetOrRemove(prefs, KeyWindowOpacity, WindowOpacityPresets.StoreValue(values.WindowOpacity));
         SetOrRemove(prefs, KeyLang, NormalizeLang(values.Lang));
         SetOrRemove(prefs, KeyBarOnlyPpt, NormalizeBarOnlyPpt(values.BarOnlyPpt));
-        SetOrRemove(prefs, KeyEraserProtectShapes, values.EraserProtectShapes ? null : "0");
-        SetOrRemove(prefs, KeyClearOnArrow, values.ClearOnArrow ? "1" : null);
+                SetOrRemove(prefs, KeyClearOnArrow, values.ClearOnArrow ? "1" : null);
         SetOrRemove(prefs, KeyCanvasTopmost, values.CanvasTopmost ? null : "0");
         SetOrRemove(prefs, KeyAssistiveDot, values.AssistiveDot ? "1" : null);
         SetOrRemove(prefs, KeyRadialPalette, values.RadialPalette ? null : "0");
@@ -245,8 +241,7 @@ internal static class UiProfilePreferences
         setPref("windowOpacity", WindowOpacityPresets.StoreValue(values.WindowOpacity));
         setPref("lang", NormalizeLang(values.Lang));
         setPref("barOnlyPpt", NormalizeBarOnlyPpt(values.BarOnlyPpt));
-        setPref("eraserProtectShapes", values.EraserProtectShapes ? null : "0");
-        setPref("clearOnArrow", values.ClearOnArrow ? "1" : null);
+                setPref("clearOnArrow", values.ClearOnArrow ? "1" : null);
         setPref("canvasTopmost", values.CanvasTopmost ? null : "0");
         setPref("assistiveDot", values.AssistiveDot ? "1" : null);
         setPref("radialPalette", values.RadialPalette ? null : "0");

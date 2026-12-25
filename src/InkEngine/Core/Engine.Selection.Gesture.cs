@@ -90,10 +90,15 @@ public partial class InkEngine
             // 圆/椭圆/三角形拖元素时框会退化成"两个控制点的外接"（圆的紧框一度算成 256×16）。
             // 另：这儿以前用的是 PaddedBoundsOf —— 那是**脏区**的口径（墨迹 + 2 像素），
             // 于是拖动中每边比对象多 2 像素，松手那一瞬框会缩一下。
-            if (_vertexDragging && _vertexTarget != null && _vertexPreviewLocal != null)
+            // 演示态拖 P（_vertexDemoDrag）不写预览点、几何也没变：框要照模型原样算，
+            // 不能拿从没写过的预览点（全 0）去算 —— 否则一拖 P 选中框和手柄整块塌到原点
+            // （2026-12-23 实机截图里那条"斜框"就是塌掉后的残影）。
+            if (_vertexDragging && !_vertexDemoDrag && _vertexTarget != null && _vertexPreviewLocal != null)
             {
                 var pv = _vertexPreviewLocal;
-                var rv = _vertexTarget.PreviewInkBounds(pv, Matrix3x2.Identity);
+                var rv = _vertexTarget.PreviewInkBounds(pv, Matrix3x2.Identity,
+                    _vertexPreviewFuncNegHalfXDrag ? _vertexPreviewFuncNegHalfX : float.NaN,
+                    _vertexPreviewFuncNegHalfYDrag ? _vertexPreviewFuncNegHalfY : float.NaN);
                 return new SelectionFrame { Local = rv, ToCanvas = Matrix3x2.Identity };
             }
 
@@ -148,6 +153,7 @@ public partial class InkEngine
         // ① 操作条那一块——**收起来就是那一颗圆钮，摊开了就是一整条 ＋ 面板**。
         //    范围和 SelectionCursor 里那几块**同一个**（"看得见的一块"和"点得到的一块"
         //    必须是同一个）。
+        var panelBar = SelectionPanelBarAnchor(aabb);
         if (BarDrawnCollapsed)
         {
             if (SelectionDotCanvasRect.Contains(x, y))
@@ -159,15 +165,33 @@ public partial class InkEngine
                 return AutoSelZone.Furniture;
             if (CustomColorOpen
                 && SelectionHandles.PickContains(x, y, aabb, dpi, FurnitureViewport,
-                                                 SelectionHandles.SwatchCount, SingleTextBoxSelection))
+                                                 SelectionHandles.SwatchCount, SingleTextBoxSelection,
+                                                 panelBar))
                 return AutoSelZone.Furniture;
             if (SelPanelOpen != SelPanel.None
                 && SelectionHandles.PanelContains(x, y, aabb, dpi, FurnitureViewport,
                                                   SelPanelOpen, SelectionHandles.SwatchCount,
-                                                  SingleTextBoxSelection))
+                                                  SingleTextBoxSelection, panelBar))
                 return AutoSelZone.Furniture;
             // 字体下拉浮在面板右边：点它不能当成“拖画布/拖对象”。
             if (FontListOpen && FontListRectNow().Contains(x, y))
+                return AutoSelZone.Furniture;
+            // 统一面板的二级浮层（方向下拉 / 数学区「更多」）和通用「⋯」菜单都挂在卡片**外面**：
+            // 漏掉它们时，图形工具刚画完自动选中的状态下点下拉选项会被当成"点了框外"——
+            // 直接把选区清掉、选项也没生效（2026-12-24 实机："点开口图形就取消选中"）。
+            if (UnifiedPanelActive)
+            {
+                var layout = UnifiedPanelLayoutNow();
+                if (layout != null)
+                {
+                    if (!layout.DropdownPopup.IsEmpty && layout.DropdownPopup.Contains(x, y))
+                        return AutoSelZone.Furniture;
+                    if (!layout.MorePopup.IsEmpty && layout.MorePopup.Contains(x, y))
+                        return AutoSelZone.Furniture;
+                }
+            }
+            var selMenu = SelectionMenuRectNow();
+            if (!selMenu.IsEmpty && selMenu.Contains(x, y))
                 return AutoSelZone.Furniture;
         }
 
@@ -348,6 +372,7 @@ public partial class InkEngine
         if (SelectionBarShown)
         {
             var aabb0 = LiveSelectionFrame.CanvasAabb;
+            var panelBar0 = SelectionPanelBarAnchor(aabb0);
 
             if (BarDrawnCollapsed)
             {
@@ -367,7 +392,7 @@ public partial class InkEngine
             else if (CustomColorOpen
                      && SelectionHandles.PickContains(x, y, aabb0, ui, FurnitureViewport,
                                                       SelectionHandles.SwatchCount,
-                                                      SingleTextBoxSelection))
+                                                      SingleTextBoxSelection, panelBar0))
             {
                 HandlePickClick(x, y);
                 return true;                        // 色板上的点击一律吃掉（包括空白处）
@@ -383,7 +408,7 @@ public partial class InkEngine
             else if (SelPanelOpen != SelPanel.None
                      && SelectionHandles.PanelContains(x, y, aabb0, ui, FurnitureViewport,
                                                        SelPanelOpen, SelectionHandles.SwatchCount,
-                                                       SingleTextBoxSelection))
+                                                       SingleTextBoxSelection, panelBar0))
             {
                 HandlePanelClick(x, y);
                 return true;                        // 面板上的点击一律吃掉（包括空白处）
@@ -425,11 +450,10 @@ public partial class InkEngine
                 }
                 return true;
             }
-            else
+            else if (UnifiedPanelActive)
             {
-                int btn0 = SelectionHandles.BarButtonAtIn(x, y, SelectionBarRect(aabb0), ui,
-                    SelectionHandles.BarButtonCountFor(BarSurfaceNow));
-                if (btn0 >= 0) { RunBarAction(btn0, frame, aabb0); return true; }
+                // 统一上下文面板（三件试点）：弹层/卡片命中消费；点外面关闭下拉不改值并继续往下走。
+                if (TryClickUnifiedPanel(x, y, frame, aabb0)) return true;
                 if (SelPanelOpen != SelPanel.None || CustomColorOpen)
                 {
                     CloseCustomColor();
@@ -437,6 +461,35 @@ public partial class InkEngine
                     _dirty = true;
                 }
                 CloseSelectionMenu();
+            }
+            else
+            {
+                if (UnifiedPanelActive)
+                {
+                    // 统一上下文面板：下拉弹层 / 卡片条目 / 卡片空白都由它自己分流；
+                    // 返回 false = 点在卡片与弹层外（弹层已关闭），继续走原来的手柄/拖动/框选。
+                    if (TryClickUnifiedPanel(x, y, frame, aabb0)) return true;
+                    if (SelPanelOpen != SelPanel.None || CustomColorOpen)
+                    {
+                        CloseCustomColor();
+                        SelPanelOpen = SelPanel.None;
+                        _dirty = true;
+                    }
+                    CloseSelectionMenu();
+                }
+                else
+                {
+                    int btn0 = SelectionHandles.BarButtonAtIn(x, y, SelectionBarRect(aabb0), ui,
+                        SelectionHandles.BarButtonCountFor(BarSurfaceNow));
+                    if (btn0 >= 0) { RunBarAction(btn0, frame, aabb0); return true; }
+                    if (SelPanelOpen != SelPanel.None || CustomColorOpen)
+                    {
+                        CloseCustomColor();
+                        SelPanelOpen = SelPanel.None;
+                        _dirty = true;
+                    }
+                    CloseSelectionMenu();
+                }
             }
         }
 
@@ -462,9 +515,12 @@ public partial class InkEngine
             bool handleLike = h is SelHandle.EndpointA or SelHandle.EndpointB
                                  or SelHandle.Left or SelHandle.Right or SelHandle.Top or SelHandle.Bottom
                               || SelectionHandles.IsVertexHandle(h)
-                              // 焦点三角形的顶点 P（2026-09-22）：**它也是一格定义元素手柄**
-                              // ——少写这一格，屏幕上会画出一个"看得见、按不动"的圆点。
-                              || h == SelHandle.FocusPoint;
+                              // 焦点三角形的顶点 P（2026-09-22）与椭圆焦点手柄（2026-12-23）：**都是定义元素手柄**
+                              // ——少写一格，屏幕上会画出一个"看得见、按不动"的点。
+                              || h is SelHandle.FocusPoint or SelHandle.ConicFocus
+                                   or SelHandle.ConicAsymptote or SelHandle.FuncParam
+                                   or SelHandle.FuncParam2
+                                   or SelHandle.FuncIntervalA or SelHandle.FuncIntervalB;
             if (handleLike && SelectionHandles.ShapeEditable(Doc.Selected, out var shape))
             {
                 var sh = SelectionHandles.HandleOf(shape, h);
@@ -1091,18 +1147,22 @@ public partial class InkEngine
     {
         var raw = cur - _dragStartPoint;
 
-        if (_dragTargets == null || _dragTargets.Length != 1 || alt
-            || _alignTargets == null || _alignTargets.Length == 0)
+        if (_dragTargets == null || _dragTargets.Length != 1 || alt)
         {
             ResetAlignSnapLatch();
-            return Matrix3x2.CreateTranslation(raw);
+            return WithElemFuncOriginSnap(_dragTargets, raw, alt);
+        }
+        if (_alignTargets == null || _alignTargets.Length == 0)
+        {
+            ResetAlignSnapLatch();
+            return WithElemFuncOriginSnap(_dragTargets, raw, alt);
         }
 
         var s = _dragTargets[0];
         if (s == null || s.Locked || !s.IsShape)
         {
             ResetAlignSnapLatch();
-            return Matrix3x2.CreateTranslation(raw);
+            return WithElemFuncOriginSnap(_dragTargets, raw, alt);
         }
 
         float dpi = DpiScale;
@@ -1113,6 +1173,7 @@ public partial class InkEngine
         if (!movedEnough && !_alignSnapLatched)
         {
             ResetAlignSnapLatch();
+            ShapeAnchorSnap.Clear();
             return Matrix3x2.CreateTranslation(raw);
         }
 
@@ -1120,7 +1181,7 @@ public partial class InkEngine
         if (aInk.IsEmpty)
         {
             ResetAlignSnapLatch();
-            return Matrix3x2.CreateTranslation(raw);
+            return WithElemFuncOriginSnap(_dragTargets, raw, alt);
         }
         aInk.MinX += raw.X; aInk.MaxX += raw.X;
         aInk.MinY += raw.Y; aInk.MaxY += raw.Y;
@@ -1207,13 +1268,47 @@ public partial class InkEngine
             if (targetWave && !aCurve.IsEmpty) a = aCurve;
         }
 
-        if (!_alignSnapLatched) return Matrix3x2.CreateTranslation(raw);
+        if (!_alignSnapLatched) return WithElemFuncOriginSnap(_dragTargets, raw, alt);
 
         if (_alignSnapX.HasValue) raw.X += _alignSnapX.Value.Delta;
         if (_alignSnapY.HasValue) raw.Y += _alignSnapY.Value.Delta;
 
         MaybeBeginAlignPulse(a, hadX, hadY, oldTarget);
-        return Matrix3x2.CreateTranslation(raw);
+        return WithElemFuncOriginSnap(_dragTargets, raw, alt);
+    }
+
+    /// <summary>
+    /// 单选初等函数整体移动时：若它的原点靠近已有同坐标系原点（≤ 16 * DpiScale），
+    /// 把平移吸附对齐到目标原点，并复用 ShapeAnchorSnap 的吸附小圆环反馈。
+    /// </summary>
+    private Matrix3x2 WithElemFuncOriginSnap(Stroke[] targets, Vector2 raw, bool alt)
+    {
+        var m = Matrix3x2.CreateTranslation(raw);
+        if (alt || targets == null || targets.Length != 1)
+        {
+            ShapeAnchorSnap.Clear();
+            return m;
+        }
+        var s = targets[0];
+        if (s == null || !ElemFuncGeometry.IsElemFuncKind(s.Kind) || s.Points.Count == 0)
+        {
+            ShapeAnchorSnap.Clear();
+            return m;
+        }
+        var origin = Vector2.Transform(ElemFuncGeometry.OriginLocal(s), s.Transform);
+        var moved = origin + raw;
+        if (ShapeAnchorSnap.TrySnapElemFuncOrigin(Doc, s, moved,
+                ElemFuncHandles.OriginSnapRadiusLogical * DpiScale,
+                out var snapped, out _))
+        {
+            ShapeAnchorSnap.Active = true;
+            ShapeAnchorSnap.Point = snapped;
+            ShapeAnchorSnap.Kind = ShapeAnchorKind.Origin;
+            var delta = snapped - moved;
+            return Matrix3x2.CreateTranslation(raw + delta);
+        }
+        ShapeAnchorSnap.Clear();
+        return m;
     }
 
     /// <summary>
@@ -1442,6 +1537,7 @@ public partial class InkEngine
         SelRotating = false;            // 度数标签只在拖动中出现
         ResetAlignSnapLatch();          // 吸附只活在这一次拖动里；短亮自己淡出
         ClearAlignTargets();
+        ShapeAnchorSnap.Clear();        // 初等函数原点吸附的小圆环也随松手收起
         _rotAccumDeg = 0f;              // 下一次拖拽从 0 开始数（标签也不显示了）
         SelRotationReadsInclination = false;   // 读数归位：下一次按下时重新判定读 α 还是 Δ
         SelRotationReadsPose = false;          // 姿态角那一档同样归位

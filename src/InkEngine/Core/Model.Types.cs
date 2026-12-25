@@ -283,6 +283,30 @@ public enum Tool
     /// 画出来的对象是"精确折线笔迹"（`ExactPolyline`），不新增 StrokeKind。
     /// </summary>
     Polyline = 40,
+
+    /// <summary>
+    /// **反比例函数 y = k/x**（第一批初高中初等函数）：按下 = 原点 O，拖出 = 局部外角点；
+    /// 局部框 ±halfX × ±halfY 内严格裁剪，左右两支独立、绝不跨渐近线连线。
+    /// </summary>
+    Reciprocal = 41,
+
+    /// <summary>**指数函数 y = a^x**（初等函数第一批）：原点 + 外角点定局部框，底数 a 存 FuncParam。</summary>
+    Exponential = 42,
+
+    /// <summary>**对数函数 y = log_a x**（初等函数第一批）：同上，按 y 反解 x = a^y 采样。</summary>
+    Logarithmic = 43,
+
+    /// <summary>**幂函数 y = x^α**（初等函数第一批）：支持经典 8 档与连续 α，分奇偶/分数幂处理定义域。</summary>
+    PowerFunc = 44,
+
+    /// <summary>**一次函数 y = kx + b**（初等函数第二批）：原点 + 外角点定局部框，精确裁剪到框边。</summary>
+    Linear = 45,
+
+    /// <summary>**二次函数 y = a(x − h)² + k**（初等函数第二批）：顶点式，对称轴为辅助虚线。</summary>
+    Quadratic = 46,
+
+    /// <summary>**对勾函数 y = ax + b/x**（初等函数第二批）：两支独立采样，斜渐近线 + 纵渐近线。</summary>
+    CheckFunc = 47,
 }
 
 /// <summary>An axis-aligned rectangle in virtual-desktop pixels.</summary>
@@ -736,6 +760,32 @@ internal enum StrokeKind
 
     /// <summary>**正八边形**（2026-12-12）：同 <see cref="RegularPentagon"/>，边数 8。</summary>
     RegularOctagon = 36,
+
+    /// <summary>
+    /// **反比例函数 y = k/x**（初等函数第一批）：`Points[0]` = 原点 O，`Points[1]` = 外角点；
+    /// 局部框 `[-halfX, halfX] × [-halfY, halfY]` 内严格裁剪，左右两支独立采样。
+    /// `FuncParam` = k（NaN → 2），`FuncPointU` = 动点参数，`FuncShowAreaRect` = 面积矩形。
+    /// 值只能追加在末尾。
+    /// </summary>
+    Reciprocal = 37,
+
+    /// <summary>**指数函数 y = a^x**（初等函数第一批）：同上；`FuncShowInverse` 画 y=x 与对数镜像。</summary>
+    Exponential = 38,
+
+    /// <summary>**对数函数 y = log_a x**（初等函数第一批）：同上；`FuncShowInverse` 画 y=x 与指数镜像。</summary>
+    Logarithmic = 39,
+
+    /// <summary>**幂函数 y = x^α**（初等函数第一批）：同上；连续 α 与经典 8 档。</summary>
+    PowerFunc = 40,
+
+    /// <summary>**一次函数 y = kx + b**（初等函数第二批）：`FuncParam` = k、`FuncParamB` = b。</summary>
+    Linear = 41,
+
+    /// <summary>**二次函数 y = a(x − h)² + k**（初等函数第二批）：`FuncParam` = a、`FuncParamB` = h、`FuncParamC` = k。</summary>
+    Quadratic = 42,
+
+    /// <summary>**对勾函数 y = ax + b/x**（初等函数第二批）：`FuncParam` = a、`FuncParamB` = b。</summary>
+    CheckFunc = 43,
 }
 
 /// <summary>

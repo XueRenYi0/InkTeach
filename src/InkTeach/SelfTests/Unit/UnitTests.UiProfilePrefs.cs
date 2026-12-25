@@ -26,8 +26,7 @@ internal static class UnitTestsUiProfilePrefs
         Check.Equal("ui.windowOpacity", UiProfilePreferences.KeyWindowOpacity);
         Check.Equal("ui.lang", UiProfilePreferences.KeyLang);
         Check.Equal("ui.barOnlyPpt", UiProfilePreferences.KeyBarOnlyPpt);
-        Check.Equal("ui.eraserProtectShapes", UiProfilePreferences.KeyEraserProtectShapes);
-        Check.Equal("ui.clearOnArrow", UiProfilePreferences.KeyClearOnArrow);
+                Check.Equal("ui.clearOnArrow", UiProfilePreferences.KeyClearOnArrow);
 
         // 旧 settings 缺省值必须与旧 LoadPrefs 默认完全一致
         var def = UiProfilePreferences.ReadLegacy(null);
@@ -41,7 +40,7 @@ internal static class UnitTestsUiProfilePrefs
         Check.Near(1f, def.UiScale);
         Check.Near(1f, def.WindowOpacity);
         Check.True(def.Lang == null && def.BarOnlyPpt == null, "缺省 lang/barOnlyPpt 必须为空");
-        Check.True(def.EraserProtectShapes && !def.ClearOnArrow, "缺省 eraserProtectShapes 开 / clearOnArrow 关");
+        Check.True(!def.ClearOnArrow, "缺省 clearOnArrow 关（面积擦保护图形已无开关，旧键忽略）");
         Check.True(def.CanvasTopmost, "缺省 canvasTopmost 必须开（2026-12-20 起）");
 
         // 旧 prefs 精确解析（"1"/"0"/数值；非法数字回默认）
@@ -61,14 +60,14 @@ internal static class UnitTestsUiProfilePrefs
         var behavior = new Dictionary<string, string>
         {
             ["uiscale"] = "1.3", ["windowOpacity"] = "0.55", ["lang"] = "ja",
-            ["barOnlyPpt"] = "stow", ["eraserProtectShapes"] = "0", ["clearOnArrow"] = "1",
+            ["barOnlyPpt"] = "stow", ["clearOnArrow"] = "1",
         };
         var b = UiProfilePreferences.ReadLegacy(k => behavior.TryGetValue(k, out var v) ? v : null);
         Check.Near(1.3f, b.UiScale);
         Check.Near(0.55f, b.WindowOpacity);
         Check.Equal("ja", b.Lang);
         Check.Equal("stow", b.BarOnlyPpt);
-        Check.True(!b.EraserProtectShapes && b.ClearOnArrow, "旧 prefs 行为项解析");
+        Check.True(b.ClearOnArrow, "旧 prefs 行为项解析");
 
         var bad = new Dictionary<string, string>
         {
@@ -82,13 +81,13 @@ internal static class UnitTestsUiProfilePrefs
         var badBehavior = new Dictionary<string, string>
         {
             ["uiscale"] = "80", ["windowOpacity"] = "0.6", ["lang"] = "   ",
-            ["barOnlyPpt"] = "1x", ["eraserProtectShapes"] = "x", ["clearOnArrow"] = "true",
+            ["barOnlyPpt"] = "1x", ["clearOnArrow"] = "true",
         };
         var fb = UiProfilePreferences.ReadLegacy(k => badBehavior.TryGetValue(k, out var v) ? v : null);
         Check.Near(0.8f, fb.UiScale);
         Check.Near(0.55f, fb.WindowOpacity);
         Check.True(fb.Lang == null && fb.BarOnlyPpt == null, "非法 lang/barOnlyPpt 回缺省");
-        Check.True(fb.EraserProtectShapes && !fb.ClearOnArrow, "非法布尔项按旧语义回缺省");
+        Check.True(!fb.ClearOnArrow, "非法布尔项按旧语义回缺省");
     }
 
     [UnitTest]
@@ -113,8 +112,7 @@ internal static class UnitTestsUiProfilePrefs
         profile.Preferences[UiProfilePreferences.KeyWindowOpacity] = "0.40";
         profile.Preferences[UiProfilePreferences.KeyLang] = "ja";
         profile.Preferences[UiProfilePreferences.KeyBarOnlyPpt] = "1";
-        profile.Preferences[UiProfilePreferences.KeyEraserProtectShapes] = "0";
-        profile.Preferences[UiProfilePreferences.KeyClearOnArrow] = "1";
+                profile.Preferences[UiProfilePreferences.KeyClearOnArrow] = "1";
 
         var legacy = new Dictionary<string, string>
         {

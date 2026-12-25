@@ -210,12 +210,14 @@ public partial class InkEngine
         // 调整阶段压在手柄上换成系统的缩放箭头——这是 Windows 截图工具的做法，认起来最快。
         Tool.Capture => CaptureCursorKind(),
         // 框选 / 图形仍然用十字准星："从这儿拖到那儿"的通用语言。
+        // 三件圆锥曲线（焦点椭圆 / 双曲线 / 抛物线）和椭圆一样是"从这儿拖到那儿"，给十字准星；
+        // 以前只列了焦点椭圆，双曲线 / 抛物线落回默认箭头（2026-12-23 补齐）。
         Tool.Text => CursorKind.IBeam,
         Tool.Marquee or Tool.Line or Tool.Rectangle or Tool.Ellipse or Tool.Arrow
-            or Tool.Polyline
+            or Tool.Polyline or Tool.ConicEllipse or Tool.Hyperbola or Tool.Parabola
+            or Tool.Reciprocal or Tool.Exponential or Tool.Logarithmic or Tool.PowerFunc
+            or Tool.Linear or Tool.Quadratic or Tool.CheckFunc
             => CursorKind.Cross,
-        // 椭圆（带焦点）：和椭圆一样是"从这儿拖到那儿"的一拖，给十字准星。
-        Tool.ConicEllipse => CursorKind.Cross,
         _ => CursorKind.Default,
     };
 
@@ -277,23 +279,35 @@ public partial class InkEngine
             }
             else
             {
+                var bar = SelectionPanelBarAnchor(aabb);
                 if (CustomColorOpen
                     && SelectionHandles.PickContains(canvasX, canvasY, aabb, dpi, FurnitureViewport,
                                                      SelectionHandles.SwatchCount,
-                                                     SingleTextBoxSelection))
+                                                     SingleTextBoxSelection, bar))
                     return CursorKind.Default;
                 if (SelectionBarCanvasRect.Contains(canvasX, canvasY))
                     return CursorKind.Default;
                 if (SelPanelOpen != SelPanel.None
                     && SelectionHandles.PanelContains(canvasX, canvasY, aabb, dpi, FurnitureViewport,
                                                       SelPanelOpen, SelectionHandles.SwatchCount,
-                                                      SingleTextBoxSelection))
+                                                      SingleTextBoxSelection, bar))
                     return CursorKind.Default;
                 // AI / `⋯` 弹层也是界面：整块给箭头，不能露出画布工具光标
                 //（2026-11-08 用户："这些界面不管点不点都该是鼠标"）。
                 var menu = SelectionMenuRectNow();
                 if (!menu.IsEmpty && menu.Contains(canvasX, canvasY))
                     return CursorKind.Default;
+                if (UnifiedPanelActive)
+                {
+                    var layout = UnifiedPanelLayoutNow();
+                    if (layout != null && !layout.DropdownPopup.IsEmpty
+                        && layout.DropdownPopup.Contains(canvasX, canvasY))
+                        return CursorKind.Default;
+                    // 「更多」溢出弹层也是界面（同下拉弹层）。
+                    if (layout != null && !layout.MorePopup.IsEmpty
+                        && layout.MorePopup.Contains(canvasX, canvasY))
+                        return CursorKind.Default;
+                }
                 // 字体下拉也是界面。
                 if (FontListOpen && FontListRectNow().Contains(canvasX, canvasY))
                     return CursorKind.Default;
@@ -316,8 +330,10 @@ public partial class InkEngine
         SelHandle.Rotate => CursorKind.Rotate,
         // 端点手柄给十字准星：它是"精确取一个点"，和拉伸（四向箭头）是两种意思。
         SelHandle.EndpointA or SelHandle.EndpointB => CursorKind.Cross,
-        // 焦点三角形的顶点 P 同理：它也是"精确取一个点"（同 EndpointA 那条理由）。
-        SelHandle.FocusPoint => CursorKind.Cross,
+        // 焦点三角形的顶点 P 与椭圆焦点手柄同理：都是"精确取一个点"（同 EndpointA 那条理由）。
+        SelHandle.FocusPoint or SelHandle.ConicFocus or SelHandle.ConicAsymptote
+            or SelHandle.FuncParam or SelHandle.FuncParam2
+            or SelHandle.FuncIntervalA or SelHandle.FuncIntervalB => CursorKind.Cross,
         _ => CursorKind.Default,
     };
 
@@ -608,6 +624,12 @@ public partial class InkEngine
             want = ClampOffset(down ? ViewOffsetY - _virtualH : ViewOffsetY + _virtualH);
         }
         if (Math.Abs(want - ViewOffsetY) < 1f) return false;
+
+        // 整屏翻页 = 换了"一屏上下文"，上一屏的选区不跟着走。
+        // 白板是连续画布：翻页只动相机、不换页槽，Doc.Selected 里仍留着上一屏的对象，
+        // 统一面板会被夹进可见区、悬空显示在新一屏上（2026-12-23 实机反馈）。
+        // 在这里统一收选区（含面板/下拉/演示的连带清理走 StepConicPanel 的失选分支）。
+        ClearSelectionForNewContext();
 
         // PDF：低配 1 秒过渡，给扫描版页留渲染时间；目标页先钉住、后台先渲。
         if (docTarget >= 0)

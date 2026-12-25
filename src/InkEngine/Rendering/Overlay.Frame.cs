@@ -933,6 +933,29 @@ internal sealed partial class OverlayWindow
             // 手柄画在**最小操作框**上（小对象时比真实框大一圈），脏区也按它算。
             var ui = SelectionHandles.UiBox(sb, dpi).Inflate(margin);
 
+            // **特殊点手柄可能落在选区外**（双曲线虚轴端点 / 焦点、抛物线焦点等在框外时）：
+            // 2026-12-23 实机："有时候选中以后再点击一下才出来特殊点"——漏算这一块，手柄会被脏区裁掉，
+            // 要等下一次点击（重新算脏区）才出现。把所有定义元素手柄的外接也并进脏区。
+            if (app.Doc.Selected.Count == 1
+                && SelectionHandles.ShapeEditable(app.Doc.Selected, out var shapeSel))
+            {
+                Span<ShapeHandle> shs = stackalloc ShapeHandle[12];
+                int sn = SelectionHandles.ShapeHandlesOf(shapeSel, shs);
+                float hr = SelectionHandles.VisualSizeLogical * 0.5f * dpi + 4f * dpi;
+                // 拖动预览（整体移动 / 旋转 / 四角等比缩放）：数学手柄实时跟着 DragPreviewMatrix 走，
+                // 脏区两块（旧位 ∪ 新位）都算进来，否则放大时手柄在旧位置留残影。
+                Matrix3x2? hPrev = app.DragPreviewActive ? app.DragPreviewMatrix : null;
+                for (int i = 0; i < sn; i++)
+                {
+                    var oldHp = SelectionHandles.ShapeHandleCanvasPosition(shapeSel, shs[i]);
+                    ui.Add(oldHp.X - hr, oldHp.Y - hr);
+                    ui.Add(oldHp.X + hr, oldHp.Y + hr);
+                    var hp = ShapeHandleDrawPosition(shapeSel, shs[i], hPrev);
+                    ui.Add(hp.X - hr, hp.Y - hr);
+                    ui.Add(hp.X + hr, hp.Y + hr);
+                }
+            }
+
             var rot = SelectionHandles.CanvasPosition(SelHandle.Rotate, frame, dpi);
             float grip = SelectionHandles.RotateGripLogical * 0.5f * dpi + 3f * dpi;
             ui.Add(rot.X - grip, rot.Y - grip);
@@ -944,6 +967,22 @@ internal sealed partial class OverlayWindow
             // 只放 4 像素的话投影会被脏区切掉、在屏幕上留一条印子。
             float cardPad = (4f + app.FloatingTheme.ShadowReachLogical) * dpi;
             r.Add(CanvasRectToWindow(app.SelectionBarCanvasRect.Inflate(cardPad)));
+            if (app.Doc.Selected.Count == 1)
+            {
+                var ds = app.Doc.Selected[0];
+                if (ds.ConicDemoOn)
+                {
+                    Matrix3x2? demoExtra = app.DragPreviewActive ? app.DragPreviewMatrix : null;
+                    var demoBounds = ElemFuncDemo.Handles(ds)
+                        ? ElemFuncDemo.BoundsCanvas(ds, app.DpiScale)
+                        : ConicDemo.BoundsCanvas(ds, app.DpiScale);
+                    r.Add(CanvasRectToWindow(DemoBoundsCanvas(demoBounds, demoExtra)));
+                }
+                else if (ds.Kind == StrokeKind.Parabola && ds.ParabolaShowDefinition)
+                {
+                    r.Add(CanvasRectToWindow(ConicDemo.BoundsCanvas(ds, app.DpiScale)));
+                }
+            }
 
             // 交互矢量图的参数滑杆：浮在选中框上方，**必须每帧算进脏区**，
             // 否则拖动参数时曲线变了、滑杆却停在旧值（2026-11-09 v2.1 实测踩到）。
@@ -962,16 +1001,17 @@ internal sealed partial class OverlayWindow
             // 收起态的圆钮 / 打开的面板 / 提示条：都是"每帧都在变"的浮动层，
             // 漏一块就在屏幕上留一块擦不掉的残影（这条踩过好几次了）。
             r.Add(CanvasRectToWindow(app.SelectionDotCanvasRect.Inflate(cardPad)));
+            var barAnchor = app.SelectionPanelBarAnchor(sb);
             if (app.SelPanelOpen == SelPanel.Ink)
             {
                 r.Add(CanvasRectToWindow(SelectionHandles
                     .PanelRect(sb, dpi, app.FurnitureViewport, SelectionHandles.SwatchCount,
-                               app.SingleTextBoxSelection)
+                               app.SingleTextBoxSelection, barAnchor)
                     .Inflate(cardPad + 2f * dpi)));
                 if (app.CustomColorOpen)
                     r.Add(CanvasRectToWindow(SelectionHandles
                         .CustomPanelRect(sb, dpi, app.FurnitureViewport, SelectionHandles.SwatchCount,
-                                         app.SingleTextBoxSelection)
+                                         app.SingleTextBoxSelection, barAnchor)
                         .Inflate(cardPad + 2f * dpi)));
             }
             else if (app.SelPanelOpen == SelPanel.Layer)
@@ -987,6 +1027,23 @@ internal sealed partial class OverlayWindow
             if (!menu.IsEmpty) r.Add(CanvasRectToWindow(menu.Inflate(cardPad)));
             if (!_selMenuRectPrev.IsEmpty) r.Add(_selMenuRectPrev);
             _selMenuRectPrev = menu.IsEmpty ? RectF.Empty : CanvasRectToWindow(menu);
+
+            // 统一上下文面板的两层弹层（方向下拉 + 数学区「更多」溢出）：当前 + 上一帧
+            // （打开 / 翻转 / 关闭那一帧都要擦旧位置；两处共用这一段，以前重复写了两遍）。
+            {
+                var layout = app.UnifiedPanelActive ? app.UnifiedPanelLayoutNow() : null;
+                var popup = layout?.DropdownPopup ?? RectF.Empty;
+                if (!popup.IsEmpty) r.Add(CanvasRectToWindow(popup.Inflate(cardPad)));
+                var prevPopup = app.ConicPanel.DropdownDirtyPrev;
+                if (!prevPopup.IsEmpty) r.Add(CanvasRectToWindow(prevPopup.Inflate(cardPad + 2f * dpi)));
+                app.ConicPanel.DropdownDirtyPrev = popup;
+
+                var more = layout?.MorePopup ?? RectF.Empty;
+                if (!more.IsEmpty) r.Add(CanvasRectToWindow(more.Inflate(cardPad)));
+                var prevMore = app.ConicPanel.MoreDirtyPrev;
+                if (!prevMore.IsEmpty) r.Add(CanvasRectToWindow(prevMore.Inflate(cardPad + 2f * dpi)));
+                app.ConicPanel.MoreDirtyPrev = more;
+            }
 
             // 字体下拉（「更多…」）：**整块都要进脏区**，否则右边那一截不重画，
             // 看起来就是“显示不全 + 残影”（2026-11-11 用户反馈）。
@@ -1038,6 +1095,22 @@ internal sealed partial class OverlayWindow
             // 所以它说这一帧有几颗，这里就加几块。
             for (int i = 0, np = FillAnglePills(app, _anglePills); i < np; i++)
                 r.Add(CanvasRectToWindow(_anglePills[i].Rect.Inflate(3f)));
+        }
+
+        // 拖定义元素时的**临时几何**（ghost）比选区框大的那一圈：试点圆锥曲线（焦点椭圆 / 双曲线 /
+        // 抛物线）开着坐标系 / 焦点三角形时，辅助几何伸到主体框外面（坐标系轴到 1.495a）。
+        // 上面的 `ui` 只按选区框（主体）算——不补这一块，拖 a 手柄的过程中轴会被脏区裁掉一截、
+        // 外面留着旧轴（2026-12-23 实机："拖完轴不刷新、开关一次坐标系才对"）。
+        if (app.VertexDragging && app.VertexPreviewStroke is { } vps && ConicAuxGeometry.IsPilotOrFunc(vps))
+        {
+            var g = ConfigureVertexGhost(app);
+            if (g != null)
+            {
+                var pb = g.PaddedBounds;
+                if (!pb.IsEmpty) r.Add(CanvasRectToWindow(pb));
+                if (g.ConicDemoOn && ElemFuncDemo.Handles(g))
+                    r.Add(CanvasRectToWindow(ElemFuncDemo.BoundsCanvas(g, app.DpiScale)));
+            }
         }
 
         // 画线过程中的 α 读数（用户 2026-09-18 四条之一）。
@@ -1344,10 +1417,23 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawVertexPreview(InkEngine app)
     {
+        var g = ConfigureVertexGhost(app);
+        if (g == null) return;
+        DrawStroke(g);
+    }
+
+    /// <summary>
+    /// 配好"拖动预览的临时几何"（复用同一只 ghost，不分配新对象）。
+    /// 抽出给两处共用：绘制（<see cref="DrawVertexPreview"/>）与脏区
+    /// （<see cref="ComputeTransientBounds"/>：试点圆锥曲线拖动时辅助几何会伸出选区框）。
+    /// 返回 null = 现在不该画预览。
+    /// </summary>
+    private Stroke ConfigureVertexGhost(InkEngine app)
+    {
         var src = app.VertexPreviewStroke;
-        if (src == null) return;
+        if (src == null) return null;
         var pts = app.VertexPreviewPoints;
-        if (pts == null || pts.Count == 0) return;
+        if (pts == null || pts.Count == 0) return null;
 
         _vertexGhost ??= new Stroke();
         var g = _vertexGhost;
@@ -1364,6 +1450,52 @@ internal sealed partial class OverlayWindow
         // ——漏了的话，一条"无渐近线"的双曲线在拖动预览里会突然长出两条虚线，松手又没了。
         g.ShowAsymptotes = src.ShowAsymptotes;
         g.FocusTriangle = src.FocusTriangle;
+        g.ShowAxes = src.ShowAxes;
+        g.TrigPeriods = src.TrigPeriods;
+        g.TrigAxesExtendX = float.IsNaN(app.VertexPreviewTrigAxesExtendX)
+            ? src.TrigAxesExtendX : app.VertexPreviewTrigAxesExtendX;
+        g.FuncShowFourCompare = src.FuncShowFourCompare;
+        g.FuncParam = float.IsNaN(app.VertexPreviewFuncParam) ? src.FuncParam : app.VertexPreviewFuncParam;
+        g.FuncParamB = float.IsNaN(app.VertexPreviewFuncParamB) ? src.FuncParamB : app.VertexPreviewFuncParamB;
+        g.FuncParamC = float.IsNaN(app.VertexPreviewFuncParamC) ? src.FuncParamC : app.VertexPreviewFuncParamC;
+        g.FuncParamD = float.IsNaN(app.VertexPreviewFuncParamD) ? src.FuncParamD : app.VertexPreviewFuncParamD;
+        g.FuncPointU = float.IsNaN(app.VertexPreviewFuncPointU) ? src.FuncPointU : app.VertexPreviewFuncPointU;
+        g.FuncUnitLocal = float.IsNaN(app.VertexPreviewFuncUnit)
+            ? src.FuncUnitLocal : app.VertexPreviewFuncUnit;
+        g.FuncNegHalfX = app.VertexPreviewFuncNegHalfXDrag
+            ? app.VertexPreviewFuncNegHalfX : src.FuncNegHalfX;
+        g.FuncNegHalfY = app.VertexPreviewFuncNegHalfYDrag
+            ? app.VertexPreviewFuncNegHalfY : src.FuncNegHalfY;
+        g.FuncShowFormula = src.FuncShowFormula;
+        g.FuncShowInverse = src.FuncShowInverse;
+        g.FuncShowAreaRect = src.FuncShowAreaRect;
+        g.FuncShowInterval = src.FuncShowInterval;
+        g.FuncIntervalA = float.IsNaN(app.VertexPreviewFuncIntervalA)
+            ? src.FuncIntervalA : app.VertexPreviewFuncIntervalA;
+        g.FuncIntervalB = float.IsNaN(app.VertexPreviewFuncIntervalB)
+            ? src.FuncIntervalB : app.VertexPreviewFuncIntervalB;
+        g.HyperbolaFocusTriangle = src.HyperbolaFocusTriangle;
+        g.HyperbolaFocusPointU = float.IsNaN(app.VertexPreviewFocusU)
+            ? src.HyperbolaFocusPointU : app.VertexPreviewFocusU;
+        g.HyperbolaFocusPointBranch = app.VertexPreviewBranch >= 0
+            ? app.VertexPreviewBranch : src.HyperbolaFocusPointBranch;
+        g.ParabolaShowFocus = src.ParabolaShowFocus;
+        g.ParabolaShowDirectrix = src.ParabolaShowDirectrix;
+        g.ParabolaShowDefinition = src.ParabolaShowDefinition;
+        g.ParabolaPointU = float.IsNaN(app.VertexPreviewFocusU) ? src.ParabolaPointU : app.VertexPreviewFocusU;
+        // **演示态**也要跟着：ghost 是另建的一只 Stroke，不拷的话演示中一拖手柄，
+        // 预览会按"非演示态"画回静态三角形 / 焦点点（静态三角形本来已被抑制）；
+        // 演示中拖 P 时 ghost 用模型里（已被实时更新）的 ConicDemoParam 画演示曲线。
+        g.ConicDemoOn = src.ConicDemoOn;
+        g.ConicDemoPlaying = false;
+        g.ConicDemoBranch = src.ConicDemoBranch;
+        g.ConicDemoParam = src.ConicDemoParam;
+        // 2026-12-23 演示态手动拖 P 描曲线（三件试点统一）：幽灵几何只画拖过的那一段
+        // （起手 Lo==Hi → 空；椭圆按参数角、双曲线按支上 t、抛物线按 t，见 ConicDemoTraceLo/Hi）。
+        g.ConicDemoTracing = src.ConicDemoTracing;
+        g.ConicDemoTraceLo = src.ConicDemoTraceLo;
+        g.ConicDemoTraceHi = src.ConicDemoTraceHi;
+        g.ConicDemoTraceCur = src.ConicDemoTraceCur;
         // P 的位置：拖动中用的是**预览那个角**（见 Engine.VertexPreviewFocusU），
         // 没在拖 P 时（NaN）就照模型里那个（可能是 NaN = 自动摆，交给模型自己判）。
         g.FocusPointU = float.IsNaN(app.VertexPreviewFocusU) ? src.FocusPointU : app.VertexPreviewFocusU;
@@ -1373,7 +1505,25 @@ internal sealed partial class OverlayWindow
         g.AxisGridStep = app.VertexPreviewGridStep > 0f ? app.VertexPreviewGridStep : src.AxisGridStep;
         g.Transform = src.Transform;
         g.SetPoints(pts);           // 局部坐标：变换那一层仍由 g.Transform 负责
-        DrawStroke(g);
+        return g;
+    }
+
+    /// <summary>拖动预览矩阵叠加到演示叠加层画布外接（整体移动/缩放时脏区跟上，零残影）。</summary>
+    private static RectF DemoBoundsCanvas(in RectF box, Matrix3x2? extra)
+    {
+        if (box.IsEmpty || !extra.HasValue || extra.Value.IsIdentity) return box;
+        var m = extra.Value;
+        var r = RectF.Empty;
+        foreach (var p in new[]
+        {
+            new Vector2(box.MinX, box.MinY), new Vector2(box.MaxX, box.MinY),
+            new Vector2(box.MaxX, box.MaxY), new Vector2(box.MinX, box.MaxY),
+        })
+        {
+            var q = Vector2.Transform(p, m);
+            r.Add(q.X, q.Y);
+        }
+        return r;
     }
 
     /// <summary>
@@ -1587,7 +1737,7 @@ internal sealed partial class OverlayWindow
         // 于是两头空：既画不出特殊手柄，又拿不到下面 else 里的**通用八手柄**
         //（缩放 / 对角拉伸）。用户 2026-09-20 问的就是这件事：
         // "没有特殊点的图形选中以后那八个拉伸对角拉伸旋转这些是不是应该都给？"——**该给**。
-        Span<ShapeHandle> shapeHandles = stackalloc ShapeHandle[8];
+        Span<ShapeHandle> shapeHandles = stackalloc ShapeHandle[12];
         int nh = shapeLike ? SelectionHandles.ShapeHandlesOf(shapeStroke, shapeHandles) : 0;
 
         // 拖动 / 旋转期间的**装饰收敛**（方案 A）：手柄与操作条此刻点不中
@@ -1659,9 +1809,7 @@ internal sealed partial class OverlayWindow
                 //     `Points[0]` 与 `Points[1]` 的中点——对抛物线就是"顶点和经过点的中点"，
                 //     一个跟图形看起来毫无关系的点（用户 2026-09-20："抛物线的旋转手柄线
                 //     连的地方很奇怪"）。判据换过来之后它们和矩形一个样子。
-                var topCenter = nh > 0
-                    ? RotationGripAnchor(shapeStroke)
-                    : SelectionHandles.CanvasPosition(SelHandle.Top, frame, dpi);
+                var topCenter = RotationGripLineAnchor(shapeStroke, nh > 0, frame, dpi);
                 // 连接线跟着选中框一起变淡（用户 2026-12-13 选定 F 档，同色同粗）。
                 _scratch.Color = frameAccent;
                 _ctx.DrawLine(topCenter, rot, _scratch, 0.5f * dpi);
@@ -1693,13 +1841,34 @@ internal sealed partial class OverlayWindow
             // 判据与理由都在 SelectionHandles.VisualHandleSize。
             float hs = SelectionHandles.VisualHandleSize(frame.CanvasAabb, dpi);
             float radius = hs * 0.28f;
-            if (nh > 0)
+            // 播放描点 / 五点作图演示期间：隐藏静态数学编辑手柄（含四角缩放圆点），
+            // 避免参数方框压在样本点上、挡住"描出来"的曲线；暂停 / 退出演示即恢复。
+            bool demoPlaying = shapeStroke != null && shapeStroke.ConicDemoOn && shapeStroke.ConicDemoPlaying;
+            Matrix3x2? hPrev = app.DragPreviewActive ? app.DragPreviewMatrix : null;
+            if (nh > 0 && !demoPlaying)
             {
                 for (int i = 0; i < nh; i++)
-                    DrawHandleSquare(SelectionHandles.ShapeHandleCanvasPosition(shapeStroke, shapeHandles[i]),
+                    DrawHandleSquare(ShapeHandleDrawPosition(shapeStroke, shapeHandles[i], hPrev),
                                      hs, radius, white);
+                // 「曲线」组（圆锥曲线 + 7 类初等函数 + 三角函数）自定义手柄模式下补回四角等比缩放：
+                // 空心小圆点（蓝框白底、半径 3.8*dpi），与数学控制点的方框一眼区分。
+                if (shapeStroke != null && ConicAuxGeometry.IsPilotOrFunc(shapeStroke))
+                {
+                    float cr = 3.8f * dpi;
+                    Span<SelHandle> curveCorners = stackalloc SelHandle[]
+                    {
+                        SelHandle.TopLeft, SelHandle.TopRight,
+                        SelHandle.BottomLeft, SelHandle.BottomRight,
+                    };
+                    foreach (var ch in curveCorners)
+                    {
+                        var cp = SelectionHandles.CanvasPosition(ch, frame, dpi);
+                        _ctx.FillEllipse(new Ellipse(cp, cr, cr), white);
+                        _ctx.DrawEllipse(new Ellipse(cp, cr, cr), _scratch, 1.5f * dpi);
+                    }
+                }
             }
-            else if (plainTextBox)
+            if (plainTextBox)
             {
                 // 四个角：等比放大/缩小字号。
                 Span<SelHandle> corners = stackalloc SelHandle[]
@@ -1722,7 +1891,7 @@ internal sealed partial class OverlayWindow
                     _ctx.DrawRoundedRectangle(rr, _scratch, 1.6f * dpi);
                 }
             }
-            else
+            else if (nh == 0)
             {
                 Span<SelHandle> all = stackalloc SelHandle[]
                 {
@@ -1749,6 +1918,10 @@ internal sealed partial class OverlayWindow
         {
             DrawFigureParamBar(app, sel[0], frame, dpi);
         }
+        if (sel.Count == 1
+            && (sel[0].ConicDemoOn
+                || (sel[0].Kind == StrokeKind.Parabola && sel[0].ParabolaShowDefinition)))
+            DrawConicDemoOverlay(app, dpi);
 
         // 5) 操作条（九格）/ 收起态的圆钮。放在下方，理由见 DrawSelectionBar 的注释。        //    拖动 / 旋转中收起来：此刻点不中；而且贴着屏幕下边时它会**停在原地**，
         //    内容继续走、条不跟——那是最像卡死的一幕（见 SelectionHandles.BarRect）。
@@ -1758,6 +1931,7 @@ internal sealed partial class OverlayWindow
         if (!collapsed && app.SelectionBarShown)
         {
             if (app.BarDrawnCollapsed) DrawCollapsedDot(app, b);
+            else if (app.UnifiedPanelActive) DrawUnifiedContextPanel(app, dpi);
             else DrawSelectionBar(app, b);
         }
 
@@ -1939,6 +2113,8 @@ internal sealed partial class OverlayWindow
     {
         if (s.Kind == StrokeKind.Ellipse || Stroke.IsSemiAxisEllipse(s.Kind)) return s.ShapeCenterLocal is var c
             ? Vector2.Transform(c, s.Transform) : Vector2.Zero;
+        if (s.Kind is StrokeKind.Hyperbola or StrokeKind.Parabola)
+            return Vector2.Transform(s.CurvePointLocal(0), s.Transform);
         if (s.Kind is StrokeKind.Triangle or StrokeKind.Parallelogram && s.Points.Count >= 3)
         {
             var sum = new Vector2(s.Points[0].X, s.Points[0].Y)
@@ -1951,6 +2127,31 @@ internal sealed partial class OverlayWindow
         var a = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.Anchor);
         var r = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.Rim);
         return (a + r) * 0.5f;
+    }
+
+    /// <summary>
+    /// 旋转手柄连线在图形这一头的**最终挂点**（绘制与自检共用）：
+    ///   · 初等函数 / 正弦型（ElemFuncGeometry.IsElemFunc）与三角函数：直接连到选区框顶边中点
+    ///     ——非对称框（FuncNegHalfX != halfX）时原点偏离框中心，连原点会让连线微斜（用户 2026-12-25）；
+    ///   · 有特殊手柄的其它图形（直线 / 椭圆 / 三角形…）：连对象自己的中心 / 形心（见 RotationGripAnchor）；
+    ///   · 其余（无特殊手柄 / 通用八手柄）：连选区框顶边中点。
+    /// </summary>
+    internal static Vector2 RotationGripLineAnchor(Stroke s, bool hasShapeHandles,
+        in SelectionFrame frame, float dpi)
+        => hasShapeHandles && s != null
+           && !ConicAuxGeometry.IsTrig(s)
+           && !ElemFuncGeometry.IsElemFunc(s)
+            ? RotationGripAnchor(s)
+            : SelectionHandles.CanvasPosition(SelHandle.Top, frame, dpi);
+
+    /// <summary>
+    /// 数学特殊手柄的绘制位置：拖动预览（整体移动 / 旋转 / 四角等比缩放）期间再乘
+    /// <paramref name="preview"/>（DragPreviewMatrix），手柄才能实时紧贴缩放中的曲线。
+    /// </summary>
+    internal static Vector2 ShapeHandleDrawPosition(Stroke s, ShapeHandle h, Matrix3x2? preview)
+    {
+        var hp = SelectionHandles.ShapeHandleCanvasPosition(s, h);
+        return preview.HasValue ? Vector2.Transform(hp, preview.Value) : hp;
     }
 
     /// <summary>
@@ -1985,6 +2186,9 @@ internal sealed partial class OverlayWindow
             InkEngine.VertexReadoutKind.Radius => $"r = {app.VertexReadoutValue:F1}",
             InkEngine.VertexReadoutKind.AxisA => $"a = {app.VertexReadoutValue:F1}",
             InkEngine.VertexReadoutKind.AxisB => $"b = {app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.EllipseC => $"c = {app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.HyperbolaC => $"c = {app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.HyperbolaAngle => $"θ = {app.VertexReadoutValue:F0}°",
             // 抛物线：报课本里那个 p（焦点、准线都从它来，见 VertexReadoutKind 的注释）。
             InkEngine.VertexReadoutKind.ParabolaP => $"p = {app.VertexReadoutValue:F1}",
             // 双曲线：**说清是实半轴还是虚半轴**——方向一换，这两个名字会互换，
@@ -2000,6 +2204,35 @@ internal sealed partial class OverlayWindow
             InkEngine.VertexReadoutKind.AxisXLength => $"x 半轴 = {app.VertexReadoutValue:F0}",
             InkEngine.VertexReadoutKind.AxisYLength => $"y 半轴 = {app.VertexReadoutValue:F0}",
             InkEngine.VertexReadoutKind.GridStep => $"格距 = {app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.TrigAxisExtend => $"x 轴延展 +{app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.FuncK =>
+                ElemFuncHandles.FormatParamReadout(StrokeKind.Reciprocal, app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncBase =>
+                ElemFuncHandles.FormatParamReadout(StrokeKind.Exponential, app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncAlpha =>
+                ElemFuncHandles.FormatParamReadout(StrokeKind.PowerFunc, app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncLinearK =>
+                "k = " + ElemFuncBatch2.FormatShort(app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncLinearB =>
+                "b = " + ElemFuncBatch2.FormatShort(app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncQuadraticA =>
+                "a = " + ElemFuncBatch2.FormatShort(app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncQuadraticVertex =>
+                $"顶点 ({ElemFuncBatch2.FormatShort(app.VertexReadoutValue)}, {ElemFuncBatch2.FormatShort(app.VertexReadoutSecondary)})",
+            InkEngine.VertexReadoutKind.FuncCheckVertex =>
+                $"拐点 ({ElemFuncBatch2.FormatShort(app.VertexReadoutValue)}, {ElemFuncBatch2.FormatShort(app.VertexReadoutSecondary)})",
+            InkEngine.VertexReadoutKind.FuncRangeX =>
+                ElemFuncHandles.FormatRangeReadout(true, app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncRangeY =>
+                ElemFuncHandles.FormatRangeReadout(false, app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncIntervalA =>
+                ElemFuncInterval.FormatReadout(true, app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncIntervalB =>
+                ElemFuncInterval.FormatReadout(false, app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncWavePhase =>
+                ElemFuncWave.FormatPhaseReadout(app.VertexReadoutValue, app.VertexReadoutSecondary),
+            InkEngine.VertexReadoutKind.FuncWavePeak =>
+                ElemFuncWave.FormatPeakReadout(app.VertexReadoutValue, app.VertexReadoutSecondary),
             InkEngine.VertexReadoutKind.SpaceAngle => $"x–y 夹角 = {app.VertexReadoutValue:F0}°",
             // 直线/箭头：倾斜角 α（[0°,180°)），和旋转读数 Δ 是两个数；
             // 长度是 2026-10-05 加的第二个数（同 α 一颗胶囊）。

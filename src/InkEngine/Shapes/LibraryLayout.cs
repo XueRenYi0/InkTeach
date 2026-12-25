@@ -31,7 +31,7 @@ internal static class LibraryLayout
     public const float HeaderHLogical = 28f;
     public const float CellWLogical = 84f;
     public const float CellHLogical = 92f;
-    /// <summary>图形页卡片：56×56 正方形、间距 6，9 列 × 5 行（576×394）一次展示全部 45 张。</summary>
+    /// <summary>图形页卡片：56×56 正方形、间距 6，9 列 × 5 行（576×394）一次展示全部 42 张。</summary>
     public const float ShapeCellWLogical = 56f;
     public const float ShapeCellHLogical = 56f;
     public const float ShapeCellGapLogical = 6f;

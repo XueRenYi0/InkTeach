@@ -636,10 +636,21 @@ internal sealed class InkDocument
     /// P 不在控制点表里，所以它得单独当一路参数传进来（见 <see cref="ShapeHandle.FocusPoint"/>）。
     /// </param>
     public bool ApplyGeometry(Stroke s, IReadOnlyList<Vector2> newLocalPoints,
-                              float? newFocusU = null, float? newGridStep = null)
+                              float? newFocusU = null, float? newGridStep = null,
+                              int? newFocusBranch = null, float? newFuncParam = null,
+                              float? newFuncPointU = null, float? newFuncUnit = null,
+                              float? newFuncParamB = null, float? newFuncParamC = null,
+                              float? newFuncIntervalA = null, float? newFuncIntervalB = null,
+                              float? newTrigAxesExtendX = null,
+                              float? newFuncNegHalfX = null, float? newFuncNegHalfY = null,
+                              float? newFuncParamD = null)
     {
         if (s == null || newLocalPoints == null || newLocalPoints.Count == 0) return false;
-        var act = new SetStrokeGeometryAction(s, newLocalPoints, newFocusU, newGridStep);
+        var act = new SetStrokeGeometryAction(s, newLocalPoints, newFocusU, newGridStep, newFocusBranch,
+                                             newFuncParam, newFuncPointU, newFuncUnit,
+                                             newFuncParamB, newFuncParamC,
+                                             newFuncIntervalA, newFuncIntervalB, newTrigAxesExtendX,
+                                             newFuncNegHalfX, newFuncNegHalfY, newFuncParamD);
         act.Redo(this);
         Commit(act);
         return true;
@@ -1542,7 +1553,7 @@ internal sealed class InkDocument
         //    （网格有意做成不可擦，见上面那条注释）。
         foreach (var piece in s.InkPieces())
         {
-            if (!piece.Aux) continue;
+            if (!piece.Aux && !piece.Axes) continue;
             for (int k = 1; k < piece.Pts.Count; k++)
                 if (Hit(s, piece.Pts[k - 1], piece.Pts[k], r)) return true;
         }

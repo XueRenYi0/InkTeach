@@ -807,14 +807,46 @@ internal sealed class SetStrokeGeometryAction : EditAction
     private readonly Stroke _target;
     private readonly Vector2[] _newPoints;
     private readonly Vector2[] _oldPoints;
-    /// <summary>焦点三角形顶点 P 的参数角（旧 / 新）。`null` = 这次改几何与它无关。</summary>
+    /// <summary>动点 P 的参数（旧 / 新：椭圆参数角 / 双曲线 t / 抛物线 u）。`null` = 这次改几何与它无关。</summary>
     private readonly float? _oldFocusU;
     private readonly float? _newFocusU;
+    /// <summary>双曲线 P 所在支（旧 / 新）。`null` = 这次不改支位（非双曲线或不是拖 P）。</summary>
+    private readonly int? _oldFocusBranch;
+    private readonly int? _newFocusBranch;
     /// <summary>坐标系网格的格距（旧 / 新）。`null` = 这次改几何与它无关（见构造函数的注释）。</summary>
     private readonly float? _oldGridStep;
     private readonly float? _newGridStep;
+    /// <summary>初等函数参数 FuncParam（旧 / 新）：`null` = 这次不改它；旧值可以是 NaN（默认档）。</summary>
+    private readonly float? _oldFuncParam;
+    private readonly float? _newFuncParam;
+    /// <summary>初等函数常驻动点参数 FuncPointU（旧 / 新）：`null` = 这次不改它；旧值可以是 NaN。</summary>
+    private readonly float? _oldFuncPointU;
+    private readonly float? _newFuncPointU;
+    /// <summary>初等函数局部单位格距锁定值 FuncUnitLocal（旧 / 新）：`null` = 这次不改它；旧值可以是 NaN（自动档）。</summary>
+    private readonly float? _oldFuncUnit;
+    private readonly float? _newFuncUnit;
+    private readonly float? _oldFuncParamB;
+    private readonly float? _newFuncParamB;
+    private readonly float? _oldFuncParamC;
+    private readonly float? _newFuncParamC;
+    /// <summary>正弦型纵向平移 B（FuncParamD，旧 / 新）：`null` = 这次不改它。</summary>
+    private readonly float? _oldFuncParamD;
+    private readonly float? _newFuncParamD;
+    private readonly float? _oldFuncIntervalA;
+    private readonly float? _newFuncIntervalA;
+    private readonly float? _oldFuncIntervalB;
+    private readonly float? _newFuncIntervalB;
+    /// <summary>三角函数坐标系正 x 轴延展量 TrigAxesExtendX（旧 / 新）。`null` = 这次不改它。</summary>
+    private readonly float? _oldTrigAxesExtendX;
+    private readonly float? _newTrigAxesExtendX;
+    /// <summary>初等函数负 x / 负 y 轴半宽半高（旧 / 新）。`null` = 这次不改它。</summary>
+    private readonly float? _oldFuncNegHalfX;
+    private readonly float? _newFuncNegHalfX;
+    private readonly float? _oldFuncNegHalfY;
+    private readonly float? _newFuncNegHalfY;
     private readonly RectF _before;
     private readonly RectF _after;
+    private readonly bool _pilot;
 
     /// <summary>脏区自己管：要两个矩形，不要并集（见 EditAction.SelfManagesDirty）。</summary>
     public override bool SelfManagesDirty => true;
@@ -831,8 +863,19 @@ internal sealed class SetStrokeGeometryAction : EditAction
     /// 理由和 P 一模一样：**`0` 是格距的一个合法值**（= 自动，见 <see cref="Stroke.AxisGridStep"/>），
     /// 拿它当"没有"就会"撤销回不到自动那一档"。
     /// </param>
+    /// <param name="newFuncUnit">
+    /// 拖**初等函数 X/Y 视野范围手柄**时锁定的单位格距（局部坐标）；别的改几何动作传 `null`。
+    /// 和 P / 格距同一个道理：**`NaN` 是合法旧值**（= 自动），所以"带没带"只能看可空。
+    /// </param>
     public SetStrokeGeometryAction(Stroke target, IReadOnlyList<Vector2> newPoints,
-                                   float? newFocusU = null, float? newGridStep = null)
+                                   float? newFocusU = null, float? newGridStep = null,
+                                   int? newFocusBranch = null, float? newFuncParam = null,
+                                   float? newFuncPointU = null, float? newFuncUnit = null,
+                                   float? newFuncParamB = null, float? newFuncParamC = null,
+                                   float? newFuncIntervalA = null, float? newFuncIntervalB = null,
+                                   float? newTrigAxesExtendX = null,
+                                   float? newFuncNegHalfX = null, float? newFuncNegHalfY = null,
+                                   float? newFuncParamD = null)
     {
         _target = target;
         _newPoints = new Vector2[newPoints.Count];
@@ -840,35 +883,116 @@ internal sealed class SetStrokeGeometryAction : EditAction
         _oldPoints = LocalPoints(target);
         _newFocusU = newFocusU;
         // 旧值**永远要记**（哪怕是个 NaN）：撤销时要原样写回去。
-        _oldFocusU = newFocusU.HasValue ? target.FocusPointU : null;
+        _oldFocusU = newFocusU.HasValue
+            ? (target.Kind == StrokeKind.Hyperbola ? target.HyperbolaFocusPointU
+               : target.Kind == StrokeKind.Parabola ? target.ParabolaPointU
+               : target.FocusPointU)
+            : null;
         _newGridStep = newGridStep;
         _oldGridStep = newGridStep.HasValue ? target.AxisGridStep : null;
+        _newFocusBranch = newFocusBranch;
+        _oldFocusBranch = newFocusBranch.HasValue && target.Kind == StrokeKind.Hyperbola
+            ? target.HyperbolaFocusPointBranch : null;
+        _newFuncParam = newFuncParam;
+        _oldFuncParam = newFuncParam.HasValue ? target.FuncParam : null;
+        _newFuncPointU = newFuncPointU;
+        _oldFuncPointU = newFuncPointU.HasValue ? target.FuncPointU : null;
+        _newFuncUnit = newFuncUnit;
+        _oldFuncUnit = newFuncUnit.HasValue ? target.FuncUnitLocal : null;
+        _newFuncParamB = newFuncParamB;
+        _oldFuncParamB = newFuncParamB.HasValue ? target.FuncParamB : null;
+        _newFuncParamC = newFuncParamC;
+        _oldFuncParamC = newFuncParamC.HasValue ? target.FuncParamC : null;
+        _newFuncParamD = newFuncParamD;
+        _oldFuncParamD = newFuncParamD.HasValue ? target.FuncParamD : null;
+        _newFuncIntervalA = newFuncIntervalA;
+        _oldFuncIntervalA = newFuncIntervalA.HasValue ? target.FuncIntervalA : null;
+        _newFuncIntervalB = newFuncIntervalB;
+        _oldFuncIntervalB = newFuncIntervalB.HasValue ? target.FuncIntervalB : null;
+        _newTrigAxesExtendX = newTrigAxesExtendX;
+        _oldTrigAxesExtendX = newTrigAxesExtendX.HasValue ? target.TrigAxesExtendX : null;
+        _newFuncNegHalfX = newFuncNegHalfX;
+        _oldFuncNegHalfX = newFuncNegHalfX.HasValue ? target.FuncNegHalfX : null;
+        _newFuncNegHalfY = newFuncNegHalfY;
+        _oldFuncNegHalfY = newFuncNegHalfY.HasValue ? target.FuncNegHalfY : null;
         // **两个包围盒都在动手之前算**：改完之后旧位置就再也问不出来了。
         // 平行四边形的第四个顶点不在点表里，靠 kind 让它现推（脏区不能漏它）；
         // 曲线还要多传一个**朝向**（抛物线开哪个口 / 双曲线哪条是实轴）——
         // 朝向变了也是"改几何"，那条路同样要从这里拿框。
-        _before = Stroke.PaddedBoundsOf(_oldPoints, target.Transform, target.Width, target.Kind, target.CurveAxis);
-        _after = Stroke.PaddedBoundsOf(_newPoints, target.Transform, target.Width, target.Kind, target.CurveAxis);
+        // 试点圆锥曲线（焦点椭圆 / 双曲线 / 抛物线）：辅助几何（坐标系、焦点三角形、渐近线…
+        // 会伸到主体框外面，坐标系轴长到 1.495a）也要进脏区，否则拖 a 手柄后轴只在新框内重画一截、
+        // 外面残留旧轴的像——"轴不刷新、开关一次坐标轴才对"就是这么来的（2026-12-23 实机实测）。
+        // 所以这一类：旧位用对象自己的 PaddedBounds（含 AuxLocalBounds），新位在 Apply 里
+        // 应用几何之后再取一次 PaddedBounds（那时才拿得到新尺寸的辅助范围）。
+        _pilot = ConicAuxGeometry.IsPilotOrFunc(target);
+        _before = _pilot ? target.PaddedBounds
+                         : Stroke.PaddedBoundsOf(_oldPoints, target.Transform, target.Width, target.Kind, target.CurveAxis,
+                                                 target.TrigPeriodsLocal);
+        _after = Stroke.PaddedBoundsOf(_newPoints, target.Transform, target.Width, target.Kind, target.CurveAxis,
+                                       target.TrigPeriodsLocal);
     }
 
     public override RectF AffectedBefore => _before;
     public override RectF AffectedAfter => _after;
 
-    public override void Undo(InkDocument doc) => Apply(doc, _oldPoints, _oldFocusU, _oldGridStep);
-    public override void Redo(InkDocument doc) => Apply(doc, _newPoints, _newFocusU, _newGridStep);
+    public override void Undo(InkDocument doc) => Apply(doc, _oldPoints, _oldFocusU, _oldGridStep, _oldFocusBranch,
+                                                        _oldFuncParam, _oldFuncPointU, _oldFuncUnit,
+                                                        _oldFuncParamB, _oldFuncParamC,
+                                                        _oldFuncIntervalA, _oldFuncIntervalB, _oldTrigAxesExtendX,
+                                                        _oldFuncNegHalfX, _oldFuncNegHalfY, _oldFuncParamD);
+    public override void Redo(InkDocument doc) => Apply(doc, _newPoints, _newFocusU, _newGridStep, _newFocusBranch,
+                                                        _newFuncParam, _newFuncPointU, _newFuncUnit,
+                                                        _newFuncParamB, _newFuncParamC,
+                                                        _newFuncIntervalA, _newFuncIntervalB, _newTrigAxesExtendX,
+                                                        _newFuncNegHalfX, _newFuncNegHalfY, _newFuncParamD);
 
-    private void Apply(InkDocument doc, Vector2[] pts, float? focusU, float? gridStep)
+    private void Apply(InkDocument doc, Vector2[] pts, float? focusU, float? gridStep, int? focusBranch,
+                       float? funcParam, float? funcPointU, float? funcUnit,
+                       float? funcParamB, float? funcParamC,
+                       float? funcIntervalA, float? funcIntervalB, float? trigAxesExtendX,
+                       float? funcNegHalfX, float? funcNegHalfY, float? funcParamD)
     {
         doc.ApplyGeometryCore(_target, pts);
         // P 的位置：这一拖带了它就写它（**该是 NaN 就写 NaN**，见构造函数的注释）；没带就一个字不动。
         // **框不用重算**：P 在椭圆上、两个焦点在椭圆里，所以"P 动"不会把紧框撑出去
         // （`_before` / `_after` 那份已然覆盖了整条椭圆）。
-        if (focusU.HasValue) _target.SetConicEllipsePointAngle(focusU.Value);
+        if (focusU.HasValue)
+        {
+            if (_target.Kind == StrokeKind.Hyperbola) _target.SetHyperbolaFocusPointU(focusU.Value);
+            else if (_target.Kind == StrokeKind.Parabola) _target.SetParabolaPointU(focusU.Value);
+            else _target.SetConicEllipsePointAngle(focusU.Value);
+        }
+        if (focusBranch.HasValue && _target.Kind == StrokeKind.Hyperbola)
+            _target.SetHyperbolaFocusPointBranch(focusBranch.Value);
         // 格距：同一个套路（`0` = 自动，是个合法值，所以"带没带"只能看可空）。
         // **框也不用重算**：网格线一律夹在外框里（见 AxisGridSegments），格距再大也撑不出框。
         if (gridStep.HasValue) _target.AxisGridStep = gridStep.Value;
+        // 初等函数：参数 / 常驻动点参数同样按"带没带"写回（旧值可以是 NaN，所以判 HasValue）。
+        if (funcParam.HasValue) _target.SetFuncParam(funcParam.Value);
+        if (funcPointU.HasValue) _target.SetFuncPointU(funcPointU.Value);
+        if (funcUnit.HasValue) _target.SetFuncUnitLocal(funcUnit.Value);
+        if (funcParamB.HasValue) _target.SetFuncParamB(funcParamB.Value);
+        if (funcParamC.HasValue) _target.SetFuncParamC(funcParamC.Value);
+        if (funcParamD.HasValue) _target.SetFuncParamD(funcParamD.Value);
+        if (funcIntervalA.HasValue || funcIntervalB.HasValue)
+        {
+            float a = funcIntervalA.HasValue ? funcIntervalA.Value : _target.FuncIntervalA;
+            float b = funcIntervalB.HasValue ? funcIntervalB.Value : _target.FuncIntervalB;
+            _target.SetFuncInterval(a, b);
+        }
+        if (trigAxesExtendX.HasValue) _target.SetTrigAxesExtendX(trigAxesExtendX.Value);
+        if (funcNegHalfX.HasValue || funcNegHalfY.HasValue)
+        {
+            float nx = funcNegHalfX ?? _target.FuncNegHalfX;
+            float ny = funcNegHalfY ?? _target.FuncNegHalfY;
+            _target.SetFuncNegHalf(nx, ny);
+        }
+        // 辅助范围 / 负半宽可能扩大 PaddedBounds，空间索引必须按最终范围重摆，
+        // 否则延伸后的 x 轴 / 曲线在分块查询里查不到（表现为右半截被裁断）。
+        doc.RefreshStrokeGrid(_target);
         doc.Dirty.Add(_before);                 // 旧位要擦
-        doc.Dirty.Add(_after);                  // 新位要画（**分开两个矩形**，见类注释 ②）
+        // 试点圆锥曲线：几何已应用，此刻的 PaddedBounds 才含"新尺寸下的辅助几何"。
+        doc.Dirty.Add(_pilot ? _target.PaddedBounds : _after);   // 新位要画（**分开两个矩形**，见类注释 ②）
     }
 
     /// <summary>把对象当前的控制点抄成局部坐标数组（撤销要原样放回去）。</summary>
@@ -913,6 +1037,161 @@ internal sealed class SetFigureParamsAction : EditAction
         doc.Dirty.Add(_bounds);
         doc.StructureChangedSinceRender = true;
         doc.Version++;
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// 三件圆锥曲线试点的**属性开关**（渐近线 / 焦点三角形 / 坐标系 / 抛物线焦点 / 准线 / 双曲线 P 参数）
+/// 一步撤销。旧/新各自标脏；几何缓存靠 `Stroke.Set*` 抬 `Revision` 失效。
+/// </summary>
+internal sealed class SetConicPropAction : EditAction
+{
+    public enum Prop
+    {
+        ShowAsymptotes, FocusTriangle, ShowAxes,
+        /// <summary>局部坐标系网格（存 <see cref="Stroke.Grid"/>，2026-12-23 从「更多」里开）。</summary>
+        AxesGrid,
+        HyperbolaFocusTriangle, HyperbolaFocusPointU,
+        ParabolaShowFocus, ParabolaShowDirectrix,
+        /// <summary>抛物线的静态定义图示（PF / PD / 垂足 / PF = PD；2026-12-23 加）。</summary>
+        ParabolaShowDefinition,
+        /// <summary>初等函数：反比例面积矩形 / 指数对数反函数镜像 / 解析式标签 / 通用定义域区间最值 / 四线对比。</summary>
+        FuncShowAreaRect, FuncShowInverse, FuncShowFormula, FuncShowInterval, FuncShowFourCompare,
+        /// <summary>正弦 / 余弦：续画周期数（1..3）。</summary>
+        TrigPeriods,
+    }
+
+    private readonly Stroke _target;
+    private readonly Prop _prop;
+    private readonly bool _oldBool, _newBool;
+    private readonly float _oldFloat, _newFloat;
+    private readonly int _oldInt, _newInt;
+    private readonly RectF _before;
+
+    public override bool SelfManagesDirty => true;
+
+    public SetConicPropAction(Stroke target, Prop prop, bool value)
+    {
+        _target = target; _prop = prop; _newBool = value; _oldBool = OldBool(target, prop);
+        _before = target.PaddedBounds;
+    }
+
+    public SetConicPropAction(Stroke target, float newValue)
+    {
+        _target = target; _prop = Prop.HyperbolaFocusPointU; _newFloat = newValue; _oldFloat = target.HyperbolaFocusPointU;
+        _before = target.PaddedBounds;
+    }
+
+    public SetConicPropAction(Stroke target, int newPeriods)
+    {
+        _target = target; _prop = Prop.TrigPeriods;
+        _newInt = Math.Clamp(newPeriods, 1, 3); _oldInt = Math.Clamp(target.TrigPeriods, 1, 3);
+        _before = target.PaddedBounds;
+    }
+
+    private static bool OldBool(Stroke s, Prop prop) => prop switch
+    {
+        Prop.ShowAsymptotes => s.ShowAsymptotes,
+        Prop.FocusTriangle => s.FocusTriangle,
+        Prop.ShowAxes => s.ShowAxes,
+        Prop.AxesGrid => s.Grid,
+        Prop.HyperbolaFocusTriangle => s.HyperbolaFocusTriangle,
+        Prop.ParabolaShowFocus => s.ParabolaShowFocus,
+        Prop.ParabolaShowDirectrix => s.ParabolaShowDirectrix,
+        Prop.ParabolaShowDefinition => s.ParabolaShowDefinition,
+        Prop.FuncShowAreaRect => s.FuncShowAreaRect,
+        Prop.FuncShowInverse => s.FuncShowInverse,
+        Prop.FuncShowFormula => s.FuncShowFormula,
+        Prop.FuncShowInterval => s.FuncShowInterval,
+        Prop.FuncShowFourCompare => s.FuncShowFourCompare,
+        _ => false,
+    };
+
+    /// <summary>值真的变了吗（没变就不进撤销栈）。</summary>
+    public bool HasChange => _prop switch
+    {
+        Prop.HyperbolaFocusPointU => !(_oldFloat.Equals(_newFloat) || (float.IsNaN(_oldFloat) && float.IsNaN(_newFloat))),
+        Prop.TrigPeriods => _oldInt != _newInt,
+        _ => _oldBool != _newBool,
+    };
+
+    public override RectF AffectedBefore => _before;
+    public override RectF AffectedAfter => _target.PaddedBounds;
+
+    public override void Undo(InkDocument doc) => Apply(doc, old: true);
+    public override void Redo(InkDocument doc) => Apply(doc, old: false);
+
+    private void Apply(InkDocument doc, bool old)
+    {
+        doc.Dirty.Add(_target.PaddedBounds);
+        switch (_prop)
+        {
+            case Prop.ShowAsymptotes: _target.SetShowAsymptotes(old ? _oldBool : _newBool); break;
+            case Prop.FocusTriangle: _target.SetFocusTriangle(old ? _oldBool : _newBool); break;
+            case Prop.ShowAxes: _target.SetShowAxes(old ? _oldBool : _newBool); break;
+            case Prop.AxesGrid:
+                _target.Grid = old ? _oldBool : _newBool;
+                _target.InvalidateMetrics();
+                break;
+            case Prop.HyperbolaFocusTriangle: _target.SetHyperbolaFocusTriangle(old ? _oldBool : _newBool); break;
+            case Prop.HyperbolaFocusPointU: _target.SetHyperbolaFocusPointU(old ? _oldFloat : _newFloat); break;
+            case Prop.ParabolaShowFocus: _target.SetParabolaShowFocus(old ? _oldBool : _newBool); break;
+            case Prop.ParabolaShowDirectrix: _target.SetParabolaShowDirectrix(old ? _oldBool : _newBool); break;
+            case Prop.ParabolaShowDefinition: _target.SetParabolaShowDefinition(old ? _oldBool : _newBool); break;
+            case Prop.FuncShowAreaRect: _target.SetFuncShowAreaRect(old ? _oldBool : _newBool); break;
+            case Prop.FuncShowInverse: _target.SetFuncShowInverse(old ? _oldBool : _newBool); break;
+            case Prop.FuncShowFormula: _target.SetFuncShowFormula(old ? _oldBool : _newBool); break;
+            case Prop.FuncShowInterval: _target.SetFuncShowInterval(old ? _oldBool : _newBool); break;
+            case Prop.FuncShowFourCompare: _target.SetFuncShowFourCompare(old ? _oldBool : _newBool); break;
+            case Prop.TrigPeriods: _target.SetTrigPeriods(old ? _oldInt : _newInt); break;
+        }
+        // 开关 / 周期 / 辅助元素会改 PaddedBounds，分块查询依赖的空间索引必须同步。
+        doc.RefreshStrokeGrid(_target);
+        doc.Dirty.Add(_target.PaddedBounds);
+        doc.StructureChangedSinceRender = true;
+        doc.Version++;
+    }
+}
+
+/// <summary>
+/// 三件圆锥曲线的**改几何**动作（实轴换向 / 开口换向 / 后续手柄拖动）：
+/// 同时保存点表与 `CurveAxis`（抛物线/双曲线朝向在模型里是字段 + 点表共同表达），
+/// 旧/新各自一块脏区。
+/// </summary>
+internal sealed class SetConicGeometryAction : EditAction
+{
+    private readonly Stroke _target;
+    private readonly Vector2[] _oldPoints, _newPoints;
+    private readonly CurveAxis _oldAxis, _newAxis;
+    private readonly RectF _before;
+
+    public override bool SelfManagesDirty => true;
+
+    public SetConicGeometryAction(Stroke target, IReadOnlyList<Vector2> newPoints, CurveAxis newAxis)
+    {
+        _target = target;
+        _oldPoints = ConicAuxGeometry.CopyPoints(target);
+        _newPoints = new Vector2[newPoints.Count];
+        for (int i = 0; i < newPoints.Count; i++) _newPoints[i] = newPoints[i];
+        _oldAxis = target.CurveAxis;
+        _newAxis = newAxis;
+        _before = target.PaddedBounds;
+    }
+
+    public override RectF AffectedBefore => _before;
+    public override RectF AffectedAfter => _target.PaddedBounds;
+
+    public override void Undo(InkDocument doc) => Apply(doc, _oldPoints, _oldAxis);
+    public override void Redo(InkDocument doc) => Apply(doc, _newPoints, _newAxis);
+
+    private void Apply(InkDocument doc, Vector2[] points, CurveAxis axis)
+    {
+        doc.Dirty.Add(_target.PaddedBounds);
+        _target.CurveAxis = axis;
+        doc.ApplyGeometryCore(_target, points);
+        doc.Dirty.Add(_target.PaddedBounds);
     }
 }
 

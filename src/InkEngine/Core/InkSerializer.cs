@@ -189,8 +189,34 @@ internal static class InkSerializer
     /// 图形面积擦除熔出来的墨 = 已经算好的精确折线，**存盘重开也必须继续按折线渲染**，
     /// 否则又被手写平滑 / 运动模型重新解释一遍（直角变圆角、大圆变多边形）。
     /// 老文件（≤ v35）读进来 false，正是普通手写笔迹本来的样子。
+    /// v37（2026-12-22）：三件圆锥曲线试点字段——局部坐标系开关、双曲线焦点三角形与 P 参数、
+    /// 抛物线焦点 / 准线开关（追加在每条笔画末尾；旧文件读进来全部默认关 / NaN）。
+    /// v38（2026-12-23）：抛物线常驻动点 P 的参数 u（<see cref="Stroke.ParabolaPointU"/>，1 个 float，
+    /// 追加在每条笔画末尾；旧文件读进来 NaN = 默认位置）。
+    /// v39（2026-12-23）：抛物线静态定义图示开关（<see cref="Stroke.ParabolaShowDefinition"/>，
+    /// 1 字节，追加在每条笔画末尾；旧文件读进来 false = 默认不显示定义图示）。
+    /// v40（2026-12-23）：双曲线焦点三角形 P 的支位（<see cref="Stroke.HyperbolaFocusPointBranch"/>，
+    /// 1 字节，追加在每条笔画末尾；旧文件读进来 0 = 右支/上支，与旧行为一致）。
+    /// v41（2026-12-24）：初等函数（反比例 / 指数 / 对数 / 幂函数）持久字段——
+    /// <see cref="Stroke.FuncParam"/>（float）、<see cref="Stroke.FuncPointU"/>（float）、
+    /// 1 字节 flags（bit0 = FuncShowFormula / bit1 = FuncShowInverse / bit2 = FuncShowAreaRect），
+    /// 追加在每条笔画末尾；≤ v40 旧文件读进来保持 NaN / false（默认参数与关闭）。
+    /// v42（2026-12-24）：初等函数局部单位格距锁定值 <see cref="Stroke.FuncUnitLocal"/>
+    /// （1 个 float，NaN = 自动），追加在每条笔画末尾；≤ v41 旧文件读进来默认 NaN（继续保持自动格距）。
+    /// v43（2026-12-24）：初等函数第二 / 第三参数 <see cref="Stroke.FuncParamB"/> /
+    /// <see cref="Stroke.FuncParamC"/>（2 个 float，NaN = 默认），追加在每条笔画末尾。
+    /// v44（2026-12-24）：通用定义域区间 <see cref="Stroke.FuncShowInterval"/>（1 字节开关）＋
+    /// <see cref="Stroke.FuncIntervalA"/> / <see cref="Stroke.FuncIntervalB"/>（2 个 float，NaN = 默认区间），
+    /// 追加在每条笔画末尾；≤ v43 旧文件读进来默认 false / NaN / NaN。
+    /// v45（2026-12-24）：三角函数多周期与坐标系延展 <see cref="Stroke.TrigPeriods"/>（1 字节，夹 1..3）、
+    /// <see cref="Stroke.TrigAxesExtendX"/>（float，非有限或 &lt; 0 归 0）、
+    /// 阶段 2 预留 <see cref="Stroke.FuncShowFourCompare"/>（1 字节开关），
+    /// 追加在每条笔画末尾；≤ v44 旧文件读进来默认 1 / 0f / false。
+    /// v46（2026-12-24）：初等函数四向独立视野与阶段 C 预留——<see cref="Stroke.FuncNegHalfX"/>、
+    /// <see cref="Stroke.FuncNegHalfY"/>、<see cref="Stroke.FuncParamD"/>（3 个 float，NaN = 对称 / 默认），
+    /// 追加在每条笔画末尾；≤ v45 旧文件读进来默认 NaN / NaN / NaN。
     /// </summary>
-    public const int FormatVersion = 36;
+    public const int FormatVersion = 46;
 
     /// <summary>注册到系统的剪贴板格式名（RegisterClipboardFormat）。</summary>
     public const string ClipboardFormatName = "InkTeach.InkObjects";
@@ -474,6 +500,53 @@ internal static class InkSerializer
         // ---- v36：精确折线标记（见 Stroke.ExactPolyline）----
         // 无条件写一位：熔墨产物存盘重开必须继续走"精确折线"，否则变形会复发。
         w.Write((byte)(s.ExactPolyline ? 1 : 0));
+
+        // ---- v37：三件圆锥曲线试点的对象属性 ----
+        w.Write((byte)(s.ShowAxes ? 1 : 0));
+        w.Write((byte)(s.HyperbolaFocusTriangle ? 1 : 0));
+        w.Write(s.HyperbolaFocusPointU);
+        w.Write((byte)(s.ParabolaShowFocus ? 1 : 0));
+        w.Write((byte)(s.ParabolaShowDirectrix ? 1 : 0));
+
+        // ---- v38：抛物线静态动点 P 的参数 u（NaN 写出去也是合法 float，读回保留 NaN） ----
+        w.Write(s.ParabolaPointU);
+
+        // ---- v39：抛物线静态定义图示开关（焦点 / 准线 / PF / PD / PF = PD） ----
+        w.Write((byte)(s.ParabolaShowDefinition ? 1 : 0));
+
+        // ---- v40：双曲线焦点三角形 P 在哪一支（0 右/上，1 左/下） ----
+        w.Write((byte)(s.HyperbolaFocusPointBranch == 1 ? 1 : 0));
+
+        // ---- v41：初等函数字段（NaN 位模式原样写；flags 三位） ----
+        w.Write(s.FuncParam);
+        w.Write(s.FuncPointU);
+        byte funcFlags = 0;
+        if (s.FuncShowFormula) funcFlags |= 1;
+        if (s.FuncShowInverse) funcFlags |= 2;
+        if (s.FuncShowAreaRect) funcFlags |= 4;
+        w.Write(funcFlags);
+
+        // ---- v42：初等函数局部单位格距锁定值（NaN 位模式原样写；旧文件读入默认 NaN） ----
+        w.Write(s.FuncUnitLocal);
+
+        // ---- v43：初等函数第二 / 第三参数 FuncParamB / FuncParamC（NaN 位模式原样写） ----
+        w.Write(s.FuncParamB);
+        w.Write(s.FuncParamC);
+
+        // ---- v44：通用定义域区间开关 + 左右端点（NaN 位模式原样写） ----
+        w.Write((byte)(s.FuncShowInterval ? 1 : 0));
+        w.Write(s.FuncIntervalA);
+        w.Write(s.FuncIntervalB);
+
+        // ---- v45：三角函数周期数 + 坐标系 X 轴延展 + 阶段 2 四线对比预留开关 ----
+        w.Write((byte)Math.Clamp(s.TrigPeriods, 1, 3));
+        w.Write(float.IsFinite(s.TrigAxesExtendX) && s.TrigAxesExtendX > 0f ? s.TrigAxesExtendX : 0f);
+        w.Write((byte)(s.FuncShowFourCompare ? 1 : 0));
+
+        // ---- v46：初等函数四向视野负半宽/半高 + 阶段 C 预留纵向平移 FuncParamD（NaN 原样写） ----
+        w.Write(s.FuncNegHalfX);
+        w.Write(s.FuncNegHalfY);
+        w.Write(s.FuncParamD);
     }
 
     // =====================================================================
@@ -845,6 +918,86 @@ internal static class InkSerializer
 
         // ---- v36：精确折线标记（老文件没有这一位，一律 false = 普通手写笔迹）----
         if (version >= 36) s.ExactPolyline = r.ReadByte() != 0;
+
+        // ---- v37：三件圆锥曲线试点字段（老文件没有，保持字段默认值）----
+        if (version >= 37)
+        {
+            s.ShowAxes = r.ReadByte() != 0;
+            s.HyperbolaFocusTriangle = r.ReadByte() != 0;
+            float hu = r.ReadSingle();
+            s.HyperbolaFocusPointU = float.IsInfinity(hu) ? float.NaN : hu;
+            s.ParabolaShowFocus = r.ReadByte() != 0;
+            s.ParabolaShowDirectrix = r.ReadByte() != 0;
+        }
+        // ---- v38：抛物线静态动点 P 的参数 u（老文件没有这一位 → 保持 NaN = 默认位置） ----
+        if (version >= 38)
+        {
+            float pu = r.ReadSingle();
+            s.ParabolaPointU = float.IsInfinity(pu) ? float.NaN : pu;
+        }
+        // ---- v39：抛物线静态定义图示开关（老文件没有这一位 → 默认关） ----
+        if (version >= 39) s.ParabolaShowDefinition = r.ReadByte() != 0;
+        // ---- v40：双曲线 P 支位（老文件没有这一位 → 默认 0 = 右/上支） ----
+        if (version >= 40) s.HyperbolaFocusPointBranch = r.ReadByte() == 1 ? 1 : 0;
+
+        // ---- v41：初等函数字段（老文件没有 → 保持 NaN / false 默认） ----
+        if (version >= 41)
+        {
+            float fp = r.ReadSingle();
+            s.FuncParam = float.IsInfinity(fp) ? float.NaN : fp;
+            float fu = r.ReadSingle();
+            s.FuncPointU = float.IsInfinity(fu) ? float.NaN : fu;
+            byte ff = r.ReadByte();
+            s.FuncShowFormula = (ff & 1) != 0;
+            s.FuncShowInverse = (ff & 2) != 0;
+            s.FuncShowAreaRect = (ff & 4) != 0;
+        }
+
+        // ---- v42：初等函数局部单位格距锁定值（老文件没有 → 保持 NaN = 自动） ----
+        if (version >= 42)
+        {
+            float funcUnit = r.ReadSingle();
+            s.FuncUnitLocal = float.IsFinite(funcUnit) ? funcUnit : float.NaN;
+        }
+
+        // ---- v43：初等函数第二 / 第三参数（老文件没有 → 保持 NaN = 默认） ----
+        if (version >= 43)
+        {
+            float funcB = r.ReadSingle();
+            s.FuncParamB = float.IsInfinity(funcB) ? float.NaN : funcB;
+            float funcC = r.ReadSingle();
+            s.FuncParamC = float.IsInfinity(funcC) ? float.NaN : funcC;
+        }
+
+        // ---- v44：通用定义域区间开关 + 左右端点（老文件没有 → 默认 false / NaN / NaN） ----
+        if (version >= 44)
+        {
+            s.FuncShowInterval = r.ReadByte() != 0;
+            float ia = r.ReadSingle();
+            s.FuncIntervalA = float.IsInfinity(ia) ? float.NaN : ia;
+            float ib = r.ReadSingle();
+            s.FuncIntervalB = float.IsInfinity(ib) ? float.NaN : ib;
+        }
+
+        // ---- v45：三角函数周期数 / 坐标系 X 轴延展 / 阶段 2 四线对比开关 ----
+        if (version >= 45)
+        {
+            s.TrigPeriods = Math.Clamp((int)r.ReadByte(), 1, 3);
+            float te = r.ReadSingle();
+            s.TrigAxesExtendX = float.IsFinite(te) && te >= 0f ? te : 0f;
+            s.FuncShowFourCompare = r.ReadByte() != 0;
+        }
+
+        // ---- v46：初等函数四向视野负半宽/半高 + 阶段 C 预留 FuncParamD（老文件保持 NaN 默认） ----
+        if (version >= 46)
+        {
+            float nx = r.ReadSingle();
+            s.FuncNegHalfX = float.IsInfinity(nx) ? float.NaN : nx;
+            float ny = r.ReadSingle();
+            s.FuncNegHalfY = float.IsInfinity(ny) ? float.NaN : ny;
+            float pd = r.ReadSingle();
+            s.FuncParamD = float.IsInfinity(pd) ? float.NaN : pd;
+        }
 
         // ---- v13：抛物线的第二个点**换了含义**，老文件要迁移一次 ----
         //

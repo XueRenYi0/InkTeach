@@ -591,12 +591,8 @@ public sealed partial class FullUi
     private static (int Count, int Current) PipsOf(Tool tool, in UiState st)
     {
         if (tool == Tool.Line) return (3, (int)st.LineDash);
-        if (tool == Tool.Parabola) return (2, ParabolaAxisIndex(st.ParabolaAxis));
-        // **双曲线**（2026-09-22）：2 档 = 有 / 无渐近线。
-        // 顺序按"播放先后"排：第 1 档 = 有渐近线（默认）、第 2 档 = 无。
-        if (tool == Tool.Hyperbola) return (2, st.HyperbolaAsymptotes ? 0 : 1);
-        // **椭圆（带焦点）**（2026-09-22）：2 档 = 有 / 无焦点三角形（默认有）。
-        if (tool == Tool.ConicEllipse) return (2, st.EllipseFocusTriangle ? 0 : 1);
+        // 焦点椭圆 / 双曲线 / 抛物线：2026-12-22 起不再在画前切档，
+        // 卡片合并成一张，显示开关与方向统一放到选中后的数学属性条。
         // **坐标系**（2026-09-24）：2 档 = 带网格 / 不带网格。
         // 用户那天原话："我打算把它挪到图形里面的那个坐标系……点一下切换成网格，点一下网格没了"，
         // 紧接着又说"它档位之间是有切换按钮的，你可以参照一下其他那个切换逻辑"——
@@ -653,13 +649,11 @@ public sealed partial class FullUi
     /// </summary>
     private string ShapeIcon(Tool t) => t switch
     {
-        Tool.Parabola => ParabolaIconName(_host.State.ParabolaAxis),
+        Tool.Parabola => "parabola",
         Tool.Line => LineIconName(_host.State.LineDash),
-        // 双曲线：有 / 无渐近线两张（2026-09-22）——那一格"再点一次换一档"，
-        // 图标不跟着换的话，老师看不出这一笔到底会不会带那两条虚线。
-        Tool.Hyperbola => _host.State.HyperbolaAsymptotes ? "hyperbola" : "hyperbolaNoAsym",
-        // 椭圆（带焦点）：有 / 无焦点三角形两张（2026-09-22），理由同上。
-        Tool.ConicEllipse => _host.State.EllipseFocusTriangle ? "ovalFocusTri" : "ovalFocus",
+        // 三件圆锥曲线卡片已合并：图标固定，不再随画前档位切换。
+        Tool.Hyperbola => "hyperbola",
+        Tool.ConicEllipse => "ovalFocus",
         // 坐标系：带网格 / 不带网格两张（2026-09-24）——这一档从「更多」抽屉挪到了这一格
         //（用户："点一下切换成网格，点一下网格没了"），图标同样必须跟着换，否则
         // "这一笔画出来带不带格子"看不出来。显示的是**"以后新画的那些"**那一档
@@ -781,9 +775,7 @@ public sealed partial class FullUi
         Row.Pressure => _host == null || _host.State.PressureOn,
         // 笔锋：状态在**引擎**（渲染期开关），界面只是显示它
         Row.Taper => _host == null || _host.State.TaperOn,
-        // 面积擦保护图形：默认开，状态在引擎。
-        Row.EraserProtectShapes => _host == null || _host.State.EraserProtectShapes,
-        // 墨迹预测：同样在引擎（默认关，2026-10-16 起），界面只是显示它
+                // 墨迹预测：同样在引擎（默认关，2026-10-16 起），界面只是显示它
         Row.Predict => _host == null || _host.State.PredictTailOn,
         // 设备与性能统计：引擎是权威（首次弹窗同意/设置页切换）。
         Row.Privacy => _host != null && _host.State.PrivacyConsentOn,

@@ -352,6 +352,18 @@ internal sealed partial class Stroke
     }
 
     /// <summary>
+    /// 合并成一张抛物线卡之后的画法方向：由拖动位移的主方向在四个正方向里吸附。
+    /// 左右位移更大 → 左 / 右；上下位移更大 → 上 / 下（屏幕 y 向下，所以往上拖是 OpenUp）。
+    /// </summary>
+    public static CurveAxis ParabolaAxisOfDrag(Vector2 v, Vector2 q)
+    {
+        var d = q - v;
+        if (MathF.Abs(d.X) >= MathF.Abs(d.Y))
+            return d.X < 0f ? CurveAxis.OpenLeft : CurveAxis.OpenRight;
+        return d.Y < 0f ? CurveAxis.OpenUp : CurveAxis.OpenDown;
+    }
+
+    /// <summary>
     /// **焦准距 `p`**（课本里 `y² = 2px` 的那个），抛物线的**唯一**形状参数：
     /// 顶点 ＋ 方向 ＋ `p` 就把整条曲线定死了。焦点在 `dir·(p/2)`、准线过 `−dir·(p/2)`、通径长 `2p`。
     ///
@@ -669,8 +681,431 @@ internal sealed partial class Stroke
         return (o - dir, o + dir);
     }
 
-    /// <summary>双曲线要不要画那两条虚线渐近线（对象自己的属性，进存档，默认画）。</summary>
-    public bool ShowAsymptotes = true;
+    /// <summary>双曲线的两个焦点（局部坐标）：F1 在实轴负方向，F2 在实轴正方向；c = √(a² + b²)。</summary>
+    public (Vector2 F1, Vector2 F2) HyperbolaFociLocal()
+    {
+        var o = CurvePointLocal(0);
+        float a = HyperbolaRealLocal(), b = HyperbolaImagLocal();
+        float c = MathF.Sqrt(a * a + b * b);
+        var (real, _) = HyperbolaBasis(EffectiveAxis);
+        return (o - real * c, o + real * c);
+    }
+
+    /// <summary>P 在支上的双曲参数 t；没拖过时按朝向给一个默认位置（正支上半段）。</summary>
+    public float HyperbolaFocusPointTLocal()
+    {
+        float limit = HyperbolaTMaxLocal();
+        if (float.IsFinite(HyperbolaFocusPointU))
+            return Math.Clamp(HyperbolaFocusPointU, -limit, limit);
+        float mag = MathF.Min(DefaultHyperbolaFocusPointU, limit * 0.82f);
+        return EffectiveAxis == CurveAxis.TransverseX ? -mag : mag;
+    }
+
+    public Vector2 HyperbolaFocusPointLocal(int branch = 0)
+        => HyperbolaPoint(CurvePointLocal(0), HyperbolaCurveALocal(), HyperbolaCurveBLocal(),
+                          EffectiveAxis, branch, HyperbolaFocusPointTLocal());
+
+    /// <summary>把画布上拖 P 的位置折成支上参数，并夹在当前曲线可见范围以内。</summary>
+    public void SetHyperbolaFocusPointFromLocal(Vector2 local, int branch = 0)
+    {
+        HyperbolaFocusPointU = HyperbolaFocusPointTFromLocal(local, branch);
+        Revision++;
+    }
+
+    /// <summary>拖动 P 预览用：把本地坐标折成支上参数 t（不写模型）。</summary>
+    public float HyperbolaFocusPointTFromLocal(Vector2 local, int branch = 0)
+    {
+        var o = CurvePointLocal(0);
+        float a = HyperbolaCurveALocal(), b = HyperbolaCurveBLocal();
+        float across = EffectiveAxis == CurveAxis.TransverseY ? local.X - o.X : local.Y - o.Y;
+        float denom = EffectiveAxis == CurveAxis.TransverseY ? a : b;
+        float t = MathF.Asinh(across / MathF.Max(1e-3f, denom));
+        float limit = HyperbolaTMaxLocal();
+        return Math.Clamp(t, -limit, limit);
+    }
+
+    public void SetHyperbolaFocusPointU(float t)
+    {
+        HyperbolaFocusPointU = float.IsFinite(t) ? t : float.NaN;
+        Revision++;
+    }
+
+    public void SetHyperbolaFocusPointBranch(int branch)
+    {
+        int b = branch == 1 ? 1 : 0;
+        if (HyperbolaFocusPointBranch == b) return;
+        HyperbolaFocusPointBranch = b;
+        Revision++;
+    }
+
+    /// <summary>
+    /// 切换实轴方向：中心和渐近线框（前两个点）不动，曲线换到另一条对称轴。
+    /// 保持横向半宽与当前可见参数范围，避免一切轴就突然缩小或消失。
+    /// </summary>
+    public void SetHyperbolaAxis(CurveAxis axis)
+    {
+        if (Kind != StrokeKind.Hyperbola || Points.Count < 3) return;
+        var next = NormalizeAxis(Kind, axis);
+        if (next == EffectiveAxis) { CurveAxis = next; return; }
+        var o = CurvePointLocal(0);
+        float ax = HyperbolaCurveALocal(), by = HyperbolaCurveBLocal();
+        float t = HyperbolaTMaxLocal();
+        CurveAxis = next;
+        SetPoint(2, HyperbolaPoint(o, ax, by, next, 0, t));
+    }
+
+    public void SetHyperbolaFocusTriangle(bool on)
+    {
+        if (HyperbolaFocusTriangle == on) return;
+        HyperbolaFocusTriangle = on;
+        Revision++;
+    }
+
+    public const float DefaultHyperbolaFocusPointU = 0.9f;
+
+    /// <summary>局部坐标系显示开关：三件试点共用，进存档，默认关。</summary>
+    public bool ShowAxes;
+
+    /// <summary>双曲线焦点三角形开关（与椭圆那一位分开存，旧双曲线不会误继承 true）。</summary>
+    public bool HyperbolaFocusTriangle;
+
+    /// <summary>双曲线 P 在正支上的双曲参数；NaN = 按朝向取默认位置。</summary>
+    public float HyperbolaFocusPointU = float.NaN;
+
+    /// <summary>
+    /// 双曲线 P 所在支（0 = 正支：横向右支 / 纵向上支；1 = 负支：横向左支 / 纵向下支）。
+    /// 2026-12-23 用户："拖 P 可以从右支拖到左支、左支拖到右支"。默认 0，旧文件读入 0 与旧行为一致。
+    /// </summary>
+    public int HyperbolaFocusPointBranch;
+
+    /// <summary>支位归一成 0 / 1（坏值按 0）。</summary>
+    public int HyperbolaFocusPointBranchLocal => HyperbolaFocusPointBranch == 1 ? 1 : 0;
+
+    /// <summary>抛物线是否显示焦点 F（保留字段兼容旧存档；2026-12-23 起焦点与椭圆/双曲线一致恒显）。</summary>
+    public bool ParabolaShowFocus;
+
+    /// <summary>抛物线是否显示准线 l（细虚线，默认不画；定义图示 / 演示时强制显示）。</summary>
+    public bool ParabolaShowDirectrix;
+
+    /// <summary>
+    /// 抛物线是否显示**定义图示**（静态）：焦点 F、准线 l、P→F 的焦半径、P→D 的准线垂距、
+    /// 垂足 D、直角符号与 `PF = PD` 读数；P 仍可手动沿曲线拖动。默认关。
+    /// 对应椭圆 / 双曲线的「焦点三角形」——三件曲线的静态定义展示位。
+    /// </summary>
+    public bool ParabolaShowDefinition;
+
+    /// <summary>
+    /// 抛物线静态动点 P 的**参数 u**（`ParabolaPointAt(u)` 里的那个 u；u=±span 是曲线端点，
+    /// u=0 是顶点）；`NaN` = 还没拖过，按朝向摆在曲线一侧的默认位置。
+    /// 2026-12-23：P 是高中抛物线教学里的常驻控制点（拖只沿曲线移动，不改 p / 焦点 / 准线）。
+    /// </summary>
+    public float ParabolaPointU = float.NaN;
+
+    /// <summary>
+    /// 静态 P 的默认参数：放在可见曲线一侧约 72% 处，**方向恒取负参数端**——
+    /// 通径端点 M 手柄在正参数端（见 ConicAuxGeometry.ParabolaOpeningHandleLocal），
+    /// 两个手柄分居曲线两侧，不会挤在同一个肩部（2026-12-23 实机）。
+    /// 靠近 M 时改用 50% span 的旧避让仍保留（对自定义位置也有效）。
+    /// </summary>
+    public float ParabolaPointDefaultULocal()
+    {
+        float span = ParabolaSpanLocal();
+        float mag = span * 0.72f;
+        if (span > 1f && MathF.Abs(mag - 1f) < 0.25f) mag = span * 0.5f;
+        return -mag;
+    }
+
+    /// <summary>静态 P 的参数（没拖过 / 过期值都夹在可见曲线范围 [−span, span] 内）。</summary>
+    public float ParabolaPointULocal()
+    {
+        float span = ParabolaSpanLocal();
+        float u = float.IsFinite(ParabolaPointU) ? ParabolaPointU : ParabolaPointDefaultULocal();
+        return Math.Clamp(u, -span, span);
+    }
+
+    /// <summary>静态动点 P（局部坐标）：总在抛物线上。</summary>
+    public Vector2 ParabolaPointLocal() => ParabolaPointAt(ParabolaPointULocal());
+
+    /// <summary>把指针位置折成静态 P 的参数 u（按横跨对称轴的分量；投影到曲线参数上）。</summary>
+    public float ParabolaPointUFromLocal(Vector2 local)
+    {
+        float p = MathF.Max(1e-3f, ParabolaPLocal());
+        var (_, perp) = ParabolaBasisLocal();
+        float u = Vector2.Dot(local - CurvePointLocal(0), perp) / p;
+        float span = ParabolaSpanLocal();
+        return Math.Clamp(u, -span, span);
+    }
+
+    public void SetParabolaPointU(float u)
+    {
+        ParabolaPointU = float.IsFinite(u) ? u : float.NaN;
+        Revision++;
+    }
+
+    /// <summary>曲线上的点 P 到准线 l 的垂足 D（PF = PD 里的 D）。</summary>
+    public Vector2 ParabolaDirectrixFootLocal(Vector2 p)
+    {
+        var (dir, _) = ParabolaBasisLocal();
+        var onLine = CurvePointLocal(0) - dir * (ParabolaPLocal() * 0.5f);
+        return p - dir * Vector2.Dot(p - onLine, dir);
+    }
+
+    public void SetShowAxes(bool on)
+    {
+        if (ShowAxes == on) return;
+        ShowAxes = on;
+        Revision++;
+    }
+
+    public void SetParabolaShowFocus(bool on)
+    {
+        if (ParabolaShowFocus == on) return;
+        ParabolaShowFocus = on;
+        Revision++;
+    }
+
+    public void SetParabolaShowDirectrix(bool on)
+    {
+        if (ParabolaShowDirectrix == on) return;
+        ParabolaShowDirectrix = on;
+        Revision++;
+    }
+
+    public void SetParabolaShowDefinition(bool on)
+    {
+        if (ParabolaShowDefinition == on) return;
+        ParabolaShowDefinition = on;
+        Revision++;
+    }
+
+    /// <summary>抛物线焦点：顶点沿开口方向 p/2 处。</summary>
+    public Vector2 ParabolaFocusLocal()
+    {
+        var v = CurvePointLocal(0);
+        var (dir, _) = ParabolaBasisLocal();
+        return v + dir * (ParabolaPLocal() * 0.5f);
+    }
+
+    /// <summary>由焦点手柄改 p，同时保持当前可见参数范围（span = 经过点的横跨偏移 / p）。</summary>
+    public void SetParabolaP(float p)
+    {
+        if (Kind != StrokeKind.Parabola || Points.Count < 2) return;
+        float next = MathF.Max(ParabolaMinP, p);
+        float span = ParabolaSpanLocal();
+        var v = CurvePointLocal(0);
+        var (dir, perp) = ParabolaBasisLocal();
+        SetPoint(1, v + perp * (span * next) + dir * (span * span * next * 0.5f));
+    }
+
+    // ---- 阶段 4 演示态（纯运行态，不存档、不克隆、不进撤销）----------------
+    /// <summary>这三件对象是否正在“演示定义”临时态里（只影响渲染/手柄，不进存档/撤销）。</summary>
+    internal bool ConicDemoOn;
+    /// <summary>演示动画是否在播放。</summary>
+    internal bool ConicDemoPlaying;
+    /// <summary>双曲线演示当前展示的支（0 / 1；只在演示态有意义）。</summary>
+    internal int ConicDemoBranch;
+    /// <summary>演示动点 P 的运行时参数（椭圆=参数角、双曲线=支上参数 t、抛物线=参数 t）。</summary>
+    internal float ConicDemoParam;
+    /// <summary>演示动画上一帧的引擎时钟（毫秒）。</summary>
+    internal double ConicDemoLastMs;
+
+    // ---- 演示态手动拖 P 的「亲手描曲线」（2026-12-23；纯运行态）----------------
+    // 起手时曲线是空的，P 拖过哪儿就把那一小段描出来：Lo / Hi 是"拖过的参数区间"
+    //（椭圆 = 参数角展开值、跨度 ≥ 2π 即整圈；双曲线 = 支上双曲参数 t、走满 [-T,T] 即整支；
+    // 抛物线 = 参数 t、走满 [-span,span] 即整条）。由 ConicDemo.BeginTrace /
+    // TraceTo / EndTrace 维护，三件曲线的 *MainPieces 按它只出拖过的那一段。
+    internal bool ConicDemoTracing;
+    internal float ConicDemoTraceLo;
+    internal float ConicDemoTraceHi;
+    /// <summary>上一帧到达的描弧坐标（用来把本帧结果接到同一条连续轨迹上）。</summary>
+    internal float ConicDemoTraceCur;
+
+    private RectF _auxBoundsLocal = RectF.Empty;
+    private int _auxBoundsRevision = -1;
+
+    /// <summary>
+    /// 已开启的辅助元素（坐标系 / 准线 / 渐近线 / 焦点三角形）局部外接；按 Revision 缓存。
+    /// 只进脏区/擦除/导出范围，**不进选中框**（见 <see cref="PaddedBounds"/>）。
+    /// </summary>
+    public RectF AuxLocalBounds()
+    {
+        if (_auxBoundsRevision == Revision) return _auxBoundsLocal;
+        _auxBoundsLocal = ConicAuxGeometry.AuxLocalBounds(this);
+        _auxBoundsRevision = Revision;
+        return _auxBoundsLocal;
+    }
+
+    /// <summary>
+    /// 把局部坐标系拆成若干个 InkPiece（熔墨/擦除同源）：轴线（Axes=true，和曲线同色同宽）
+    /// ＋ 开网格时每条网格线（Grid=true，细一半淡一半实线）。
+    /// </summary>
+    private void AddAxesInkPieces(List<InkPiece> list)
+    {
+        if (!ShowAxes) return;
+        foreach (var line in ConicAuxGeometry.AxesPolylines(this))
+            if (line.Count >= 2) list.Add(new InkPiece(line, false, false, 0f, axes: true));
+        if (!Grid) return;
+        foreach (var line in ConicAuxGeometry.AxesGridPolylines(this))
+            if (line.Count >= 2) list.Add(new InkPiece(line, false, true));
+    }
+
+    /// <summary>
+    /// 圆锥曲线**静态实心点**的半径（画布逻辑像素、随 Dpi 再换算）：焦点 / 定义点 / 垂足共用。
+    /// 与对象线宽协调（细笔也不小于 2.6），不再用空心多边形小圆环（用户 2026-12-25 实机）。
+    /// </summary>
+    public float ConicDotRadius() => MathF.Max(2.6f, Width * 1.15f);
+
+    /// <summary>单点实心圆片（熔墨保留成单点笔迹，渲染由 Overlay 按同一半径 FillEllipse）。</summary>
+    private InkPiece DotPiece(Vector2 at, float scale = 1f)
+        => new InkPiece(new List<Vector2> { at }, false, false, ConicDotRadius() * scale);
+
+    /// <summary>
+    /// 演示态下是否隐藏主体曲线本体（7 类初等函数 + Wave + 正弦/余弦走描点/五点作图演示；
+    /// 坐标系与网格仍照常显示，曲线由叠加层按阶段描点 / 描线）。
+    /// </summary>
+    public bool MainCurveHiddenByDemo => ConicDemoOn && ElemFuncDemo.Supports(Kind);
+
+    /// <summary>双曲线**主体**（焦点三角形 / 焦点 + 两支曲线），渲染与熔墨共用。</summary>
+    private List<InkPiece> HyperbolaMainPieces()
+    {
+        var list = new List<InkPiece>();
+        if (Points.Count < 2) return list;
+        bool tri = HyperbolaFocusTriangle && !ConicDemoOn;
+        var (hf1, hf2) = HyperbolaFociLocal();
+        if (tri)
+        {
+            var p = HyperbolaFocusPointLocal(HyperbolaFocusPointBranchLocal);
+            // 三条边：F1→F2（底边）→P→F1 一笔闭合；动点 P 同样实心圆点。
+            list.Add(new InkPiece(new List<Vector2> { hf1, hf2, p, hf1 }, false));
+            list.Add(DotPiece(p));
+        }
+
+        var o = CurvePointLocal(0);
+        float a = HyperbolaCurveALocal(), b = HyperbolaCurveBLocal();
+        var box = CurveBoxLocal();
+        int n = ExactCurveSegmentCount(MathF.Max(box.MaxX - box.MinX, box.MaxY - box.MinY));
+        float tMax = MathF.Max(1e-3f, HyperbolaTMaxLocal());
+        if (!ConicDemoTracing)
+        {
+            for (int branch = 0; branch < 2; branch++)
+            {
+                var pts = new List<Vector2>(n + 1);
+                for (int i = 0; i <= n; i++)
+                    pts.Add(HyperbolaPoint(o, a, b, EffectiveAxis, branch, -tMax + 2f * tMax * i / n));
+                list.Add(new InkPiece(pts, false));
+            }
+        }
+        else
+        {
+            // 演示态拖 P（2026-12-23 第三件试点补齐）：和椭圆同一套「亲手描」——起手整支空白，
+            // 只把 P 拖过的那段参数区间 [Lo,Hi] 描在当前支上（另一支等松手回内容层再出现）。
+            float lo = Math.Clamp(ConicDemoTraceLo, -tMax, tMax);
+            float hi = Math.Clamp(ConicDemoTraceHi, -tMax, tMax);
+            if (hi - lo > tMax * 0.002f)
+            {
+                int na = Math.Clamp((int)MathF.Ceiling(n * (hi - lo) / (2f * tMax)), 2, n);
+                var arc = new List<Vector2>(na + 1);
+                for (int i = 0; i <= na; i++)
+                    arc.Add(HyperbolaPoint(o, a, b, EffectiveAxis, ConicDemoBranch,
+                                           lo + (hi - lo) * i / na));
+                list.Add(new InkPiece(arc, false));
+            }
+        }
+        // 双曲线两个焦点常显：实心单点圆片（熔墨保留成单点笔迹，不再画空心圈）。
+        if (!PreviewFocusDots)
+        {
+            list.Add(DotPiece(hf1));
+            list.Add(DotPiece(hf2));
+        }
+        return list;
+    }
+
+    /// <summary>双曲线全部笔画：主体 + 渐近线（aux 虚线）+ 局部坐标系（axes 浅色细实线）。</summary>
+    private List<InkPiece> HyperbolaPieces()
+    {
+        var list = HyperbolaMainPieces();
+        if (Points.Count < 2) return list;
+        if (ShowAsymptotes)
+        {
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var (from, to) = HyperbolaAsymptoteLocal(side);
+                list.Add(new InkPiece(new List<Vector2> { from, to }, true));
+            }
+        }
+        AddAxesInkPieces(list);
+        return list;
+    }
+
+    /// <summary>抛物线**主体**：焦点小圆点 + 常驻动点 P（焦点/准线显示时连 PF、PD）+ 曲线本体；渲染与熔墨共用。</summary>
+    private List<InkPiece> ParabolaMainPieces()
+    {
+        var list = new List<InkPiece>();
+        if (Points.Count < 2) return list;
+        var focus = ParabolaFocusLocal();
+        bool def = ParabolaShowDefinition;
+        if (!ConicDemoOn)
+        {
+            var p = ParabolaPointLocal();
+            if (def)
+            {
+                // 静态「定义」（2026-12-23）：PF 焦半径 + P 到准线的垂距 PD + 垂足 D。
+                list.Add(new InkPiece(new List<Vector2> { focus, p }, false));
+                var foot = ParabolaDirectrixFootLocal(p);
+                list.Add(new InkPiece(new List<Vector2> { p, foot }, false));
+                if (!PreviewFocusDots)
+                    list.Add(DotPiece(foot, 0.85f));
+            }
+            // 焦点恒显（与椭圆 / 双曲线一致）：实心单点圆片（熔墨保留单点笔迹）。
+            if (!PreviewFocusDots)
+                list.Add(DotPiece(p));
+        }
+        if (!PreviewFocusDots)
+            list.Add(DotPiece(focus));
+        var box = CurveBoxLocal();
+        int n = ExactCurveSegmentCount(MathF.Max(box.MaxX - box.MinX, box.MaxY - box.MinY));
+        float span = MathF.Max(1e-3f, ParabolaSpanLocal());
+        if (!ConicDemoTracing)
+        {
+            var pts = new List<Vector2>(n + 1);
+            for (int i = 0; i <= n; i++)
+                pts.Add(ParabolaPointAt(-span + 2f * span * i / n));
+            list.Add(new InkPiece(pts, false));
+        }
+        else
+        {
+            // 演示态拖 P（2026-12-23）：与椭圆 / 双曲线同一套「亲手描」——起手曲线空白，
+            // 只把 P 拖过的参数区间 [Lo,Hi] 描出来（往回拖不擦，走满 [-span,span] 收成整条）。
+            float lo = Math.Clamp(ConicDemoTraceLo, -span, span);
+            float hi = Math.Clamp(ConicDemoTraceHi, -span, span);
+            if (hi - lo > span * 0.002f)
+            {
+                int na = Math.Clamp((int)MathF.Ceiling(n * (hi - lo) / (2f * span)), 2, n);
+                var arc = new List<Vector2>(na + 1);
+                for (int i = 0; i <= na; i++)
+                    arc.Add(ParabolaPointAt(lo + (hi - lo) * i / na));
+                list.Add(new InkPiece(arc, false));
+            }
+        }
+        return list;
+    }
+
+    /// <summary>抛物线全部笔画：主体 + 准线（aux 虚线）+ 局部坐标系（axes 浅色细实线）。</summary>
+    private List<InkPiece> ParabolaPieces()
+    {
+        var list = ParabolaMainPieces();
+        if (Points.Count < 2) return list;
+        if (ParabolaShowDirectrix || ParabolaShowDefinition || ConicDemoOn)
+        {
+            var (from, to) = ConicAuxGeometry.ParabolaDirectrixLocal(this);
+            list.Add(new InkPiece(new List<Vector2> { from, to }, true));
+        }
+        AddAxesInkPieces(list);
+        return list;
+    }
+
+    /// <summary>双曲线要不要画那两条虚线渐近线（对象自己的属性，进存档，默认不画；用户 2026-12-23 定）。</summary>
+    public bool ShowAsymptotes;
 
     /// <summary>
     /// 仅“图形卡小样”用：不画辅助几何（正切那两条虚线渐近线）。
@@ -753,7 +1188,7 @@ internal sealed partial class Stroke
     ///
     /// 只对 <see cref="StrokeKind.ConicEllipse"/> 有意义（别的种类恒 true，照旧不读它）。
     /// </summary>
-    public bool FocusTriangle = true;
+    public bool FocusTriangle;
 
     /// <summary>
     /// 画焦点那两个**小圆点**的半径（局部坐标，逻辑像素）。
@@ -807,21 +1242,32 @@ internal sealed partial class Stroke
 
     /// <summary>
     /// **两个焦点**（局部坐标，`F1` 在长轴的负方向那头）：`c = √(a² − b²)`，
-    /// 长轴是哪一条由 a / b 谁大决定。
+    /// 长轴是哪一条由 a / b 谁大决定（a ≥ b 焦点在横向 x 轴上，b > a 焦点在纵向 y 轴上）。
     ///
     /// 退化（正圆，a == b）时 `c = 0`，两个焦点都落在中心——照画（两个点叠在一起），
     /// 不做"正圆不画焦点"那种特例：老师画圆的时候本来就不该用这个工具，
     /// 而半路上把它拖成圆的，看到"焦点收进圆心"正是他想要的那个事实。
+    ///
+    /// ⚠ 2026-12-23 实机：以前这里是 `cc = a*a − b*b; if (cc &lt;= 0) return (c, c)`，
+    /// 把"纵向更长"（b &gt; a）误判成"退化成正圆"，下面那条纵向分支**永远走不到**——
+    /// 把椭圆拖成竖直时两个焦点叠在中心（截图：竖直椭圆两个焦点只剩一个点）。
+    /// 现在只有 a 与 b 相等（圆）才收进中心，纵向用 `b² − a²` 算 f、焦点落在 y 轴上。
     /// </summary>
     public (Vector2 F1, Vector2 F2) ConicEllipseFociLocal()
     {
         var c = ShapeCenterLocal;
         float a = SemiAxisALocal, b = SemiAxisBLocal;
-        float cc = a * a - b * b;
-        if (cc <= 0f) return (c, c);                 // 圆（或更扁的反向）：焦点收在中心
-        float f = MathF.Sqrt(cc);
-        return a >= b ? (new Vector2(c.X - f, c.Y), new Vector2(c.X + f, c.Y))
-                      : (new Vector2(c.X, c.Y - f), new Vector2(c.X, c.Y + f));
+        if (MathF.Abs(a - b) <= 1e-4f) return (c, c);      // 正圆：焦点收在中心
+        if (a > b)
+        {
+            float f = MathF.Sqrt(MathF.Max(0f, a * a - b * b));
+            return (new Vector2(c.X - f, c.Y), new Vector2(c.X + f, c.Y));
+        }
+        else
+        {
+            float f = MathF.Sqrt(MathF.Max(0f, b * b - a * a));
+            return (new Vector2(c.X, c.Y - f), new Vector2(c.X, c.Y + f));
+        }
     }
 
     /// <summary>
@@ -1028,9 +1474,32 @@ internal sealed partial class Stroke
     ///   · 波浪线：`要画多长 ÷ 周期`，**可以不是整数**（拖到哪儿画到哪儿，最后一段是半截）。
     /// 渲染的采样密度也按它算（见 <see cref="WavePointAt"/> 的调用方）。
     /// </summary>
+    /// <summary>三角函数周期数（1..3）的归一值。</summary>
+    public int TrigPeriodsLocal => Math.Clamp(TrigPeriods, 1, 3);
+
+    /// <summary>改正弦 / 余弦周期数（1..3）：重算紧框并失效几何缓存；一步撤销由动作层负责。</summary>
+    public void SetTrigPeriods(int periods)
+    {
+        int next = Math.Clamp(periods, 1, 3);
+        if (TrigPeriods == next) return;
+        TrigPeriods = next;
+        RecomputeBounds();
+        Revision++;
+    }
+
+    /// <summary>改三角函数局部坐标系正 x 轴额外拉长量（非有限或 &lt; 0 归 0）；只动坐标轴/网格范围，不动波形点。</summary>
+    public void SetTrigAxesExtendX(float value)
+    {
+        float next = float.IsFinite(value) && value > 0f ? value : 0f;
+        if (TrigAxesExtendX == next) return;
+        TrigAxesExtendX = next;
+        Revision++;
+    }
+
     public float WaveCyclesLocal()
     {
         if (PreviewWaveCycles > 0.01f) return PreviewWaveCycles;
+        if (Kind is StrokeKind.Sine or StrokeKind.Cosine) return TrigPeriodsLocal;
         float t = WavePeriodLocal();
         return t > 1e-3f ? WaveLengthLocal() / t : 1f;
     }
@@ -1093,8 +1562,9 @@ internal sealed partial class Stroke
     /// <summary>波形那一段的**采样段数**：按总长算，并且保证每个周期至少 24 段（多个周期才够滑）。</summary>
     private int WaveSegmentsLocal()
     {
+        int max = Kind is StrokeKind.Sine or StrokeKind.Cosine ? 512 * TrigPeriodsLocal : 512;
         int n = Math.Clamp((int)MathF.Ceiling(WaveLengthLocal() / 16f * MathF.Max(1f, WaveCyclesLocal())),
-                           24, 512);
+                           24, max);
         return PreviewSmooth ? Math.Max(n, 160) : n;
     }
 
@@ -1103,10 +1573,13 @@ internal sealed partial class Stroke
     /// 每 1.5px 一段加密，并按 Transform 缩放补偿。多个周期的波浪不会再熔成折线。
     /// </summary>
     private int WaveSegmentsExact()
-        => Math.Max(WaveSegmentsLocal(),
+    {
+        int max = Kind is StrokeKind.Sine or StrokeKind.Cosine ? 720 * TrigPeriodsLocal : 720;
+        return Math.Max(WaveSegmentsLocal(),
             Math.Clamp((int)MathF.Ceiling(
                 WaveLengthLocal() * MathF.Max(1f, WaveCyclesLocal())
-                * TransformScaleEstimate / 1.5f), 96, 720));
+                * TransformScaleEstimate / 1.5f), 96, max));
+    }
 
 
     /// <summary>

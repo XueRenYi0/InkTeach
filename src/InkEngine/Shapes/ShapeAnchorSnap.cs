@@ -224,8 +224,36 @@ internal static class ShapeAnchorSnap
                 }
                 return true;
 
+            // 三件试点同一口径（2026-12-23）：中心/顶点 + 焦点都作为可吸附的几何关键点，
+            // 画新图形时能直接连到双曲线中心/焦点、抛物线顶点/焦点上。
+            case StrokeKind.Hyperbola:
+                if (n < 2) return true;
+                Add(dst, t, s.CurvePointLocal(0), ShapeAnchorKind.Center);
+                {
+                    var (hf1, hf2) = s.HyperbolaFociLocal();
+                    Add(dst, t, hf1, ShapeAnchorKind.Vertex);
+                    Add(dst, t, hf2, ShapeAnchorKind.Vertex);
+                }
+                return true;
+
+            case StrokeKind.Parabola:
+                if (n < 2) return true;
+                Add(dst, t, s.CurvePointLocal(0), ShapeAnchorKind.Vertex);
+                Add(dst, t, s.ParabolaFocusLocal(), ShapeAnchorKind.Vertex);
+                return true;
+
             case StrokeKind.Coordinate:
                 if (n >= 3) Add(dst, t, s.AxisOriginLocal(), ShapeAnchorKind.Origin);
+                return true;
+
+            case StrokeKind.Reciprocal:
+            case StrokeKind.Exponential:
+            case StrokeKind.Logarithmic:
+            case StrokeKind.PowerFunc:
+            case StrokeKind.Linear:
+            case StrokeKind.Quadratic:
+            case StrokeKind.CheckFunc:
+                if (n >= 1) Add(dst, t, ElemFuncGeometry.OriginLocal(s), ShapeAnchorKind.Origin);
                 return true;
 
             default:
@@ -289,6 +317,67 @@ internal static class ShapeAnchorSnap
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// 同坐标系原点吸附（初等函数）：扫描当前页已有初等函数 / 圆锥曲线 / 坐标系对象的画布原点，
+    /// 返回距离阈值内最近的那个原点及它的参考格距（画布单位）。阈值由调用方传（通常 16 * DpiScale）。
+    /// </summary>
+    internal static bool TrySnapElemFuncOrigin(InkDocument doc, Stroke exclude, Vector2 canvasPos,
+        float thresholdCanvas, out Vector2 snappedOrigin, out float matchedGridUnit)
+    {
+        snappedOrigin = canvasPos;
+        matchedGridUnit = 0f;
+        if (doc == null || !(thresholdCanvas > 0f)) return false;
+        var rect = RectF.Empty;
+        rect.Add(canvasPos.X - thresholdCanvas, canvasPos.Y - thresholdCanvas);
+        rect.Add(canvasPos.X + thresholdCanvas, canvasPos.Y + thresholdCanvas);
+        doc.QueryGrid(rect, s_hits);
+        float best = thresholdCanvas;
+        bool found = false;
+        for (int i = 0; i < s_hits.Count; i++)
+        {
+            var s = s_hits[i];
+            if (s == null || ReferenceEquals(s, exclude) || s.HiddenForPairing) continue;
+            Vector2 originLocal;
+            float gridLocal;
+            if (ElemFuncGeometry.IsElemFuncKind(s.Kind) && s.Points.Count >= 2)
+            {
+                originLocal = ElemFuncGeometry.OriginLocal(s);
+                gridLocal = ConicAuxGeometry.GridStepLocal(s);
+            }
+            else if (ConicAuxGeometry.IsPilot(s) && s.Points.Count >= 2)
+            {
+                originLocal = ConicAuxGeometry.OriginLocal(s);
+                gridLocal = ConicAuxGeometry.GridStepLocal(s);
+            }
+            else if (s.Kind == StrokeKind.Coordinate && s.Points.Count >= 3)
+            {
+                originLocal = s.AxisOriginLocal();
+                gridLocal = s.AxisGridStepLocal();
+            }
+            else continue;
+            var origin = Vector2.Transform(originLocal, s.Transform);
+            float d = Vector2.Distance(origin, canvasPos);
+            if (d > thresholdCanvas || (found && d >= best)) continue;
+            float scale = 1f;
+            if (!s.Transform.IsIdentity)
+            {
+                float det = s.Transform.M11 * s.Transform.M22 - s.Transform.M12 * s.Transform.M21;
+                float sc = MathF.Sqrt(MathF.Abs(det));
+                if (sc > 1e-4f) scale = sc;
+            }
+            found = true;
+            best = d;
+            snappedOrigin = origin;
+            matchedGridUnit = gridLocal * scale;
+        }
+        if (!found)
+        {
+            snappedOrigin = canvasPos;
+            matchedGridUnit = 0f;
+        }
+        return found;
     }
 
     /// <summary>旋转体那一族：球给球心，圆柱 / 圆锥 / 圆台给上下底心与顶点。</summary>

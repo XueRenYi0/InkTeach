@@ -9,14 +9,15 @@ internal enum ShapeGroup
 
 /// <summary>
 /// 图形面板的一张卡：工具 + 档位。2026-11-02 起不再“一个工具一张卡、再点换档”，
-/// 而是每个档位各占一张卡（直线 3 张、抛物线 2 张、棱柱四档 4 张……）。
+/// 而是每个档位各占一张卡（直线 3 张、棱柱四档 4 张……）。
+/// 2026-12-22 起焦点椭圆 / 双曲线 / 抛物线各合并为一张卡，画完在数学属性条里改档位。
 /// </summary>
 internal sealed class ShapePreset
 {
     public Tool Tool;
     public string Label;
     public ShapeGroup Group;
-    /// <summary>档位值：直线=StrokeDash、抛物线=0上/1右、双曲线/椭圆/坐标=0带/1不带、立体=3..6 边。</summary>
+    /// <summary>档位值：直线=StrokeDash、坐标=0带网格/1无网格、立体=3..6 边；三件圆锥曲线固定 0。</summary>
     public int Variant;
 
     public ShapePreset(Tool tool, string label, ShapeGroup group, int variant)
@@ -26,8 +27,8 @@ internal sealed class ShapePreset
 }
 
 /// <summary>
-/// 图形面板的固定目录（39 张卡）。
-/// 顺序：常用（基础 + 梯形 + 五角星 + 扇形 + 坐标系 2 档）→ 曲线（10）→ 立体（17，空间坐标系开头）。
+/// 图形面板的固定目录（42 张卡）。
+/// 顺序：常用（基础 + 梯形 + 五角星 + 扇形 + 坐标系 2 档）→ 曲线（7）→ 立体（17，空间坐标系开头）。
 /// “全部”只是把这三组按顺序拼起来，不另维护一张表。
 /// </summary>
 internal static class ShapeCatalog
@@ -57,16 +58,21 @@ internal static class ShapeCatalog
         new(Tool.Coordinate, "网格坐标系", ShapeGroup.Common, 0),
         new(Tool.Coordinate, "无网格坐标系", ShapeGroup.Common, 1),
 
-        // ---- 曲线 10 ----
-        new(Tool.ConicEllipse, "带焦点三角", ShapeGroup.Curve, 0),
-        new(Tool.ConicEllipse, "无焦点三角", ShapeGroup.Curve, 1),
-        new(Tool.Hyperbola, "带渐近线", ShapeGroup.Curve, 0),
-        new(Tool.Hyperbola, "无渐近线", ShapeGroup.Curve, 1),
-        new(Tool.Parabola, "开口上", ShapeGroup.Curve, 0),
-        new(Tool.Parabola, "开口右", ShapeGroup.Curve, 1),
+        // ---- 曲线 7 ----
+        // 焦点椭圆 / 双曲线 / 抛物线各只留一张；显示开关与方向在画完选中后改。
+        new(Tool.ConicEllipse, "焦点椭圆", ShapeGroup.Curve, 0),
+        new(Tool.Hyperbola, "双曲线", ShapeGroup.Curve, 0),
+        new(Tool.Parabola, "抛物线", ShapeGroup.Curve, 0),
+        new(Tool.Reciprocal, "反比例函数", ShapeGroup.Curve, 0),
+        new(Tool.Exponential, "指数函数", ShapeGroup.Curve, 0),
+        new(Tool.Logarithmic, "对数函数", ShapeGroup.Curve, 0),
+        new(Tool.PowerFunc, "幂函数", ShapeGroup.Curve, 0),
+        new(Tool.Linear, "一次函数", ShapeGroup.Curve, 0),
+        new(Tool.Quadratic, "二次函数", ShapeGroup.Curve, 0),
+        new(Tool.CheckFunc, "对勾函数", ShapeGroup.Curve, 0),
         new(Tool.Sine, "正弦", ShapeGroup.Curve, 0),
         new(Tool.Cosine, "余弦", ShapeGroup.Curve, 0),
-        new(Tool.Wave, "波浪", ShapeGroup.Curve, 0),
+        new(Tool.Wave, "正弦型", ShapeGroup.Curve, 0),
         new(Tool.Tangent, "正切", ShapeGroup.Curve, 0),
 
         // ---- 立体 17 ----

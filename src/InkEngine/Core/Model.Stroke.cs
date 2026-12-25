@@ -28,7 +28,9 @@ internal sealed partial class Stroke
     public StrokeDash Dash = StrokeDash.Solid;
 
     /// <summary>
-    /// **坐标系要不要网格**（只有 <see cref="StrokeKind.Coordinate"/> 用得上，别的种类恒 false）。
+    /// **坐标系要不要网格**：<see cref="StrokeKind.Coordinate"/> 是"背景网格"；
+    /// 2026-12-23 起三件圆锥曲线试点的**局部坐标系网格**也存这一位（见 ConicAuxGeometry.AxesGridPolylines）。
+    /// 别的种类恒 false。
     ///
     /// 为什么做成"跟着对象走"而不是"一个全局开关"：对象是**自包含**的——
     /// 存到文件、复制粘贴、发给别人，看到的都得是同一个样子；全局开关的话，
@@ -70,6 +72,61 @@ internal sealed partial class Stroke
     ///   · 进存档（v11），老文件读进来是 0（= 开口向上 / 实轴沿 x），正是它们最可能的样子。
     /// </summary>
     public CurveAxis CurveAxis = CurveAxis.OpenUp;
+
+    /// <summary>初等函数参数：反比例 k / 指数底 a / 对数底 a / 幂函数 α / 一次函数 k / 二次函数 a / 对勾函数 a；NaN = 默认。</summary>
+    public float FuncParam = float.NaN;
+
+    /// <summary>初等函数第二参数：一次函数截距 b（默认 1）/ 二次函数顶点横坐标 h（默认 0）/ 对勾函数 b（默认 1）；NaN = 默认。</summary>
+    public float FuncParamB = float.NaN;
+
+    /// <summary>初等函数第三参数：二次函数顶点纵坐标 k（默认 -1）；NaN = 默认。</summary>
+    public float FuncParamC = float.NaN;
+
+    /// <summary>
+    /// 初等函数局部单位格距的锁定值（局部坐标）：NaN = 自动（max(8, min(halfX, halfY) / 3.5)）。
+    /// 一旦拖动 X/Y 视野范围手柄就锁定为起手那一刻的格距；此后改 halfX / halfY 不会改变单位格距
+    /// 和函数参数，只把可视范围 maxU = halfX / unit / maxV = halfY / unit 拉远或收近。
+    /// </summary>
+    public float FuncUnitLocal = float.NaN;
+
+    /// <summary>初等函数负 x 轴半宽（局部坐标）；NaN = 与正半宽 halfX 对称。</summary>
+    public float FuncNegHalfX = float.NaN;
+
+    /// <summary>初等函数负 y 轴半高（局部坐标）；NaN = 与正半高 halfY 对称。</summary>
+    public float FuncNegHalfY = float.NaN;
+
+    /// <summary>阶段 C 预留：y = A sin(ωx+φ)+B 的纵向平移 B（NaN = 默认 0）。</summary>
+    public float FuncParamD = float.NaN;
+
+    /// <summary>初等函数常驻动点参数；NaN = 默认（反比例 x=√|k|，指数/对数 t=0.5）。</summary>
+    public float FuncPointU = float.NaN;
+
+    /// <summary>是否显示解析式标签（初等函数，默认 false）。</summary>
+    public bool FuncShowFormula;
+
+    /// <summary>指数/对数是否常驻显示 y = x 对称轴 + 同底反函数虚线镜像（默认 false）。</summary>
+    public bool FuncShowInverse;
+
+    /// <summary>反比例是否常驻显示 k 几何意义面积矩形（默认 false）。</summary>
+    public bool FuncShowAreaRect;
+
+    /// <summary>初等函数是否显示通用定义域区间 [x₁, x₂] 高亮与最值标尺（默认 false）。</summary>
+    public bool FuncShowInterval;
+
+    /// <summary>通用定义域区间左端点 x₁（数学 x；NaN = 用按函数类型给的默认区间）。</summary>
+    public float FuncIntervalA = float.NaN;
+
+    /// <summary>通用定义域区间右端点 x₂（数学 x；NaN = 用按函数类型给的默认区间）。</summary>
+    public float FuncIntervalB = float.NaN;
+
+    /// <summary>正弦 / 余弦续画周期数（1..3，默认 1）。</summary>
+    public int TrigPeriods = 1;
+
+    /// <summary>三角函数局部坐标系正 x 轴额外拉长量（局部坐标，≥ 0，默认 0）。</summary>
+    public float TrigAxesExtendX = 0f;
+
+    /// <summary>阶段 2 预留：指数 / 对数四线对比开关（默认 false）。</summary>
+    public bool FuncShowFourCompare;
 
     public readonly List<InkPoint> Points = new();
 
@@ -421,16 +478,25 @@ internal sealed partial class Stroke
         /// </summary>
         public readonly float DotRadius;
 
+        /// <summary>
+        /// **局部坐标系**的浅色细实线（2026-12-22 三件圆锥曲线试点）：
+        /// 样式同坐标系网格（细一半、淡一半的实线），但它**可以被橡皮擦到**
+        /// （见 <see cref="InkDocument.ShapeTouchesRect"/> 第二趟），需要和辅助虚线区分开。
+        /// </summary>
+        public readonly bool Axes;
+
         /// <summary>这一笔是不是单点圆点（见 <see cref="DotRadius"/>）。</summary>
         public bool IsDot => DotRadius > 0.5f;
 
-        public InkPiece(List<Vector2> pts, bool aux) : this(pts, aux, false, 0f) { }
+        public InkPiece(List<Vector2> pts, bool aux) : this(pts, aux, false, 0f, false) { }
 
-        public InkPiece(List<Vector2> pts, bool aux, bool grid) : this(pts, aux, grid, 0f) { }
+        public InkPiece(List<Vector2> pts, bool aux, bool grid) : this(pts, aux, grid, 0f, false) { }
 
-        public InkPiece(List<Vector2> pts, bool aux, bool grid, float dotRadius)
+        public InkPiece(List<Vector2> pts, bool aux, bool grid, float dotRadius) : this(pts, aux, grid, dotRadius, false) { }
+
+        public InkPiece(List<Vector2> pts, bool aux, bool grid, float dotRadius, bool axes)
         {
-            Pts = pts; Aux = aux; Grid = grid; DotRadius = dotRadius;
+            Pts = pts; Aux = aux; Grid = grid; DotRadius = dotRadius; Axes = axes;
         }
     }
 
@@ -481,13 +547,15 @@ internal sealed partial class Stroke
                 Tool = Tool, Kind = StrokeKind.Freehand,
                 // 网格线熔成墨之后也**得是细的淡的**（见 AxisGridWidthFactor / AxisGridAlpha）：
                 // 不然"擦一下坐标系，网格变粗变黑"——和辅助线那条是同一类毛病。
+                // 三件试点的局部坐标系轴线在 2026-12-23 改成和曲线同色同宽（不再打折），
+                // 熔出来也照原样（不是淡的）；灰色细线只留给真正的网格（piece.Grid）。
                 Color = piece.Grid ? Fade(Color, AxisGridAlpha) : Color,
                 // 辅助线在屏幕上就是 0.6 倍粗细的细虚线（Overlay.DrawStroke 那个 Max(1, Width*0.6)）。
                 Width = piece.Aux ? MathF.Max(1f, Width * 0.6f)
                       : piece.Grid ? MathF.Max(1f, Width * AxisGridWidthFactor)
                       : Width,
                 // 线型跟过来：虚线图形熔成笔迹之后还得是虚线（见 SplitIntoRuns 那条同一个理由）。
-                // 网格线**恒定实线**（渲染时本来就是 `StyleFor(Solid)`，见 Overlay 的辅助几何那段）。
+                // 网格线恒定实线（渲染时本来就是 Solid）；局部坐标系轴线跟随对象线型。
                 Dash = piece.Grid ? StrokeDash.Solid : piece.Aux ? StrokeDash.Dashed : Dash,
                 // **精确折线**：熔出来的点就是原图的点，绝不再交给手写平滑 / 运动模型 / 笔锋
                 // 重新解释，否则直角会变圆、大圆会变多边形（2026-11-25 用户反馈）。
@@ -533,11 +601,12 @@ internal sealed partial class Stroke
                 break;
             }
 
-            // ---- 椭圆（带焦点）：椭圆本体 ＋ 焦点三角形 ＋ 两个焦点小圆 ----
-            // 和渲染读同一份（<see cref="ConicEllipsePieces"/>），漏一笔就是"擦一下少一笔"。
+            // ---- 椭圆（带焦点）：椭圆本体 ＋ 焦点三角形 ＋ 两个焦点小圆 ＋ 局部坐标系 ----
+            // 和渲染读同一份（<see cref="ConicEllipsePieces"/> / `ConicEllipseMainPieces`），漏一笔就是"擦一下少一笔"。
             case StrokeKind.ConicEllipse:
                 if (Points.Count < 2) break;
                 list.AddRange(ConicEllipsePieces());
+                AddAxesInkPieces(list);
                 break;
 
             // ---- 圆柱 / 圆锥 / 圆台 / 球：可见的几笔 ＋ 被挡住的那半圈（细虚线）----
@@ -581,36 +650,36 @@ internal sealed partial class Stroke
                 list.AddRange(AxisPieces());
                 break;
 
-            // ---- 正切：一支（一条开曲线）＋ 两条竖直渐近线（细虚线）----
-            //      实虚和双曲线同一个排法：曲线走主几何、渐近线走辅助几何。
-            case StrokeKind.Tangent:
-                if (Points.Count < 2) break;
-                foreach (var part in SplitOutlineParts(ShapeOutlineCore(exact: true)))
-                    list.Add(new InkPiece(part, false));
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    var (from, to) = TangentAsymptoteLocal(side);
-                    list.Add(new InkPiece(new List<Vector2> { from, to }, true));
-                }
-                break;
-
-            // ---- 双曲线：两支（中间有抬笔）＋ 两条渐近线（细虚线）----
+            // ---- 双曲线：两支 ＋（焦点三角形开时）焦点三角形/焦点 ＋ 渐近线 ＋ 局部坐标系 ----
             case StrokeKind.Hyperbola:
                 if (Points.Count < 2) break;
-                foreach (var part in SplitOutlineParts(ShapeOutlineCore(exact: true)))
-                    list.Add(new InkPiece(part, false));
-                if (ShowAsymptotes)
-                {
-                    for (int side = -1; side <= 1; side += 2)
-                    {
-                        var (from, to) = HyperbolaAsymptoteLocal(side);
-                        list.Add(new InkPiece(new List<Vector2> { from, to }, true));
-                    }
-                }
+                list.AddRange(HyperbolaPieces());
+                break;
+
+            // ---- 抛物线：曲线 ＋（焦点开时）焦点小圆点 ＋ 准线虚线 ＋ 局部坐标系 ----
+            case StrokeKind.Parabola:
+                if (Points.Count < 2) break;
+                list.AddRange(ParabolaPieces());
+                break;
+
+            // ---- 初等函数 / 三角函数：曲线各支 ＋ 定点 ＋ 辅助虚线（渐近线/对称轴/反函数/面积矩形）＋ 坐标系 ----
+            case StrokeKind.Reciprocal:
+            case StrokeKind.Exponential:
+            case StrokeKind.Logarithmic:
+            case StrokeKind.PowerFunc:
+            case StrokeKind.Linear:
+            case StrokeKind.Quadratic:
+            case StrokeKind.CheckFunc:
+            case StrokeKind.Wave:
+            case StrokeKind.Sine:
+            case StrokeKind.Cosine:
+            case StrokeKind.Tangent:
+                if (Points.Count < 2) break;
+                list.AddRange(ElemFuncPieces(dotUnit));
                 break;
 
             // ---- 其余（直线 / 箭头 / 矩形 / 椭圆 / 圆 / 三角形 / 平行四边形 /
-            //      抛物线 / 正弦 / 余弦 / 波浪线）：轮廓本来就是"画出来的那一条"，
+            //      波浪线）：轮廓本来就是"画出来的那一条"，
             //      按抬笔分段即可 ----
             default:
                 foreach (var part in SplitOutlineParts(ShapeOutlineCore(exact: true)))

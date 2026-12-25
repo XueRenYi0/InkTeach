@@ -676,6 +676,9 @@ internal sealed partial class OverlayWindow : IDisposable
     /// </summary>
     private readonly Dictionary<(int Px, bool Bold, bool Center, bool Italic, string Family), IDWriteTextFormat> _aiFormats = new();
 
+    /// <summary>初等函数解析式标签的 DirectWrite 格式缓存（键 = 字号；右对齐、顶部对齐）。</summary>
+    private readonly Dictionary<int, IDWriteTextFormat> _funcFormulaFormats = new();
+
     /// <summary>题卡配色（纸面始终浅色，保证黑题/红解析在深色主题下也读得清）。</summary>
     private static readonly Color4 AiBlack = new(0.12f, 0.14f, 0.18f, 1f);
     private static readonly Color4 AiRed = new(0.72f, 0.16f, 0.16f, 1f);

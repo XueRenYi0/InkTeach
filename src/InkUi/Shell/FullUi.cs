@@ -581,7 +581,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
-    private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, EraserProtectShapes, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost }
+    private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost }
 
     /// <summary>
     /// 行表：**绘制 / 命中 / 执行 / 自检都读这一份**（本仓"同一份名单写两处必漏一处"的老毛病）。
@@ -634,10 +634,7 @@ public sealed partial class FullUi : IOverlayUi
         // 唯一算法 = 线性预测（Chromium 同族），只剩这一个开关）。
         // 链路：行表 → ActivateRow → IsOn → SavePrefs（"开过"才写 "1"）。
         (Row.Predict, "墨迹预测", false, false, "开了让墨尾更跟手一点；默认关，想跟手就在这里打开"),
-        // 面积擦保护图形（2026-12-12 用户群反馈）：默认开；图形请用整笔橡皮，Alt 可临时擦。
-        (Row.EraserProtectShapes, "面积擦保护图形", false, false,
-         "面积擦只擦笔迹；图形请用整笔橡皮。按住 Alt 可临时擦图形"),
-        // 「箭头清屏」（2026-11-12 用户定）：只在**桌面批注**生效——
+                // 「箭头清屏」（2026-11-12 用户定）：只在**桌面批注**生效——
         // 白板能翻屏、PPT/PDF 一页一存，都不需要；默认关。
         (Row.ClearOnArrow, "箭头清屏", false, false,
          "只在桌面批注时生效：点箭头进入穿透前，先清空桌面上的批注（可 Ctrl+Z 撤销）"),
@@ -1029,9 +1026,7 @@ public sealed partial class FullUi : IOverlayUi
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyBarOnlyPpt, "barOnlyPpt"))
             _host.Commands.SetBarIdleMode(ParseBarOnlyPptPref(ui.BarOnlyPpt));
         _host.Commands.SetCanvasTopmost(ui.CanvasTopmost);
-        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyEraserProtectShapes, "eraserProtectShapes"))
-            _host.Commands.SetEraserProtectShapes(ui.EraserProtectShapes);
-        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyClearOnArrow, "clearOnArrow"))
+                if (ShouldPushEngineUiPref(UiProfilePreferences.KeyClearOnArrow, "clearOnArrow"))
             _host.Commands.SetClearOnArrow(ui.ClearOnArrow);
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarPos, "pageBarPos"))
             _host?.Commands.SetPageBarPosition(ParsePageBarPosPref(ui.PageBarPos));
@@ -1803,8 +1798,7 @@ public sealed partial class FullUi : IOverlayUi
             Lang = NormalizeLangPref(_host.GetPref("lang")),
             BarOnlyPpt = StoreBarOnlyPptPref(st.BarIdleMode),
             CanvasTopmost = st.CanvasTopmostOn,
-            EraserProtectShapes = st.EraserProtectShapes,
-            ClearOnArrow = st.ClearOnArrow,
+                        ClearOnArrow = st.ClearOnArrow,
             AssistiveDot = st.AssistiveDotOn,
             RadialPalette = st.RadialPaletteOn,
             RadialSectors = st.RadialSectorsRaw,

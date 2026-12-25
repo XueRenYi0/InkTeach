@@ -809,8 +809,6 @@ public partial class InkEngine
         string eraserPref = GetUiPref("eraserKind");
         if (eraserPref == "whole") _eraserKind = Tool.Eraser;
         else if (eraserPref == "pixel") _eraserKind = Tool.PixelEraser;
-        // 面积擦保护图形（2026-12-12，默认开）：只写"关过"的那一份。
-        ProtectEraserShapes = GetUiPref("eraserProtectShapes") != "0";
         // 上次用的线型（实线 / 虚线 / 点线）
         if (int.TryParse(GetUiPref("lineDash"), out int dash) && dash >= 0 && dash <= 2)
             LineDash = (StrokeDash)dash;

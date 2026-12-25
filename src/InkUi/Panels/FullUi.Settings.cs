@@ -1167,17 +1167,8 @@ public sealed partial class FullUi
                     //   · 棱柱 / 棱锥 / 棱台：换底面几边形（用户 2026-09-20 定："我想想能不能做成
                     //     像直线切换那样切换三四五六"）。**三格各记各的档**（换谁只动谁），
                     //     判据只有 `ShapeSpec.HasSideCount` 一处——加棱锥 / 棱台时这里差点漏掉。
-                    if (picked == Tool.Parabola && _host.State.Tool == Tool.Parabola)
-                        _host.Commands.CycleParabolaAxis();
-                    else if (picked == Tool.Line && _host.State.Tool == Tool.Line)
+                    if (picked == Tool.Line && _host.State.Tool == Tool.Line)
                         _host.Commands.CycleLineDash();
-                    // 双曲线：换"画不画渐近线"（2026-09-22，用户："增加两挡，有渐近线和无渐近线
-                    // ……图标就按照有渐近线和无渐近线"）。
-                    else if (picked == Tool.Hyperbola && _host.State.Tool == Tool.Hyperbola)
-                        _host.Commands.CycleHyperbolaAsymptotes();
-                    // 椭圆（带焦点）：换"画不画焦点三角形"（2026-09-22，用户："椭圆也有两档"）。
-                    else if (picked == Tool.ConicEllipse && _host.State.Tool == Tool.ConicEllipse)
-                        _host.Commands.CycleEllipseFocusTriangle();
                     // **坐标系：换"要不要网格"**（用户 2026-09-24："我打算把它挪到图形里面的那个
                     // 坐标系……点一下切换成网格，点一下网格没了"）。
                     // 原来这一档在「更多」抽屉里（"坐标系网格"那一行），挪到这一格之后
@@ -1224,7 +1215,6 @@ public sealed partial class FullUi
     private static bool IsToggleRow(Row kind)
         => kind is Row.DarkTheme or Row.AutoHide or Row.DwellShape
            or Row.Pressure or Row.Taper or Row.Predict or Row.Privacy or Row.RestoreInk or Row.PptAutoSave
-           or Row.EraserProtectShapes
            or Row.AutoStart or Row.FileOpenWith or Row.DesktopShortcuts or Row.ClearOnArrow or Row.PageEdge
            or Row.PageBarIdleFade or Row.CanvasTopmost;
 
@@ -1410,8 +1400,7 @@ public sealed partial class FullUi
         Row.DwellShape => "settings.writing.dwellShape",
         Row.Pressure => "settings.writing.pressure",
         Row.PressureCurve => "settings.writing.pressureCurve",
-        Row.EraserProtectShapes => "settings.writing.eraserProtectShapes",
-        Row.Taper => "settings.writing.taper",
+                Row.Taper => "settings.writing.taper",
         Row.Predict => "settings.writing.predict",
         Row.TouchMode => "settings.writing.touchMode",
         Row.RestoreInk => "settings.ink.restoreInk",
@@ -1465,12 +1454,7 @@ public sealed partial class FullUi
                 SetMorePage(MorePage.Pressure, push: true);
                 break;
 
-            // 面积擦保护图形（2026-12-12，默认开）：引擎存偏好，界面只翻转开关。
-            case Row.EraserProtectShapes:
-                _host.Commands.SetEraserProtectShapes(!_host.State.EraserProtectShapes);
-                SavePrefs();
-                break;
-
+            
             // 笔锋（2026-11-18）：同一条规矩——引擎是权威，界面翻转后落盘。
             // 只改**显示**：收笔变尖是渲染期的，文档里的墨迹数据不动。
             case Row.Taper:
@@ -1725,7 +1709,7 @@ public sealed partial class FullUi
         { Row.BarOnlyPpt, Row.PageBarIdleFade, Row.CanvasTopmost, Row.PptAutoSave, Row.RestoreInk, Row.HistoryDays };
     private static readonly Row[] SettingsWritingRows =
         { Row.DwellShape, Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
-          Row.EraserProtectShapes, Row.TouchMode, Row.ClearOnArrow };
+          Row.TouchMode, Row.ClearOnArrow };
     private static readonly Row[] SettingsGeneralRows =
         { Row.DarkTheme, Row.AutoHide, Row.UiSize, Row.WindowOpacity, Row.Language, Row.AutoStart, Row.FileOpenWith, Row.DesktopShortcuts };
     private static readonly Row[] SettingsAiRows = { Row.AiApi };

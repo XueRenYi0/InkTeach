@@ -89,9 +89,18 @@ internal static class UnitTestsCore
         string hash = Convert.ToHexString(
             System.Security.Cryptography.SHA256.HashData(blob));
         // Golden Master：格式一变就红。有意改格式时更新这一行并在 commit 说明原因。
-        // 2026-11-25 v36：每条笔画末尾追加"精确折线标记"（Stroke.ExactPolyline），
-        // 多一个字节 → 这个哈希整体换代（只改格式，不动其它字段）。
-        Check.Equal("B6E153E17BED6302DC740679B2E1D06A88C7ABBC1D3CCF2B799907F1E5475EF2",
+        // 2026-12-23 v38：每条笔画末尾再追加抛物线静态动点 P 参数（ParabolaPointU，4 字节）。
+        // 2026-12-23 v39：每条笔画末尾再追加抛物线静态定义图示开关（ParabolaShowDefinition，1 字节）。
+        // 2026-12-23 v40：每条笔画末尾再追加双曲线焦点三角形 P 的支位（HyperbolaFocusPointBranch，1 字节）。
+        // 2026-12-24 v41：每条笔画末尾再追加初等函数字段（FuncParam 4 字节 + FuncPointU 4 字节 + flags 1 字节）。
+        // 2026-12-24 v42：每条笔画末尾再追加初等函数局部单位格距锁定值（FuncUnitLocal，4 字节）。
+        // 2026-12-24 v43：每条笔画末尾再追加初等函数第二/第三参数（FuncParamB 4 字节 + FuncParamC 4 字节）。
+        // 2026-12-24 v44：每条笔画末尾再追加通用定义域区间（FuncShowInterval 1 字节 + FuncIntervalA/B 8 字节）。
+        // 2026-12-24 v45：每条笔画末尾再追加三角函数周期数（TrigPeriods 1 字节）+ 坐标系 X 轴延展（TrigAxesExtendX 4 字节）
+        // + 阶段 2 预留四线对比开关（FuncShowFourCompare 1 字节）。
+        // 2026-12-24 v46：每条笔画末尾再追加初等函数四向视野负半宽/半高（FuncNegHalfX/Y 8 字节）
+        // + 阶段 C 预留纵向平移（FuncParamD 4 字节）。
+        Check.Equal("376133A99B3D04A217086FC85D308B1BA0FF9181C95F6A330874463ABEA3E1D7",
             hash, file: "InkSerializer");
     }
 

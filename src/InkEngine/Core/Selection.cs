@@ -52,6 +52,27 @@ internal enum SelHandle
     /// 值排在最后，前面那些数字一个都没动。
     /// </summary>
     FocusPoint,
+    /// <summary>
+    /// **椭圆的焦点手柄**（2026-12-23，用户："椭圆有 a、b、c 三个参数，焦点也算特殊点"）。
+    ///
+    /// 拖它改 c（长半轴 a 不动，短半轴 b = √(a²−c²) 跟着变）；位置 = 长轴正方向那一侧的焦点
+    /// （<see cref="Stroke.ConicEllipseFociLocal"/> 的 F2）。它不是 <c>Points</c> 里的控制点，
+    /// 所以也单占一格，不复用顶点柄。
+    /// </summary>
+    ConicFocus,
+    /// <summary>
+    /// **双曲线的渐近线手柄**（2026-12-23）：拖它绕中心旋转渐近线（a 钉住，b = a·tanθ），
+    /// 读数显示倾角 θ（从实轴起）；不吸附特殊角。仅渐近线显示时出现。
+    /// </summary>
+    ConicAsymptote,
+    /// <summary>初等函数参数手柄（反比例 k / 指数与对数底 a / 幂函数 α / 一次 k / 二次 a / 对勾拐点）。</summary>
+    FuncParam,
+    /// <summary>初等函数第二参数手柄（一次函数截距 b / 二次函数顶点 h,k）。</summary>
+    FuncParam2,
+    /// <summary>初等函数通用定义域区间左端点手柄（仅 FuncShowInterval 开启时出现）。</summary>
+    FuncIntervalA,
+    /// <summary>初等函数通用定义域区间右端点手柄（仅 FuncShowInterval 开启时出现）。</summary>
+    FuncIntervalB,
 }
 
 /// <summary>
@@ -123,6 +144,24 @@ internal enum ShapeHandle
     SpaceY,
     /// <summary>空间坐标系：+z 轴端（只改 z 长度）。</summary>
     SpaceZ,
+    /// <summary>
+    /// **带焦点椭圆的焦点手柄**（2026-12-23）：拖它改 c（a 不动、b = √(a²−c²)）。
+    /// 位置 = 长轴正方向那一侧的焦点（见 <see cref="Stroke.ConicEllipseFociLocal"/> 的 F2）。
+    /// </summary>
+    ConicFocus,
+    /// <summary>双曲线渐近线旋转手柄（仅渐近线显示时出现；a 钉住，拖它改 b / 倾角 θ）。</summary>
+    ConicAsymptote,
+    /// <summary>
+    /// **初等函数参数手柄**（反比例 k / 指数与对数底 a / 幂函数 α / 一次 k / 二次 a / 对勾拐点）：拖它改 <c>FuncParam</c>，
+    /// 位置在曲线上（见 <see cref="ElemFuncHandles.ParamHandleLocal"/>）。
+    /// </summary>
+    FuncParam,
+    /// <summary>初等函数第二参数手柄（一次函数截距 b / 二次函数顶点 h,k）。</summary>
+    FuncParam2,
+    /// <summary>初等函数通用定义域区间左端点手柄（仅 FuncShowInterval 开启时出现）。</summary>
+    FuncIntervalA,
+    /// <summary>初等函数通用定义域区间右端点手柄（仅 FuncShowInterval 开启时出现）。</summary>
+    FuncIntervalB,
 }
 
 /// <summary>
@@ -577,7 +616,7 @@ internal static class SelectionHandles
     }
 
     /// <summary>
-    /// 这个图形有哪些手柄，写进 <paramref name="dst"/>，返回个数（最多 8 个，调用方给 8 个格子）。
+    /// 这个图形有哪些手柄，写进 <paramref name="dst"/>，返回个数（最多 9 个，调用方给 12 个格子）。
     ///
     /// 用"写进缓冲 + 返回个数"而不是返回 List：手柄命中在悬停时**每帧都跑**，
     /// 每帧 new 一个 List 是白给的垃圾（这也是仓库里 SpatialGrid 那套的老规矩）。
@@ -623,22 +662,26 @@ internal static class SelectionHandles
                 return 2;
 
             case StrokeKind.ConicEllipse:
-            {
-                // **带焦点的那种椭圆**（2026-09-22）：两个半轴手柄和上面那个椭圆
-                // **一模一样**（定义元素就是同一套），只在"有焦点三角形"那一档多一个 P。
-                //
-                // P **放在最后**：命中是倒着找的（后画的先中），而 P 就在椭圆上、
-                // 和半轴端点可能离得很近——它更"具体"（拖它只动这个点），该优先。
-                if (dst.Length < 2) return 0;
-                dst[0] = ShapeHandle.AxisRight;
-                dst[1] = ShapeHandle.AxisTop;
-                if (s.FocusTriangle && dst.Length >= 3)
-                {
-                    dst[2] = ShapeHandle.FocusPoint;
-                    return 3;
-                }
-                return 2;
-            }
+            case StrokeKind.Hyperbola:
+            case StrokeKind.Parabola:
+                return ShapeHandlesOfConic(s, dst);
+
+            case StrokeKind.Reciprocal:
+            case StrokeKind.Exponential:
+            case StrokeKind.Logarithmic:
+            case StrokeKind.PowerFunc:
+            case StrokeKind.Linear:
+            case StrokeKind.Quadratic:
+            case StrokeKind.CheckFunc:
+                return ShapeHandlesOfElemFunc(s, dst);
+
+            case StrokeKind.Wave:
+                return ShapeHandlesOfWave(s, dst);
+
+            case StrokeKind.Sine:
+            case StrokeKind.Cosine:
+            case StrokeKind.Tangent:
+                return ShapeHandlesOfTrig(s, dst);
 
             case StrokeKind.Trapezoid:
                 if (dst.Length < 4 || s.Points.Count < 4) return 0;
@@ -674,34 +717,7 @@ internal static class SelectionHandles
                 return 4;
 
             case StrokeKind.Coordinate:
-                // **四轴端 + 原点**（2026-11-03）：四个轴端各自只改**自己那一截**的长度，
-                // 所以正负半轴可以不一样长。用户原话："能不能给坐标轴上加上 4 个点，
-                // 这样的话拖动长度会更方便"。
-                //
-                // **长度为 0 的那一截不发手柄**：原点被拖到框角时（"只留第一象限"），
-                // 两条轴本来就是 0 长，手柄会和原点叠在一起——"画都不画却点得到"
-                // 正是要避免的死元素；把原点往框里挪一点，那一截长出来，手柄自然出现。
-                // 顺序仍按 +x / +y / −x / −y / 原点 / 格距 排，命中时坐标系按最近的那颗算。
-                if (dst.Length < 5 || s.Points.Count < 3) return 0;
-                {
-                    var (minX, minY, maxX, maxY) = s.AxisFrameLocal();
-                    var o = s.AxisOriginLocal();
-                    int n = 0;
-                    if (maxX - o.X > 0.5f) dst[n++] = ShapeHandle.AxisRight;   // +x
-                    if (o.Y - minY > 0.5f) dst[n++] = ShapeHandle.AxisTop;     // +y（屏幕 y 向下，上是 minY）
-                    if (o.X - minX > 0.5f) dst[n++] = ShapeHandle.AxisLeft;    // −x
-                    if (maxY - o.Y > 0.5f) dst[n++] = ShapeHandle.AxisBottom;  // −y
-                    dst[n++] = ShapeHandle.Vertex2;                            // 原点
-                    // **开了网格还有一颗：格距**（用户 2026-09-24："那个第一个方格上那个格点，
-                    // 它也做一个空心点，这样的话我就可以通过拖动那个点来改变这个方格的大小"）。
-                    // 它**不是控制点**——拖它只改 `Stroke.AxisGridStep`（见 Engine 那一支）。
-                    //
-                    // ⚠ **只有开网格时才给**：没画格子就没有"第一个格子"这个可见的东西，
-                    // 那时给一颗"拖了也看不见变化"的手柄，正是 2026-09-19 撤掉
-                    // "单位长度点"时说的那种"画都不画却点得到"的死元素。
-                    if (s.Grid && dst.Length >= n + 1) dst[n++] = ShapeHandle.Vertex3;
-                    return n;
-                }
+                return ShapeHandlesOfCoordinate(s, dst);
 
             case StrokeKind.NumberLine:
                 // **两个**（左端 / 右端）。没有刻度之后，"零点"和"单位长度点"退场了
@@ -727,6 +743,173 @@ internal static class SelectionHandles
         }
     }
 
+    private static int ShapeHandlesOfCoordinate(Stroke s, Span<ShapeHandle> dst)
+    {
+        if (dst.Length < 5 || s.Points.Count < 3) return 0;
+        var (minX, minY, maxX, maxY) = s.AxisFrameLocal();
+        var o = s.AxisOriginLocal();
+        int n = 0;
+        if (maxX - o.X > 0.5f) dst[n++] = ShapeHandle.AxisRight;
+        if (o.Y - minY > 0.5f) dst[n++] = ShapeHandle.AxisTop;
+        if (o.X - minX > 0.5f) dst[n++] = ShapeHandle.AxisLeft;
+        if (maxY - o.Y > 0.5f) dst[n++] = ShapeHandle.AxisBottom;
+        dst[n++] = ShapeHandle.Vertex2;
+        if (s.Grid && dst.Length >= n + 1) dst[n++] = ShapeHandle.Vertex3;
+        return n;
+    }
+
+    private static int ShapeHandlesOfConic(Stroke s, Span<ShapeHandle> dst)
+    {
+        if (s.Kind == StrokeKind.ConicEllipse)
+        {
+            if (dst.Length < 3) return 0;
+            dst[0] = ShapeHandle.AxisRight;
+            dst[1] = ShapeHandle.AxisTop;
+            dst[2] = ShapeHandle.ConicFocus;
+            int n = 3;
+            if ((s.FocusTriangle || s.ConicDemoOn) && dst.Length >= n + 1)
+                dst[n++] = ShapeHandle.FocusPoint;
+            if (s.ShowAxes && s.Grid && dst.Length >= n + 1)
+                dst[n++] = ShapeHandle.Vertex3;
+            return n;
+        }
+        if (s.Kind == StrokeKind.Hyperbola)
+        {
+            if (dst.Length < 3 || s.Points.Count < 2) return 0;
+            dst[0] = ShapeHandle.AxisRight;
+            dst[1] = ShapeHandle.AxisTop;
+            dst[2] = ShapeHandle.ConicFocus;
+            int n = 3;
+            if (s.ShowAsymptotes && dst.Length >= n + 1)
+                dst[n++] = ShapeHandle.ConicAsymptote;
+            if ((s.HyperbolaFocusTriangle || s.ConicDemoOn) && dst.Length >= n + 1)
+                dst[n++] = ShapeHandle.FocusPoint;
+            if (s.ShowAxes && s.Grid && dst.Length >= n + 1)
+                dst[n++] = ShapeHandle.Vertex3;
+            return n;
+        }
+        if (dst.Length < 3 || s.Points.Count < 2) return 0;
+        dst[0] = ShapeHandle.Rim;
+        dst[1] = ShapeHandle.ConicFocus;
+        dst[2] = ShapeHandle.FocusPoint;
+        int pn = 3;
+        if (s.ShowAxes && s.Grid && dst.Length >= pn + 1)
+            dst[pn++] = ShapeHandle.Vertex3;
+        return pn;
+    }
+
+    private static int ShapeHandlesOfElemFunc(Stroke s, Span<ShapeHandle> dst)
+        => s.Kind is StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+            ? ShapeHandlesOfScalarFunc(s, dst)
+            : ShapeHandlesOfBatch2Func(s, dst);
+
+    private static int ShapeHandlesOfWave(Stroke s, Span<ShapeHandle> dst)
+    {
+        if (dst.Length < 2 || s.Points.Count < 2) return 0;
+        int n = 0;
+        dst[n++] = ShapeHandle.FuncParam2;     // 平衡/初相点 (x₀, B)
+        dst[n++] = ShapeHandle.FuncParam;      // 波峰点 (x₀ + π/(2ω), B + A)
+        if (s.ShowAxes)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
+        }
+        if (s.FuncShowInterval)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalB;
+        }
+        if (s.ShowAxes && s.Grid && dst.Length > n)
+            dst[n++] = ShapeHandle.Vertex3;
+        return n;
+    }
+
+    private static int ShapeHandlesOfScalarFunc(Stroke s, Span<ShapeHandle> dst)
+    {
+        if (dst.Length < 1 || s.Points.Count < 2) return 0;
+        int n = 0;
+        dst[n++] = ShapeHandle.FuncParam;
+        if (s.Kind == StrokeKind.Reciprocal
+            && s.FuncShowAreaRect && !s.ConicDemoOn && dst.Length > n)
+            dst[n++] = ShapeHandle.FocusPoint;
+        if (s.ShowAxes)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
+        }
+        if (s.FuncShowInterval)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalB;
+        }
+        if (s.ShowAxes && s.Grid && dst.Length > n)
+            dst[n++] = ShapeHandle.Vertex3;
+        return n;
+    }
+
+    private static int ShapeHandlesOfBatch2Func(Stroke s, Span<ShapeHandle> dst)
+    {
+        if (dst.Length < 1 || s.Points.Count < 2) return 0;
+        int n = 0;
+        if (s.Kind == StrokeKind.Quadratic)
+        {
+            if (dst.Length < 2) return 0;
+            dst[n++] = ShapeHandle.FuncParam2;
+            dst[n++] = ShapeHandle.FuncParam;
+        }
+        else
+        {
+            dst[n++] = ShapeHandle.FuncParam;
+            if (s.Kind == StrokeKind.Linear)
+            {
+                if (dst.Length < 2) return 0;
+                dst[n++] = ShapeHandle.FuncParam2;
+            }
+        }
+        if (s.ShowAxes)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
+        }
+        if (s.FuncShowInterval)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalB;
+        }
+        if (s.ShowAxes && s.Grid && dst.Length > n)
+            dst[n++] = ShapeHandle.Vertex3;
+        return n;
+    }
+
+    private static int ShapeHandlesOfTrig(Stroke s, Span<ShapeHandle> dst)
+    {
+        if (s.Points.Count < 2 || dst.Length < 1) return 0;
+        int n = 0;
+        dst[n++] = ShapeHandle.FuncParam;
+        if (s.ShowAxes)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
+        }
+        if (s.FuncShowInterval)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalB;
+        }
+        if (s.ShowAxes && s.Grid && dst.Length > n)
+            dst[n++] = ShapeHandle.Vertex3;
+        return n;
+    }
+
     /// <summary>顶点手柄 → `Points` 里的下标（0/1/2/3）；不是顶点柄就返回 -1。</summary>
     public static int VertexIndex(ShapeHandle h)
         => h is ShapeHandle.Vertex0 or ShapeHandle.Vertex1 or ShapeHandle.Vertex2 or ShapeHandle.Vertex3
@@ -747,6 +930,58 @@ internal static class SelectionHandles
     /// <summary>定义元素在**局部坐标**里的位置（= 它在 `Points` 里对应的那个定义）。</summary>
     public static Vector2 ShapeHandleLocal(Stroke s, ShapeHandle h)
     {
+        // 阶段 3：三件试点定义点手柄（位置由模型派生，不直接等于控制点）。
+        if (h == ShapeHandle.FocusPoint && s.ConicDemoOn && ConicAuxGeometry.IsPilot(s))
+            return ConicDemo.PointLocal(s);
+        // 初等函数：参数手柄（k / a / α / 一次 k / 二次 a / 对勾拐点）与 X/Y 视野范围柄。
+        if (h == ShapeHandle.FuncParam) return ElemFuncHandles.ParamHandleLocal(s);
+        if (h == ShapeHandle.FuncParam2) return ElemFuncHandles.FuncParam2HandleLocal(s);
+        if (h == ShapeHandle.FuncIntervalA) return ElemFuncInterval.HandleLocal(s, isA: true);
+        if (h == ShapeHandle.FuncIntervalB) return ElemFuncInterval.HandleLocal(s, isA: false);
+        if (h == ShapeHandle.FocusPoint && ElemFuncGeometry.IsElemFunc(s))
+            return ElemFuncGeometry.PointLocal(s);
+        if (h == ShapeHandle.AxisRight && ElemFuncGeometry.IsElemFunc(s))
+            return ElemFuncHandles.RangeXHandleLocal(s);
+        if (h == ShapeHandle.AxisLeft && ElemFuncGeometry.IsElemFunc(s))
+            return ElemFuncHandles.RangeLeftHandleLocal(s);
+        if (h == ShapeHandle.AxisTop && ElemFuncGeometry.IsElemFunc(s))
+            return ElemFuncHandles.RangeYHandleLocal(s);
+        if (h == ShapeHandle.AxisBottom && ElemFuncGeometry.IsElemFunc(s))
+            return ElemFuncHandles.RangeBottomHandleLocal(s);
+        // 2026-12-23：带焦点椭圆的焦点手柄 = 长轴正方向那一颗焦点（F2）。
+        if (h == ShapeHandle.ConicFocus && s.Kind == StrokeKind.ConicEllipse && s.Points.Count >= 2)
+            return s.ConicEllipseFociLocal().F2;
+        if (s.Kind == StrokeKind.Hyperbola)
+        {
+            if (h == ShapeHandle.AxisRight)
+                return s.CurvePointLocal(0) + ConicAuxGeometry.HyperbolaRealPositiveDir(s) * s.HyperbolaRealLocal();
+            if (h == ShapeHandle.AxisTop)
+            {
+                var o = s.CurvePointLocal(0);
+                var (_, imag) = Stroke.HyperbolaBasis(s.EffectiveAxis);
+                // 和椭圆同一口径：横向双曲线的虚半轴手柄画在**上方**（屏幕 −y，与椭圆 AxisTop 同向）、
+                // 纵向双曲线画在**右方**（+x）。以前直接拿 imag=(0,1) 把横向的 b 手柄画到下方，
+                // 和椭圆的「右 a / 上 b」摆法相反，看着像一颗掉在中心的孤立方块（2026-12-23 实机）。
+                if (s.EffectiveAxis == CurveAxis.TransverseX) imag = new Vector2(0f, -1f);
+                return o + imag * s.HyperbolaImagLocal();
+            }
+            if (h == ShapeHandle.ConicFocus)
+                return ConicAuxGeometry.HyperbolaFocusHandleLocal(s);
+            if (h == ShapeHandle.ConicAsymptote)
+                return ConicAuxGeometry.HyperbolaAsymptoteHandleLocal(s);
+            if (h == ShapeHandle.FocusPoint)
+                return s.HyperbolaFocusPointLocal(s.ConicDemoOn ? s.ConicDemoBranch : s.HyperbolaFocusPointBranchLocal);
+        }
+        if (s.Kind == StrokeKind.Parabola)
+        {
+            if (h == ShapeHandle.Rim)
+                return s.CurvePointLocal(1);
+            if (h == ShapeHandle.ConicFocus)
+                return ConicAuxGeometry.ParabolaFocusHandleLocal(s);
+            if (h == ShapeHandle.FocusPoint)
+                return s.ParabolaPointLocal();
+        }
+
         // 顶点手柄直接就是控制点本身（三角形 / 平行四边形：定义元素 = 顶点）。
         int vi = VertexIndex(h);
         if (vi >= 0)
@@ -754,6 +989,9 @@ internal static class SelectionHandles
             // **坐标系的第 4 颗不是控制点，是"格距"**（2026-09-24）：它落在
             // "第一象限第一个格子的外角"，由原点 ＋ 格距现算（见 AxisGridStepHandleLocal）。
             if (vi == 3 && s.Kind == StrokeKind.Coordinate) return s.AxisGridStepHandleLocal();
+            // 2026-12-23：三件试点的第 4 颗同样是"格距"（只在开坐标系+网格时发），
+            // 落在第一象限第一格外角 = 原点 + (step, −step)；初等函数同一套。
+            if (vi == 3 && ConicAuxGeometry.IsPilotOrFunc(s)) return ConicAuxGeometry.GridHandleLocal(s);
             if (vi >= s.Points.Count) return Vector2.Zero;
             return new Vector2(s.Points[vi].X, s.Points[vi].Y);
         }
@@ -771,12 +1009,18 @@ internal static class SelectionHandles
             // 椭圆只剩"右端点（管 a）＋ 上端点（管 b）"两个，见 ShapeHandlesOf。
             // 坐标系共用这两格表示 +x / +y 轴端：位置 = 原点 + 那一截的长度
             //（原点在外框里的位置可以偏，所以不能拿外框角当轴端）。
-            ShapeHandle.AxisRight => s.Kind == StrokeKind.Coordinate
-                ? CoordinateAxisEndLocal(s, 1, 0)
-                : c + new Vector2(s.SemiAxisALocal, 0f),
-            ShapeHandle.AxisTop => s.Kind == StrokeKind.Coordinate
-                ? CoordinateAxisEndLocal(s, 0, -1)
-                : c + new Vector2(0f, -s.SemiAxisBLocal),   // 屏幕 y 向下，"上"是 -y
+            ShapeHandle.AxisRight => s.Kind switch
+            {
+                StrokeKind.Coordinate => CoordinateAxisEndLocal(s, 1, 0),
+                StrokeKind.Hyperbola => s.HyperbolaVertexLocal(1),
+                _ => c + new Vector2(s.SemiAxisALocal, 0f),
+            },
+            ShapeHandle.AxisTop => s.Kind switch
+            {
+                StrokeKind.Coordinate => CoordinateAxisEndLocal(s, 0, -1),
+                StrokeKind.Hyperbola => c + Stroke.HyperbolaBasis(s.EffectiveAxis).imag * s.HyperbolaImagLocal(),
+                _ => c + new Vector2(0f, -s.SemiAxisBLocal),   // 屏幕 y 向下，"上"是 -y
+            },
             ShapeHandle.AxisLeft => s.Kind == StrokeKind.Coordinate
                 ? CoordinateAxisEndLocal(s, -1, 0)
                 : c,
@@ -864,7 +1108,7 @@ internal static class SelectionHandles
     /// </summary>
     public static bool HasShapeHandles(Stroke s)
     {
-        Span<ShapeHandle> buf = stackalloc ShapeHandle[8];
+        Span<ShapeHandle> buf = stackalloc ShapeHandle[12];
         return ShapeHandlesOf(s, buf) > 0;
     }
 
@@ -892,6 +1136,12 @@ internal static class SelectionHandles
         ShapeHandle.Vertex2 => SelHandle.VertexC,
         ShapeHandle.Vertex3 => SelHandle.VertexD,
         ShapeHandle.FocusPoint => SelHandle.FocusPoint,
+        ShapeHandle.ConicFocus => SelHandle.ConicFocus,
+        ShapeHandle.ConicAsymptote => SelHandle.ConicAsymptote,
+        ShapeHandle.FuncParam => SelHandle.FuncParam,
+        ShapeHandle.FuncParam2 => SelHandle.FuncParam2,
+        ShapeHandle.FuncIntervalA => SelHandle.FuncIntervalA,
+        ShapeHandle.FuncIntervalB => SelHandle.FuncIntervalB,
         ShapeHandle.EdgeTop => SelHandle.Top,
         ShapeHandle.EdgeBottom => SelHandle.Bottom,
         ShapeHandle.SpaceOrigin => SelHandle.VertexA,
@@ -972,9 +1222,22 @@ internal static class SelectionHandles
             // 再往下那两格（Left / Bottom）只有通用框那套（矩形 / 图像 / 笔迹）用得到。
             SelHandle.Right => HasHandle(s, ShapeHandle.AxisRight) ? ShapeHandle.AxisRight : ShapeHandle.None,
             SelHandle.Top => HasHandle(s, ShapeHandle.AxisTop) ? ShapeHandle.AxisTop : ShapeHandle.None,
+            SelHandle.Left => HasHandle(s, ShapeHandle.AxisLeft) ? ShapeHandle.AxisLeft : ShapeHandle.None,
+            SelHandle.Bottom => HasHandle(s, ShapeHandle.AxisBottom) ? ShapeHandle.AxisBottom : ShapeHandle.None,
             // 焦点三角形的顶点 P（只有"椭圆（带焦点）"的"有三角形"那一档会发这一格）：
             // 和上面两格同一条判据——**问 ShapeHandlesOf 自己**，不另写名单。
             SelHandle.FocusPoint => HasHandle(s, ShapeHandle.FocusPoint) ? ShapeHandle.FocusPoint : ShapeHandle.None,
+            // 椭圆的焦点手柄（2026-12-23，拖它改 c）——同一条判据，问 ShapeHandlesOf 自己。
+            SelHandle.ConicFocus => HasHandle(s, ShapeHandle.ConicFocus) ? ShapeHandle.ConicFocus : ShapeHandle.None,
+            // 双曲线的渐近线旋转手柄（2026-12-23，a 钉住改 b/θ）——同一条判据。
+            SelHandle.ConicAsymptote => HasHandle(s, ShapeHandle.ConicAsymptote) ? ShapeHandle.ConicAsymptote : ShapeHandle.None,
+            // 三件试点的格距手柄（2026-12-23，借用 VertexD）：只有开了坐标系+网格才发。
+            SelHandle.VertexD => HasHandle(s, ShapeHandle.Vertex3) ? ShapeHandle.Vertex3 : ShapeHandle.None,
+            // 初等函数参数手柄（k / a / α / 一次 k / 二次 a / 对勾拐点）——同一条判据，问 ShapeHandlesOf 自己。
+            SelHandle.FuncParam => HasHandle(s, ShapeHandle.FuncParam) ? ShapeHandle.FuncParam : ShapeHandle.None,
+            SelHandle.FuncParam2 => HasHandle(s, ShapeHandle.FuncParam2) ? ShapeHandle.FuncParam2 : ShapeHandle.None,
+            SelHandle.FuncIntervalA => HasHandle(s, ShapeHandle.FuncIntervalA) ? ShapeHandle.FuncIntervalA : ShapeHandle.None,
+            SelHandle.FuncIntervalB => HasHandle(s, ShapeHandle.FuncIntervalB) ? ShapeHandle.FuncIntervalB : ShapeHandle.None,
             _ => ShapeHandle.None,
         };
     }
@@ -992,7 +1255,7 @@ internal static class SelectionHandles
     /// </summary>
     private static bool HasHandle(Stroke s, ShapeHandle want)
     {
-        Span<ShapeHandle> buf = stackalloc ShapeHandle[8];
+        Span<ShapeHandle> buf = stackalloc ShapeHandle[12];
         int n = ShapeHandlesOf(s, buf);
         for (int i = 0; i < n; i++) if (buf[i] == want) return true;
         return false;
@@ -1067,7 +1330,7 @@ internal static class SelectionHandles
         if (ShapeEditable(sel, out var s))
         {
             float rad = HitRadiusLogical * dpiScale;            var p = new Vector2(canvasX, canvasY);
-            Span<ShapeHandle> handles = stackalloc ShapeHandle[8];
+            Span<ShapeHandle> handles = stackalloc ShapeHandle[12];
             int n = ShapeHandlesOf(s, handles);
             // **倒着找**：后画的手柄先命中。椭圆上"中心"和"轴端点"离得可能很近
             // （半轴很小时），后画的轴端点是更具体的那个（拖它只改一条半轴），
@@ -1075,7 +1338,16 @@ internal static class SelectionHandles
             //
             // **坐标系 / 空间坐标系例外**：四个/三个轴端可以缩到贴近原点，重合时
             // "谁后画谁赢"会让原点永远压住缩短的轴端，再也拉不出来。这里按**离指针最近**的那颗算。
-            if (s.Kind is StrokeKind.Coordinate or StrokeKind.SpaceCoordinate)
+            // **椭圆（带焦点）也按最近**（2026-12-23）：加了焦点手柄后，焦点在"很扁"时会贴到顶点上，
+            // 倒序会让顶点永远压住焦点；按最近挑，四颗挨得近也不串（P 在椭圆上，通常离得最远）。
+            // **三件试点也按最近**（2026-12-23 加格距手柄）：网格点可能贴着曲线/焦点，按距离挑不会串。
+            if (s.Kind is StrokeKind.Coordinate or StrokeKind.SpaceCoordinate
+                or StrokeKind.ConicEllipse or StrokeKind.Hyperbola or StrokeKind.Parabola
+                or StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                or StrokeKind.Wave)
             {
                 int best = -1;
                 float bestD = rad * rad;
@@ -1100,7 +1372,25 @@ internal static class SelectionHandles
                 return SelHandle.Rotate;
             // **有**特殊手柄 → 到此为止（绝不给通用八手柄留后门，理由见上面那句）；
             // **没有** → 落到下面通用框那一关。
-            if (n > 0) return SelHandle.None;
+            // 「曲线」组（圆锥曲线 + 7 类初等函数 + 三角函数）在自定义手柄模式下额外补回
+            // 四个角等比缩放角柄（空心圆点）；命中顺序：数学特殊手柄优先，其次旋转柄，再四角角柄。
+            if (n > 0)
+            {
+                if (ConicAuxGeometry.IsPilotOrFunc(s))
+                {
+                    Span<SelHandle> corners = stackalloc SelHandle[]
+                    {
+                        SelHandle.TopLeft, SelHandle.TopRight,
+                        SelHandle.BottomLeft, SelHandle.BottomRight,
+                    };
+                    foreach (var corner in corners)
+                    {
+                        if (Vector2.DistanceSquared(p, CanvasPosition(corner, f, dpiScale)) <= rad * rad)
+                            return corner;
+                    }
+                }
+                return SelHandle.None;
+            }
         }
         // 文本框：旋转柄不画也不给命中；其它对象照旧。
         bool allowRotate = !(sel.Count == 1 && sel[0].Kind == StrokeKind.TextBox);
@@ -2699,11 +2989,11 @@ internal static class SelectionHandles
     /// 离"自定义"那一格（色板末格）最近，眼睛不用跨半张面板找。
     /// </summary>
     public static RectF CustomPanelRect(in RectF sel, float dpi, in RectF visible, int swatchCount,
-                                        bool textBar = false)
+                                        bool textBar = false, in RectF barOverride = default)
     {
         float w = (FloatPadLogical * 2 + PickSvLogical + FloatGapLogical + PickHueLogical) * dpi;
         float h = (FloatPadLogical * 2 + PickSvLogical + FloatGapLogical + PickPreviewLogical) * dpi;
-        var ink = PanelRect(sel, dpi, visible, swatchCount, textBar);
+        var ink = PanelRect(sel, dpi, visible, swatchCount, textBar, barOverride);
         float gap = PanelGapLogical * dpi;
         float x = ink.MaxX + gap;
         float y = ink.MaxY - h;
@@ -2724,9 +3014,9 @@ internal static class SelectionHandles
 
     /// <summary>取色板里饱和度/明度方块的矩形（画与命中同源）。</summary>
     public static RectF PickSvRect(in RectF sel, float dpi, in RectF visible, int swatchCount,
-                                   bool textBar = false)
+                                   bool textBar = false, in RectF barOverride = default)
     {
-        var p = CustomPanelRect(sel, dpi, visible, swatchCount, textBar);
+        var p = CustomPanelRect(sel, dpi, visible, swatchCount, textBar, barOverride);
         float pad = FloatPadLogical * dpi;
         return new RectF
         {
@@ -2737,9 +3027,9 @@ internal static class SelectionHandles
 
     /// <summary>取色板里竖直色相条的矩形。</summary>
     public static RectF PickHueRect(in RectF sel, float dpi, in RectF visible, int swatchCount,
-                                    bool textBar = false)
+                                    bool textBar = false, in RectF barOverride = default)
     {
-        var sv = PickSvRect(sel, dpi, visible, swatchCount, textBar);
+        var sv = PickSvRect(sel, dpi, visible, swatchCount, textBar, barOverride);
         float gap = FloatGapLogical * dpi;
         return new RectF
         {
@@ -2750,33 +3040,33 @@ internal static class SelectionHandles
 
     /// <summary>取色板底部"当前色预览"那一格（含原色／新色两块色片）。</summary>
     public static RectF PickPreviewRect(in RectF sel, float dpi, in RectF visible, int swatchCount,
-                                        bool textBar = false)
+                                        bool textBar = false, in RectF barOverride = default)
     {
-        var sv = PickSvRect(sel, dpi, visible, swatchCount, textBar);
+        var sv = PickSvRect(sel, dpi, visible, swatchCount, textBar, barOverride);
         float gap = FloatGapLogical * dpi;
         return new RectF
         {
             MinX = sv.MinX, MinY = sv.MaxY + gap,
-            MaxX = PickHueRect(sel, dpi, visible, swatchCount, textBar).MaxX,
+            MaxX = PickHueRect(sel, dpi, visible, swatchCount, textBar, barOverride).MaxX,
             MaxY = sv.MaxY + gap + PickPreviewLogical * dpi,
         };
     }
 
     /// <summary>点到取色板的哪一块了（<see cref="PickPart.Inside"/> = 卡片里、控件外）。</summary>
     public static PickPart PickPartAt(float x, float y, in RectF sel, float dpi, in RectF visible,
-                                      int swatchCount, bool textBar = false)
+                                      int swatchCount, bool textBar = false, in RectF barOverride = default)
     {
-        if (!CustomPanelRect(sel, dpi, visible, swatchCount, textBar).Contains(x, y))
+        if (!CustomPanelRect(sel, dpi, visible, swatchCount, textBar, barOverride).Contains(x, y))
             return PickPart.None;
-        if (PickSvRect(sel, dpi, visible, swatchCount, textBar).Contains(x, y)) return PickPart.Sv;
-        if (PickHueRect(sel, dpi, visible, swatchCount, textBar).Contains(x, y)) return PickPart.Hue;
+        if (PickSvRect(sel, dpi, visible, swatchCount, textBar, barOverride).Contains(x, y)) return PickPart.Sv;
+        if (PickHueRect(sel, dpi, visible, swatchCount, textBar, barOverride).Contains(x, y)) return PickPart.Hue;
         return PickPart.Inside;
     }
 
     /// <summary>点在不在取色板这张卡片里（"点外面 = 取消"那条判据用它）。</summary>
     public static bool PickContains(float x, float y, in RectF sel, float dpi, in RectF visible,
-                                    int swatchCount, bool textBar = false)
-        => CustomPanelRect(sel, dpi, visible, swatchCount, textBar).Contains(x, y);
+                                    int swatchCount, bool textBar = false, in RectF barOverride = default)
+        => CustomPanelRect(sel, dpi, visible, swatchCount, textBar, barOverride).Contains(x, y);
 
     /// <summary>色板里有几个色片（引擎侧的色板表长度）。</summary>
     public static int SwatchCount => InkPalette.SelectionSwatches.Length;
@@ -2822,14 +3112,15 @@ internal static class SelectionHandles
     /// 多一条"翻面"，不能照抄条形那套"给下限、不翻面"。
     /// </summary>
     public static RectF PanelRect(in RectF sel, float dpi, in RectF visible, int swatchCount,
-                                  bool textBar = false)
+                                  bool textBar = false, in RectF barOverride = default)
     {
         float w = FloatPadLogical * 2
                 + SwatchColumns * SwatchSizeLogical + (SwatchColumns - 1) * FloatGapLogical;
         float h = PanelHeightLogical(swatchCount, textBar) * dpi;
         w *= dpi;
 
-        var bar = BarRect(sel, dpi, visible, BarButtonCountFor(textBar));
+        // 统一上下文面板激活时，颜色面板挂在统一卡片上（锚点由引擎传入）；否则沿用原操作条。
+        var bar = barOverride.IsEmpty ? BarRect(sel, dpi, visible, BarButtonCountFor(textBar)) : barOverride;
         float x = bar.MinX;                                       // 左对齐条（参考图）
         float y = bar.MaxY + PanelGapLogical * dpi;
 
@@ -3061,9 +3352,9 @@ internal static class SelectionHandles
 
     /// <summary>颜色面板里第 i 个色片。</summary>
     public static RectF SwatchRect(int i, in RectF sel, float dpi, in RectF visible, int swatchCount,
-                                   bool textBar = false)
+                                   bool textBar = false, in RectF barOverride = default)
     {
-        var p = PanelRect(sel, dpi, visible, swatchCount, textBar);
+        var p = PanelRect(sel, dpi, visible, swatchCount, textBar, barOverride);
         float pad = FloatPadLogical * dpi;
         float size = SwatchSizeLogical * dpi, gap = FloatGapLogical * dpi;
         float gridTop = p.MaxY - pad - ((swatchCount + SwatchColumns - 1) / SwatchColumns) * size
@@ -3076,10 +3367,10 @@ internal static class SelectionHandles
 
     /// <summary>颜色面板里"粗细滑条"那一行的矩形（行高见 <see cref="SliderRowLogical"/>）。</summary>
     public static RectF SliderRect(in RectF sel, float dpi, in RectF visible, int swatchCount,
-                                   bool textBar = false)
+                                   bool textBar = false, in RectF barOverride = default)
     {
         if (textBar) return RectF.Empty;
-        var p = PanelRect(sel, dpi, visible, swatchCount, textBar);
+        var p = PanelRect(sel, dpi, visible, swatchCount, textBar, barOverride);
         float pad = FloatPadLogical * dpi;
         return new RectF
         {
@@ -3097,10 +3388,10 @@ internal static class SelectionHandles
     /// 格宽按"面板内宽 ÷ 格数"平分，以后再加档位只改 <see cref="StyleCellCount"/>。
     /// </summary>
     public static RectF StyleCellRect(int i, in RectF sel, float dpi, in RectF visible, int swatchCount,
-                                      bool textBar = false)
+                                      bool textBar = false, in RectF barOverride = default)
     {
         if (textBar) return RectF.Empty;
-        var p = PanelRect(sel, dpi, visible, swatchCount, textBar);
+        var p = PanelRect(sel, dpi, visible, swatchCount, textBar, barOverride);
         float pad = FloatPadLogical * dpi;
         float gap = FloatGapLogical * dpi;
         float rowTop = p.MinY + pad + SliderRowLogical * dpi;
@@ -3159,18 +3450,19 @@ internal static class SelectionHandles
     /// <see cref="PanelContains"/> 区分"点在外面（该收起面板）"和"点在面板上（别收起）"。
     /// </summary>
     public static PanelPart PanelPartAt(float x, float y, in RectF sel, float dpi, in RectF visible,
-                                        SelPanel panel, int swatchCount, bool textBar = false)
+                                        SelPanel panel, int swatchCount, bool textBar = false,
+                                        in RectF barOverride = default)
     {
         if (panel == SelPanel.FontSize && !textBar) return PanelPart.None;
         if (panel == SelPanel.Ink)
         {
             if (!textBar)
             {
-                var slider = SliderRect(sel, dpi, visible, swatchCount);
+                var slider = SliderRect(sel, dpi, visible, swatchCount, textBar, barOverride);
                 if (slider.Contains(x, y)) return PanelPart.Slider;
                 for (int i = 0; i < StyleCellCount; i++)
                 {
-                    if (!StyleCellRect(i, sel, dpi, visible, swatchCount).Contains(x, y)) continue;
+                    if (!StyleCellRect(i, sel, dpi, visible, swatchCount, textBar, barOverride).Contains(x, y)) continue;
                     return i switch
                     {
                         1 => PanelPart.StyleDashed,
@@ -3180,7 +3472,7 @@ internal static class SelectionHandles
                 }
             }
             for (int i = 0; i < swatchCount; i++)
-                if (SwatchRect(i, sel, dpi, visible, swatchCount, textBar).Contains(x, y))
+                if (SwatchRect(i, sel, dpi, visible, swatchCount, textBar, barOverride).Contains(x, y))
                     return PanelPart.SwatchBase + i;
         }
         else if (panel == SelPanel.Layer)
@@ -3211,11 +3503,12 @@ internal static class SelectionHandles
 
     /// <summary>点在不在（当前这个）面板的卡片里面。</summary>
     public static bool PanelContains(float x, float y, in RectF sel, float dpi, in RectF visible,
-                                     SelPanel panel, int swatchCount, bool textBar = false)
+                                     SelPanel panel, int swatchCount, bool textBar = false,
+                                     in RectF barOverride = default)
     {
         if (panel == SelPanel.FontSize && !textBar) return false;
         if (panel == SelPanel.Ink)
-            return PanelRect(sel, dpi, visible, swatchCount, textBar).Contains(x, y);
+            return PanelRect(sel, dpi, visible, swatchCount, textBar, barOverride).Contains(x, y);
         if (panel == SelPanel.Layer) return LayerPanelRect(sel, dpi, visible, textBar).Contains(x, y);
         if (panel == SelPanel.FontSize) return FontPanelRect(sel, dpi, visible).Contains(x, y);
         return false;
@@ -3229,25 +3522,27 @@ internal static class SelectionHandles
     /// （和主条那条滑条同一个语言，见 `DrawBandSlider`）。
     /// </summary>
     public static (float Left, float Right) SliderTrackRange(in RectF sel, float dpi, in RectF visible,
-                                                              int swatchCount)
+                                                              int swatchCount, in RectF barOverride = default)
     {
-        var r = SliderRect(sel, dpi, visible, swatchCount);
+        var r = SliderRect(sel, dpi, visible, swatchCount, false, barOverride);
         float a = r.MinX + SliderInsetLogical * dpi;
         float b = r.MaxX - SliderTailLogical * dpi;
         return (a, MathF.Max(a, b));
     }
 
     /// <summary>0..1 → 滑条上的 x（连续；不再吸档位）。</summary>
-    public static float SliderXOfT(float t, in RectF sel, float dpi, in RectF visible, int swatchCount)
+    public static float SliderXOfT(float t, in RectF sel, float dpi, in RectF visible, int swatchCount,
+                                   in RectF barOverride = default)
     {
-        var (a, b) = SliderTrackRange(sel, dpi, visible, swatchCount);
+        var (a, b) = SliderTrackRange(sel, dpi, visible, swatchCount, barOverride);
         return a + (b - a) * Math.Clamp(t, 0f, 1f);
     }
 
     /// <summary>x → 0..1（连续；越界夹住）。</summary>
-    public static float SliderTAt(float x, in RectF sel, float dpi, in RectF visible, int swatchCount)
+    public static float SliderTAt(float x, in RectF sel, float dpi, in RectF visible, int swatchCount,
+                                  in RectF barOverride = default)
     {
-        var (a, b) = SliderTrackRange(sel, dpi, visible, swatchCount);
+        var (a, b) = SliderTrackRange(sel, dpi, visible, swatchCount, barOverride);
         if (b <= a) return 0f;
         return Math.Clamp((x - a) / (b - a), 0f, 1f);
     }
@@ -3256,8 +3551,9 @@ internal static class SelectionHandles
     /// 档位点在滑条上的 x（**只作为参考刻度**：滑条 8.2.0 起是连续的，
     /// 那排小点还画——它们说的是"以前那几个档位在这儿"，老师凭肌肉记忆找得到地方）。
     /// </summary>
-    public static float SliderStepX(int i, int n, in RectF sel, float dpi, in RectF visible, int swatchCount)
-        => SliderXOfT(n <= 1 ? 0f : (float)i / (n - 1), sel, dpi, visible, swatchCount);
+    public static float SliderStepX(int i, int n, in RectF sel, float dpi, in RectF visible, int swatchCount,
+                                    in RectF barOverride = default)
+        => SliderXOfT(n <= 1 ? 0f : (float)i / (n - 1), sel, dpi, visible, swatchCount, barOverride);
 
     /// <summary>
     /// 操作条在画布坐标里的矩形。<paramref name="visible"/> 是当前可见的画布范围

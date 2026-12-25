@@ -20,6 +20,9 @@ public partial class InkEngine
     //  操作条（九格）+ 浮动面板 + 提示条：状态与动作
     // =====================================================================
 
+    /// <summary>三件圆锥曲线试点统一面板的运行时状态（组合对象；ADR-005 不为 Engine 堆字段）。</summary>
+    internal readonly ConicPanelState ConicPanel = new();
+
     /// <summary>选区正在"闪一下"吗（复制成功的反馈）。</summary>
     internal bool SelFlashing => NowMs < SelFlashUntilMs;
 
@@ -184,7 +187,7 @@ public partial class InkEngine
         float dpi = FurnitureDpi;      // 面板几何：屏幕恒定（见 InkEngine.FurnitureDpi）
         int sc = SelectionHandles.SwatchCount;
         var part = SelectionHandles.PanelPartAt(x, y, aabb, dpi, FurnitureViewport, SelPanelOpen, sc,
-            SingleTextBoxSelection);
+            SingleTextBoxSelection, SelectionPanelBarAnchor(aabb));
 
         switch (part)
         {
@@ -288,7 +291,8 @@ public partial class InkEngine
     {
         var aabb = LiveSelectionFrame.CanvasAabb;
         var part = SelectionHandles.PickPartAt(x, y, aabb, FurnitureDpi, FurnitureViewport,
-                                               SelectionHandles.SwatchCount, SingleTextBoxSelection);
+                                               SelectionHandles.SwatchCount, SingleTextBoxSelection,
+                                               SelectionPanelBarAnchor(aabb));
         switch (part)
         {
             case SelectionHandles.PickPart.Hue:
@@ -405,7 +409,8 @@ public partial class InkEngine
     private float SliderValueAtX(float x, in RectF aabb)
     {
         var (min, max) = WidthRangeForSelection();
-        float t = SelectionHandles.SliderTAt(x, aabb, FurnitureDpi, FurnitureViewport, SelectionHandles.SwatchCount);
+        float t = SelectionHandles.SliderTAt(x, aabb, FurnitureDpi, FurnitureViewport,
+            SelectionHandles.SwatchCount, SelectionPanelBarAnchor(aabb));
         return MathF.Round(min + (max - min) * t);
     }
 
@@ -471,14 +476,15 @@ public partial class InkEngine
     {
         int sc = SelectionHandles.SwatchCount;
         bool textBar = SingleTextBoxSelection;
+        var bar = SelectionPanelBarAnchor(aabb);
         if (hue)
         {
-            var r = SelectionHandles.PickHueRect(aabb, FurnitureDpi, FurnitureViewport, sc, textBar);
+            var r = SelectionHandles.PickHueRect(aabb, FurnitureDpi, FurnitureViewport, sc, textBar, bar);
             if (r.MaxY > r.MinY) _pickH = Math.Clamp((y - r.MinY) / (r.MaxY - r.MinY), 0f, 1f);
         }
         else
         {
-            var r = SelectionHandles.PickSvRect(aabb, FurnitureDpi, FurnitureViewport, sc, textBar);
+            var r = SelectionHandles.PickSvRect(aabb, FurnitureDpi, FurnitureViewport, sc, textBar, bar);
             if (r.MaxX > r.MinX) _pickS = Math.Clamp((x - r.MinX) / (r.MaxX - r.MinX), 0f, 1f);
             if (r.MaxY > r.MinY) _pickV = Math.Clamp((y - r.MinY) / (r.MaxY - r.MinY), 0f, 1f);
         }
@@ -511,7 +517,8 @@ public partial class InkEngine
 
         bool inside = SelectionHandles.PickContains(x, y, LiveSelectionFrame.CanvasAabb, FurnitureDpi,
                                                     FurnitureViewport, SelectionHandles.SwatchCount,
-                                                    SingleTextBoxSelection);
+                                                    SingleTextBoxSelection,
+                                                    SelectionPanelBarAnchor(LiveSelectionFrame.CanvasAabb));
         if (inside && act.HasChange)
         {
             Doc.CommitInteractive(act);
@@ -601,6 +608,7 @@ public partial class InkEngine
     internal void StepSelectionMenu()
     {
         if (Doc.Selected.Count == 0) CloseSelectionMenu();
+        StepConicPanel();
         StepFontList();
     }
 
@@ -669,9 +677,20 @@ public partial class InkEngine
             {
                 var dot = SelectionDotCanvasRect;
                 hover = dot.Contains(x, y) ? (int)SelBarButton.Collapse : -1;
+                if (UnifiedPanelActive) UpdateUnifiedPanelHover(-1f, -1f);
             }
-            else hover = SelectionHandles.BarButtonAtIn(x, y, SelectionBarCanvasRect, FurnitureDpi,
-                SelectionHandles.BarButtonCountFor(BarSurfaceNow));
+            else if (UnifiedPanelActive)
+            {
+                // 统一面板：旧 SelBarHover 保持 -1（旧 tooltip/图标下标不参与），用状态里的条目悬停。
+                UpdateUnifiedPanelHover(x, y);
+                hover = -1;
+            }
+            else
+            {
+                UpdateUnifiedPanelHover(-1f, -1f);
+                hover = SelectionHandles.BarButtonAtIn(x, y, SelectionBarCanvasRect, FurnitureDpi,
+                    SelectionHandles.BarButtonCountFor(BarSurfaceNow));
+            }
         }
 
         int menuRow = -1;

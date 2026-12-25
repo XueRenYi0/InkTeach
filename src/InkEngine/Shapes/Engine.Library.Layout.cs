@@ -271,15 +271,16 @@ public partial class InkEngine
     }
 
     /// <summary>自检用：把弹窗位置/大小/方向恢复成默认，避免上一条用例带偏。</summary>
-    /// <summary>自检：把面板设成指定逻辑宽度（用于验证 compact 分类下拉）。</summary>
-    internal void SetLibraryPanelWidthForTest(float logicalWidth)
+    /// <summary>自检：把面板设成指定逻辑宽度（高度 ≤0 时保持当前高度；用于验证 compact 分类下拉）。</summary>
+    internal void SetLibraryPanelWidthForTest(float logicalWidth, float logicalHeight = 0f)
     {
         var p = LibraryPanelRectNow();
         float dpi = UiUnit;
+        float h = logicalHeight > 0f ? logicalHeight : (p.MaxY - p.MinY) / dpi;
         _libraryPanelLogical = new RectF
         {
             MinX = p.MinX / dpi, MinY = p.MinY / dpi,
-            MaxX = p.MinX / dpi + logicalWidth, MaxY = p.MaxY / dpi,
+            MaxX = p.MinX / dpi + logicalWidth, MaxY = p.MinY / dpi + h,
         };
         _libraryPanelPrefsLoaded = true;
         _dirty = true;

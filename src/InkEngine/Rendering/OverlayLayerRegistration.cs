@@ -214,6 +214,12 @@ public partial class InkEngine
         var r = SelectionBarCanvasRect;
         var menu = SelectionMenuRectNow();
         if (!menu.IsEmpty) r.Add(menu);
+        if (UnifiedPanelActive)
+        {
+            var layout = UnifiedPanelLayoutNow();
+            if (layout != null && !layout.DropdownPopup.IsEmpty) r.Add(layout.DropdownPopup);
+            if (layout != null && !layout.MorePopup.IsEmpty) r.Add(layout.MorePopup);
+        }
         return r;
     }
 
@@ -227,14 +233,24 @@ public partial class InkEngine
         if (SelectionBarCanvasRect.Contains(x, y)) return true;
         var menu = SelectionMenuRectNow();
         if (!menu.IsEmpty && menu.Contains(x, y)) return true;
+        if (UnifiedPanelActive)
+        {
+            var layout = UnifiedPanelLayoutNow();
+            if (layout != null)
+            {
+                if (!layout.DropdownPopup.IsEmpty && layout.DropdownPopup.Contains(x, y)) return true;
+                if (!layout.MorePopup.IsEmpty && layout.MorePopup.Contains(x, y)) return true;
+            }
+        }
+        var bar = SelectionPanelBarAnchor(aabb);
         if (CustomColorOpen
             && SelectionHandles.PickContains(x, y, aabb, ui, FurnitureViewport,
-                                             SelectionHandles.SwatchCount, SingleTextBoxSelection))
+                                             SelectionHandles.SwatchCount, SingleTextBoxSelection, bar))
             return true;
         if (SelPanelOpen != SelPanel.None
             && SelectionHandles.PanelContains(x, y, aabb, ui, FurnitureViewport,
                                               SelPanelOpen, SelectionHandles.SwatchCount,
-                                              SingleTextBoxSelection))
+                                              SingleTextBoxSelection, bar))
             return true;
         return false;
     }

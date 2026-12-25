@@ -6,16 +6,16 @@ namespace InkTeach;
 internal sealed partial class App
 {
     /// <summary>
-    /// 图形面板 **45 张卡逐张仿真**（2026-11-03 用户："把所有图形全部挨个仿真检测"）。
+    /// 图形面板 **42 张卡逐张仿真**（2026-11-03 用户："把所有图形全部挨个仿真检测"）。
     ///
     /// 每张卡都走正式路径：`SetShapePresetFromUi(p)` 设工具 / 档位 → 按
     /// `ShapeStepCount` 拖 1~2 笔 → 检查 `StrokeKind`、档位、紧框、轮廓、手柄、卡片小样。
-    /// 只做几何与对象层，不依赖鼠标/屏幕像素，所以 39 张能在一秒内跑完。
+    /// 只做几何与对象层，不依赖鼠标/屏幕像素，所以 42 张能在一秒内跑完。
     /// </summary>
     private void ShapeAuditTest()
     {
         Console.WriteLine();
-        Console.WriteLine("=== 图形面板 · 45 张卡逐张仿真 ===");
+        Console.WriteLine("=== 图形面板 · 42 张卡逐张仿真 ===");
         int pass = 0, fail = 0;
         void Check(string name, bool ok, string detail)
         {
@@ -49,9 +49,7 @@ internal sealed partial class App
             int steps = ShapeStepCount(p.Tool);
             var drags = new (float Ax, float Ay, float Bx, float By)[steps];
             if (p.Tool == Tool.Parabola)
-                drags[0] = p.Variant == 0
-                    ? (400f, 500f, 400f, 120f)    // 开口上
-                    : (200f, 300f, 600f, 300f);   // 开口右
+                drags[0] = (400f, 500f, 400f, 120f);   // 主方向向上 → 开口上
             else
                 drags[0] = (200f, 200f, 620f, 460f);
             for (int k = 1; k < steps; k++)
@@ -70,14 +68,15 @@ internal sealed partial class App
                 variantOk = p.Tool switch
                 {
                     Tool.Coordinate => s.Grid == (p.Variant == 0),
-                    Tool.ConicEllipse => s.FocusTriangle == (p.Variant == 0),
-                    Tool.Hyperbola => s.ShowAsymptotes == (p.Variant == 0),
-                    Tool.Parabola => s.CurveAxis == (p.Variant == 0 ? CurveAxis.OpenUp : CurveAxis.OpenRight),
+                    Tool.ConicEllipse => !s.FocusTriangle && !s.ShowAxes,
+                    Tool.Hyperbola => s.ShowAsymptotes && !s.HyperbolaFocusTriangle && !s.ShowAxes,
+                    Tool.Parabola => s.CurveAxis == CurveAxis.OpenUp
+                                     && !s.ParabolaShowDirectrix && !s.ParabolaShowDefinition && !s.ShowAxes,
                     Tool.Prism or Tool.Pyramid or Tool.Frustum => s.PrismSidesClamped == p.Variant,
                     _ => true,
                 };
             }
-            Check($"{p.Label}：档位 {p.Variant} 落对", variantOk,
+            Check($"{p.Label}：默认 / 档位落对", variantOk,
                   s == null ? "没有对象" : $"Kind={s.Kind} V={p.Variant}");
 
             if (s != null)

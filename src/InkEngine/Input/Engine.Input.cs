@@ -591,8 +591,8 @@ public partial class InkEngine
                     long t0 = log ? Stopwatch.GetTimestamp() : 0;
                     int hit = Doc.EraseRectAt(x, y, PixelEraserCursorHalfWidthPx,
                         PixelEraserCursorHalfHeightPx,
-                        allowShapes: !ProtectEraserShapes
-                                     || (Native.GetAsyncKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0);
+                        // 面积擦恒保护图形（2026-12-23 起没有开关）；按住 Alt 临时擦图形。
+                        allowShapes: (Native.GetAsyncKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0);
                     if (log)
                         EraserTelemetry.Step(hit, Doc.TotalIntervals, Doc.Strokes.Count,
                                              Stopwatch.GetElapsedTime(t0).TotalMilliseconds, x, y, NowMs);
@@ -2372,8 +2372,8 @@ public partial class InkEngine
         // 落笔那一下还没速度 → 系数 1 → 和悬停时看到的框一样大。
         UpdateDynamicEraser(x, y);
         float hw = PixelEraserCursorHalfWidthPx, hh = PixelEraserCursorHalfHeightPx;
-        bool allowShapes = !ProtectEraserShapes
-                           || (Native.GetAsyncKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0;
+        // 面积擦恒保护图形；按住 Alt 临时允许擦图形（熔成笔迹）。
+        bool allowShapes = (Native.GetAsyncKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0;
         float dist = MathF.Sqrt(dx * dx + dy * dy);
         int steps = Math.Clamp((int)(dist / MathF.Max(1f, MathF.Min(hw, hh))), 1, 64);
 

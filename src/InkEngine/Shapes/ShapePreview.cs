@@ -27,16 +27,29 @@ internal static class ShapePreview
             Width = 2.4f,
             Dash = p.Tool == Tool.Line ? (StrokeDash)p.Variant : StrokeDash.Solid,
             Grid = p.Tool == Tool.Coordinate && p.Variant == 0,
-            CurveAxis = p.Tool == Tool.Parabola && p.Variant == 1
-                ? CurveAxis.OpenRight : CurveAxis.OpenUp,
+            CurveAxis = p.Tool == Tool.Hyperbola ? CurveAxis.TransverseX : CurveAxis.OpenUp,
             PrismSides = p.Tool is Tool.Prism or Tool.Pyramid or Tool.Frustum
                 ? p.Variant : Stroke.DefaultPrismSides,
-            FocusTriangle = p.Tool != Tool.ConicEllipse || p.Variant == 0,
-            ShowAsymptotes = p.Tool == Tool.Hyperbola && p.Variant == 0,
+            FocusTriangle = false,
+            ShowAsymptotes = p.Tool is Tool.Hyperbola or Tool.Tangent,
             ExactPolyline = p.Tool == Tool.Polyline,
         };
         s.PreviewSmooth = p.Tool != Tool.Polyline;
-        s.PreviewFocusDots = p.Tool == Tool.ConicEllipse;
+        // 7 类初等函数 + 正弦 / 余弦 / 正切小样：淡十字轴标出象限与截距关系
+        //（Overlay 对 PreviewNoAux 小样只画极轻轴）；正切小样保留两条竖直虚线渐近线。
+        bool trigPreview = p.Tool is Tool.Sine or Tool.Cosine or Tool.Tangent;
+        bool elemFuncPreview = (p.Tool is Tool.Reciprocal or Tool.Exponential or Tool.Logarithmic
+            or Tool.PowerFunc or Tool.Linear or Tool.Quadratic or Tool.CheckFunc or Tool.Wave)
+            || trigPreview;
+        s.ShowAxes = elemFuncPreview;
+        if (elemFuncPreview) s.PreviewArrowHeadLen = 6f;
+        // 2026-12-23：三件圆锥曲线卡片只留「曲线本体 + 焦点小点」；焦点三角形 / 渐近线 / 准线 /
+        // 定义线段 / P 点全部不进小样，图标才干净（焦点小点在 Overlay 里统一画成 1.3px 实心点）。
+        s.PreviewFocusDots = p.Tool is Tool.ConicEllipse or Tool.Hyperbola or Tool.Parabola;
+        s.PreviewNoAux = p.Tool is Tool.Hyperbola or Tool.Parabola
+            or Tool.Reciprocal or Tool.Exponential or Tool.Logarithmic or Tool.PowerFunc
+            or Tool.Linear or Tool.Quadratic or Tool.CheckFunc or Tool.Wave
+            or Tool.Sine or Tool.Cosine;
 
         const float pad = 12f;
         const float lo = pad, hi = Size - pad, mid = Size * 0.5f;
@@ -104,18 +117,24 @@ internal static class ShapePreview
                 s.PreviewArrowHeadLen = 8.5f;
                 break;
             case Tool.Parabola:
-                if (p.Variant == 0)
-                {
-                    s.AddPoint(mid, hi, 1f, 0);
-                    s.SetParabolaVertex(mid, hi);
-                    s.SetParabolaThroughPoint(hi, lo);
-                }
-                else
-                {
-                    s.AddPoint(lo, mid, 1f, 0);
-                    s.SetParabolaVertex(lo, mid);
-                    s.SetParabolaThroughPoint(hi, lo);
-                }
+                // 合并成一张卡后，卡样固定开口向上；实际画的时候方向跟拖动主方向走。
+                s.AddPoint(mid, hi, 1f, 0);
+                s.SetParabolaVertex(mid, hi);
+                s.SetParabolaThroughPoint(hi, lo);
+                break;
+            case Tool.Reciprocal:
+            case Tool.Exponential:
+            case Tool.Logarithmic:
+            case Tool.PowerFunc:
+            case Tool.Linear:
+            case Tool.Quadratic:
+            case Tool.CheckFunc:
+                // 初等函数小样：按下点 = 局部原点（卡片中心），外角点定默认视野 ±3.5 格。
+                s.AddPoint(mid, mid, 1f, 0);
+                s.SetEnd(mid + 36f, mid + 36f);
+                // 幂函数小样改用经典 y = x³（过原点 S 形），与二次函数 / 抛物线的 U 形区分开；
+                // 画到画布上新建时仍保持默认 α=2 不变（仅卡片小样改这一份预览对象）。
+                if (p.Tool == Tool.PowerFunc) s.SetFuncParam(3f);
                 break;
             case Tool.Hyperbola:
                 s.AddPoint(mid, mid, 1f, 0);
@@ -129,24 +148,34 @@ internal static class ShapePreview
                 break;
             case Tool.Sine:
             case Tool.Cosine:
+            {
+                // 一个清晰完整周期 [0, 2π]：原点在左，振幅 1（unit 按 2.2π 的右侧窗口换算）；
+                // 小样只展示一周期，故负半宽取 MinHalfLocal 紧贴左缘。
+                s.AddPoint(14f, mid, 1f, 0);
+                s.SetEnd(90f, mid - 26f);
+                s.SetFuncUnitLocal(76f / ElemFuncTrig.SineCosRightMaxU);
+                s.SetFuncNegHalf(4f, float.NaN);
+                s.InvalidateMetrics();
+                break;
+            }
             case Tool.Wave:
-                s.AddPoint(lo, mid, 1f, 0);
-                // 余弦的振幅定义是 |dy|/2，要和其他两条一样高，终点得多拉一倍。
-                float waveEndY = p.Tool == Tool.Cosine ? mid - 64f : mid - 32f;
-                s.SetWaveBox(lo, mid, hi, waveEndY, 2f);
-                float cycles = p.Tool == Tool.Wave ? 2.5f : 1f;
-                s.PreviewWaveCycles = cycles;
-                // 波浪铺满图标宽：2.5 个周期压缩进同一个 76 宽的框，而不是把周期也画到框外。
-                s.PreviewWavePeriod = (hi - lo) / cycles;
-                s.PreviewStandardCosine = p.Tool == Tool.Cosine;
+                // 正弦型小样：ω = 2 展示两个清晰波峰波谷，一眼区别于单周期「正弦」。
+                s.AddPoint(mid, mid, 1f, 0);
+                s.SetEnd(mid + 36f, mid + 36f);
+                s.SetFuncParam(2f);
+                s.SetFuncParamB(2f);
                 break;
             case Tool.Tangent:
+            {
+                // 正切小样：中心对称窗口 [-0.55π, 0.55π]，完整主支 + 左右两条竖直虚线渐近线（x=±π/2）。
                 s.AddPoint(mid, mid, 1f, 0);
-                // 正切本来就被 3:1 的“最小高宽比”撑得很高；小样只留方一点的一段，
-                // 上下剪断，两条渐近线留在框边，比例就和别的卡接近了。
-                s.SetTangentBox(mid, mid, 82f, 18f, 2f);
-                s.PreviewTangentHalfHeight = 32f;
+                s.SetEnd(mid + 34f, mid - 34f);
+                s.SetFuncUnitLocal(34f / ElemFuncTrig.TangentHalfMaxU);
+                s.SetFuncNegHalf(34f, 34f);
+                s.ShowAsymptotes = true;
+                s.InvalidateMetrics();
                 break;
+            }
             case Tool.SpaceCoordinate:
                 s.AddPoint(16f, 86f, 1f, 0);
                 s.SetSpaceAxisBox(16f, 86f, 86f, 16f);

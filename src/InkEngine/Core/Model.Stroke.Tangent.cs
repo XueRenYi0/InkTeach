@@ -166,7 +166,8 @@ internal sealed partial class Stroke
     /// 改成"渐近线框"之后两个朝向是同一个式子。参数留在签名里是因为它属于"曲线框"这一层的
     /// 一般化描述（调用方按同一套签名传参，删了要在好几处签名里绕一圈，得不偿失）。
     /// </summary>
-    public static RectF CurveBoxOf(StrokeKind kind, CurveAxis axis, Vector2 p0, Vector2 p1, Vector2 p2)
+    public static RectF CurveBoxOf(StrokeKind kind, CurveAxis axis, Vector2 p0, Vector2 p1, Vector2 p2,
+                                   int trigPeriods = 1)
     {
         switch (kind)
         {
@@ -257,7 +258,9 @@ internal sealed partial class Stroke
                 // **可以自带**（第三个定义元素，识别那条路写的），所以这里不能再用
                 // "周期 = 振幅"那一句手抄；没有第三个点时它自己就落回老规矩。
                 float t = WavePeriodOf(kind, p0, p1, p2);
-                float cycles = t > 1e-3f ? len / t : 1f;
+                float cycles = kind is StrokeKind.Sine or StrokeKind.Cosine
+                    ? Math.Clamp(trigPeriods, 1, 3)
+                    : (t > 1e-3f ? len / t : 1f);
                 float dy = WaveDyOf(p0, p1);
                 float lo, hi;                       // 纵向占到的比例（乘 dy 就是位移）
                 if (kind == StrokeKind.Cosine)
@@ -285,7 +288,11 @@ internal sealed partial class Stroke
 
     /// <summary>实例版：读模型里的定义元素（静止态走它）。</summary>
     public RectF CurveBoxLocal()
-        => CurveBoxOf(Kind, EffectiveAxis, CurvePointLocal(0), CurvePointLocal(1), CurvePointLocal(2));
+    {
+        if (ElemFuncGeometry.IsElemFuncKind(Kind) && Points.Count >= 2)
+            return ElemFuncGeometry.BoxLocal(this);
+        return CurveBoxOf(Kind, EffectiveAxis, CurvePointLocal(0), CurvePointLocal(1), CurvePointLocal(2), TrigPeriodsLocal);
+    }
 
     /// <summary>
     /// 四种曲线的**画布空间墨迹框** = 曲线矩形过变换取外接 ＋ 半笔宽。
@@ -295,8 +302,8 @@ internal sealed partial class Stroke
     /// </summary>
     private static RectF CurveInkBoundsOf(StrokeKind kind, CurveAxis axis, in Matrix3x2 transform,
                                           in Matrix3x2 extra, Vector2 p0, Vector2 p1, Vector2 p2,
-                                          float width)
-        => TransformRect(CurveBoxOf(kind, axis, p0, p1, p2), transform * extra)
+                                          float width, int trigPeriods = 1)
+        => TransformRect(CurveBoxOf(kind, axis, p0, p1, p2, trigPeriods), transform * extra)
            .Inflate(width * 0.5f);
 
     /// <summary>
@@ -347,9 +354,16 @@ internal sealed partial class Stroke
     /// </summary>
     public static RectF PaddedBoundsOf(IReadOnlyList<Vector2> local, in Matrix3x2 transform, float width,
                                        StrokeKind kind = StrokeKind.Freehand,
-                                       CurveAxis axis = CurveAxis.OpenUp)
+                                       CurveAxis axis = CurveAxis.OpenUp, int trigPeriods = 1)
     {
         if (local == null || local.Count == 0) return RectF.Empty;
+
+        // 初等函数：局部裁剪框经变换取外接 ＋ 半笔宽 ＋ 2 像素余量。
+        if (ElemFuncGeometry.IsElemFuncKind(kind) && local.Count >= 2)
+        {
+            var fbox = ElemFuncGeometry.BoxOf(local[0], local[1]);
+            return TransformRect(fbox, transform).Inflate(width * 0.5f + 2f);
+        }
 
         // 四种曲线（抛物线 / 双曲线 / 正弦 / 余弦）：走**曲线自己的那个矩形**
         // （不能是"控制点的外接"：双曲线会小掉一大圈、正弦会漏掉起点那一侧）。
@@ -359,7 +373,7 @@ internal sealed partial class Stroke
             // 朝向先按种类归一（见 Stroke.NormalizeAxis）：调用方给的可能还是"另一族"的值
             // （比如 `new Stroke{Kind=Hyperbola}` 的字段默认是 0），不归一会把框算歪。
             return CurveInkBoundsOf(kind, NormalizeAxis(kind, axis), transform, Matrix3x2.Identity,
-                                    local[0], local[1], q2, width).Inflate(2f);
+                                    local[0], local[1], q2, width, trigPeriods).Inflate(2f);
         }
 
         // 圆 / 椭圆（含带焦点的那种）：走参数化外接（里面已经含了半个笔宽，见 ParametricInkBoundsOf）。
@@ -426,6 +440,21 @@ internal sealed partial class Stroke
     private int _builtRevision2 = -1;
 
     /// <summary>
+    /// 三件试点的**局部坐标系**浅色细实线几何（2026-12-22）。单独一个槽：
+    /// 同一对象可能同时有渐近线/准线（虚线 aux 槽）与坐标系（浅色实线），两种风格不能共用一条几何。
+    /// </summary>
+    public ID2D1Geometry Geometry3;
+    private int _builtRevision3 = -1;
+
+    /// <summary>
+    /// 三件试点局部坐标系的**可选网格**（<see cref="Grid"/> 开时才建，2026-12-23）：
+    /// 细一半、淡一半的实线，和现有「坐标系」工具的网格同一套视觉；与轴线（Geometry3，
+    /// 现在和曲线同色同宽）分两个槽，是因为一个几何只能有一种描边。
+    /// </summary>
+    public ID2D1Geometry Geometry4;
+    private int _builtRevision4 = -1;
+
+    /// <summary>
     /// 这个对象的**线宽跟不跟着缩放**（用户 2026-09-13 拍板、2026-09-20 落地）：
     ///
     ///   · **图形**（直线 / 矩形 / 椭圆 / 三角形 / 四种曲线 / 立体图形 / 坐标系…）→ **不跟着缩放**：
@@ -457,8 +486,26 @@ internal sealed partial class Stroke
     /// </summary>
     public ID2D1Geometry BuildCanvasGeometry(ID2D1Factory1 factory, bool aux = false,
                                              Matrix3x2? extra = null)
+        => BuildCanvasGeometry(factory, aux ? GeoLayer.Aux : GeoLayer.Main, extra);
+
+    /// <summary>三件试点的局部坐标系分层：轴线（和曲线同色同宽）、网格（细淡实线）、辅助虚线（准线/渐近线）。</summary>
+    public enum GeoLayer { Main, Aux, Light, Grid }
+
+    /// <summary>
+    /// 按层构建画布空间几何：Main / Aux（虚线辅助）/ Light（局部坐标系轴线）/ Grid（局部坐标系网格）。
+    /// 每层各自缓存；换层会解绑之前绑定的缓存槽（以 `slot` 为准），但**成功建过的其它层**
+    /// 仍按同一个 Revision 复用——只清对应层。
+    /// </summary>
+    public ID2D1Geometry BuildCanvasGeometry(ID2D1Factory1 factory, GeoLayer layer,
+                                             Matrix3x2? extra = null)
     {
-        var src = aux ? BuildAuxGeometry(factory) : BuildGeometry(factory);
+        var src = layer switch
+        {
+            GeoLayer.Aux => BuildAuxGeometry(factory),
+            GeoLayer.Light => BuildLightGeometry(factory),
+            GeoLayer.Grid => BuildGridGeometry(factory),
+            _ => BuildGeometry(factory),
+        };
         if (src == null) return null;
         if (!KeepsWidth) return src;
 
@@ -467,23 +514,29 @@ internal sealed partial class Stroke
         {
             if (_canvasGeo != null) { _canvasGeo.Dispose(); _canvasGeo = null; LiveGeometries--; }
             if (_canvasGeoAux != null) { _canvasGeoAux.Dispose(); _canvasGeoAux = null; LiveGeometries--; }
+            if (_canvasGeoLight != null) { _canvasGeoLight.Dispose(); _canvasGeoLight = null; LiveGeometries--; }
+            if (_canvasGeoGrid != null) { _canvasGeoGrid.Dispose(); _canvasGeoGrid = null; LiveGeometries--; }
             _canvasGeoRevision = Revision;
             _canvasGeoMatrix = m;
         }
 
-        var slot = aux ? _canvasGeoAux : _canvasGeo;
+        ref ID2D1Geometry slot = ref _canvasGeo;
+        if (layer == GeoLayer.Aux) slot = ref _canvasGeoAux;
+        else if (layer == GeoLayer.Light) slot = ref _canvasGeoLight;
+        else if (layer == GeoLayer.Grid) slot = ref _canvasGeoGrid;
         if (slot == null)
         {
             if (m.IsIdentity) return src;          // 单位变换：不用白包一层
             slot = factory.CreateTransformedGeometry(src, m);
             LiveGeometries++;
-            if (aux) _canvasGeoAux = slot; else _canvasGeo = slot;
         }
         return slot;
     }
 
     private ID2D1Geometry _canvasGeo;
     private ID2D1Geometry _canvasGeoAux;
+    private ID2D1Geometry _canvasGeoLight;
+    private ID2D1Geometry _canvasGeoGrid;
     private Matrix3x2 _canvasGeoMatrix = Matrix3x2.Identity;
     private int _canvasGeoRevision = -1;
 
@@ -535,15 +588,24 @@ internal sealed partial class Stroke
         // 漏一处，"删掉之后内存不降"就是必然的。
         Geometry2?.Dispose();
         Geometry2 = null;
+        Geometry3?.Dispose();
+        Geometry3 = null;
+        Geometry4?.Dispose();
+        Geometry4 = null;
         // "线宽不变"那条路的画布空间几何（见 BuildCanvasGeometry）：同样是缓存，同样要放。
         if (_canvasGeo != null) { _canvasGeo.Dispose(); _canvasGeo = null; LiveGeometries--; }
         if (_canvasGeoAux != null) { _canvasGeoAux.Dispose(); _canvasGeoAux = null; LiveGeometries--; }
+        if (_canvasGeoLight != null) { _canvasGeoLight.Dispose(); _canvasGeoLight = null; LiveGeometries--; }
+        if (_canvasGeoGrid != null) { _canvasGeoGrid.Dispose(); _canvasGeoGrid = null; LiveGeometries--; }
         _canvasGeoRevision = -1;
+        _auxBoundsRevision = -1;
         // 图像对象还挂着一张 D2D 位图（可能很大：一张 800×600 的截图约 2MB）。
         // 漏掉这一句，"擦掉截图之后内存不降"就是必然的。释放之后再画会按需重建。
         Image?.Release();
         _builtRevision = -1;
         _builtRevision2 = -1;
+        _builtRevision3 = -1;
+        _builtRevision4 = -1;
     }
 
     /// <summary>
@@ -564,6 +626,31 @@ internal sealed partial class Stroke
             ShowAsymptotes = ShowAsymptotes,   // 双曲线画不画那两条虚线渐近线
             FocusTriangle = FocusTriangle,     // 椭圆（带焦点）画不画焦点三角形
             FocusPointU = FocusPointU,         // 焦点三角形的顶点 P 在椭圆上哪个位置（NaN = 还没定过）
+            ShowAxes = ShowAxes,               // 局部坐标系开关（三件试点/初等函数共用）
+            FuncParam = FuncParam,             // 初等函数参数（NaN = 默认）
+            FuncParamB = FuncParamB,           // 初等函数第二参数（一次 b / 二次 h / 对勾 b）
+            FuncParamC = FuncParamC,           // 初等函数第三参数（二次 k）
+            FuncUnitLocal = FuncUnitLocal,     // 初等函数局部单位格距锁定值（NaN = 自动）
+            FuncNegHalfX = FuncNegHalfX,
+            FuncNegHalfY = FuncNegHalfY,
+            FuncParamD = FuncParamD,
+            FuncPointU = FuncPointU,           // 初等函数动点参数（NaN = 默认）
+            FuncShowFormula = FuncShowFormula,
+            FuncShowInverse = FuncShowInverse,
+            FuncShowAreaRect = FuncShowAreaRect,
+            FuncShowInterval = FuncShowInterval,
+            FuncIntervalA = FuncIntervalA,
+            FuncIntervalB = FuncIntervalB,
+            TrigPeriods = TrigPeriods,
+            TrigAxesExtendX = TrigAxesExtendX,
+            FuncShowFourCompare = FuncShowFourCompare,
+            HyperbolaFocusTriangle = HyperbolaFocusTriangle,
+            HyperbolaFocusPointU = HyperbolaFocusPointU,
+            HyperbolaFocusPointBranch = HyperbolaFocusPointBranch,
+            ParabolaShowFocus = ParabolaShowFocus,
+            ParabolaShowDirectrix = ParabolaShowDirectrix,
+            ParabolaShowDefinition = ParabolaShowDefinition,
+            ParabolaPointU = ParabolaPointU,
             Transform = Transform,
             ExactPolyline = ExactPolyline, // 熔墨的身份：复制之后仍然按精确折线渲染（不再被平滑）
             // 2026-12-03：这三个漏拷贝会让复制/收藏出来的对象"变细、变方、格距回自动"
@@ -700,6 +787,13 @@ internal sealed partial class Stroke
     {
         Bounds = RectF.Empty;
 
+        // 初等函数：局部框就是曲线/定点/辅助层的公共外接（严格裁剪保证不越框）。
+        if (ElemFuncGeometry.IsElemFuncKind(Kind) && Points.Count >= 2)
+        {
+            Bounds = ElemFuncGeometry.BoxLocal(this);
+            return;
+        }
+
         // 四种新曲线**不能直接用"控制点的外接"**当包围盒：
         //   · 双曲线的两支伸得比"中心 ↔ 外角点"远得多（两个方向都要伸到 2 倍），
         //     照控制点算出来的框会小掉一大圈——而这个框是空间索引（命中粗筛）的依据，
@@ -816,7 +910,22 @@ internal sealed partial class Stroke
                 var r = TextBoxWorldRect();
                 if (!r.IsEmpty) return r.Inflate(2f);
             }
-            if (IsParametricShape) return WorldInkBounds.Inflate(2f);
+            if (IsParametricShape)
+            {
+                var body = WorldInkBounds;
+                if (ConicAuxGeometry.IsPilotOrFunc(this))
+                {
+                    // 三件试点：已开启的辅助元素（坐标系 / 准线 / 渐近线 / 焦点三角）也进脏区、擦除、导出范围；
+                    // 选中框仍走 WorldInkBounds（不因这些开关跳）。
+                    var aux = AuxLocalBounds();
+                    if (!aux.IsEmpty)
+                    {
+                        var aw = TransformRect(aux, Transform).Inflate(Width * 0.5f);
+                        body.Add(aw);
+                    }
+                }
+                return body.Inflate(2f);
+            }
             float scale = Transform.IsIdentity
                 ? 1f
                 : MathF.Max(MathF.Sqrt(Transform.M11 * Transform.M11 + Transform.M12 * Transform.M12),
@@ -1015,6 +1124,9 @@ internal sealed partial class Stroke
                 or StrokeKind.SpaceCoordinate
                 or StrokeKind.RegularPentagon or StrokeKind.RegularHexagon
                 or StrokeKind.RegularOctagon
+                or StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
            || IsCurveKind(kind);
 
     /// <summary>
@@ -1129,6 +1241,8 @@ internal sealed partial class Stroke
             if (IsLineLike) return LineLikeInkBounds(Matrix3x2.Identity);
             if (Kind == StrokeKind.Circle || IsSemiAxisEllipse(Kind))
                 return ParametricInkBounds(ShapeCenterLocal, RimLocalPoint(), Matrix3x2.Identity);
+            if (ElemFuncGeometry.IsElemFuncKind(Kind) && Points.Count >= 2)
+                return TransformRect(ElemFuncGeometry.BoxLocal(this), Transform).Inflate(Width * 0.5f);
             if (ShapeSpec.IsRegularPolygon(Kind) && Points.Count >= 2)
                 return RegularPolygonInkBoundsOf(Kind, Transform, Matrix3x2.Identity,
                                                  ShapeCenterLocal, RimLocalPoint(), Width);
@@ -1147,7 +1261,8 @@ internal sealed partial class Stroke
             // 而紧框是脏区 / 命中粗筛 / 导出裁切的依据（见 CurveBoxOf 的注释）。
             if (IsCurveKind(Kind) && Points.Count >= 2)
                 return CurveInkBoundsOf(Kind, EffectiveAxis, Transform, Matrix3x2.Identity,
-                                        CurvePointLocal(0), CurvePointLocal(1), CurvePointLocal(2), Width);
+                                        CurvePointLocal(0), CurvePointLocal(1), CurvePointLocal(2), Width,
+                                        TrigPeriodsLocal);
 
             var r = InkBounds;
             if (r.IsEmpty) return r;
@@ -1309,12 +1424,20 @@ internal sealed partial class Stroke
     /// 口径必须和静止态**一模一样**，否则拖动中每边差几个像素、松手那一瞬框会跳一下。
     /// 三档按对象是"怎么定义的"分流，和 <see cref="WorldInkBounds"/> 那张表一一对应。
     /// </summary>
-    public RectF PreviewInkBounds(IReadOnlyList<Vector2> local, in Matrix3x2 extra)
+    public RectF PreviewInkBounds(IReadOnlyList<Vector2> local, in Matrix3x2 extra,
+                                 float funcNegHalfX = float.NaN, float funcNegHalfY = float.NaN)
     {
         if (local == null || local.Count < 2) return RectF.Empty;
         if (IsLineLike) return LineLikeInkBounds(local[0], local[^1], extra);
         if (Kind == StrokeKind.Circle || IsSemiAxisEllipse(Kind))
             return ParametricInkBounds(local[0], local[1], extra);
+        if (ElemFuncGeometry.IsElemFuncKind(Kind) && local.Count >= 2)
+        {
+            float nx = float.IsNaN(funcNegHalfX) ? FuncNegHalfX : funcNegHalfX;
+            float ny = float.IsNaN(funcNegHalfY) ? FuncNegHalfY : funcNegHalfY;
+            var fbox = ElemFuncGeometry.BoxOfWindow(local[0], local[1], nx, ny);
+            return TransformRect(fbox, Transform * extra).Inflate(Width * 0.5f);
+        }
         if (ShapeSpec.IsRegularPolygon(Kind) && local.Count >= 2)
             return RegularPolygonInkBoundsOf(Kind, Transform, extra, local[0], local[1], Width);
         // 曲线：除了点表还要知道"朝向"，所以转给专门那个入口（<see cref="CurvePreviewInkBounds"/>），
@@ -1357,8 +1480,12 @@ internal sealed partial class Stroke
     public RectF CurvePreviewInkBounds(IReadOnlyList<Vector2> local, in Matrix3x2 extra)
     {
         if (local == null || local.Count < 2) return RectF.Empty;
+        if (ElemFuncGeometry.IsElemFuncKind(Kind))
+            return TransformRect(ElemFuncGeometry.BoxOfWindow(local[0], local[1], FuncNegHalfX, FuncNegHalfY),
+                Transform * extra).Inflate(Width * 0.5f);
         var q2 = local.Count >= 3 ? local[2] : Vector2.Zero;
-        return CurveInkBoundsOf(Kind, EffectiveAxis, Transform, extra, local[0], local[1], q2, Width);
+        return CurveInkBoundsOf(Kind, EffectiveAxis, Transform, extra, local[0], local[1], q2, Width,
+                                TrigPeriodsLocal);
     }
 
     /// <summary>
@@ -1748,15 +1875,14 @@ internal sealed partial class Stroke
                 if (Kind != StrokeKind.ConicEllipse) break;
 
                 var (f1, f2) = ConicEllipseFociLocal();
-                if (FocusTriangle)
+                if (FocusTriangle && !ConicDemoOn)
                 {
                     var p = ConicEllipsePointLocal();
-                    list.Add(OutlineBreak);        // 抬笔：F1→P、F2→P 是两笔，不能接成一条来回线
+                    list.Add(OutlineBreak);        // 抬笔：三条边一笔闭合
                     list.Add(f1);
-                    list.Add(p);
-                    list.Add(OutlineBreak);
                     list.Add(f2);
                     list.Add(p);
+                    list.Add(f1);
                 }
                 // 两个焦点：屏幕上是个**小圆点**，折线这里用一小段近似
                 // （只要"橡皮 / 套索够得着"，形状不参与渲染，见 BuildConicEllipse）。
@@ -1887,6 +2013,40 @@ internal sealed partial class Stroke
                 break;
             }
 
+            // ---- 初等函数两批：各支独立（抬笔标记分隔，绝不跨渐近线连线）＋ 定点小圆 ----
+            case StrokeKind.Reciprocal:
+            case StrokeKind.Exponential:
+            case StrokeKind.Logarithmic:
+            case StrokeKind.PowerFunc:
+            case StrokeKind.Linear:
+            case StrokeKind.Quadratic:
+            case StrokeKind.CheckFunc:
+            case StrokeKind.Wave:
+            case StrokeKind.Sine:
+            case StrokeKind.Cosine:
+            case StrokeKind.Tangent:
+            {
+                if (Points.Count < 2) break;
+                bool first = true;
+                foreach (var branch in ElemFuncGeometry.MainPolylines(this))
+                {
+                    if (branch.Count < 2) continue;
+                    if (!first) list.Add(OutlineBreak);
+                    first = false;
+                    list.AddRange(branch);
+                }
+                if (!PreviewNoAux)
+                {
+                    foreach (var kp in ElemFuncGeometry.KeyPointsLocal(this))
+                    {
+                        list.Add(OutlineBreak);
+                        list.Add(kp);
+                        list.Add(new Vector2(kp.X + ElemFuncGeometry.KeyDotRadius, kp.Y));
+                    }
+                }
+                break;
+            }
+
             case StrokeKind.Parabola:
             {
                 // 抛物线：一条开折线，t 从 −Span 走到 +Span（**和 BuildParabola 同一份算式**），
@@ -1898,6 +2058,27 @@ internal sealed partial class Stroke
                 int n = exact ? ExactCurveSegmentCount(extent) : CurveSegments(extent);
                 for (int i = 0; i <= n; i++)
                     list.Add(ParabolaPointAt(-span + 2f * span * i / n));
+                // 焦点小圆恒显（与椭圆 / 双曲线一致）。
+                {
+                    var f = ParabolaFocusLocal();
+                    list.Add(OutlineBreak);
+                    list.Add(f); list.Add(new Vector2(f.X + FocusDotRadius, f.Y));
+                }
+                // 常驻动点 P：静态时总在曲线上；静态「定义」图示开时把 PF、PD 也算进轮廓
+                //（橡皮 / 套索够得着）；焦点/准线单独开关不再附带线段。
+                if (!ConicDemoOn)
+                {
+                    var pP = ParabolaPointLocal();
+                    list.Add(OutlineBreak);
+                    list.Add(pP); list.Add(new Vector2(pP.X + FocusDotRadius, pP.Y));
+                    if (ParabolaShowDefinition)
+                    {
+                        var fP = ParabolaFocusLocal();
+                        list.Add(OutlineBreak); list.Add(fP); list.Add(pP);
+                        var dP = ParabolaDirectrixFootLocal(pP);
+                        list.Add(OutlineBreak); list.Add(pP); list.Add(dP);
+                    }
+                }
                 break;
             }
 
@@ -1927,6 +2108,19 @@ internal sealed partial class Stroke
                         list.Add(HyperbolaPoint(o, ha, hb, EffectiveAxis, branch,
                                                 -hT + 2f * hT * i / hn));
                 }
+                // 焦点三角形（开时）：三边；两个焦点常显（和带焦点椭圆同一口径）。
+                // 演示态静态三角形被抑制（由 overlay 画动点），但静态焦点点仍与椭圆一样常显。
+                var (f1, f2) = HyperbolaFociLocal();
+                if (HyperbolaFocusTriangle && !ConicDemoOn)
+                {
+                    var fp = HyperbolaFocusPointLocal(HyperbolaFocusPointBranchLocal);
+                    list.Add(OutlineBreak);
+                    list.Add(f1); list.Add(f2); list.Add(fp); list.Add(f1);
+                }
+                list.Add(OutlineBreak);
+                list.Add(f1); list.Add(new Vector2(f1.X + FocusDotRadius, f1.Y));
+                list.Add(OutlineBreak);
+                list.Add(f2); list.Add(new Vector2(f2.X + FocusDotRadius, f2.Y));
                 break;
             }
 
@@ -2086,31 +2280,6 @@ internal sealed partial class Stroke
                 break;
             }
 
-            case StrokeKind.Sine:
-            case StrokeKind.Cosine:
-            case StrokeKind.Wave:
-            {
-                // 正弦 / 余弦 / **波浪线**：一条开折线，t 从 0 走到 1
-                //（**和 BuildWave 同一份算式**）。
-                // 注意 `WaveTracedPointAt` 而不是 `WavePointAt`：前者按"整条曲线"的比例走、
-                // 对三种都对；后者按"周期数"走（正弦恒等于前者，波浪线可能是 2.7 个周期，
-                // 见 WaveCyclesLocal）。
-                if (Points.Count < 2) break;
-                int n = exact ? WaveSegmentsExact() : WaveSegmentsLocal();
-                for (int i = 0; i <= n; i++) list.Add(WaveTracedPointAt(i / (float)n));
-                break;
-            }
-
-            case StrokeKind.Tangent:
-            {
-                // 正切：一条开折线，t 从 0 走到 1（左下的截断点 → 右上的截断点；
-                // **和 BuildTangent 同一份算式**，所以橡皮的轮廓和画出来的一模一样）。
-                if (Points.Count < 2) break;
-                int nt = exact ? TangentSegmentsExact() : TangentSegmentsLocal();
-                for (int i = 0; i <= nt; i++) list.Add(TangentTracedPointAt(i / (float)nt));
-                break;
-            }
-
             default:
                 // 图像对象：轮廓就是它的矩形（但橡皮不碰图像，见 EraseRectAt）。
                 list.Add(new Vector2(pa.X, pa.Y));
@@ -2121,6 +2290,80 @@ internal sealed partial class Stroke
                 break;
         }
         return list;
+    }
+
+    /// <summary>
+    /// 三件试点的**局部坐标系轴线**几何（两条轴 ＋ 各自末端的 V 形箭头，**不画刻度**；2026-12-23 改）。
+    /// 线宽与颜色不再打折——渲染层按对象自己的 Width / Color 画（用户："粗细要和椭圆一样"），
+    /// 所以这里只归轴线本身。按 Revision 缓存；只有 ShowAxes 开着才建。
+    /// </summary>
+    public ID2D1Geometry BuildLightGeometry(ID2D1Factory1 factory)
+    {
+        if (Geometry3 != null && _builtRevision3 == Revision) return Geometry3;
+        if (Geometry3 != null) { Geometry3.Dispose(); Geometry3 = null; }
+        if (!ConicAuxGeometry.IsPilotOrFunc(this) || !ShowAxes || Points.Count == 0)
+        {
+            _builtRevision3 = Revision;
+            return null;
+        }
+        var lines = ConicAuxGeometry.AxesPolylines(this);
+        if (lines.Count == 0)
+        {
+            _builtRevision3 = Revision;
+            return null;
+        }
+        var geo = factory.CreatePathGeometry();
+        using (var sink = geo.Open())
+        {
+            foreach (var line in lines)
+            {
+                if (line.Count < 2) continue;
+                sink.BeginFigure(line[0], FigureBegin.Hollow);
+                for (int i = 1; i < line.Count; i++) sink.AddLine(line[i]);
+                sink.EndFigure(FigureEnd.Open);
+            }
+            sink.Close();
+        }
+        Geometry3 = geo;
+        _builtRevision3 = Revision;
+        return Geometry3;
+    }
+
+    /// <summary>
+    /// 三件试点局部坐标系的**可选网格**几何（<see cref="Grid"/> 且开坐标系时才有）：
+    /// 每 1 格一条细实线，跳过两条轴（见 <see cref="ConicAuxGeometry.AxesGridPolylines"/>）。
+    /// 按 Revision 缓存。
+    /// </summary>
+    public ID2D1Geometry BuildGridGeometry(ID2D1Factory1 factory)
+    {
+        if (Geometry4 != null && _builtRevision4 == Revision) return Geometry4;
+        if (Geometry4 != null) { Geometry4.Dispose(); Geometry4 = null; }
+        if (!ConicAuxGeometry.IsPilotOrFunc(this) || !ShowAxes || !Grid || Points.Count == 0)
+        {
+            _builtRevision4 = Revision;
+            return null;
+        }
+        var lines = ConicAuxGeometry.AxesGridPolylines(this);
+        if (lines.Count == 0)
+        {
+            _builtRevision4 = Revision;
+            return null;
+        }
+        var geo = factory.CreatePathGeometry();
+        using (var sink = geo.Open())
+        {
+            foreach (var line in lines)
+            {
+                if (line.Count < 2) continue;
+                sink.BeginFigure(line[0], FigureBegin.Hollow);
+                for (int i = 1; i < line.Count; i++) sink.AddLine(line[i]);
+                sink.EndFigure(FigureEnd.Open);
+            }
+            sink.Close();
+        }
+        Geometry4 = geo;
+        _builtRevision4 = Revision;
+        return Geometry4;
     }
 
     /// <summary>
@@ -2141,6 +2384,14 @@ internal sealed partial class Stroke
         {
             _builtRevision2 = Revision;
             return null;
+        }
+
+        // **初等函数辅助虚线**：渐近线 / y=x 与反函数镜像 / 反比例面积矩形。
+        if (ElemFuncGeometry.IsElemFuncKind(Kind))
+        {
+            Geometry2 = BuildElemFuncAux(factory);
+            _builtRevision2 = Revision;
+            return Geometry2;
         }
 
         // **坐标系的网格**（2026-09-24，用户："把那个网格的线变细变淡一些"）：
@@ -2176,11 +2427,38 @@ internal sealed partial class Stroke
             _builtRevision2 = Revision;
             return Geometry2;
         }
-        // **正切的两条竖直渐近线**（x = ±π/2）——恒定细虚线，和双曲线那两条同一种画法。
-        // 它**没有开关**：那两条线是"这一支画到哪儿为止"的边界，不是可选的辅助线。
+        // **正切的两条竖直渐近线**（x = ±π/2）——细虚线，和双曲线那两条同一种画法。
+        // 默认保持现有行为（画），「更多」里可由 ShowAsymptotes 一键开关。
         if (Kind == StrokeKind.Tangent)
         {
+            if (!ShowAsymptotes)
+            {
+                _builtRevision2 = Revision;
+                return null;
+            }
             Geometry2 = BuildTangentAsymptotes(factory);
+            _builtRevision2 = Revision;
+            return Geometry2;
+        }
+
+        // 抛物线准线（细虚线，和双曲线渐近线同一种辅助槽）；定义图示 / 演示也强制显示。
+        if (Kind == StrokeKind.Parabola)
+        {
+            if (!ParabolaShowDirectrix && !ParabolaShowDefinition && !ConicDemoOn)
+            {
+                _builtRevision2 = Revision;
+                return null;
+            }
+            var (df, dt) = ConicAuxGeometry.ParabolaDirectrixLocal(this);
+            var dgeo = factory.CreatePathGeometry();
+            using (var sink = dgeo.Open())
+            {
+                sink.BeginFigure(df, FigureBegin.Hollow);
+                sink.AddLine(dt);
+                sink.EndFigure(FigureEnd.Open);
+                sink.Close();
+            }
+            Geometry2 = dgeo;
             _builtRevision2 = Revision;
             return Geometry2;
         }
@@ -2288,10 +2566,17 @@ internal sealed partial class Stroke
             StrokeKind.SpaceCoordinate => BuildAxes(factory),
             StrokeKind.Parabola => BuildParabola(factory),
             StrokeKind.Hyperbola => BuildHyperbola(factory),
-            StrokeKind.Sine => BuildWave(factory),
-            StrokeKind.Cosine => BuildWave(factory),
-            StrokeKind.Wave => BuildWave(factory),
-            StrokeKind.Tangent => BuildTangent(factory),
+            StrokeKind.Wave => BuildElemFunc(factory),
+            StrokeKind.Sine => BuildElemFunc(factory),
+            StrokeKind.Cosine => BuildElemFunc(factory),
+            StrokeKind.Tangent => BuildElemFunc(factory),
+            StrokeKind.Reciprocal => BuildElemFunc(factory),
+            StrokeKind.Exponential => BuildElemFunc(factory),
+            StrokeKind.Logarithmic => BuildElemFunc(factory),
+            StrokeKind.PowerFunc => BuildElemFunc(factory),
+            StrokeKind.Linear => BuildElemFunc(factory),
+            StrokeKind.Quadratic => BuildElemFunc(factory),
+            StrokeKind.CheckFunc => BuildElemFunc(factory),
             StrokeKind.Cylinder => BuildSolid(factory),
             StrokeKind.Cone => BuildSolid(factory),
             StrokeKind.ConeFrustum => BuildSolid(factory),
@@ -2774,21 +3059,7 @@ internal sealed partial class Stroke
     private ID2D1PathGeometry BuildParabola(ID2D1Factory1 factory)
     {
         if (Points.Count < 2) return BuildLine(factory);
-
-        var box = CurveBoxLocal();
-        int n = ExactCurveSegmentCount(MathF.Max(box.MaxX - box.MinX, box.MaxY - box.MinY));
-
-        var geo = factory.CreatePathGeometry();
-        using var sink = geo.Open();
-        // t 从 −Span 走到 +Span：一个端点 → 顶点 → 另一个端点
-        //（Span 见 ParabolaSpanOf：**画到"经过点"那儿为止**，和轮廓折线用同一个值）。
-        float span = ParabolaSpanLocal();
-        sink.BeginFigure(ParabolaPointAt(-span), FigureBegin.Hollow);
-        for (int i = 1; i <= n; i++)
-            sink.AddLine(ParabolaPointAt(-span + 2f * span * i / n));
-        sink.EndFigure(FigureEnd.Open);
-        sink.Close();
-        return geo;
+        return FromPieces(factory, ParabolaMainPieces());
     }
 
     /// <summary>
@@ -2801,25 +3072,7 @@ internal sealed partial class Stroke
     private ID2D1PathGeometry BuildHyperbola(ID2D1Factory1 factory)
     {
         if (Points.Count < 2) return BuildLine(factory);
-
-        var o = CurvePointLocal(0);
-        // **曲线的半轴**（不是渐近线框的 A / B —— 那两个只用来画虚线渐近线，见 BuildAuxGeometry）。
-        float a = HyperbolaCurveALocal(), b = HyperbolaCurveBLocal();
-        var box = CurveBoxLocal();
-        int n = ExactCurveSegmentCount(MathF.Max(box.MaxX - box.MinX, box.MaxY - box.MinY));
-        float tMax = HyperbolaTMaxLocal();
-
-        var geo = factory.CreatePathGeometry();
-        using var sink = geo.Open();
-        for (int branch = 0; branch < 2; branch++)
-        {
-            sink.BeginFigure(HyperbolaPoint(o, a, b, EffectiveAxis, branch, -tMax), FigureBegin.Hollow);
-            for (int i = 1; i <= n; i++)
-                sink.AddLine(HyperbolaPoint(o, a, b, EffectiveAxis, branch, -tMax + 2f * tMax * i / n));
-            sink.EndFigure(FigureEnd.Open);
-        }
-        sink.Close();
-        return geo;
+        return FromPieces(factory, HyperbolaMainPieces());
     }
 
     /// <summary>
@@ -2833,6 +3086,9 @@ internal sealed partial class Stroke
     private ID2D1PathGeometry BuildWave(ID2D1Factory1 factory)
     {
         if (Points.Count < 2) return BuildLine(factory);
+        // 演示态（五点作图）：主体几何跳过完整曲线本体，由叠加层按进度用对象笔色描出来；
+        // 坐标系 / 网格走 Light / Grid 分层，仍照常显示。返回 null（DrawMain / 分层构建都按"无几何"跳过）。
+        if (MainCurveHiddenByDemo) return null;
 
         int n = WaveSegmentsExact();
 
@@ -2910,12 +3166,45 @@ internal sealed partial class Stroke
     private List<InkPiece> ConicEllipsePieces()
     {
         var list = new List<InkPiece>();
+
+        // ① 焦点三角形（开时；演示态由 overlay 画动点，静态几何先不收）
+        var (f1, f2) = ConicEllipseFociLocal();
+        bool tri = FocusTriangle && !ConicDemoOn;
+        if (tri)
+        {
+            var p = ConicEllipsePointLocal();
+            // 三条边一笔闭合：F1→F2 底边 → P → F1
+            list.Add(new InkPiece(new List<Vector2> { f1, f2, p, f1 }, false));
+        }
+
+        // ② 两个焦点：实心单点圆片（与初等函数定点同一口径，不再空心圈；熔墨保留单点笔迹）
+        if (!PreviewFocusDots)
+        {
+            list.Add(DotPiece(f1));
+            list.Add(DotPiece(f2));
+        }
+
+        // ③ 椭圆本体：一圈折线（首尾相接 → 视觉闭合；放在最上面，按计划层级曲线本体最高）
+        //   2026-12-23 演示态手动拖 P：只画「拖过的那段弧」（Lo→Hi，展开角，跨度 ≥ 2π 即整圈），
+        //   起手时 Lo==Hi → 不出弧（空白），随 P 拖动逐渐描出来，像亲手画的一样。
         var c = ShapeCenterLocal;
         float rx = MathF.Max(0.5f, SemiAxisALocal);
         float ry = MathF.Max(0.5f, SemiAxisBLocal);
         int n = ConicEllipseSegments(rx, ry);
-
-        // ① 椭圆本体：一圈折线（首尾相接 → 视觉闭合）
+        if (ConicDemoTracing)
+        {
+            float span = MathF.Min(MathF.Tau, ConicDemoTraceHi - ConicDemoTraceLo);
+            if (span <= 0.004f) return list;                 // 还没拖出弧：椭圆先空着
+            int na = Math.Clamp((int)MathF.Ceiling(n * span / MathF.Tau), 2, n);
+            var arc = new List<Vector2>(na + 1);
+            for (int i = 0; i <= na; i++)
+            {
+                float t = ConicDemoTraceLo + span * i / na;
+                arc.Add(new Vector2(c.X + MathF.Cos(t) * rx, c.Y + MathF.Sin(t) * ry));
+            }
+            list.Add(new InkPiece(arc, false));
+            return list;
+        }
         var ring = new List<Vector2>(n + 1);
         for (int i = 0; i <= n; i++)
         {
@@ -2923,22 +3212,6 @@ internal sealed partial class Stroke
             ring.Add(new Vector2(c.X + MathF.Cos(t) * rx, c.Y + MathF.Sin(t) * ry));
         }
         list.Add(new InkPiece(ring, false));
-
-        var (f1, f2) = ConicEllipseFociLocal();
-
-        // ② 焦点三角形的两条边：一笔画 F₁ → P → F₂（三角形去掉底边）
-        if (FocusTriangle)
-        {
-            var p = ConicEllipsePointLocal();
-            list.Add(new InkPiece(new List<Vector2> { f1, p, f2 }, false));
-        }
-
-        // ③ 两个焦点：小圆点（描边＝这一笔的宽度，见 FocusDotRadius）
-        if (!PreviewFocusDots)
-        {
-            list.Add(new InkPiece(DotRing(f1, FocusDotRadius, 8), false));
-            list.Add(new InkPiece(DotRing(f2, FocusDotRadius, 8), false));
-        }
         return list;
     }
 
@@ -2948,19 +3221,6 @@ internal sealed partial class Stroke
         int n = EllipseSegments(MathF.Max(rx, ry));
         if (PreviewSmooth) n = Math.Max(n, 72);
         return Math.Max(n, AdaptiveArcSegments(MathF.Max(rx, ry) * TransformScaleEstimate, MathF.Tau));
-    }
-
-    /// <summary>`seg` 段小圆（首尾相接），给焦点小圆点用；点列渲染与熔墨共用。</summary>
-    private static List<Vector2> DotRing(Vector2 at, float r, int seg)
-    {
-        var pts = new List<Vector2>(seg + 1);
-        pts.Add(new Vector2(at.X + r, at.Y));
-        for (int i = 1; i <= seg; i++)
-        {
-            float t = i / (float)seg * MathF.Tau;
-            pts.Add(new Vector2(at.X + MathF.Cos(t) * r, at.Y + MathF.Sin(t) * r));
-        }
-        return pts;
     }
 
 }

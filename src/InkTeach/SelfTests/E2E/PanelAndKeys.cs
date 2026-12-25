@@ -3843,11 +3843,11 @@ internal sealed partial class App
             //
             // ⚠ **2026-09-22 用户重排了行首三格**（原话："椭圆排在第二行的最前面，
             // 然后是椭圆的……图标前三个是椭圆，双曲线，抛物线"）：
-            //   ① 椭圆（带焦点）② 双曲线 ③ 抛物线 —— 三个**圆锥曲线**连在一起，
-            //   双曲线那一格当天还多了"有 / 无渐近线"两档、椭圆那一格多了"有 / 无焦点三角形"。
+            //   ① 焦点椭圆 ② 双曲线 ③ 抛物线 —— 三个**圆锥曲线**连在一起。
+            //   2026-12-22 起三件各合并为一张卡，显示开关与方向在画完选中后的数学属性条里改。
             //   注意段落号是按**工具名**找的（`ShapeSegmentIndexForTest`），所以这次重排
             //   不会让下面任何一条断言点错格子。
-            (Tool.ConicEllipse, "椭圆（带焦点）"),
+            (Tool.ConicEllipse, "焦点椭圆"),
             (Tool.Hyperbola, "双曲线"), (Tool.Parabola, "抛物线"),
             (Tool.Sine, "正弦"), (Tool.Cosine, "余弦"),
             // 2026-09-20 第十六批：**波浪线**（用户："还有一个另外的**很多周期的波浪**的弦函数线"）。
@@ -4075,11 +4075,8 @@ internal sealed partial class App
             var pipWant = new Dictionary<Tool, int>
             {
                 [Tool.Line] = 3,        // 实 / 虚 / 点
-                [Tool.Parabola] = 2,    // 上下 / 左右
                 [Tool.Prism] = 4, [Tool.Pyramid] = 4, [Tool.Frustum] = 4,   // 三 / 四 / 五 / 六
-                // 2026-09-22 加的两格，各 2 档：双曲线（有 / 无渐近线）、
-                // 椭圆（带焦点）（有 / 无焦点三角形）。
-                [Tool.Hyperbola] = 2, [Tool.ConicEllipse] = 2,
+                // 焦点椭圆 / 双曲线 / 抛物线：2026-12-22 起各只有一张合并卡，不再画前切档。
                 // 2026-09-24：「坐标系」也成了"再点一次换一档"的那一格（带网格 / 不带网格）
                 // ——这一档是从「更多」抽屉挪过来的，**一样要给点**：
                 // 用户当天紧接着就提了"它档位之间是有切换按钮的，你可以参照一下其他那个切换逻辑"。
@@ -4096,7 +4093,7 @@ internal sealed partial class App
                 if (!ok)
                     pipWrong.Add($"{want[i].name}：{gotCount} 个（期望 {wantCount}）");
             }
-            Check("档位点：**该有的那几格**有（直线 3 / 抛物线 2 / 双曲线 2 / 椭圆带焦点 2 / 坐标系 2 / 棱柱族 4），别的图形一个点都没有",
+            Check("档位点：**该有的那几格**有（直线 3 / 坐标系 2 / 棱柱族 4），焦点椭圆 / 双曲线 / 抛物线等合并卡没有档位点",
                   pipWrong.Count == 0,
                   pipWrong.Count > 0
                       ? string.Join("；", pipWrong)
@@ -4187,41 +4184,36 @@ internal sealed partial class App
                       : $"引擎 {engineShapes.Length} 个图形 = 自检表 {listedTools.Length} 个"
                         + $"（有入口 {want.Length} ＋ 没入口 {noEntry.Length}），两边完全对上");
 
-        // ================= A2. 抛物线那格：**再点一次 = 换一档（上下 / 左右）** =================
+        // ================= A2. 抛物线那格：**合并卡，画前不再切档** =================
         //
-        // 用户 2026-09-20 深夜定：**上下还是左右**画之前定，不从选中框改
-        //（"选中框的抛物线按钮功能取消哦，我不打算从这个转抛物线开口"）；
-        // 后来（同一天更晚）他看了手感又说"感觉不对，还是参考他的逻辑"——
-        // 于是**具体朝哪边**改由那一拖的符号定（照 InkClass 的 case 20/21），
-        // 面板这一格只剩"哪一对"（= 他那儿两个按钮：上下抛物 / 左右抛物）。
-        // 这里验四件事：
-        //   ① 点第一下 = 选中抛物线、还是"上下"那一档；
-        //   ② 再点 = 换到"左右"（两档循环）；
-        //   ③ 那一格的**图标名**跟着变（不换的话，老师看不出点第二下有没有生效）；
-        //   ④ 别的图形**不参与**这条规则（再点还是它自己）。
-        Console.WriteLine("  -- A2. 抛物线格：再点一次换一档（上下 / 左右，画之前定）--");
+        // 2026-12-22 用户拍板：抛物线只留一张卡，卡片图标固定开口向上；
+        // 具体开口方向画的时候由拖动主方向吸附，画完可在数学属性条改。
+        // 这里验三件事：
+        //   ① 点第一下 = 选中抛物线，默认档仍是 OpenUp；
+        //   ② 再点不切档，图标固定为 parabola，且没有档位点；
+        //   ③ 别的图形仍按各自规则，不被这条影响。
+        Console.WriteLine("  -- A2. 抛物线格：合并卡，画前不再切档 --");
         GotoShapeBand();
         int paraSeg = InkUi.FullUi.ShapeSegmentIndexForTest(Tool.Parabola);   // 按工具名找（不写死段号）
         ClickSegment(paraSeg);
-        Check("抛物线：点第一下 = 选中它，还是「上下抛物」那一档",
+        Check("抛物线：点第一下 = 选中它，默认档仍是「开口上」",
               Host.State.Tool == Tool.Parabola && Host.State.ParabolaAxis == CurveAxis.OpenUp,
               $"工具 {Host.State.Tool}、档位 {Host.State.ParabolaAxis}");
+        Check("抛物线：合并卡图标固定为 parabola、没有档位点",
+              ui.ShapeIconNameForTest(paraSeg) == "parabola"
+              && ui.ShapePipsForTest(paraSeg) == (0, 0),
+              $"{ui.ShapeIconNameForTest(paraSeg)} / {ui.ShapePipsForTest(paraSeg)}");
 
-        var axisRun = new (CurveAxis want, string icon)[]
-        {
-            (CurveAxis.OpenRight, "parabolaRight"),   // 第二下 = 换到"左右抛物"
-            (CurveAxis.OpenUp, "parabola"),           // 第三下 = 转回"上下抛物"
-        };
-        for (int k = 0; k < axisRun.Length; k++)
+        for (int k = 0; k < 2; k++)
         {
             EnsureRailOpen();
-            ClickSegment(paraSeg);                    // 再点一次 = 换一档
-            Check($"抛物线：第 {k + 2} 次点 = 换到 {axisRun[k].want}（工具没变）",
-                  Host.State.Tool == Tool.Parabola && Host.State.ParabolaAxis == axisRun[k].want,
-                  $"工具 {Host.State.Tool}、档位 {Host.State.ParabolaAxis}");
-            Check($"抛物线：图标名跟着变成 {axisRun[k].icon}",
-                  ui.ShapeIconNameForTest(paraSeg) == axisRun[k].icon,
-                  ui.ShapeIconNameForTest(paraSeg));
+            ClickSegment(paraSeg);                    // 再点一次：不切档，仍只是选中它
+            Check($"抛物线：第 {k + 2} 次点仍是同一工具、默认档不变、图标固定且无档位点",
+                  Host.State.Tool == Tool.Parabola && Host.State.ParabolaAxis == CurveAxis.OpenUp
+                  && ui.ShapeIconNameForTest(paraSeg) == "parabola"
+                  && ui.ShapePipsForTest(paraSeg) == (0, 0),
+                  $"工具 {Host.State.Tool}、档位 {Host.State.ParabolaAxis}、"
+                  + $"图标 {ui.ShapeIconNameForTest(paraSeg)}、点 {ui.ShapePipsForTest(paraSeg)}");
         }
 
         // 别的图形**不许**被这条规则影响：连点两次三角形，还是三角形。
@@ -4332,20 +4324,16 @@ internal sealed partial class App
         Doc.Clear();
         Doc.ClearHistory();
 
-        // ================= A4. 双曲线 / 椭圆（带焦点）那两格：**再点一次换一档** =================
+        // ================= A4. 焦点椭圆 / 双曲线：**合并成一张卡，默认态直接画** =================
         //
-        // 用户 2026-09-22 定的两条（原话）：
-        //   · 双曲线"增加两挡，有渐近线和无渐近线？**就是化的时候是都有渐近线，但是最终显示没有**，
-        //     图标就按照有渐近线和无渐近线"；
-        //   · 椭圆（带焦点）"也有两档，有焦点三角形和没有焦点三角形，焦点三角形顶点在椭圆上，
-        //     可以在椭圆上拖动"（"拖 P"那一条在 `--curvetest` 的 ⑤e 里验，这里只管格子）。
-        //
-        // 两格同构，所以一段里一起验，每格盯四件事：
-        //   ① 一轮两档（点第二下换到另一档、第三下转回来）；② 图标名跟着换；
-        //   ③ **真的画出来是按那一档**（几何层：`ShowAsymptotes` / `FocusTriangle`）；
-        //   ④ 双曲线多一条"**画的过程中一律有渐近线**"——半成品那一位必须是 true，
-        //      哪怕当前档是"无"（收口在松手那一刻，见 Engine.EndStroke）。
-        Console.WriteLine("  -- A4. 双曲线 / 椭圆（带焦点）：再点一次换一档（各 2 档）--");
+        // 2026-12-22 三件试点拍板：两格各合并为一张卡，画前不再切档。
+        //   · 双曲线：默认带渐近线（HyperbolaAsymptotes = true）；
+        //   · 焦点椭圆：始终带两颗焦点点，焦点三角形默认关（EllipseFocusTriangle = false）。
+        // 再点同一格不再切档、图标固定、没有档位点；开关改由选中后的数学属性条负责。
+        // 这一段盯三件事：
+        //   ① 卡片默认态 / 图标 / 无档位点；② 真机画出来按默认态落字段与屏幕像素；
+        //   ③ 对象级开关 SetShowAsymptotes / SetFocusTriangle 仍能实时生效（属性条底座）。
+        Console.WriteLine("  -- A4. 焦点椭圆 / 双曲线：合并成一张卡，默认态直接画 --");
         GotoShapeBand();
         int hySeg = InkUi.FullUi.ShapeSegmentIndexForTest(Tool.Hyperbola);          // 按工具名找（不写死段号）
         int ceSeg = InkUi.FullUi.ShapeSegmentIndexForTest(Tool.ConicEllipse);
@@ -4389,20 +4377,27 @@ internal sealed partial class App
             ? -1
             : ScreenProbe.CountMagenta((int)q.X - 18, (int)q.Y - 18, 36, 36);
 
-        // 归零到"有渐近线"那一档（最多三下：选中它 / 换一档 / 再换回来）。
-        for (int k = 0; k < 3
-             && (Host.State.Tool != Tool.Hyperbola || !Host.State.HyperbolaAsymptotes); k++)
+        // 选中双曲线（合并卡没有画前切档，默认值就是有渐近线）。
+        for (int k = 0; k < 2 && Host.State.Tool != Tool.Hyperbola; k++)
         {
             EnsureRailOpen();
             ClickSegment(hySeg);
         }
-        Check("双曲线：点它 = 选中它，当前档 = **有渐近线**（默认档）",
+        Check("双曲线：点它 = 选中它，默认有渐近线（HyperbolaAsymptotes = true）",
               Host.State.Tool == Tool.Hyperbola && Host.State.HyperbolaAsymptotes,
               $"工具 {Host.State.Tool}、档 {Host.State.HyperbolaAsymptotes}");
-        Check("双曲线：有渐近线那一档的图标名 = hyperbola（两支 ＋ 两条细斜线）",
-              ui.ShapeIconNameForTest(hySeg) == "hyperbola", ui.ShapeIconNameForTest(hySeg));
-        Check("双曲线：那一格右边点**2 个档位点**、当前是第 1 个",
-              ui.ShapePipsForTest(hySeg) == (2, 0), $"{ui.ShapePipsForTest(hySeg)}");
+        Check("双曲线：合并卡图标固定为 hyperbola、没有档位点",
+              ui.ShapeIconNameForTest(hySeg) == "hyperbola"
+              && ui.ShapePipsForTest(hySeg) == (0, 0),
+              $"{ui.ShapeIconNameForTest(hySeg)} / {ui.ShapePipsForTest(hySeg)}");
+        EnsureRailOpen();
+        ClickSegment(hySeg);
+        Check("双曲线：再点一次不切档（仍是有渐近线、图标不变、无档位点）",
+              Host.State.Tool == Tool.Hyperbola && Host.State.HyperbolaAsymptotes
+              && ui.ShapeIconNameForTest(hySeg) == "hyperbola"
+              && ui.ShapePipsForTest(hySeg) == (0, 0),
+              $"工具 {Host.State.Tool}、档 {Host.State.HyperbolaAsymptotes}、"
+              + $"图标 {ui.ShapeIconNameForTest(hySeg)}、点 {ui.ShapePipsForTest(hySeg)}");
 
         // 真机画一条（双曲线是**两笔**：渐近线框 → 曲线经过的点）。
         // `midCheck` 在**两笔之间**跑——那一刻半成品还在引擎手里（没进文档），
@@ -4427,83 +4422,60 @@ internal sealed partial class App
 
         Doc.Clear();
         Doc.ClearHistory();
-        bool midAsymOn = false, midAsymOff = false;
+        bool midAsymOn = false;
         DragHyperbola(hyX, hyY, () => midAsymOn = ActiveStroke != null && ActiveStroke.ShowAsymptotes);
         var hyOn = Doc.Strokes.Count == 1 ? Doc.Strokes[0] : null;
-        Check("双曲线·有渐近线档：画出来带那两条虚线（ShowAsymptotes = true）",
+        Check("双曲线·默认态：画出来带那两条虚线（ShowAsymptotes = true）",
               hyOn != null && hyOn.Kind == StrokeKind.Hyperbola && hyOn.ShowAsymptotes,
               hyOn == null ? $"对象 {Doc.Strokes.Count} 个（没画出来）"
                            : $"Kind {hyOn.Kind}、渐近线 {hyOn.ShowAsymptotes}（期望 true）");
-        Check("双曲线：画的过程中也画渐近线（有那一档，两笔之间为 true）",
+        Check("双曲线：画的过程中也画渐近线（两笔之间为 true）",
               midAsymOn, $"两笔之间 ShowAsymptotes = {midAsymOn}");
         // **屏幕上也真有那两条虚线**（不是只在字段里）：在离曲线 > 14 像素的那段虚线上数品红。
         var qOnAsym = AsymSample(hyOn);
         Doc.InvalidateAll();
         SettleFrames(200);
         int asymInkOn = InkAt(qOnAsym);
-        Check("双曲线·有渐近线档：屏幕上**真有**那两条虚线（离曲线 14 像素以外那块有墨）",
+        Check("双曲线·默认态：屏幕上**真有**那两条虚线（离曲线 14 像素以外那块有墨）",
               asymInkOn > 20, $"{asymInkOn} 个品红像素（门槛 20）");
 
-        EnsureRailOpen();
-        ClickSegment(hySeg);                              // 再点一次 = 换到"无渐近线"
-        Check("双曲线：第 2 次点 = 换到**无渐近线**（工具没变）",
-              Host.State.Tool == Tool.Hyperbola && !Host.State.HyperbolaAsymptotes,
-              $"工具 {Host.State.Tool}、档 {Host.State.HyperbolaAsymptotes}（期望 False）");
-        Check("双曲线：图标名跟着变成 hyperbolaNoAsym",
-              ui.ShapeIconNameForTest(hySeg) == "hyperbolaNoAsym", ui.ShapeIconNameForTest(hySeg));
-        Check("双曲线：档位点跟着移到第 2 个",
-              ui.ShapePipsForTest(hySeg) == (2, 1), $"{ui.ShapePipsForTest(hySeg)}");
-
-        Doc.Clear();
-        Doc.ClearHistory();
-        DragHyperbola(hyX, hyY + 320, () => midAsymOff = ActiveStroke != null && ActiveStroke.ShowAsymptotes);
-        var hyOff = Doc.Strokes.Count == 1 ? Doc.Strokes[0] : null;
-        Check("双曲线：**无渐近线那一档，画的时候照样有**（向导不能少）",
-              midAsymOff, $"两笔之间 ShowAsymptotes = {midAsymOff}（期望 true）");
-        Check("双曲线·无渐近线档：画完只剩曲线（ShowAsymptotes = false）",
-              hyOff != null && hyOff.Kind == StrokeKind.Hyperbola && !hyOff.ShowAsymptotes,
-              hyOff == null ? $"对象 {Doc.Strokes.Count} 个（没画出来）"
-                            : $"Kind {hyOff.Kind}、渐近线 {hyOff.ShowAsymptotes}（期望 false）");
-        Check("双曲线：换档**只影响以后画的**，先前那条（有渐近线）一个字节没动",
-              hyOn != null && hyOn.ShowAsymptotes,
-              $"先前那条 = {(hyOn == null ? "（没了）" : hyOn.ShowAsymptotes.ToString())}（期望 true）");
-        // ⚠ **这一条才是用户报的那个 bug 的判据**："我选择的不带渐近线的，但是画完以后还有渐近线？"
-        // 根因是**改了字段、没让几何缓存失效**（见 Stroke.SetShowAsymptotes）——屏幕上那份
-        // "带渐近线"的辅助几何原样留着。**只查字段是绿的**，所以这里必须数屏幕像素：
-        // 同一个取样点（在渐近线上、离曲线 > 14 像素），"无"那一档必须**一个墨点都没有**。
-        var qOffAsym = AsymSample(hyOff);
+        // 属性条接入前先验对象级开关：关掉渐近线必须同时重建几何缓存，屏幕上不能残留虚线。
+        hyOn?.SetShowAsymptotes(false);
+        Check("双曲线：对象级关掉渐近线（ShowAsymptotes = false）",
+              hyOn != null && !hyOn.ShowAsymptotes,
+              hyOn == null ? "（没对象）" : $"ShowAsymptotes = {hyOn.ShowAsymptotes}");
+        var qOffAsym = AsymSample(hyOn);
         Doc.InvalidateAll();
         SettleFrames(200);
         int asymInkOff = InkAt(qOffAsym);
-        Check("双曲线·无渐近线档：画完之后屏幕上**一个虚线墨点都没有**（不是只在字段里）",
+        Check("双曲线：对象关掉渐近线后屏幕上**一个虚线墨点都没有**（缓存跟着重建）",
               asymInkOff == 0, $"{asymInkOff} 个品红像素（期望 0；非 0 就是缓存没重建）");
+        hyOn?.SetShowAsymptotes(true);
 
+        // ---- 焦点椭圆：合并卡，默认只带两颗焦点点、焦点三角形关 ----
         EnsureRailOpen();
-        ClickSegment(hySeg);                              // 第三下 = 转回来（一轮闭环）
-        Check("双曲线：第 3 次点 = 转回**有渐近线**（两档一轮）",
-              Host.State.Tool == Tool.Hyperbola && Host.State.HyperbolaAsymptotes,
-              $"工具 {Host.State.Tool}、档 {Host.State.HyperbolaAsymptotes}（期望 true）");
-
-        // ---- 椭圆（带焦点）：两档 = 有 / 无焦点三角形 ----
-        for (int k = 0; k < 3
-             && (Host.State.Tool != Tool.ConicEllipse || !Host.State.EllipseFocusTriangle); k++)
-        {
-            EnsureRailOpen();
-            ClickSegment(ceSeg);
-        }
-        Check("椭圆（带焦点）：点它 = 选中它，当前档 = **有焦点三角形**（默认档）",
-              Host.State.Tool == Tool.ConicEllipse && Host.State.EllipseFocusTriangle,
+        ClickSegment(ceSeg);
+        Check("焦点椭圆：点它 = 选中它，默认只带两颗焦点点、焦点三角形关",
+              Host.State.Tool == Tool.ConicEllipse && !Host.State.EllipseFocusTriangle,
               $"工具 {Host.State.Tool}、档 {Host.State.EllipseFocusTriangle}");
-        Check("椭圆（带焦点）：那一格的图标名 = ovalFocusTri",
-              ui.ShapeIconNameForTest(ceSeg) == "ovalFocusTri", ui.ShapeIconNameForTest(ceSeg));
-        Check("椭圆（带焦点）：那一格右边点**2 个档位点**、当前是第 1 个",
-              ui.ShapePipsForTest(ceSeg) == (2, 0), $"{ui.ShapePipsForTest(ceSeg)}");
+        Check("焦点椭圆：合并卡图标固定为 ovalFocus、没有档位点",
+              ui.ShapeIconNameForTest(ceSeg) == "ovalFocus"
+              && ui.ShapePipsForTest(ceSeg) == (0, 0),
+              $"{ui.ShapeIconNameForTest(ceSeg)} / {ui.ShapePipsForTest(ceSeg)}");
+        EnsureRailOpen();
+        ClickSegment(ceSeg);
+        Check("焦点椭圆：再点一次不切档（焦点三角形仍关、图标不变、无档位点）",
+              Host.State.Tool == Tool.ConicEllipse && !Host.State.EllipseFocusTriangle
+              && ui.ShapeIconNameForTest(ceSeg) == "ovalFocus"
+              && ui.ShapePipsForTest(ceSeg) == (0, 0),
+              $"工具 {Host.State.Tool}、档 {Host.State.EllipseFocusTriangle}、"
+              + $"图标 {ui.ShapeIconNameForTest(ceSeg)}、点 {ui.ShapePipsForTest(ceSeg)}");
         Check("两格并存：第一行的「椭圆」和这一格是**两个格子、两张图标**（不是同一个）",
               InkUi.FullUi.ShapeSegmentIndexForTest(Tool.Ellipse) != ceSeg
               && ui.ShapeIconNameForTest(InkUi.FullUi.ShapeSegmentIndexForTest(Tool.Ellipse)) == "oval",
               $"「椭圆」段 {InkUi.FullUi.ShapeSegmentIndexForTest(Tool.Ellipse)} 图标 "
               + $"{ui.ShapeIconNameForTest(InkUi.FullUi.ShapeSegmentIndexForTest(Tool.Ellipse))}、"
-              + $"「椭圆（带焦点）」段 {ceSeg} 图标 {ui.ShapeIconNameForTest(ceSeg)}");
+              + $"「焦点椭圆」段 {ceSeg} 图标 {ui.ShapeIconNameForTest(ceSeg)}");
 
         int ceX = (int)(_virtualX + _virtualW * 0.30f);
         int ceY = (int)(_virtualY + _virtualH * 0.62f);
@@ -4520,34 +4492,23 @@ internal sealed partial class App
         Doc.ClearHistory();
         DragConicEllipse(ceX, ceY);
         var ceOn = Doc.Strokes.Count == 1 ? Doc.Strokes[0] : null;
-        Check("椭圆（带焦点）·有三角形档：画出来带焦点三角形（FocusTriangle = true）",
-              ceOn != null && ceOn.Kind == StrokeKind.ConicEllipse && ceOn.FocusTriangle,
+        Check("焦点椭圆·默认态：画出来不连焦点三角形（FocusTriangle = false）",
+              ceOn != null && ceOn.Kind == StrokeKind.ConicEllipse && !ceOn.FocusTriangle,
               ceOn == null ? $"对象 {Doc.Strokes.Count} 个（没画出来）"
-                           : $"Kind {ceOn.Kind}、焦点三角形 {ceOn.FocusTriangle}（期望 true）");
-        Check("椭圆（带焦点）：焦点 / 三角形走的是**主几何**（虚线辅助槽一笔都没有）",
-              ceOn != null && ceOn.InkPieces().Count(pc => pc.Aux) == 0,
-              ceOn == null ? "（没画出来）" : $"{ceOn.InkPieces().Count(pc => pc.Aux)} 笔 Aux（期望 0）");
-
-        EnsureRailOpen();
-        ClickSegment(ceSeg);                              // 再点一次 = 换到"无焦点三角形"
-        Check("椭圆（带焦点）：第 2 次点 = 换到**无焦点三角形**（工具没变）",
-              Host.State.Tool == Tool.ConicEllipse && !Host.State.EllipseFocusTriangle,
-              $"工具 {Host.State.Tool}、档 {Host.State.EllipseFocusTriangle}（期望 False）");
-        Check("椭圆（带焦点）：图标名跟着变成 ovalFocus",
-              ui.ShapeIconNameForTest(ceSeg) == "ovalFocus", ui.ShapeIconNameForTest(ceSeg));
-        Check("椭圆（带焦点）：档位点跟着移到第 2 个",
-              ui.ShapePipsForTest(ceSeg) == (2, 1), $"{ui.ShapePipsForTest(ceSeg)}");
-
-        Doc.Clear();
-        Doc.ClearHistory();
-        DragConicEllipse(ceX, ceY);
-        var ceOff = Doc.Strokes.Count == 1 ? Doc.Strokes[0] : null;
-        Check("椭圆（带焦点）·无三角形档：还是画两个焦点、只是不连那两条边（FocusTriangle = false）",
-              ceOff != null && ceOff.Kind == StrokeKind.ConicEllipse && !ceOff.FocusTriangle,
-              ceOff == null ? $"对象 {Doc.Strokes.Count} 个（没画出来）"
-                            : $"Kind {ceOff.Kind}、焦点三角形 {ceOff.FocusTriangle}（期望 false）");
-        EnsureRailOpen();
-        ClickSegment(ceSeg);                              // 第三下 = 转回来（留给后面 C 段按默认档拖）
+                           : $"Kind {ceOn.Kind}、焦点三角形 {ceOn.FocusTriangle}（期望 false）");
+        int cePiecesDefault = ceOn == null ? -1 : ceOn.InkPieces().Count(pc => pc.Pts.Count >= 2);
+        int ceAuxDefault = ceOn == null ? -1 : ceOn.InkPieces().Count(pc => pc.Aux);
+        Check("焦点椭圆·默认态：3 笔主几何（椭圆 ＋ 两颗焦点点）、虚线辅助槽为 0",
+              cePiecesDefault == 3 && ceAuxDefault == 0,
+              $"主几何 {cePiecesDefault} 笔（期望 3）、Aux {ceAuxDefault}（期望 0）");
+        ceOn?.SetFocusTriangle(true);
+        int cePiecesOn = ceOn == null ? -1 : ceOn.InkPieces().Count(pc => pc.Pts.Count >= 2);
+        int ceAuxOn = ceOn == null ? -1 : ceOn.InkPieces().Count(pc => pc.Aux);
+        Check("焦点椭圆：对象级打开焦点三角形 → 4 笔主几何、仍无 Aux",
+              ceOn != null && ceOn.FocusTriangle && cePiecesOn == 4 && ceAuxOn == 0,
+              $"FocusTriangle {ceOn?.FocusTriangle}、主几何 {cePiecesOn} 笔（期望 4）、"
+              + $"Aux {ceAuxOn}（期望 0）");
+        ceOn?.SetFocusTriangle(false);
         Doc.Clear();
         Doc.ClearHistory();
         Host.Commands.SetColor(colorBeforeA4);            // 品红只借这一段用（见段首注释）

@@ -309,9 +309,8 @@ public partial class InkEngine
         {
             // 直线三张卡各代表一档线型：只有当前 LineDash 对得上时才高亮。
             Tool.Line => LineDash == (StrokeDash)Math.Clamp(p.Variant, 0, 2),
-            Tool.Parabola => p.Variant == 0 ? ParabolaAxis == CurveAxis.OpenUp : ParabolaAxis != CurveAxis.OpenUp,
-            Tool.Hyperbola => HyperbolaAsymptotes == (p.Variant == 0),
-            Tool.ConicEllipse => EllipseFocusTriangle == (p.Variant == 0),
+            // 三件圆锥曲线各只有一张合并卡：选中该工具即高亮，档位全在属性条里。
+            Tool.Parabola or Tool.Hyperbola or Tool.ConicEllipse => true,
             Tool.Coordinate => CoordGridDefault == (p.Variant == 0),
             Tool.Prism or Tool.Pyramid or Tool.Frustum => SidesFor(p.Tool) == p.Variant,
             _ => true,
@@ -338,13 +337,13 @@ public partial class InkEngine
                 SetUiPref("lineDash", ((int)LineDash).ToString());
                 break;
             case Tool.Parabola:
-                ParabolaAxis = p.Variant == 0 ? CurveAxis.OpenUp : CurveAxis.OpenRight;
+                ParabolaAxis = CurveAxis.OpenUp;
                 break;
             case Tool.Hyperbola:
-                HyperbolaAsymptotes = p.Variant == 0;
+                HyperbolaAsymptotes = true;
                 break;
             case Tool.ConicEllipse:
-                EllipseFocusTriangle = p.Variant == 0;
+                EllipseFocusTriangle = false;
                 break;
             case Tool.Coordinate:
                 CoordGridDefault = p.Variant == 0;

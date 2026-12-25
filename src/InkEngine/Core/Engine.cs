@@ -572,21 +572,9 @@ public partial class InkEngine
     /// <summary>像素橡皮的高宽比；默认金比例（主界面的"竖长块"手感）。</summary>
     internal float PixelEraserAspect = GoldenRatio;
     /// <summary>
-    /// 面积擦**保护参数化图形**（2026-12-12 用户群反馈）：默认开。
-    /// 开 = 面积擦只擦自由笔迹，图形请用整笔橡皮；按住 Alt 可临时擦图形。
-    /// 关 = 恢复旧行为（碰到图形先熔成笔迹再切）。
+    /// 面积擦**恒保护参数化图形**（2026-12-12 用户群反馈；2026-12-23 用户定：不再给开关）：
+    /// 面积擦只擦自由笔迹，图形请用整笔橡皮；桌面端按住 Alt 可临时擦图形。
     /// </summary>
-    internal bool ProtectEraserShapes = true;
-
-    internal void SetProtectEraserShapesFromUi(bool on)
-    {
-        if (ProtectEraserShapes == on) return;
-        ProtectEraserShapes = on;
-        // 默认开：只写"关过"的那一份（和压感/笔锋同一条规矩）。
-        SetUiPref("eraserProtectShapes", on ? null : "0");
-        _dirty = true;
-        NotifyUiStateChanged();
-    }
 
     /// <summary>
     /// 压感曲线参数（2026-12-12）：轻写倍率 / 重写倍率 / Gamma。
@@ -1352,6 +1340,16 @@ public partial class InkEngine
         get { EnsureSelectionChromeCache(); return _dotCanvasCache; }
     }
 
+    private RectF UnifiedPanelComputeCard(Stroke s, in RectF aabb, float unit, in RectF vp)
+    {
+        bool unified = UnifiedPanelActive;
+        var kind = unified ? UnifiedShapePanel.KindOf(s) : PilotKind.None;
+        if (!unified || kind == PilotKind.None)
+            return SelectionHandles.BarRect(aabb, unit, vp, SelectionHandles.BarButtonCountFor(BarSurfaceNow));
+        return ConicPanel.CardRectNow(Doc.Version, s, kind, aabb, unit, vp,
+            UnifiedShapePanel.ExtraRowCount(s), SelectionHandles.RotateHandleVisible(s), UnifiedPanelKeepOut(s, aabb));
+    }
+
     private void EnsureSelectionChromeCache()
     {
         var sel = Doc.Selected;
@@ -1370,11 +1368,24 @@ public partial class InkEngine
                   || MathF.Abs(_barCacheViewW - vw) > 0.5f
                   || MathF.Abs(_barCacheViewH - vh) > 0.5f
                   || !sameSel;
-        if (!stale) return;
-
         var aabb = LiveSelectionFrame.CanvasAabb;
+        bool unifiedSel = UnifiedPanelActive && sel.Count == 1;
         int count = SelectionHandles.BarButtonCountFor(BarSurfaceNow);
-        _barCanvasCache = SelectionHandles.BarRect(aabb, unit, vp, count);
+        if (!stale)
+        {
+            // 统一面板在拖动预览期间要跟着选区框走（模型不变、LiveSelectionFrame 变），
+            // 所以不随旧缓存提前返回，只刷新它的卡片矩形（内部按选区框做键）。
+            if (unifiedSel)
+            {
+                var us = sel[0];
+                _barCanvasCache = UnifiedPanelComputeCard(us, aabb, unit, vp);
+            }
+            return;
+        }
+
+        _barCanvasCache = unifiedSel
+            ? UnifiedPanelComputeCard(sel[0], aabb, unit, vp)
+            : SelectionHandles.BarRect(aabb, unit, vp, count);
         _dotCanvasCache = SelectionHandles.BarCollapsedRect(aabb, unit, vp);
         _barCacheVersion = Doc.Version;
         _barCacheUnit = unit;
@@ -1829,7 +1840,7 @@ public partial class InkEngine
     /// 自动选中那个框会"画的是圆钮、点的是一整条"，两边对不上
     ///（"同一个名单写在多处必漏一处"，见 架构-分层与规则.md 五-7）。
     /// </summary>
-    internal bool BarDrawnCollapsed => SelBarCollapsed || _autoSelCollapsed;
+    internal bool BarDrawnCollapsed => SelBarCollapsed || (_autoSelCollapsed && !UnifiedPanelActive);
 
     /// <summary>当前开着的浮动面板（同一时刻只开一个）。见 <see cref="SelPanel"/>。</summary>
     internal SelPanel SelPanelOpen = SelPanel.None;
@@ -2356,8 +2367,14 @@ public partial class InkEngine
     /// <summary>正在拖定义元素改几何（读数标签靠它决定显不显示）。</summary>
     internal bool VertexDragging => _vertexDragging;
 
-    /// <summary>预览要画的那一条（模型此刻没动，它还是旧几何）。</summary>
-    internal Stroke VertexPreviewStroke => _vertexDragging ? _vertexTarget : null;
+    /// <summary>
+    /// 预览要画的那一条（模型此刻没动，它还是旧几何）。
+    /// 演示态拖 P 走的是运行态参数（<c>_vertexDemoDrag</c>）：三件试点统一走"描弧"——对象已摘出
+    /// 内容层，幽灵几何按点表 + 描弧区间只画拖过的那一段（椭圆=弧、双曲线=当前支一段、
+    /// 抛物线=一段；见 ConicDemoTraceLo/Hi），所以这时**要**返回目标，否则屏幕空白。
+    /// </summary>
+    internal Stroke VertexPreviewStroke
+        => _vertexDragging ? _vertexTarget : null;
 
     /// <summary>预览用的**局部坐标**控制点（把拖动中那个定义元素换掉之后的一组点）。</summary>
     internal IReadOnlyList<Vector2> VertexPreviewPoints => _vertexPreviewLocal;
@@ -2374,6 +2391,22 @@ public partial class InkEngine
     private float _vertexPreviewFocusU = float.NaN;
 
     /// <summary>
+    /// 拖双曲线静态焦点三角形 P 时预览所在的支（-1 = 这次不是拖双曲线 P）。
+    /// 与 <see cref="VertexPreviewFocusU"/> 一起供 ghost / 撤销动作使用。
+    /// </summary>
+    internal int VertexPreviewBranch => _vertexPreviewBranch;
+    private int _vertexPreviewBranch = -1;
+
+    /// <summary>
+    /// 这一拖是**演示态里拖动点 P**（改 ConicDemoParam，纯运行态；不碰文档、不进撤销）。
+    /// 演示态下 ShapeHandle.FocusPoint 指向的是演示点（见 Selection.ShapeHandleLocal），
+    /// 所以拖动必须改演示参数——以前仍走静态 P 的提交路径（写 FocusPointU、产生撤销步），
+    /// 退出演示后静态三角形还消失（2026-12-23 实机）。
+    /// </summary>
+    private bool _vertexDemoDrag;
+    private bool _vertexDemoDragWasPlaying;
+
+    /// <summary>
     /// 拖**坐标系的格距手柄**（第四颗）时，这一帧算出来的格距；`0` = 这一拖不是拖它。
     ///
     /// 和 `FocusPointU` 同一个道理：**格距不是控制点**（坐标系永远只有三个点，
@@ -2384,6 +2417,53 @@ public partial class InkEngine
     /// </summary>
     internal float VertexPreviewGridStep => _vertexPreviewGridStep;
     private float _vertexPreviewGridStep;
+
+    /// <summary>拖初等函数参数手柄（k / a / α）时的预览参数；NaN = 这一拖不是拖参数。</summary>
+    internal float VertexPreviewFuncParam => _vertexPreviewFuncParam;
+    private float _vertexPreviewFuncParam = float.NaN;
+
+    /// <summary>拖初等函数第二参数（一次 b / 二次 h）时的预览值；NaN = 这一拖不改它。</summary>
+    internal float VertexPreviewFuncParamB => _vertexPreviewFuncParamB;
+    private float _vertexPreviewFuncParamB = float.NaN;
+
+    /// <summary>拖二次函数顶点时的预览纵坐标 k；NaN = 这一拖不改它。</summary>
+    internal float VertexPreviewFuncParamC => _vertexPreviewFuncParamC;
+    private float _vertexPreviewFuncParamC = float.NaN;
+
+    /// <summary>拖正弦型平衡/初相点时的预览纵向平移 B（FuncParamD）；NaN = 这一拖不改它。</summary>
+    internal float VertexPreviewFuncParamD => _vertexPreviewFuncParamD;
+    private float _vertexPreviewFuncParamD = float.NaN;
+
+    /// <summary>拖初等函数常驻动点 P 时的预览 FuncPointU；NaN = 这一拖不是拖 P。</summary>
+    internal float VertexPreviewFuncPointU => _vertexPreviewFuncPointU;
+    private float _vertexPreviewFuncPointU = float.NaN;
+
+    /// <summary>拖初等函数区间左 / 右端点手柄时的预览端点；NaN = 这一拖不是拖它。</summary>
+    internal float VertexPreviewFuncIntervalA => _vertexPreviewFuncIntervalA;
+    private float _vertexPreviewFuncIntervalA = float.NaN;
+    internal float VertexPreviewFuncIntervalB => _vertexPreviewFuncIntervalB;
+    private float _vertexPreviewFuncIntervalB = float.NaN;
+
+    /// <summary>
+    /// 拖初等函数 X/Y 视野范围手柄时预览中的锁定单位格距；NaN = 这一拖不是拖范围柄。
+    /// 起手若原对象未锁定（NaN）则锁定为当时自动格距，拖动期间单位格距不变、只改 halfX/halfY。
+    /// </summary>
+    internal float VertexPreviewFuncUnit => _vertexPreviewFuncUnit;
+    private float _vertexPreviewFuncUnit = float.NaN;
+
+    /// <summary>拖初等函数负 x / 负 y 轴端（或正轴端锁定负侧）时的预览负半宽/半高。</summary>
+    internal float VertexPreviewFuncNegHalfX => _vertexPreviewFuncNegHalfX;
+    private float _vertexPreviewFuncNegHalfX = float.NaN;
+    internal bool VertexPreviewFuncNegHalfXDrag => _vertexPreviewFuncNegHalfXDrag;
+    private bool _vertexPreviewFuncNegHalfXDrag;
+    internal float VertexPreviewFuncNegHalfY => _vertexPreviewFuncNegHalfY;
+    private float _vertexPreviewFuncNegHalfY = float.NaN;
+    internal bool VertexPreviewFuncNegHalfYDrag => _vertexPreviewFuncNegHalfYDrag;
+    private bool _vertexPreviewFuncNegHalfYDrag;
+
+    /// <summary>拖三角函数坐标系正 x 轴延展手柄时的预览 TrigAxesExtendX；NaN = 这一拖不是拖它。</summary>
+    internal float VertexPreviewTrigAxesExtendX => _vertexPreviewTrigAxesExtendX;
+    private float _vertexPreviewTrigAxesExtendX = float.NaN;
 
     /// <summary>拖动中的那个元素在**画布坐标**里的位置（读数标签贴在它外侧）。</summary>
     internal Vector2 VertexPreviewCanvasPoint => _vertexPreviewCanvas;
@@ -2516,8 +2596,44 @@ public partial class InkEngine
         AxisYLength,
         /// <summary>坐标系：网格格距。</summary>
         GridStep,
+        /// <summary>三角函数坐标系正 x 轴延展量（局部坐标，TrigAxesExtendX）。</summary>
+        TrigAxisExtend,
         /// <summary>空间坐标系：x 轴与 y 轴的平面夹角。</summary>
         SpaceAngle,
+        /// <summary>椭圆（带焦点）的**焦半距 c**（2026-12-23：拖焦点手柄时报它；a、b、c 三参数都能调）。</summary>
+        EllipseC,
+        /// <summary>双曲线：**焦半距 c = √(a²+b²)**（2026-12-23：拖焦点手柄时报它；a 钉住，改 c）。</summary>
+        HyperbolaC,
+        /// <summary>双曲线：**渐近线倾角 θ（度，从实轴起算）**（2026-12-23：拖渐近线手柄时报它；不吸附特殊角）。</summary>
+        HyperbolaAngle,
+        /// <summary>初等函数反比例：参数 k。</summary>
+        FuncK,
+        /// <summary>初等函数指数 / 对数：底数 a。</summary>
+        FuncBase,
+        /// <summary>初等函数幂函数：指数 α。</summary>
+        FuncAlpha,
+        /// <summary>初等函数视野范围（+x/-x/+y/-y 四端独立，胶囊显示 +x = … 等）。</summary>
+        FuncRangeX,
+        /// <summary>初等函数负 x 轴视野范围（+x/-x/+y/-y 四端独立，胶囊显示 -x = … 等）。</summary>
+        FuncRangeY,
+        /// <summary>一次函数斜率 k。</summary>
+        FuncLinearK,
+        /// <summary>一次函数截距 b。</summary>
+        FuncLinearB,
+        /// <summary>二次函数开口系数 a。</summary>
+        FuncQuadraticA,
+        /// <summary>二次函数顶点 (h, k)：value = h，secondary = k。</summary>
+        FuncQuadraticVertex,
+        /// <summary>对勾函数第一象限拐点 (x₀, y₀)：value = x₀，secondary = y₀。</summary>
+        FuncCheckVertex,
+        /// <summary>初等函数区间左端点 x₁。</summary>
+        FuncIntervalA,
+        /// <summary>初等函数区间右端点 x₂。</summary>
+        FuncIntervalB,
+        /// <summary>正弦型平衡/初相点：value = φ，secondary = B。</summary>
+        FuncWavePhase,
+        /// <summary>正弦型波峰点：value = A，secondary = ω。</summary>
+        FuncWavePeak,
     }
 
     /// <summary>正在拖旋转手柄——度数标签靠它决定显不显示。</summary>

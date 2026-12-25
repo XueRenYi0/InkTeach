@@ -143,6 +143,8 @@ public partial class InkEngine
             int idx = Math.Clamp(page - 1, 0, Math.Max(0, BoardPageCount - 1));
             float want = ClampOffset(_virtualY - idx * PageHeightCanvas * ViewScaleSafe);
             if (Math.Abs(want - ViewOffsetY) < 1f) return;
+            // 同 FlipPage：跳页只动相机，选区留在上一屏会让统一面板悬空显示在新一屏上。
+            ClearSelectionForNewContext();
             if (!ClientAreaAnimationOn)
             {
                 ViewOffsetY = want;
@@ -168,6 +170,7 @@ public partial class InkEngine
             float want = ClampOffset(_virtualY - DocView.TopOf(idx) * ViewScaleSafe);
             if (Math.Abs(want - ViewOffsetY) >= 1f)
             {
+                ClearSelectionForNewContext();
                 DocView.PinPage(idx);
                 if (!ClientAreaAnimationOn)
                 {

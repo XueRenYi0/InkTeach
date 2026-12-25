@@ -515,8 +515,9 @@ public partial class InkEngine
         {
             UpdateDynamicEraser(c.X, c.Y);       // 动态橡皮：开关关掉时它自己把系数归 1
             _lastEraseX = c.X; _lastEraseY = c.Y;
+            // 触屏三指面积擦也恒保护图形（无 Alt）；擦图形用整笔橡皮。
             Doc.EraseRectAt(c.X, c.Y, PixelEraserCursorHalfWidthPx, PixelEraserCursorHalfHeightPx,
-                            allowShapes: !ProtectEraserShapes);
+                            allowShapes: false);
         }
         else
         {

@@ -481,7 +481,8 @@ internal sealed partial class OverlayWindow
         int sc = SelectionHandles.SwatchCount;
         bool textBar = app.SingleTextBoxSelection;
         var th = app.FloatingTheme;
-        var p = SelectionHandles.PanelRect(sel, dpi, app.FurnitureViewport, sc, textBar);
+        var barAnchor = app.SelectionPanelBarAnchor(sel);
+        var p = SelectionHandles.PanelRect(sel, dpi, app.FurnitureViewport, sc, textBar, barAnchor);
         // 圆角用界面推上来的主题令牌（= InkUi.Tokens.FloatingCorner 10），
         // 三处浮层同一个数——以前这两张面板各写了一个 10f 字面量。
         DrawPanelCard(app, p, th.CornerRadius * dpi, dpi);
@@ -490,8 +491,8 @@ internal sealed partial class OverlayWindow
         // 文字的面板只有色板：粗细对文字没有意义。
         if (!textBar)
         {
-        var slider = SelectionHandles.SliderRect(sel, dpi, app.FurnitureViewport, sc);
-        var (tx0, tx1) = SelectionHandles.SliderTrackRange(sel, dpi, app.FurnitureViewport, sc);
+        var slider = SelectionHandles.SliderRect(sel, dpi, app.FurnitureViewport, sc, false, barAnchor);
+        var (tx0, tx1) = SelectionHandles.SliderTrackRange(sel, dpi, app.FurnitureViewport, sc, barAnchor);
         int steps = app.SliderStepCount();
         float cy = (slider.MinY + slider.MaxY) * 0.5f;
 
@@ -528,7 +529,7 @@ internal sealed partial class OverlayWindow
         // 旧档位的位置留一排**参考刻度**（滑条连续了，点还在——凭肌肉记忆找得到地方）。
         for (int i = 0; i < steps; i++)
         {
-            float x = SelectionHandles.SliderStepX(i, steps, sel, dpi, app.FurnitureViewport, sc);
+            float x = SelectionHandles.SliderStepX(i, steps, sel, dpi, app.FurnitureViewport, sc, barAnchor);
             _scratch.Color = new Color4(th.TextMuted.R, th.TextMuted.G, th.TextMuted.B, 0.55f);
             _ctx.FillEllipse(new Ellipse(new Vector2(x, cy), 1.4f * dpi, 1.4f * dpi), _scratch);
         }
@@ -568,7 +569,7 @@ internal sealed partial class OverlayWindow
         if (!textBar)
         for (int i = 0; i < SelectionHandles.StyleCellCount; i++)
         {
-            var cell = SelectionHandles.StyleCellRect(i, sel, dpi, app.FurnitureViewport, sc);
+            var cell = SelectionHandles.StyleCellRect(i, sel, dpi, app.FurnitureViewport, sc, textBar, barAnchor);
             var dash = (StrokeDash)i;             // 格序 = 线型取值，见 StyleCellRect 的注释
             bool active = dash == curDash;
 
@@ -612,7 +613,7 @@ internal sealed partial class OverlayWindow
         }
         for (int i = 0; i < sc; i++)
         {
-            var cell = SelectionHandles.SwatchRect(i, sel, dpi, app.FurnitureViewport, sc, textBar);
+            var cell = SelectionHandles.SwatchRect(i, sel, dpi, app.FurnitureViewport, sc, textBar, barAnchor);
             var c = new Vector2((cell.MinX + cell.MaxX) * 0.5f, (cell.MinY + cell.MaxY) * 0.5f);
             float rad = (cell.MaxX - cell.MinX) * 0.5f;
             bool custom = i == swatches.Length - 1;      // 末格 = 自定义取色（8.2.0：色相环）
@@ -692,12 +693,13 @@ internal sealed partial class OverlayWindow
         int sc = SelectionHandles.SwatchCount;
         bool textBar = app.SingleTextBoxSelection;
         var th = app.FloatingTheme;
-        var p = SelectionHandles.CustomPanelRect(sel, dpi, app.FurnitureViewport, sc, textBar);
+        var barAnchor = app.SelectionPanelBarAnchor(sel);
+        var p = SelectionHandles.CustomPanelRect(sel, dpi, app.FurnitureViewport, sc, textBar, barAnchor);
         DrawPanelCard(app, p, th.CornerRadius * dpi, dpi);
 
-        var sv = SelectionHandles.PickSvRect(sel, dpi, app.FurnitureViewport, sc, textBar);
-        var hue = SelectionHandles.PickHueRect(sel, dpi, app.FurnitureViewport, sc, textBar);
-        var prev = SelectionHandles.PickPreviewRect(sel, dpi, app.FurnitureViewport, sc, textBar);
+        var sv = SelectionHandles.PickSvRect(sel, dpi, app.FurnitureViewport, sc, textBar, barAnchor);
+        var hue = SelectionHandles.PickHueRect(sel, dpi, app.FurnitureViewport, sc, textBar, barAnchor);
+        var prev = SelectionHandles.PickPreviewRect(sel, dpi, app.FurnitureViewport, sc, textBar, barAnchor);
         var (ph, ps, pv) = app.PickHsv;
         var picked = Hsv.ToRgb(ph, ps, pv);
 
@@ -1077,5 +1079,365 @@ internal sealed partial class OverlayWindow
         }
     }
 
+private void DrawUnifiedContextPanel(InkEngine app, float dpi)
+    {
+        if (!app.UnifiedPanelActive) return;
+        var L = app.UnifiedPanelLayoutNow();
+        if (L == null || L.ItemCount == 0) return;
+        var s = app.Doc.Selected[0];
+        var kind = UnifiedShapePanel.KindOf(s);
+        var th = app.FloatingTheme;
+        float radius = MathF.Min(th.CornerRadius * dpi, 14f * dpi);
+        DrawPanelCard(app, L.Card, radius, dpi);
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            var id = L.Ids[i];
+            var r = L.Rects[i];
+            bool hot = app.ConicPanel.HoverItem == id;
+            switch (UnifiedShapePanel.KindOf(id))
+            {
+                case ContextItemKind.Separator:
+                    _scratch.Color = new Color4(0.45f, 0.48f, 0.53f, 0.40f);
+                    float sx = (r.MinX + r.MaxX) * 0.5f;
+                    _ctx.DrawLine(new Vector2(sx, r.MinY + 8f * dpi),
+                                  new Vector2(sx, r.MaxY - 8f * dpi), _scratch, 1.2f * dpi);
+                    break;
+                case ContextItemKind.Collapse:
+                    DrawUnifiedBarAct(app, r, dpi, hot, IconPaths.collapse, false);
+                    break;
+                case ContextItemKind.Generic:
+                    DrawUnifiedGenericButton(app, id, r, dpi, hot);
+                    break;
+                case ContextItemKind.Toggle:
+                    DrawUnifiedMathIcon(app, s, id, r, dpi, hot);
+                    break;
+                case ContextItemKind.Demo:
+                    DrawUnifiedDemoIcon(app, s, r, dpi, hot);
+                    break;
+                case ContextItemKind.More:
+                    DrawUnifiedMoreIcon(app, r, dpi, hot, app.ConicPanel.MoreOpen);
+                    break;
+                case ContextItemKind.Dropdown:
+                    DrawUnifiedDirectionIcon(app, s, id, r, dpi, hot);
+                    break;
+            }
+        }
+        if (UnifiedShapePanel.HasExtraRow(s)) DrawUnifiedDemoRow(app, L, s, dpi);
+        DrawUnifiedDropdownPopup(app, L, s, kind, dpi);
+        DrawUnifiedMorePopup(app, L, s, kind, dpi);
+        // 右侧通用区「⋯」菜单：和旧操作条共用同一份 SelectionMenuRectNow / DrawSelectionMenu。
+        // 之前统一面板只画卡片和两层数学弹层，漏了这一步 → SelMoreMenuOpen 开了却看不见，像点了没反应。
+        if (app.SelectionMenuRowsNow > 0) DrawSelectionMenu(app, dpi);
+    }
+
+    /// <summary>。。ʾ。ڶ。。У。չ。。。У。。。。。??。。ͣ + 。。һ。。。。。。。 + ˫。。。߻。֧??/summary>
+    private void DrawUnifiedDemoRow(InkEngine app, ContextPanelLayout L, Stroke s, float dpi)
+    {
+        var r = L.ExtraRect;
+        if (r.IsEmpty) return;
+        bool demo = s.ConicDemoOn;
+        var th = app.FloatingTheme;
+        var fmt = MenuTextFormat(dpi, true);
+        var rgeo = ConfigureVertexGhost(app) ?? s;      // 读数按"当前看到的几何"算（拖动中是 ghost）
+        string ReadoutOf(Stroke g) => ConicDemo.Readout(g);
+        if (!demo)
+        {
+            // 静态「定义」图示（抛物线）：只显示第一定义等式，不画播放 / 换支按钮。
+            _ctx.DrawText(ReadoutOf(rgeo), fmt,
+                new Rect(r.MinX + 10f * dpi, r.MinY, MathF.Max(0f, r.MaxX - r.MinX - 20f * dpi), r.MaxY - r.MinY),
+                Brush(th.Text));
+            return;
+        }
+        var pr = ConicDemo.PlayRect(L, dpi);
+        if (!pr.IsEmpty)
+        {
+            _scratch.Color = th.Hover;
+            float rad = MathF.Min(pr.MaxX - pr.MinX, pr.MaxY - pr.MinY) * 0.45f;
+            var rr = new RoundedRectangle(new Vortice.RawRectF(pr.MinX + 4f * dpi, pr.MinY + 4f * dpi,
+                pr.MaxX - 4f * dpi, pr.MaxY - 4f * dpi), rad, rad);
+            _ctx.FillRoundedRectangle(rr, _scratch);
+            float cx = (pr.MinX + pr.MaxX) * 0.5f, cy = (pr.MinY + pr.MaxY) * 0.5f;
+            _scratch.Color = th.ActiveBg;
+            if (s.ConicDemoPlaying)
+            {
+                float bw = 3f * dpi, bh = 10f * dpi, gap = 3f * dpi;
+                _ctx.FillRoundedRectangle(new RoundedRectangle(
+                    new Vortice.RawRectF(cx - gap - bw, cy - bh * 0.5f, cx - gap, cy + bh * 0.5f), 1.5f * dpi, 1.5f * dpi), _scratch);
+                _ctx.FillRoundedRectangle(new RoundedRectangle(
+                    new Vortice.RawRectF(cx + gap, cy - bh * 0.5f, cx + gap + bw, cy + bh * 0.5f), 1.5f * dpi, 1.5f * dpi), _scratch);
+            }
+            else
+            {
+                float a = 5f * dpi;
+                _ctx.DrawLine(new Vector2(cx - a * 0.55f, cy - a), new Vector2(cx + a * 0.85f, cy), _scratch, 2f * dpi);
+                _ctx.DrawLine(new Vector2(cx + a * 0.85f, cy), new Vector2(cx - a * 0.55f, cy + a), _scratch, 2f * dpi);
+                _ctx.DrawLine(new Vector2(cx - a * 0.55f, cy + a), new Vector2(cx - a * 0.55f, cy - a), _scratch, 2f * dpi);
+            }
+        }
+        var sr = ConicDemo.SwapRect(L, dpi);
+        float textRight = sr.IsEmpty ? r.MaxX - 10f * dpi : sr.MinX - 8f * dpi;
+        float textLeft = pr.MaxX + 6f * dpi;
+        _ctx.DrawText(ReadoutOf(rgeo), fmt,
+            new Rect(textLeft, r.MinY, MathF.Max(0f, textRight - textLeft), r.MaxY - r.MinY), Brush(th.Text));
+        if (!sr.IsEmpty)
+        {
+            _scratch.Color = th.Hover;
+            var srr = new RoundedRectangle(new Vortice.RawRectF(sr.MinX, sr.MinY, sr.MaxX, sr.MaxY), 8f * dpi, 8f * dpi);
+            _ctx.FillRoundedRectangle(srr, _scratch);
+            _scratch.Color = th.PanelBorder;
+            _ctx.DrawRoundedRectangle(srr, _scratch, 1.1f * dpi);
+            _ctx.DrawText("换支", MenuTextFormat(dpi, true),
+                new Rect(sr.MinX, sr.MinY, sr.MaxX - sr.MinX, sr.MaxY - sr.MinY), Brush(th.Text));
+        }
+    }
+
+    private void DrawUnifiedBarAct(InkEngine app, in RectF r, float dpi, bool hot, string icon, bool danger)
+    {
+        var th = app.FloatingTheme;
+        if (hot)
+        {
+            var chip = SelectionHandles.BarHoverChipIn(r, dpi);
+            _scratch.Color = danger ? new Color4(0.86f, 0.18f, 0.18f, 0.12f) : th.Hover;
+            float br = MathF.Min(chip.MaxY - chip.MinY, chip.MaxX - chip.MinX) * 0.32f;
+            _ctx.FillRoundedRectangle(new RoundedRectangle(
+                new Vortice.RawRectF(chip.MinX, chip.MinY, chip.MaxX, chip.MaxY), br, br), _scratch);
+        }
+        float glyph = SelectionHandles.BarIconBoxLogical * dpi;
+        float cx = (r.MinX + r.MaxX) * 0.5f, cy = (r.MinY + r.MaxY) * 0.5f;
+        DrawIcon(icon, cx - glyph * 0.5f, cy - glyph * 0.5f, glyph,
+                 Brush(danger ? new Color4(0.80f, 0.16f, 0.16f, 1f) : th.Text));
+    }
+
+    private void DrawUnifiedGenericButton(InkEngine app, ContextItemId id, in RectF r, float dpi, bool hot)
+    {
+        var th = app.FloatingTheme;
+        var btn = UnifiedShapePanel.GenericButtonOf(id);
+        bool active = IsBarButtonActive(app, btn);
+        float cx = (r.MinX + r.MaxX) * 0.5f, cy = (r.MinY + r.MaxY) * 0.5f;
+        float glyph = SelectionHandles.BarIconBoxLogical * dpi;
+        bool danger = btn == SelBarButton.Delete && hot;
+        if (btn == SelBarButton.Color)
+        {
+            if (hot || active)
+            {
+                var chip = SelectionHandles.BarHoverChipIn(r, dpi);
+                _scratch.Color = active ? new Color4(th.ActiveBg.R, th.ActiveBg.G, th.ActiveBg.B, 0.18f) : th.Hover;
+                _ctx.FillRoundedRectangle(new RoundedRectangle(
+                    new Vortice.RawRectF(chip.MinX, chip.MinY, chip.MaxX, chip.MaxY), 7f * dpi, 7f * dpi), _scratch);
+            }
+            DrawColorRing(app, cx, cy, glyph * 0.40f, false);
+            return;
+        }
+        if (btn == SelBarButton.More)
+        {
+            if (hot || active)
+            {
+                var chip = SelectionHandles.BarHoverChipIn(r, dpi);
+                _scratch.Color = active ? th.ActiveBg : th.Hover;
+                float br = MathF.Min(chip.MaxY - chip.MinY, chip.MaxX - chip.MinX) * 0.32f;
+                _ctx.FillRoundedRectangle(new RoundedRectangle(
+                    new Vortice.RawRectF(chip.MinX, chip.MinY, chip.MaxX, chip.MaxY), br, br), _scratch);
+            }
+            var dotBrush = Brush(active ? th.ActiveText : th.Text);
+            float dotR = MathF.Max(1.6f * dpi, glyph * 0.075f);
+            float dotGap = glyph * 0.22f;
+            for (int k = -1; k <= 1; k++)
+                _ctx.FillEllipse(new Ellipse(new Vector2(cx + k * dotGap, cy), dotR, dotR), dotBrush);
+            return;
+        }
+        DrawUnifiedBarAct(app, r, dpi, hot, IconForBar(btn), danger);
+    }
+
+    /// <summary>数学区图标按钮的底：圆角方块（比格子内缩一圈，和操作条按钮同一套手感）。</summary>
+    private static RoundedRectangle UnifiedIconBtnShape(in RectF r, float dpi)
+    {
+        var chip = SelectionHandles.BarHoverChipIn(r, dpi);
+        float br = MathF.Min(chip.MaxY - chip.MinY, chip.MaxX - chip.MinX) * 0.30f;
+        return new RoundedRectangle(new Vortice.RawRectF(chip.MinX, chip.MinY, chip.MaxX, chip.MaxY), br, br);
+    }
+
+    /// <summary>图标按钮的底：开 → 浅色启动底 + 启动色描边；关但悬停 → 悬停底；关且不悬停 → 无底。</summary>
+    private void UnifiedIconBtnBack(InkEngine app, in RoundedRectangle rr, float dpi, bool hot, bool on, bool forced, bool ringWhenOff)
+    {
+        var th = app.FloatingTheme;
+        if (on)
+        {
+            _scratch.Color = new Color4(th.ActiveBg.R, th.ActiveBg.G, th.ActiveBg.B, forced ? 0.20f : 0.12f);
+            _ctx.FillRoundedRectangle(rr, _scratch);
+            _scratch.Color = forced ? th.PanelBorder : th.ActiveBg;
+            _ctx.DrawRoundedRectangle(rr, _scratch, 1.2f * dpi);
+        }
+        else if (hot)
+        {
+            _scratch.Color = th.Hover;
+            _ctx.FillRoundedRectangle(rr, _scratch);
+        }
+        else if (ringWhenOff)
+        {
+            _scratch.Color = th.PanelBorder;
+            _ctx.DrawRoundedRectangle(rr, _scratch, 1.1f * dpi);
+        }
+    }
+
+    /// <summary>
+    /// 数学区「辅助显示」图标开关（坐标系 / 渐近线 / 焦点三角形 / 焦点 / 准线）——**只有图标、没有文字**。
+    /// 坐标系：点一下出现、再点一下消失（就是 ShowAxes 开关）；开 = 启动色 + 浅底，演示强制点亮 = 灰显锁定。
+    /// </summary>
+    private void DrawUnifiedMathIcon(InkEngine app, Stroke s, ContextItemId id, in RectF r, float dpi, bool hot)
+    {
+        var th = app.FloatingTheme;
+        bool on = UnifiedShapePanel.DisplayOn(s, id);
+        bool forced = UnifiedShapePanel.IsForcedOn(s, id) && !UnifiedShapePanel.IsToggleOn(s, id);
+        var rr = UnifiedIconBtnShape(r, dpi);
+        UnifiedIconBtnBack(app, rr, dpi, hot, on, forced, ringWhenOff: false);
+        float cx = (r.MinX + r.MaxX) * 0.5f, cy = (r.MinY + r.MaxY) * 0.5f;
+        ConicGlyphs.DrawToggle(_ctx, id, cx, cy, 19f * dpi, 1.6f * dpi,
+            Brush(forced ? th.TextMuted : (on ? th.ActiveBg : th.Text)));
+    }
+
+    /// <summary>数学区「演示定义」图标（实心 ▶）：演示开着 = 启动色浅底；第二行的播放/暂停/读数/换支另画。</summary>
+    private void DrawUnifiedDemoIcon(InkEngine app, Stroke s, in RectF r, float dpi, bool hot)
+    {
+        var th = app.FloatingTheme;
+        bool on = s.ConicDemoOn;
+        var rr = UnifiedIconBtnShape(r, dpi);
+        UnifiedIconBtnBack(app, rr, dpi, hot, on, false, ringWhenOff: false);
+        float g = 16f * dpi;
+        float cx = (r.MinX + r.MaxX) * 0.5f, cy = (r.MinY + r.MaxY) * 0.5f;
+        DrawIcon(IconPaths.conicDemoPlay, cx - g * 0.5f, cy - g * 0.5f, g, Brush(on ? th.ActiveBg : th.Text));
+    }
+
+    /// <summary>数学区「更多」溢出按钮（⌄ 展开 / ⌃ 收起）：开 = 启动色浅底 + 描边。</summary>
+    private void DrawUnifiedMoreIcon(InkEngine app, in RectF r, float dpi, bool hot, bool open)
+    {
+        var th = app.FloatingTheme;
+        var rr = UnifiedIconBtnShape(r, dpi);
+        UnifiedIconBtnBack(app, rr, dpi, hot, open, false, ringWhenOff: false);
+        float g = 16f * dpi;
+        float cx = (r.MinX + r.MaxX) * 0.5f, cy = (r.MinY + r.MaxY) * 0.5f;
+        DrawIcon(open ? IconPaths.chevronUp : IconPaths.chevronDown, cx - g * 0.5f, cy - g * 0.5f, g,
+            Brush(open ? th.ActiveBg : th.Text));
+    }
+
+    /// <summary>
+    /// 方向选择按钮（双曲线实轴 横/纵、抛物线开口 上/下/左/右）：**方向箭头图标 + 小 ⌄，不写文字**；
+    /// 文字只在点开后的下拉弹层里出现（横向/纵向、向上/向下…）。
+    /// </summary>
+    private void DrawUnifiedDirectionIcon(InkEngine app, Stroke s, ContextItemId id, in RectF r, float dpi, bool hot)
+    {
+        var th = app.FloatingTheme;
+        bool open = app.ConicPanel.DropdownOpen;
+        var rr = UnifiedIconBtnShape(r, dpi);
+        UnifiedIconBtnBack(app, rr, dpi, hot, open, false, ringWhenOff: true);
+        float cx = (r.MinX + r.MaxX) * 0.5f - (id is ContextItemId.FuncBasePreset or ContextItemId.FuncPowerPreset
+            or ContextItemId.TrigPeriods ? 5f * dpi : 4f * dpi);
+        float cy = (r.MinY + r.MaxY) * 0.5f;
+        float arr = 9f * dpi;
+        if (id is ContextItemId.FuncBasePreset or ContextItemId.FuncPowerPreset)
+        {
+            ConicGlyphs.DrawFuncPresetGlyph(_ctx, id == ContextItemId.FuncBasePreset, cx, cy,
+                14f * dpi, 1.6f * dpi, Brush(open ? th.ActiveBg : th.Text));
+            DrawIcon(IconPaths.chevronDown, r.MaxX - arr - 7f * dpi, cy - arr * 0.5f + 3f * dpi,
+                arr, Brush(th.TextMuted));
+            return;
+        }
+        if (id == ContextItemId.TrigPeriods)
+        {
+            ConicGlyphs.DrawTrigPeriodsGlyph(_ctx, cx, cy, 14f * dpi, 1.6f * dpi,
+                Brush(open ? th.ActiveBg : th.Text));
+            DrawIcon(IconPaths.chevronDown, r.MaxX - arr - 7f * dpi, cy - arr * 0.5f + 3f * dpi,
+                arr, Brush(th.TextMuted));
+            return;
+        }
+        bool transverse = id == ContextItemId.TransverseAxis;
+        ConicGlyphs.DrawDirection(_ctx, s.EffectiveAxis, transverse, cx, cy, 14f * dpi, 1.6f * dpi,
+            Brush(open ? th.ActiveBg : th.Text));
+        DrawIcon(IconPaths.chevronDown, r.MaxX - arr - 7f * dpi, cy - arr * 0.5f + 3f * dpi, arr, Brush(th.TextMuted));
+    }
+
+    /// <summary>
+    /// 「更多」溢出弹层：从悬浮条上再展开的一层面板（行 = 勾选框 + 名称 + 状态）。
+    /// 演示强制显示的行：静态没勾时画灰勾 +「· 演示」（演示自带、尚未常驻），点一下变蓝勾常驻；
+    /// 演示期间几何始终显示，退出演示后按常驻开关保留/消失。绘制与命中用同一份 <see cref="ContextPanelLayout.MoreRows"/>。
+    /// </summary>
+    private void DrawUnifiedMorePopup(InkEngine app, ContextPanelLayout L, Stroke s, PilotKind kind, float dpi)
+    {
+        if (L.MorePopup.IsEmpty || L.MoreCount <= 0) return;
+        var th = app.FloatingTheme;
+        DrawPanelCard(app, L.MorePopup, 10f * dpi, dpi, opaque: true);
+        var fmt = MenuTextFormat(dpi, false);
+        for (int i = 0; i < L.MoreCount; i++)
+        {
+            var r = L.MoreRows[i];
+            var id = L.MoreIds[i];
+            bool hot = app.ConicPanel.HoverMoreRow == i;
+            bool on = UnifiedShapePanel.DisplayOn(s, id);
+            bool forced = UnifiedShapePanel.IsForcedOn(s, id) && !UnifiedShapePanel.IsToggleOn(s, id);
+            if (hot)
+            {
+                _scratch.Color = th.Hover;
+                _ctx.FillRoundedRectangle(new RoundedRectangle(
+                    new Vortice.RawRectF(r.MinX + 2f * dpi, r.MinY + 2f * dpi, r.MaxX - 2f * dpi, r.MaxY - 2f * dpi),
+                    7f * dpi, 7f * dpi), _scratch);
+            }
+            float cb = UnifiedShapePanel.CheckBoxLogical * dpi;
+            float cbx = r.MinX + UnifiedShapePanel.MoreCheckInsetLogical * dpi;
+            float cby = (r.MinY + r.MaxY - cb) * 0.5f;
+            var cbRect = new RoundedRectangle(new Vortice.RawRectF(cbx, cby, cbx + cb, cby + cb), 4f * dpi, 4f * dpi);
+            if (on)
+            {
+                _scratch.Color = forced ? th.TextMuted : th.ActiveBg;
+                _ctx.FillRoundedRectangle(cbRect, _scratch);
+                var white = Brush(new Color4(1f, 1f, 1f, 1f));
+                float mx = cbx + cb * 0.5f, my = cby + cb * 0.5f, a = cb * 0.22f;
+                _ctx.DrawLine(new Vector2(mx - a, my), new Vector2(mx - a * 0.15f, my + a * 0.75f), white, 1.8f * dpi);
+                _ctx.DrawLine(new Vector2(mx - a * 0.15f, my + a * 0.75f), new Vector2(mx + a, my - a * 0.7f), white, 1.8f * dpi);
+            }
+            else
+            {
+                _scratch.Color = th.PanelBorder;
+                _ctx.DrawRoundedRectangle(cbRect, _scratch, 1.2f * dpi);
+            }
+            string label = UnifiedShapePanel.ToggleLabel(s, id) + UnifiedShapePanel.ForcedSuffix(s, id);
+            float tx = cbx + cb + (UnifiedShapePanel.LabelGapLogical + 6f) * dpi;
+            var textBrush = Brush(forced ? th.TextMuted : (on ? th.ActiveBg : th.Text));
+            _ctx.DrawText(label, fmt,
+                new Rect(tx, r.MinY, MathF.Max(0f, r.MaxX - tx - 8f * dpi), r.MaxY - r.MinY), textBrush);
+        }
+    }
+
+    private void DrawUnifiedDropdownPopup(InkEngine app, ContextPanelLayout L, Stroke s, PilotKind kind, float dpi)
+    {
+        if (L.DropdownPopup.IsEmpty || L.DropdownCount <= 0) return;
+        var th = app.FloatingTheme;
+        DrawPanelCard(app, L.DropdownPopup, 10f * dpi, dpi, opaque: true);
+        var fmt = MenuTextFormat(dpi, false);
+        int cur = UnifiedShapePanel.DropdownOpenIndex(s, UnifiedShapePanel.DropdownItemFor(kind));
+        for (int i = 0; i < L.DropdownCount; i++)
+        {
+            var r = L.DropdownRows[i];
+            bool hot = app.ConicPanel.HoverDropdownRow == i;
+            bool selected = i == cur;
+            if (hot || selected)
+            {
+                _scratch.Color = selected ? new Color4(th.ActiveBg.R, th.ActiveBg.G, th.ActiveBg.B, 0.12f) : th.Hover;
+                _ctx.FillRoundedRectangle(new RoundedRectangle(
+                    new Vortice.RawRectF(r.MinX + 2f * dpi, r.MinY + 2f * dpi, r.MaxX - 2f * dpi, r.MaxY - 2f * dpi),
+                    7f * dpi, 7f * dpi), _scratch);
+            }
+            _ctx.DrawText(UnifiedShapePanel.DropdownOptionLabel(kind, i), fmt,
+                new Rect(r.MinX + 10f * dpi, r.MinY, r.MaxX - r.MinX - 34f * dpi, r.MaxY - r.MinY),
+                selected ? Brush(th.ActiveBg) : Brush(th.Text));
+            if (selected)
+            {
+                float cx = r.MaxX - 16f * dpi, cy = (r.MinY + r.MaxY) * 0.5f;
+                _scratch.Color = th.ActiveBg;
+                _ctx.DrawLine(new Vector2(cx - 5f * dpi, cy), new Vector2(cx - 1.5f * dpi, cy + 3.5f * dpi),
+                              _scratch, 1.8f * dpi);
+                _ctx.DrawLine(new Vector2(cx - 1.5f * dpi, cy + 3.5f * dpi), new Vector2(cx + 5f * dpi, cy - 4f * dpi),
+                              _scratch, 1.8f * dpi);
+            }
+        }
+    }
 
 }

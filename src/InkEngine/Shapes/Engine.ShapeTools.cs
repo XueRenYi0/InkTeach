@@ -46,6 +46,8 @@ public partial class InkEngine
              // 椭圆（带焦点）（2026-09-22）：和第二行那些曲线同一族——
              // 它也是"一按一拖出一个参数化对象"，不是自由笔迹。
              or Tool.ConicEllipse
+             or Tool.Reciprocal or Tool.Exponential or Tool.Logarithmic or Tool.PowerFunc
+             or Tool.Linear or Tool.Quadratic or Tool.CheckFunc
              or Tool.Cylinder or Tool.Cone or Tool.Cuboid or Tool.Tetrahedron
              or Tool.Prism or Tool.Pyramid or Tool.Frustum
              or Tool.ConeFrustum or Tool.Sphere
@@ -353,6 +355,13 @@ public partial class InkEngine
         Tool.RegularPentagon => StrokeKind.RegularPentagon,
         Tool.RegularHexagon => StrokeKind.RegularHexagon,
         Tool.RegularOctagon => StrokeKind.RegularOctagon,
+        Tool.Reciprocal => StrokeKind.Reciprocal,
+        Tool.Exponential => StrokeKind.Exponential,
+        Tool.Logarithmic => StrokeKind.Logarithmic,
+        Tool.PowerFunc => StrokeKind.PowerFunc,
+        Tool.Linear => StrokeKind.Linear,
+        Tool.Quadratic => StrokeKind.Quadratic,
+        Tool.CheckFunc => StrokeKind.CheckFunc,
         _ => StrokeKind.Arrow,
     };
 
@@ -376,7 +385,7 @@ public partial class InkEngine
         var v = new Vector2(s.Points[0].X, s.Points[0].Y);
         var q = new Vector2(x, y);
         // **方向先定**：`SetParabolaVertex` 要用它来铺那个占位点（见模型里那段注释）。
-        s.CurveAxis = Stroke.ParabolaAxisOfDrag(v, q, ParabolaAxis);
+        s.CurveAxis = Stroke.ParabolaAxisOfDrag(v, q);
         s.SetParabolaVertex(v.X, v.Y);
         s.SetParabolaThroughPoint(q.X, q.Y);
         _dirty = true;
@@ -571,7 +580,7 @@ public partial class InkEngine
     /// 画的那一刻写进对象、只管"下一笔"（已经画好的各存各的）。
     /// 默认**有**：这一格的存在意义就是讲焦点三角形（只要一个椭圆的话用第一行那个椭圆）。
     /// </summary>
-    public bool EllipseFocusTriangle { get; private set; } = true;
+    public bool EllipseFocusTriangle { get; private set; }
 
     /// <summary>换下一档"椭圆画不画焦点三角形"：**有 → 无 → 有**（见 <see cref="EllipseFocusTriangle"/>）。</summary>
     public void CycleEllipseFocusTriangle()
@@ -632,6 +641,21 @@ public partial class InkEngine
             y = snappedStart.Y;
         }
         var kind = KindOfShapeTool(tool);
+        _shapeTrigKeepUnit = false;
+        // 初等函数：按下起点对齐已有同坐标系原点（≤ 16 * DpiScale），并带过来参考格距。
+        float funcSnapUnit = 0f;
+        if (Stroke.IsElemFuncKind(kind) && ShapeAnchorSnapEnabled(AltHeld)
+            && ShapeAnchorSnap.TrySnapElemFuncOrigin(Doc, ActiveStroke, new Vector2(x, y),
+                ElemFuncHandles.OriginSnapRadiusLogical * DpiScale,
+                out var funcOrigin, out funcSnapUnit))
+        {
+            x = funcOrigin.X;
+            y = funcOrigin.Y;
+            ShapeAnchorSnap.Active = true;
+            ShapeAnchorSnap.Point = funcOrigin;
+            ShapeAnchorSnap.Kind = ShapeAnchorKind.Origin;
+            _shapeTrigKeepUnit = funcSnapUnit > 0f;
+        }
         ResetPredictTail();   // B4：图形工具不预测，但把上一笔的尾巴清掉
         ActiveStroke = new Stroke
         {
@@ -644,7 +668,7 @@ public partial class InkEngine
             Grid = kind == StrokeKind.Coordinate && CoordGridDefault,
             // 抛物线的**开口方向是画之前选好的**（见 ParabolaAxis）：画的那一刻写进对象，
             // 之后它就是这条曲线自己的属性，和工具当前那档再无关系。
-            CurveAxis = kind == StrokeKind.Parabola ? ParabolaAxis : CurveAxis.OpenUp,
+            CurveAxis = kind == StrokeKind.Hyperbola ? CurveAxis.TransverseX : CurveAxis.OpenUp,
             // 直线的**线型也是画之前选好的**（见 LineDash）：同样在画的那一刻写进对象。
             // 别的图形一律实线——它们的线型历来是"选中之后在操作条面板里改"。
             Dash = kind == StrokeKind.Line ? LineDash : StrokeDash.Solid,
@@ -653,14 +677,21 @@ public partial class InkEngine
             // ⚠ 三兄弟都要走这一句——2026-09-20 第一版写成 `kind == StrokeKind.Prism`，
             // 结果**棱锥 / 棱台永远画成四棱**（用户上手一句就抓出来了）。
             PrismSides = Stroke.IsPrismFamily(kind) ? SidesFor(tool) : Stroke.DefaultPrismSides,
-            // 椭圆（带焦点）的**焦点三角形开关**同样是画之前选好的（见 EllipseFocusTriangle）：
-            // 画的那一刻写进对象，之后面板再换档也不回头改它。
-            FocusTriangle = kind != StrokeKind.ConicEllipse || EllipseFocusTriangle,
+            // 焦点椭圆默认只画椭圆 + 两颗焦点点；焦点三角形在选中后由数学属性条打开。
+            FocusTriangle = kind == StrokeKind.ConicEllipse && EllipseFocusTriangle,
             // 双曲线的渐近线**画的时候一律画**（那是画法的向导，见 HyperbolaAsymptotes）
             // ——按档收口在松手那一刻（见 EndStroke 的提交那一段）。
-            ShowAsymptotes = true,
+            // 初等函数：坐标系默认开（老师画函数图像几乎必带坐标系），渐近线默认关；正切默认画渐近线。
+            ShowAsymptotes = kind == StrokeKind.Tangent || !Stroke.IsElemFuncKind(kind),
+            ShowAxes = Stroke.IsElemFuncKind(kind),
         };
         ActiveStroke.AddPoint(x, y, 1f, NowMs);
+        if (funcSnapUnit > 0f)
+        {
+            ActiveStroke.AxisGridStep = funcSnapUnit;
+            // 同坐标系叠画：单位格距也一并锁定为参考函数的格距，之后各自拖 X/Y 范围柄不会跑偏。
+            ActiveStroke.FuncUnitLocal = funcSnapUnit;
+        }
         // 抛物线的**顶点 = 按下那个点**：它现在是**一笔画完**的（照 InkClass 的 `case 20/21`：
         // 顶点 → 末端点，一次拖完），所以顶点在这里就落定，拖动只负责"曲线过哪、开多大"
         //（见 UpdateParabolaPreview）。多笔图形的第一个点不在这里定（它们各有各的算式）。
@@ -837,28 +868,8 @@ public partial class InkEngine
             return;
         }
 
-        // 正弦 / 余弦 / 波浪线：按下 = **起点**（"从 y 轴开始画"），拖出去 = **终点**。
-        // 正弦 / 余弦：这一拖定下**一个周期**和**振幅**（框宽就是一个周期）；
-        // 波浪线：这一拖定下**画多长**和**振幅**（周期由振幅定，见 Stroke.WavePeriodLocal）。
-        // 三者的算式同一份，差别只在 `WavePeriodLocal` 那一行。
-        if (s.Kind is StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Wave)
-        {
-            s.SetWaveBox(_shapeBoxOrigin.X, _shapeBoxOrigin.Y, x, y, ShapeMinAxisLogical * DpiScale);
-            _shapeAnchor = new Vector2(s.Points[^1].X, s.Points[^1].Y);
-            return;
-        }
-
-        // 正切：按下 = **原点**（这一支的中心），拖出去 = **以它为中心的框**——
-        // 横向是半支长（渐近线正好落框边）、纵向是可视半高（超出就截断）。
-        // 它和正弦/余弦**不一样**：正弦是把"起点"拖到终点（起手点留在原地），
-        // 正切是**中心不动、四周一起长**。所以调用的是 `SetTangentBox` 不是 `SetWaveBox`。
-        if (s.Kind == StrokeKind.Tangent)
-        {
-            s.SetTangentBox(_shapeBoxOrigin.X, _shapeBoxOrigin.Y, x, y, ShapeMinAxisLogical * DpiScale);
-            _shapeAnchor = new Vector2(s.Points[^1].X, s.Points[^1].Y);
-            return;
-        }
-
+        // 正弦 / 余弦 / 正切已归入初等函数：按下 = 原点、拖出去 = 四向窗口外角（统一走 SetEnd；
+        // 松手前按对象种类归一默认视野：正弦余弦偏右 [-0.5π, 2.2π]，正切对称 [-0.55π, 0.55π]）。
         if (s.Kind is StrokeKind.Line or StrokeKind.Arrow)
         {
             // **锚点吸附优先于角度吸附**（2026-11-25 阶段 2）：连两个任意顶点时，
@@ -878,6 +889,8 @@ public partial class InkEngine
             _shapeLength = Vector2.Distance(start, end);
         }
         s.SetEnd(end.X, end.Y);
+        if (ElemFuncTrig.IsKind(s.Kind))
+            ElemFuncTrig.ApplyCreationView(s, _shapeTrigKeepUnit);
         _shapeAnchor = new Vector2(s.Points[^1].X, s.Points[^1].Y);
     }
 
@@ -913,6 +926,9 @@ public partial class InkEngine
     /// 必须在起手那一刻记下来，否则拖动中做不出"外框"这个中间量。
     /// </summary>
     private Vector2 _shapeBoxOrigin;
+
+    /// <summary>本次图形起手是否已吸附到已有坐标系原点并继承其格距（三角函数默认视野据此保留参考格距）。</summary>
+    private bool _shapeTrigKeepUnit;
 
     /// <summary>
     /// 这次拖拽够不够长（不够就当没画，什么也不留）。

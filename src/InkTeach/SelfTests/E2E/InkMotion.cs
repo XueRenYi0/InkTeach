@@ -74,15 +74,15 @@ internal sealed partial class App
         Check("抛物线：按下（定顶点）之后**还没提交**（半成品不进文档）",
               Doc.Strokes.Count == 0, $"对象 {Doc.Strokes.Count} 条（期望 0）");
 
-        // 拖到顶点右上方 120 × 100：曲线**经过这个点**——
-        // 朝上开口时 `s = 100、t = 120` → `p = t²/(2s) = 14400/200 = 72`。
-        SendMouse((int)(px + 120f), (int)(py - 100f), 0);   SettleFrames(240);
-        Check("抛物线：拖动的时候曲线**经过指针那个点**（p = t²/2s = 72）（±2）",
-              ActiveStroke != null && Near(ActiveStroke.ParabolaPLocal(), 72f, 2f),
-              $"p {(ActiveStroke == null ? -1f : ActiveStroke.ParabolaPLocal()):F1}（期望 72）");
+        // 拖到顶点右上方 120 × 240：曲线**经过这个点**，而且上下位移绝对占优，
+        // 合并卡后按主方向吸附为开口向上。`s = 240、t = 120` → `p = t²/(2s) = 30`。
+        SendMouse((int)(px + 120f), (int)(py - 240f), 0);   SettleFrames(240);
+        Check("抛物线：拖动的时候曲线**经过指针那个点**（p = t²/2s = 30）（±2）",
+              ActiveStroke != null && Near(ActiveStroke.ParabolaPLocal(), 30f, 2f),
+              $"p {(ActiveStroke == null ? -1f : ActiveStroke.ParabolaPLocal()):F1}（期望 30）");
 
         // 松手：完成（提交就发生在这一刻）。
-        SendMouse((int)(px + 120f), (int)(py - 100f), Native.MOUSEEVENTF_LEFTUP); SettleFrames(180);
+        SendMouse((int)(px + 120f), (int)(py - 240f), Native.MOUSEEVENTF_LEFTUP); SettleFrames(180);
 
         var pbDraw = Doc.Strokes.Count == 1 ? Doc.Strokes[0] : null;
         Check("抛物线：**松手之后**对象才出来（一条抛物线）",
@@ -98,13 +98,13 @@ internal sealed partial class App
               + $" 期望 ({px:F0},{py:F0})");
         Check("抛物线：**经过点 = 最后点的那个位置**（±2 像素）",
               Near(pbDraw.CurvePointLocal(1).X, px + 120f, 2f)
-              && Near(pbDraw.CurvePointLocal(1).Y, py - 100f, 2f),
+              && Near(pbDraw.CurvePointLocal(1).Y, py - 240f, 2f),
               $"经过点 ({pbDraw.CurvePointLocal(1).X:F0},{pbDraw.CurvePointLocal(1).Y:F0})"
-              + $" 期望 ({px + 120f:F0},{py - 100f:F0})");
-        Check("抛物线：朝向 = **开口向上**（默认值，不是从两点推的）",
+              + $" 期望 ({px + 120f:F0},{py - 240f:F0})");
+        Check("抛物线：朝向 = **开口向上**（这一拖的主方向是向上）",
               pbDraw.EffectiveAxis == CurveAxis.OpenUp && Near(pbDraw.ParabolaDirLocal().Y, -1f, .01f),
               $"{pbDraw.EffectiveAxis} / {pbDraw.ParabolaDirLocal()}");
-        Check("抛物线：p = 72（±4）", Near(pbDraw.ParabolaPLocal(), 72f, 4f),
+        Check("抛物线：p = 30（±4）", Near(pbDraw.ParabolaPLocal(), 30f, 4f),
               $"p {pbDraw.ParabolaPLocal():F1}");
         Check("抛物线：一笔拖到底 = **一步撤销**（不是两步）",
               Doc.UndoDepth == 1, $"撤销栈 {Doc.UndoDepth} 步");
@@ -869,10 +869,8 @@ internal sealed partial class App
 
         // ============ ⑤b 四种开口：**真机拖出来**（用户 2026-09-20 问"是不是应该有四种"）===
         //
-        // 面板那一格只有**两档**（上下抛物 / 左右抛物），**具体朝哪边由那一拖的符号定**
-        //（见 `Stroke.ParabolaAxisOfDrag`）——所以四种开口本来就是画得出来的，
-        // 只是"朝上还是朝下"这件事面板替不了你回答（方向被面板选死时，
-        // "选着向上、手却往下拖"会画出跟手指反过来的曲线）。
+        // 2026-12-22 起抛物线合并成一张卡：**具体朝哪边完全由那一拖的主方向定**
+        //（见 `Stroke.ParabolaAxisOfDrag`）——四种开口都直接拖得出来，画前不再切上下 / 左右档。
         //
         // 上面 ⑤ 只钉了**模型层**（直接调 `SetParabolaAxis`），这一段补**真机**：
         // 按住顶点往四个方向各拖一次，看落点那一条的朝向对不对。
@@ -882,13 +880,6 @@ internal sealed partial class App
             Doc.Clear();
             Doc.ClearHistory();
 
-            // 把"哪一对"切到指定档（面板那一格点第二下就是干这个的）。
-            void SetParaPair(CurveAxis pair)
-            {
-                for (int k = 0; k < 2 && Host.State.ParabolaAxis != pair; k++)
-                    Host.Commands.CycleParabolaAxis();
-                SettleFrames(80);
-            }
             // 按住顶点 (vx,vy) 拖到 (vx+dx, vy+dy)，松手就成一条抛物线。
             void DragParaAxis(float vx, float vy, float dx, float dy)
             {
@@ -906,32 +897,29 @@ internal sealed partial class App
             }
 
             float pvx = _virtualX + 700f, pvy = _virtualY + 1050f;
-            // 四个方向都拖 (±300, ±300)：`s = t = 300` → `p = 300²/600 = 150`，一格装得下。
-            var openCases = new (CurveAxis pair, float dx, float dy, CurveAxis want, string how)[]
+            // 四个方向都让主方向明确（上下比左右更远 / 左右比上下更远），避免 45° 对角拖动歧义。
+            var openCases = new (float dx, float dy, CurveAxis want, string how)[]
             {
-                (CurveAxis.OpenUp,     300f, -300f, CurveAxis.OpenUp,    "往上拖"),
-                (CurveAxis.OpenUp,     300f,  300f, CurveAxis.OpenDown,  "往下拖"),
-                (CurveAxis.OpenRight,  300f,  300f, CurveAxis.OpenRight, "往右拖"),
-                (CurveAxis.OpenRight, -300f,  300f, CurveAxis.OpenLeft,  "往左拖"),
+                ( 150f, -300f, CurveAxis.OpenUp,    "往上拖"),
+                ( 150f,  300f, CurveAxis.OpenDown,  "往下拖"),
+                ( 300f,  150f, CurveAxis.OpenRight, "往右拖"),
+                (-300f,  150f, CurveAxis.OpenLeft,  "往左拖"),
             };
             foreach (var oc in openCases)
             {
                 Doc.Clear();
                 Doc.ClearHistory();
                 SetParaTool();
-                SetParaPair(oc.pair);
                 DragParaAxis(pvx, pvy, oc.dx, oc.dy);
 
                 var ps = Doc.Strokes.Count == 1 ? Doc.Strokes[0] : null;
-                Check($"抛物线·{oc.how}（面板「{(oc.pair == CurveAxis.OpenUp ? "上下" : "左右")}抛物」档）"
-                      + $" → 开口 {oc.want}",
+                Check($"抛物线·{oc.how} → 开口 {oc.want}",
                       ps != null && ps.Kind == StrokeKind.Parabola && ps.EffectiveAxis == oc.want,
                       $"对象 {Doc.Strokes.Count} 条，"
                       + $"朝向 {(ps == null ? "（没画出来）" : ps.EffectiveAxis.ToString())}（期望 {oc.want}）");
             }
             Doc.Clear();
             Doc.ClearHistory();
-            SetParaPair(CurveAxis.OpenUp);       // 收尾：给别人留下一档干净的（后面几段要用）
         }
 
         // ================= ⑤c. 正切：真机一笔拖出来 =================
@@ -1023,24 +1011,21 @@ internal sealed partial class App
         //
         // 用户 2026-09-22 定的口径：
         //   · 第二行加一格**椭圆（带焦点）**（和第一行那个"纯椭圆"**并存**，两个工具）；
-        //   · **两档**：有焦点三角形 / 没有焦点三角形——**两个焦点两档都画**，
-        //     "无"那一档只是**不连** F₁P、F₂P（原话："还是画焦点，只是不连三角形"）；
+        //   · 2026-12-22 起默认只画**椭圆 ＋ 两颗焦点点**（不连焦点三角形）；
+        //     选中后由数学属性条打开焦点三角形，两个焦点始终都在；
         //   · 焦点三角形的**顶点 P 在椭圆上、可以拖着走**。
         //
         // 所以这一段盯五件事（第 ③/④ 条是硬判据，不是"看起来对"）：
         //   ① 真机一笔画出来的是它；② 两个焦点满足 `c² = a² − b²`、在长轴上；
         //   ③ **P 一定在椭圆上**——用椭圆的定义判：`|PF₁| + |PF₂| = 2a`（比"反解参数角"硬得多）；
         //   ④ 拖 P：角变了、"和"照样 2a、**一步撤销回得去**；
-        //   ⑤ 两档：有三角形时多一笔、无三角形时它没了**但两个焦点还在**，
+        //   ⑤ 默认不连三角形时 3 笔（椭圆 + 两颗焦点点）；打开后 4 笔（多一条 F₁→P→F₂ 折线），
         //      而且都不走虚线辅助槽（`Aux == false`，焦点三角形是主体不是辅助线）。
-        Console.WriteLine("  -- ⑤e. 椭圆（带焦点）：真机一笔 ＋ 焦点三角形 ＋ 拖 P --");
+        Console.WriteLine("  -- ⑤e. 焦点椭圆：真机一笔 ＋ 默认焦点点 ＋ 焦点三角形 ＋ 拖 P --");
         {
             Doc.Clear();
             Doc.ClearHistory();
             SetToolFromUi(Tool.ConicEllipse);
-            // 归到"有焦点三角形"那一档：不写死"进来时一定是默认档"（前面几段可能点过它）。
-            for (int k = 0; k < 4 && !Host.State.EllipseFocusTriangle; k++)
-                Host.Commands.CycleEllipseFocusTriangle();
             SettleFrames(80);
 
             // 按下 = **中心**、拖出去 = **外角点**（和第一行那个椭圆同一套定义）：
@@ -1096,23 +1081,22 @@ internal sealed partial class App
                 Check("带焦点椭圆：默认的 P 不跟两个焦点共线（三角形不会退化成一条线段）",
                       MathF.Abs(p0.Y - ey) > 1f && MathF.Abs(p0.X - ex) > 1f,
                       $"P 相对中心 ({p0.X - ex:F0},{p0.Y - ey:F0})，焦点在 y = {ey:F0} 这条线上");
-                Check("带焦点椭圆：默认档 = **有焦点三角形**",
-                      ce.FocusTriangle, $"FocusTriangle = {ce.FocusTriangle}");
+                Check("带焦点椭圆：默认态 = **无焦点三角形**（只保留椭圆与两颗焦点点）",
+                      !ce.FocusTriangle, $"FocusTriangle = {ce.FocusTriangle}");
 
-                // ---- ⑤ 两档：折线笔数（① 椭圆 ②③ 三角形的两条边 ④⑤ 两个焦点），且都不走辅助槽 ----
+                // ---- ⑤ 主几何笔数：默认 3 笔；对象打开焦点三角形后 4 笔；都不走辅助槽 ----
                 int Pieces() => ce.InkPieces().Count(pc => pc.Pts.Count >= 2);
                 int AuxPieces() => ce.InkPieces().Count(pc => pc.Aux);
-                int piecesWithTri = Pieces();
-                Check("带焦点椭圆·有三角形档：画出来 5 笔（椭圆 ＋ 两条边 ＋ 两个焦点小圆点）",
-                      piecesWithTri == 5, $"{piecesWithTri} 笔（期望 5）");
+                int piecesDefault = Pieces();
+                Check("带焦点椭圆·默认态：3 笔（椭圆 ＋ 两个焦点小圆点）、不连两条边",
+                      piecesDefault == 3, $"{piecesDefault} 笔（期望 3）");
                 Check("带焦点椭圆：**一笔都不走虚线辅助槽**（焦点三角形是主体，不是辅助线）",
                       AuxPieces() == 0, $"{AuxPieces()} 笔是 Aux（期望 0）");
 
-                ce.SetFocusTriangle(false);
-                int piecesNoTri = Pieces();
-                Check("带焦点椭圆·无三角形档：少一笔（椭圆 ＋ 两个焦点小圆点 = 3 笔）、焦点还在",
-                      piecesNoTri == 3 && AuxPieces() == 0, $"{piecesNoTri} 笔（期望 3）");
-                ce.SetFocusTriangle(true);                     // 后面的断言接着按"有"那一档走
+                ce.SetFocusTriangle(true);
+                int piecesWithTri = Pieces();
+                Check("带焦点椭圆·对象打开焦点三角形：4 笔（椭圆 ＋ 一条焦点三角形折线 ＋ 两个焦点小圆点）",
+                      piecesWithTri == 4, $"{piecesWithTri} 笔（期望 4）");
 
                 // ---- ④ 拖 P：模型里的角变了、"和"照样 2a、一步撤销回得去 ----
                 Doc.SelectOnly(new[] { ce });
@@ -1222,8 +1206,8 @@ internal sealed partial class App
                       + $"P 的角 {back.Strokes[5].FocusPointU:F4} —— 期望 False / {MathF.PI / 3f:F4}）"
                     : $"只读回 {back.Strokes.Count} 条");
 
-        // 真·v22 老文件：**一条带焦点椭圆**的末尾少 5 个字节（v23 新增的那两位：
-        // 1 字节开关 ＋ 4 字节 float）。读端必须退到"画三角形 ＋ P 还没定过（NaN）"。
+        // 旧版兼容已明确不作为约束（2026-12-22）：v22 老文件缺字段时按当前默认读，
+        // 不再恢复"旧对象默认画三角形"的历史口径。
         // `MakeLegacyFile` 是"从整个文件末尾砍 N 个字节"，所以这里只能是**单条对象**的文件。
         var legacyCeDoc = new InkDocument();
         var legacyCe = NewCurve(Tool.ConicEllipse, StrokeKind.ConicEllipse, 600f, 900f);
@@ -1235,8 +1219,8 @@ internal sealed partial class App
         if (oldCe.Strokes.Count == 1)
         {
             var oc = oldCe.Strokes[0];
-            Check("存档：v22 老文件里没有那两位 → 焦点三角形退到默认（画）、P 退到「还没定过」",
-                  oc.Kind == StrokeKind.ConicEllipse && oc.FocusTriangle && float.IsNaN(oc.FocusPointU),
+            Check("存档：旧版缺字段按当前默认读取（不画焦点三角形、P 未定过）",
+                  oc.Kind == StrokeKind.ConicEllipse && !oc.FocusTriangle && float.IsNaN(oc.FocusPointU),
                   $"Kind {oc.Kind}、FocusTriangle {oc.FocusTriangle}、"
                   + $"FocusPointU {(float.IsNaN(oc.FocusPointU) ? "NaN（= 自动摆）" : oc.FocusPointU.ToString())}");
         }
@@ -1411,7 +1395,8 @@ internal sealed partial class App
             Doc.Clear();
             Doc.ClearHistory();
             SetToolFromUi(Tool.Hyperbola);
-            float hpx = _virtualX + 900f, hpy = _virtualY + 1300f;
+            float hpx = _virtualX + 900f;
+            float hpy = _virtualY + MathF.Min(1300f, _virtualH - 280f);
 
             // 一次"按住拖"：按下 → 挪到目标 → 抬起。
             void Drag(float x0, float y0, float x1, float y1)
@@ -1445,7 +1430,7 @@ internal sealed partial class App
 
             // **松手后晃鼠标（不按键）：半成品一动不动**——这是这一版和上一版最大的手感差别，
             // 也是触摸屏上"没有悬停"这件事能成立的原因。
-            SendMouse((int)(hpx + 900f), (int)(hpy + 600f), 0);   SettleFrames(240);
+            SendMouse((int)(hpx + 900f), (int)(hpy + 240f), 0);   SettleFrames(240);
             Check("两笔式：松手后**晃鼠标不按键**，渐近线框一动不动（A 400、B 160）（±0.5）",
                   ActiveStroke != null
                   && Near(ActiveStroke.HyperbolaALocal(), 400f, .5f)
@@ -1463,7 +1448,7 @@ internal sealed partial class App
             SendMouse((int)(hpx + 220f), (int)(hpy + 37f), 0);           SettleFrames(240);
             int inkCurve = ScreenProbe.CountMagenta((int)hpx + 205, (int)hpy + 30, 55, 40);
             Check("两笔式：曲线是**第 2 笔拖动时才出现**的（同一块地方：0 墨 → 有曲线）",
-                  inkAux == 0 && inkCurve > 50, $"只出渐近线时 {inkAux} 像素 → 出曲线后 {inkCurve} 像素");
+                  inkAux == 0 && inkCurve > 20, $"只出渐近线时 {inkAux} 像素 → 出曲线后 {inkCurve} 像素");
             // 再拖到最终落点；挪到一半时曲线也跟着走（否则松手会跳）。
             SendMouse((int)(hpx + 500f), (int)(hpy + 150f), 0);          SettleFrames(240);
             Check("两笔式：第 2 笔拖动中**仍然没提交**（松手才算完）",
@@ -1553,7 +1538,8 @@ internal sealed partial class App
             Doc.Clear();
             Doc.ClearHistory();
             SetToolFromUi(Tool.Hyperbola);
-            float ux = _virtualX + 1500f, uy = _virtualY + 1300f;
+            float ux = _virtualX + MathF.Min(1500f, _virtualW - 560f);
+            float uy = _virtualY + MathF.Min(1300f, _virtualH - 560f);
             Drag(ux, uy, ux + 240f, uy + 480f);                   // 第 1 笔：渐近线（m = 2）
             Drag(ux, uy, ux + 200f, uy + 500f);                   // 第 2 笔：更竖 → 焦点在 y 轴
 

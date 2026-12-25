@@ -406,7 +406,7 @@ internal static class SettingsAudit
             ui.OpenSettingsPageForTest();
         }
 
-        // 8.6 书写列：新增的「压感曲线…」「面积擦保护图形」都在这一列，出图核对。
+        // 8.6 书写列：「压感曲线…」等都在这一列，出图核对（「面积擦保护图形」2026-12-23 已删）。
         {
             ui.SettingsSetCategoryForTest(3);
             Check("书写列离屏绘制", RenderSettingsPng(ui, "settings-writing.png"),
@@ -566,7 +566,7 @@ internal static class SettingsAudit
         {
             WindowOpacity = 1f, AiPluginInstalled = true,
             PressureOn = true, TaperOn = true, DwellShapeOn = true,
-            EraserProtectShapes = true, PageBarEnabled = true,
+            PageBarEnabled = true,
             PressureMin = 0.22f, PressureMax = 2.00f, PressureGamma = 1.00f,
             // 和产品默认一致（2026-12-20）：白板 / PDF 置顶、呼出盘总开关都是默认开。
             CanvasTopmostOn = true, RadialPaletteOn = true,

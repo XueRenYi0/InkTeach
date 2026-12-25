@@ -227,8 +227,7 @@ public partial class InkEngine
         DwellShapeOn = DwellShapeEnabled,
         PressureOn = PressureWidth.Enabled,      // 界面拿它显示「设置 → 书写 → 压感粗细」那个开关
         TaperOn = StrokeTaper.Enabled,           // 界面拿它显示「设置 → 书写 → 收笔笔锋」那个开关
-        EraserProtectShapes = ProtectEraserShapes,
-        PressureMin = PressureWidth.Min,
+                PressureMin = PressureWidth.Min,
         PressureMax = PressureWidth.Max,
         PressureGamma = PressureWidth.Gamma,
         FineStrokeOn = RawInputCapture,          // 「设置 → 书写 → 精细笔迹」（原始输入补点）总开关

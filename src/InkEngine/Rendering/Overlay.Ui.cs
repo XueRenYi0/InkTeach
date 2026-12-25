@@ -651,64 +651,139 @@ internal sealed partial class OverlayWindow
 
         // **只画辅助几何、先不画主体**的那个判据（见 _auxOnlyStroke 那段说明）。
         bool auxOnly = ReferenceEquals(s, _auxOnlyStroke);
-        // 几何走 BuildCanvasGeometry：图形的变换**折进几何里**（线宽不跟着缩放，
-        // 见 Stroke.KeepsWidth），笔迹按老样子返回局部几何（ctx 上带着它的变换）。
-        var geo = auxOnly ? null : s.BuildCanvasGeometry(Gfx.D2DFactory, aux: false, extra);
-        if (geo == null && !auxOnly) return;
-        // **只画辅助几何、不画主体**：双曲线三步式的第一步（正在晃渐近线）——
-        // 屏幕上先只出那两条虚线渐近线，曲线要等第 2 下点击之后才跟着指针出现
-        //（照 InkClass 的第一笔，见 Engine.HyperAsymptotePreviewOnly）。
-        // 主体不画时 `geo` 是 null，下面那两行描边自然跳过，辅助几何照画。
-        if (geo != null)
+        bool pilot = ConicAuxGeometry.IsPilotOrFunc(s);
+
+        void DrawMain()
         {
+            var geo = auxOnly ? null : s.BuildCanvasGeometry(Gfx.D2DFactory, Stroke.GeoLayer.Main, extra);
+            if (geo == null) return;
             // 两种画法：
             //   · 单点笔迹 → 几何本身就是一个圆，填充它（零长度的线描边什么都画不出来）；
             //   · 其余（笔迹的中心线、直线/矩形/椭圆/箭头）→ 统一交给 D2D 描边：
-            //     宽度、端帽、拐角全由它算（2026-09-14 起，我们自己的轮廓代码已删除）；
-            //     **线型（实线/虚线/点线）就在这一步按 <see cref="StrokeDash"/> 选描边样式** ——
-            //     全引擎只此一处，任何"能画出图形的路径"（内容层、浮动预览、导出、自检出图）
-            //     都经过 DrawStroke，所以线型自动都生效，不用逐处补。
+            //     宽度、端帽、拐角全由它算；**线型就在这一步按 StrokeDash 选描边样式**。
             if (s.RendersAsDot) _ctx.FillGeometry(geo, Brush(s.Color));
             else if (!DrawPressureInk(s))
                 _ctx.DrawGeometry(geo, Brush(s.Color), MathF.Max(1f, s.Width), Gfx.StyleFor(s.Dash));
         }
 
-        // **焦点小样**：正式画布上是空心小圆；卡片里缩到 44px 后会变成两个大圈，
-        // 这里改成固定大小的小实心点（只影响图形卡小样）。
-        if (s.Kind == StrokeKind.ConicEllipse && s.PreviewFocusDots)
+        void DrawAux()
         {
-            var m = s.Transform * (extra ?? Matrix3x2.Identity);
-            var (f1, f2) = s.ConicEllipseFociLocal();
-            float r = 1.3f * (Dpi / 96f);
-            _ctx.FillEllipse(new Ellipse(Vector2.Transform(f1, m), r, r), Brush(s.Color));
-            _ctx.FillEllipse(new Ellipse(Vector2.Transform(f2, m), r, r), Brush(s.Color));
+            if (s.PreviewNoAux) return;
+            var aux = s.BuildCanvasGeometry(Gfx.D2DFactory, Stroke.GeoLayer.Aux, extra);
+            if (aux == null) return;
+            bool grid = s.Kind == StrokeKind.Coordinate && s.Grid;
+            bool waveGhost = s.Kind == StrokeKind.Wave && s.FuncShowInverse;
+            var auxColor = grid ? Stroke.Fade(s.Color, Stroke.AxisGridAlpha)
+                : waveGhost ? new Color4(0.55f, 0.58f, 0.62f, 0.62f)
+                : s.Color;
+            if (s.PreviewAuxAlpha > 0.01f) auxColor = Stroke.Fade(auxColor, s.PreviewAuxAlpha);
+            float auxScale = grid ? Stroke.AxisGridWidthFactor
+                            : waveGhost ? 0.55f
+                            : (s.PreviewAuxWidthScale > 0.01f ? s.PreviewAuxWidthScale : 0.6f);
+            _ctx.DrawGeometry(aux, Brush(auxColor),
+                              MathF.Max(1f, s.Width * auxScale),
+                              Gfx.StyleFor(grid ? StrokeDash.Solid : StrokeDash.Dashed));
         }
 
-        // **辅助几何**（双曲线的两条虚线渐近线、立体图形被挡的半圈、**坐标系的网格**）：
-        // 同一支笔的墨色，但**风格由身份定**——
-        //   · 辅助线（渐近线 / 被挡的棱）：恒定细虚线，粗细 0.6 倍（辅助线的本分是不抢主线）；
-        //   · **坐标系网格**（用户 2026-09-24："变细变淡"）：**细一半、淡一半的实线**——
-        //     整屏格子铺开时，"淡"比"细"更决定它抢不抢眼。
-        // 放在主几何之后画：两者重叠的地方（顶点附近 / 原点）以主线为准。
-        if (!s.PreviewNoAux)
+        // 7 类初等函数卡片小样：仍不画辅助虚线与定点圆点，但坐标轴单独用极轻淡灰细线画出来
+        // （一眼看出象限与截距关系，绝不喧宾夺主）。
+        bool previewAxes = s.PreviewSmooth && s.ShowAxes
+            && ElemFuncGeometry.IsElemFuncKind(s.Kind)
+            && (s.PreviewNoAux || s.Kind == StrokeKind.Tangent);
+        void DrawPilotLayer(Stroke.GeoLayer layer, float widthScale, StrokeDash dash, float fade = 1f)
         {
-            var aux = s.BuildCanvasGeometry(Gfx.D2DFactory, aux: true, extra);
-            if (aux != null)
+            // 2026-12-23：三件试点的局部坐标系分层画——
+            //   · Grid  网格：参照现有「坐标系」工具，细一半、淡一半的实线；
+            //   · Light 轴线：和曲线同色同宽、不画刻度（用户："粗细要和椭圆一样"）；
+            //   · Aux   准线 / 渐近线（虚线）。
+            if (s.PreviewNoAux && !(previewAxes && layer == Stroke.GeoLayer.Light)) return;
+            var geo = s.BuildCanvasGeometry(Gfx.D2DFactory, layer, extra);
+            if (geo == null) return;
+            var col = fade < 1f ? Stroke.Fade(s.Color, fade) : s.Color;
+            float drawWidth = MathF.Max(1f, s.Width * widthScale);
+            if (previewAxes && layer == Stroke.GeoLayer.Light)
             {
-                bool grid = s.Kind == StrokeKind.Coordinate && s.Grid;
-                var auxColor = grid ? Stroke.Fade(s.Color, Stroke.AxisGridAlpha) : s.Color;
-                if (s.PreviewAuxAlpha > 0.01f) auxColor = Stroke.Fade(auxColor, s.PreviewAuxAlpha);
-                float auxScale = grid ? Stroke.AxisGridWidthFactor
-                                : (s.PreviewAuxWidthScale > 0.01f ? s.PreviewAuxWidthScale : 0.6f);
-                _ctx.DrawGeometry(aux, Brush(auxColor),
-                                  MathF.Max(1f, s.Width * auxScale),
-                                  Gfx.StyleFor(grid ? StrokeDash.Solid : StrokeDash.Dashed));
+                col = Stroke.Fade(col, 0.32f);
+                drawWidth = MathF.Max(1f, s.Width * widthScale * 0.45f);
             }
+            else if (layer == Stroke.GeoLayer.Light && !s.PreviewSmooth)
+            {
+                // 全「曲线」组（圆锥曲线 + 初等函数 + 三角函数）局部坐标系：中性深灰、0.68× 线宽，
+                // 换笔色时只有曲线变色，坐标轴稳重打底不抢戏。
+                col = new Color4(0.32f, 0.35f, 0.40f, 0.78f);
+                drawWidth = MathF.Max(1.2f, s.Width * widthScale * 0.68f);
+            }
+            if (s.PreviewAuxAlpha > 0.01f) col = Stroke.Fade(col, s.PreviewAuxAlpha);
+            _ctx.DrawGeometry(geo, Brush(col), drawWidth, Gfx.StyleFor(dash));
+        }
+
+        if (pilot)
+        {
+            // 计划 §5.4 的层级：局部坐标系网格 → 轴线 → 准线 / 渐近线（虚线）→ 焦点三角形/焦点 → 曲线本体。
+            // 焦点三角形/焦点与曲线都在主几何里，主几何最后画。网格在轴线下面当底纹。
+            DrawPilotLayer(Stroke.GeoLayer.Grid, Stroke.AxisGridWidthFactor, StrokeDash.Solid, Stroke.AxisGridAlpha);
+            DrawPilotLayer(Stroke.GeoLayer.Light, 1f, StrokeDash.Solid);
+            DrawAux();
+            DrawMain();
+        }
+        else
+        {
+            // 其余对象保持原顺序：主体 → 辅助几何（网格/被挡棱/渐近线），不改变既有像素行为。
+            DrawMain();
+            if (!auxOnly) DrawAux();
+            else DrawAux();
+        }
+
+        // **圆锥曲线静态实心点**（2026-12-25 实机：焦点曾画成空心小圆环）：
+        //   · 正式画布：双曲线 / 焦点椭圆两焦点、抛物线焦点、定义点与垂足统一用 FillEllipse 实心圆点，
+        //     半径与线宽协调（max(2.6, Width×1.15)），熔墨保留成单点笔迹；
+        //   · 卡片小样（PreviewFocusDots）：缩到固定 1.3 逻辑像素小实心点，不抢曲线。
+        if (!auxOnly && ConicAuxGeometry.IsPilot(s))
+        {
+            if (s.PreviewFocusDots)
+            {
+                var m = s.Transform * (extra ?? Matrix3x2.Identity);
+                float r = 1.3f * (Dpi / 96f);
+                var dotBrush = Brush(s.Color);
+                void Dot(Vector2 local)
+                    => _ctx.FillEllipse(new Ellipse(Vector2.Transform(local, m), r, r), dotBrush);
+                switch (s.Kind)
+                {
+                    case StrokeKind.ConicEllipse:
+                    {
+                        var (f1, f2) = s.ConicEllipseFociLocal();
+                        Dot(f1); Dot(f2);
+                        break;
+                    }
+                    case StrokeKind.Hyperbola:
+                    {
+                        var (f1, f2) = s.HyperbolaFociLocal();
+                        Dot(f1); Dot(f2);
+                        break;
+                    }
+                    case StrokeKind.Parabola:
+                        Dot(s.ParabolaFocusLocal());
+                        break;
+                }
+            }
+            else DrawPilotSolidDots(s, extra);
         }
 
         // **圆心点是墨迹本身**（2026-10-18 用户定）：只有圆要，一直存在，
         // 选中不消失、导出/存档都带着。画在主几何之后，颜色同笔迹；大小固定。
         DrawShapeCenterInk(s, extra);
+        // 初等函数定点（指数 (0,1) / 对数 (1,0) / 幂函数 (1,1)）实心小圆点。
+        DrawElemFuncKeyDot(s, extra);
+        // 初等函数通用定义域区间 [x₁, x₂] 高亮与最值标尺（浅蓝底带 / 虚线边界 / 曲线高亮 / 最值点）。
+        DrawElemFuncInterval(s, extra);
+        // 指数 / 对数「经典四线对比」/ 幂函数「经典五线对比」：彩色曲线 + 参照线/共点 + 解析式标签。
+        DrawElemFuncCompare(s, extra);
+        // 初等函数解析式标签（局部框右上角内侧；跟随颜色 / 变换 / 幽灵预览）。
+        DrawElemFuncFormula(s, extra);
+        // 正弦 / 余弦「五点标注」实心小圆点。
+        DrawTrigKeyDots(s, extra);
+        // 正弦型「五点标注」：五颗关键点 + 坐标小标签。
+        DrawElemFuncWaveKeyPoints(s, extra);
     }
 
     /// <summary>
@@ -1300,6 +1375,472 @@ internal sealed partial class OverlayWindow
         // 固定大小：不按半径收、不按变换缩放。
         float r = 1.25f * unit;
         _ctx.FillEllipse(new Ellipse(c, r, r), Brush(s.Color));
+    }
+
+    /// <summary>圆锥曲线静态实心圆点（与初等函数定点 / 熔墨单点同一口径）：画布坐标下 FillEllipse。</summary>
+    private void DrawPilotSolidDots(Stroke s, Matrix3x2? extra)
+    {
+        if (!ConicAuxGeometry.IsPilot(s) || s.Points.Count < 1) return;
+        var m = s.Transform * (extra ?? Matrix3x2.Identity);
+        float r = s.ConicDotRadius() * (Dpi / 96f);
+        var brush = Brush(s.Color);
+        void Dot(Vector2 local, float scale = 1f)
+        {
+            var p = Vector2.Transform(local, m);
+            float rr = r * scale;
+            _ctx.FillEllipse(new Ellipse(p, rr, rr), brush);
+        }
+        switch (s.Kind)
+        {
+            case StrokeKind.ConicEllipse:
+            {
+                var (f1, f2) = s.ConicEllipseFociLocal();
+                Dot(f1); Dot(f2);
+                break;
+            }
+            case StrokeKind.Hyperbola:
+            {
+                var (f1, f2) = s.HyperbolaFociLocal();
+                Dot(f1); Dot(f2);
+                if (s.HyperbolaFocusTriangle && !s.ConicDemoOn)
+                    Dot(s.HyperbolaFocusPointLocal(s.HyperbolaFocusPointBranchLocal));
+                break;
+            }
+            case StrokeKind.Parabola:
+            {
+                Dot(s.ParabolaFocusLocal());
+                if (!s.ConicDemoOn)
+                {
+                    var p = s.ParabolaPointLocal();
+                    Dot(p);
+                    if (s.ParabolaShowDefinition) Dot(s.ParabolaDirectrixFootLocal(p), 0.85f);
+                }
+                break;
+            }
+        }
+    }
+
+    /// <summary>初等函数定点实心小圆点（尊重 PreviewNoAux，卡片小样不画；演示态交给叠加层样本点）。</summary>
+    private void DrawElemFuncKeyDot(Stroke s, Matrix3x2? extra)
+    {
+        if (s.PreviewNoAux || s.ConicDemoOn || !ElemFuncGeometry.IsElemFuncKind(s.Kind)) return;
+        var keys = ElemFuncGeometry.KeyPointsLocal(s);
+        if (keys.Count == 0) return;
+        float r = ElemFuncGeometry.KeyDotRadius * (Dpi / 96f);
+        var m = s.Transform * (extra ?? Matrix3x2.Identity);
+        var brush = Brush(s.Color);
+        foreach (var kp in keys)
+            _ctx.FillEllipse(new Ellipse(Vector2.Transform(kp, m), r, r), brush);
+    }
+
+    /// <summary>初等函数通用定义域区间 [x₁, x₂] 的渲染：浅蓝底带 / 虚线边界 / 强调蓝重描区间曲线 /
+    /// 最大最小点与 y 轴值域高亮。跟随 s.Transform 与拖动幽灵 extra；PreviewNoAux 时不画。</summary>
+    private void DrawElemFuncInterval(Stroke s, Matrix3x2? extra)
+    {
+        if (!ElemFuncGeometry.IsElemFunc(s) || !s.FuncShowInterval || s.PreviewNoAux || s.Points.Count < 2) return;
+        ElemFuncInterval.EffectiveInterval(s, out float x1, out float x2);
+        ElemFuncInterval.EvaluateExtrema(s, x1, x2, out var ext);
+        if (!ext.Valid) return;
+        ElemFuncGeometry.LocalFrame(s, out var o, out float unit, out _, out _);
+        var box = ElemFuncGeometry.BoxLocal(s);
+        if (box.IsEmpty) return;
+        var m = s.Transform * (extra ?? Matrix3x2.Identity);
+        var accent = new Color4(0.0f, 0.47f, 0.83f, 0.95f);
+        float lx1 = o.X + x1 * unit, lx2 = o.X + x2 * unit;
+
+        // 区间竖向底带（极轻半透明浅蓝）
+        using (var geo = Gfx.D2DFactory.CreatePathGeometry())
+        {
+            using (var sink = geo.Open())
+            {
+                sink.BeginFigure(Vector2.Transform(new Vector2(lx1, box.MinY), m), FigureBegin.Filled);
+                sink.AddLine(Vector2.Transform(new Vector2(lx2, box.MinY), m));
+                sink.AddLine(Vector2.Transform(new Vector2(lx2, box.MaxY), m));
+                sink.AddLine(Vector2.Transform(new Vector2(lx1, box.MaxY), m));
+                sink.EndFigure(FigureEnd.Closed);
+                sink.Close();
+            }
+            _ctx.FillGeometry(geo, Brush(new Color4(0.18f, 0.48f, 0.92f, 0.07f)));
+        }
+
+        DrawElemFuncIntervalLines(s, m, o, lx1, lx2, box, ext, accent);
+
+        // 区间内曲线段：强调蓝重描
+        using (var geo = Gfx.D2DFactory.CreatePathGeometry())
+        {
+            using (var sink = geo.Open())
+            {
+                for (int i = 0; i < ext.HighlightSegments.Count; i++)
+                {
+                    var seg = ext.HighlightSegments[i];
+                    if (seg.Count < 2) continue;
+                    sink.BeginFigure(Vector2.Transform(seg[0], m), FigureBegin.Hollow);
+                    for (int k = 1; k < seg.Count; k++) sink.AddLine(Vector2.Transform(seg[k], m));
+                    sink.EndFigure(FigureEnd.Open);
+                }
+                sink.Close();
+            }
+            _ctx.DrawGeometry(geo, Brush(accent), MathF.Max(2.2f, s.Width * 1.25f),
+                Gfx.StyleFor(StrokeDash.Solid));
+        }
+
+        // 最大 / 最小点：清晰实心高亮圆点（白底圈 + 强调蓝实心）
+        float unitPx = Dpi / 96f;
+        float dotR = MathF.Max(2.6f, 4.2f * unitPx);
+        Vector2 minC = Vector2.Transform(ext.MinPoint, m);
+        Vector2 maxC = Vector2.Transform(ext.MaxPoint, m);
+        var white = Brush(new Color4(1f, 1f, 1f, 0.92f));
+        _ctx.FillEllipse(new Ellipse(minC, dotR + 1.4f * unitPx, dotR + 1.4f * unitPx), white);
+        _ctx.FillEllipse(new Ellipse(maxC, dotR + 1.4f * unitPx, dotR + 1.4f * unitPx), white);
+        var accentBrush = Brush(accent);
+        _ctx.FillEllipse(new Ellipse(minC, dotR, dotR), accentBrush);
+        _ctx.FillEllipse(new Ellipse(maxC, dotR, dotR), accentBrush);
+    }
+
+    private void DrawElemFuncIntervalLines(Stroke s, in Matrix3x2 m, Vector2 o, float lx1, float lx2,
+                                           in RectF box, in IntervalExtrema ext, Color4 accent)
+    {
+        // 左右边界竖直虚线
+        using (var geo = Gfx.D2DFactory.CreatePathGeometry())
+        {
+            using (var sink = geo.Open())
+            {
+                float xb = lx1, xe = lx2;
+                sink.BeginFigure(Vector2.Transform(new Vector2(xb, box.MinY), m), FigureBegin.Hollow);
+                sink.AddLine(Vector2.Transform(new Vector2(xb, box.MaxY), m));
+                sink.EndFigure(FigureEnd.Open);
+                sink.BeginFigure(Vector2.Transform(new Vector2(xe, box.MinY), m), FigureBegin.Hollow);
+                sink.AddLine(Vector2.Transform(new Vector2(xe, box.MaxY), m));
+                sink.EndFigure(FigureEnd.Open);
+                sink.Close();
+            }
+            _ctx.DrawGeometry(geo, Brush(new Color4(accent.R, accent.G, accent.B, 0.82f)),
+                MathF.Max(1.2f, s.Width * 0.5f), Gfx.StyleFor(StrokeDash.Dashed));
+        }
+
+        // 最值点水平投影到 y 轴的轻虚线
+        Vector2 minLocal = Vector2.Transform(ext.MinPoint, m);
+        Vector2 maxLocal = Vector2.Transform(ext.MaxPoint, m);
+        Vector2 minAxis = Vector2.Transform(new Vector2(o.X, ext.MinPoint.Y), m);
+        Vector2 maxAxis = Vector2.Transform(new Vector2(o.X, ext.MaxPoint.Y), m);
+        using (var geo = Gfx.D2DFactory.CreatePathGeometry())
+        {
+            using (var sink = geo.Open())
+            {
+                sink.BeginFigure(minLocal, FigureBegin.Hollow);
+                sink.AddLine(minAxis);
+                sink.EndFigure(FigureEnd.Open);
+                sink.BeginFigure(maxLocal, FigureBegin.Hollow);
+                sink.AddLine(maxAxis);
+                sink.EndFigure(FigureEnd.Open);
+                sink.Close();
+            }
+            _ctx.DrawGeometry(geo, Brush(new Color4(accent.R, accent.G, accent.B, 0.45f)),
+                MathF.Max(1.0f, s.Width * 0.4f), Gfx.StyleFor(StrokeDash.Dashed));
+        }
+
+        // y 轴上的值域 [y_min, y_max] 加粗高亮线段
+        _ctx.DrawLine(minAxis, maxAxis, Brush(accent), MathF.Max(3.0f, s.Width * 1.6f));
+    }
+
+    /// <summary>正弦 / 余弦「五点标注」：开启 FocusTriangle 时在可见窗口内所有 1/4 周期关键点画实心小圆点（演示态由叠加层画）。</summary>
+    private void DrawTrigKeyDots(Stroke s, Matrix3x2? extra)
+    {
+        if (s.PreviewNoAux || s.ConicDemoOn || !s.FocusTriangle || s.Points.Count < 2) return;
+        if (s.Kind is not (StrokeKind.Sine or StrokeKind.Cosine)) return;
+        float r = 2.6f * (Dpi / 96f);
+        var m = s.Transform * (extra ?? Matrix3x2.Identity);
+        var brush = Brush(s.Color);
+        foreach (var local in ElemFuncTrig.QuarterKeyPointsLocal(s))
+        {
+            var c = Vector2.Transform(local, m);
+            _ctx.FillEllipse(new Ellipse(c, r, r), brush);
+        }
+    }
+
+    /// <summary>正弦型「五点标注」：开启 FocusTriangle 时在 FivePointsLocal 处画实心小圆点与坐标标签（演示态由叠加层画）。</summary>
+    private void DrawElemFuncWaveKeyPoints(Stroke s, Matrix3x2? extra)
+    {
+        if (s.PreviewNoAux || s.ConicDemoOn || !s.FocusTriangle || s.Kind != StrokeKind.Wave || s.Points.Count < 2)
+            return;
+        var pts = ElemFuncWave.FivePointsLocal(s);
+        if (pts.Count == 0) return;
+        var m = s.Transform * (extra ?? Matrix3x2.Identity);
+        float unitPx = Dpi / 96f;
+        float r = 2.8f * unitPx;
+        var brush = Brush(s.Color);
+        foreach (var fp in pts)
+        {
+            var c = Vector2.Transform(fp.Local, m);
+            _ctx.FillEllipse(new Ellipse(c, r, r), brush);
+        }
+        var box = ElemFuncGeometry.BoxLocal(s);
+        if (box.IsEmpty) return;
+        float halfShort = MathF.Min(box.MaxX - box.MinX, box.MaxY - box.MinY) * 0.5f;
+        if (!(halfShort > 0.5f)) return;
+        float pxF = Math.Clamp(halfShort * 0.16f, 8f, 18f);
+        int px = Math.Max(8, (int)MathF.Round(pxF));
+        var fmt = FuncFormulaFormat(px);
+        float textH = px * 1.45f;
+        var saved = _ctx.Transform;
+        _ctx.Transform = m * saved;
+        try
+        {
+            foreach (var fp in pts)
+            {
+                float w = MathF.Max(MeasureTextWidth(fp.Label, fmt), px * 1.2f);
+                float halfW = w * 0.5f + 4f;
+                float atX = fp.Local.X + px * 1.1f + halfW;
+                atX = Math.Clamp(atX, box.MinX + halfW + 2f,
+                    MathF.Max(box.MinX + halfW + 2f, box.MaxX - halfW - 2f));
+                float minY = box.MinY + textH * 0.5f + 2f;
+                float maxY = MathF.Max(minY, box.MaxY - textH * 0.5f - 2f);
+                float atY = Math.Clamp(fp.Local.Y - px * 1.35f, minY, maxY);
+                DrawElemFuncCompareTag(fp.Label, new Vector2(atX, atY), s.Color, fmt, w, textH);
+            }
+        }
+        finally { _ctx.Transform = saved; }
+    }
+
+    /// <summary>
+    /// 初等函数解析式标签：局部框右上角内侧（留边距、避开坐标轴箭头），DirectWrite 绘制，
+    /// 颜色跟 Stroke.Color、位置/朝向/缩放跟 Stroke.Transform（含幽灵预览的 extra）。
+    /// </summary>
+    private void DrawElemFuncFormula(Stroke s, Matrix3x2? extra)
+    {
+        if (!ElemFuncGeometry.IsElemFuncKind(s.Kind) || !s.FuncShowFormula || s.PreviewNoAux) return;
+        if (s.Points.Count < 2) return;
+        string text = ElemFuncGeometry.FormatFormula(s);
+        if (string.IsNullOrEmpty(text)) return;
+        var box = ElemFuncGeometry.BoxLocal(s);
+        if (box.IsEmpty) return;
+        float halfShort = MathF.Min(box.MaxX - box.MinX, box.MaxY - box.MinY) * 0.5f;
+        if (!(halfShort > 0.5f)) return;
+        float fontPx = Math.Clamp(halfShort * 0.28f, 9f, 26f);
+        int px = Math.Max(8, (int)MathF.Round(fontPx));
+        var fmt = FuncFormulaFormat(px);
+        float margin = MathF.Max(4f, halfShort * 0.10f);
+        var rect = new Rect(box.MinX + margin, box.MinY + margin,
+                            MathF.Max(1f, box.MaxX - box.MinX - 2f * margin), px * 1.45f);
+        var saved = _ctx.Transform;
+        _ctx.Transform = s.Transform * (extra ?? Matrix3x2.Identity) * saved;
+        // 解析式标签底：紧贴文字的极轻柔白圆角底，压在网格/虚线上也不干扰阅读。
+        float tw = MeasureTextWidth(text, fmt);
+        if (!(tw > 0.5f)) tw = rect.Width;
+        float rectX = box.MinX + margin, rectY = box.MinY + margin;
+        float rectW = MathF.Max(1f, box.MaxX - box.MinX - 2f * margin);
+        float textW = MathF.Min(rectW, tw);
+        float padX = 4f, padY = 2f;
+        var backing = new Vortice.RawRectF(rectX + rectW - textW - padX, rectY - padY,
+                                           rectX + rectW + padX, rectY + px * 1.45f + padY);
+        _ctx.FillRoundedRectangle(new RoundedRectangle(backing, 4f, 4f),
+            Brush(new Color4(1f, 1f, 1f, 0.72f)));
+        _ctx.DrawText(text, fmt, rect, Brush(s.Color));
+        _ctx.Transform = saved;
+    }
+
+    /// <summary>
+    /// 指数 / 对数「经典四线对比」与幂函数「经典五线对比」：同一局部框内画 4/5 条经典曲线、
+    /// 参照虚线（指数/对数）与对应色交点 / 共过 (1, 1) 双环（幂函数）、柔白底衬解析式标签。
+    /// 跟随 Transform 与幽灵 extra；PreviewNoAux 时不画。
+    /// </summary>
+    private void DrawElemFuncCompare(Stroke s, Matrix3x2? extra)
+    {
+        if (!s.FuncShowFourCompare || s.PreviewNoAux || s.Points.Count < 2) return;
+        if (!ElemFuncCompare.IsCompareKind(s.Kind)) return;
+        var box = ElemFuncGeometry.BoxLocal(s);
+        if (box.IsEmpty) return;
+        var m = s.Transform * (extra ?? Matrix3x2.Identity);
+        var curves = ElemFuncCompare.CurvePolylines(s);
+        DrawElemFuncCompareCurves(s, curves, m);
+        DrawElemFuncCompareReference(s, m);
+        DrawElemFuncCompareText(s, box, curves, extra);
+    }
+
+    private void DrawElemFuncCompareCurves(Stroke s, System.Collections.Generic.List<System.Collections.Generic.List<Vector2>> curves,
+                                           in Matrix3x2 m)
+    {
+        float width = MathF.Max(1.8f, s.Width * 0.9f);
+        for (int i = 0; i < curves.Count; i++)
+        {
+            var pts = curves[i];
+            if (pts.Count < 2) continue;
+            using var geo = Gfx.D2DFactory.CreatePathGeometry();
+            using (var sink = geo.Open())
+            {
+                sink.BeginFigure(Vector2.Transform(pts[0], m), FigureBegin.Hollow);
+                for (int k = 1; k < pts.Count; k++) sink.AddLine(Vector2.Transform(pts[k], m));
+                sink.EndFigure(FigureEnd.Open);
+                sink.Close();
+            }
+            _ctx.DrawGeometry(geo, Brush(ElemFuncCompare.ColorOf(s.Kind, i)), width,
+                Gfx.StyleFor(StrokeDash.Solid));
+        }
+    }
+
+    private void DrawElemFuncCompareReference(Stroke s, in Matrix3x2 m)
+    {
+        float scale = MathF.Max(0.5f, Dpi / 96f);
+        if (ElemFuncCompare.IsPowerCompare(s.Kind))
+        {
+            DrawElemFuncPowerSharedPoint(s, m, scale);
+            return;
+        }
+        if (ElemFuncCompare.TryReferenceLineLocal(s, out var a, out var b))
+        {
+            using var geo = Gfx.D2DFactory.CreatePathGeometry();
+            using (var sink = geo.Open())
+            {
+                sink.BeginFigure(Vector2.Transform(a, m), FigureBegin.Hollow);
+                sink.AddLine(Vector2.Transform(b, m));
+                sink.EndFigure(FigureEnd.Open);
+                sink.Close();
+            }
+            _ctx.DrawGeometry(geo, Brush(new Color4(0.26f, 0.29f, 0.35f, 0.72f)),
+                MathF.Max(1.2f, s.Width * 0.45f), Gfx.StyleFor(StrokeDash.Dashed));
+        }
+        float r = MathF.Max(3.2f, 4.3f * scale);
+        foreach (var hit in ElemFuncCompare.Intersections(s))
+        {
+            if (!hit.InBox) continue;
+            var c = Vector2.Transform(hit.Local, m);
+            _scratch.Color = new Color4(1f, 1f, 1f, 0.95f);
+            _ctx.FillEllipse(new Ellipse(c, r + 1.4f * scale, r + 1.4f * scale), _scratch);
+            _scratch.Color = hit.Color;
+            _ctx.FillEllipse(new Ellipse(c, r, r), _scratch);
+        }
+    }
+
+    /// <summary>幂函数五线共过第一象限定点 (1, 1)：柔白底 + 主蓝双环 + 实心圆点高亮。</summary>
+    private void DrawElemFuncPowerSharedPoint(Stroke s, in Matrix3x2 m, float scale)
+    {
+        var accent = ElemFuncCompare.PowerColors[1];
+        float outer = 8.6f * scale;
+        foreach (var hit in ElemFuncCompare.Intersections(s))
+        {
+            if (!hit.InBox) continue;
+            var c = Vector2.Transform(hit.Local, m);
+            _scratch.Color = new Color4(1f, 1f, 1f, 0.97f);
+            _ctx.FillEllipse(new Ellipse(c, outer + 1.6f * scale, outer + 1.6f * scale), _scratch);
+            _scratch.Color = accent;
+            _ctx.DrawEllipse(new Ellipse(c, outer, outer), _scratch, 2.0f * scale);
+            _ctx.DrawEllipse(new Ellipse(c, 5.5f * scale, 5.5f * scale), _scratch, 1.5f * scale);
+            _ctx.FillEllipse(new Ellipse(c, 2.7f * scale, 2.7f * scale), _scratch);
+        }
+    }
+
+    private void DrawElemFuncCompareText(Stroke s, in RectF box,
+        System.Collections.Generic.List<System.Collections.Generic.List<Vector2>> curves, Matrix3x2? extra)
+    {
+        float halfShort = MathF.Min(box.MaxX - box.MinX, box.MaxY - box.MinY) * 0.5f;
+        if (!(halfShort > 0.5f)) return;
+        float pxF = Math.Clamp(halfShort * 0.20f, 8f, 18f);
+        int px = Math.Max(8, (int)MathF.Round(pxF));
+        var fmt = FuncFormulaFormat(px);
+        float textH = px * 1.45f;
+        var center = new Vector2((box.MinX + box.MaxX) * 0.5f, (box.MinY + box.MaxY) * 0.5f);
+        int n = curves.Count;
+        var texts = new string[n];
+        var anchors = new Vector2[n];
+        var widths = new float[n];
+        var ys = new float[n];
+        var ok = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            var pts = curves[i];
+            if (pts.Count < 2) continue;
+            var end = pts[pts.Count - 1];
+            var toCenter = center - end;
+            float len = toCenter.Length();
+            var dir = len > 1e-4f ? toCenter / len : new Vector2(0f, 1f);
+            var anchor = end + dir * (halfShort * 0.16f + px * 0.6f);
+            texts[i] = ElemFuncCompare.Formula(s.Kind, i);
+            widths[i] = MathF.Max(MeasureTextWidth(texts[i], fmt), px * 1.2f);
+            float halfW = widths[i] * 0.5f + 4f;
+            anchor.X = Math.Clamp(anchor.X, box.MinX + halfW + 2f, box.MaxX - halfW - 2f);
+            float minY = box.MinY + textH * 0.5f + 2f;
+            float maxY = box.MaxY - textH * 0.5f - 2f;
+            anchor.Y = maxY >= minY ? Math.Clamp(anchor.Y, minY, maxY) : center.Y;
+            anchors[i] = anchor;
+            ys[i] = anchor.Y;
+            ok[i] = true;
+        }
+        ElemFuncCompare.SpaceLabels(ys, textH + 4f);
+        float stackLo = float.MaxValue, stackHi = float.MinValue;
+        for (int i = 0; i < n; i++)
+        {
+            if (!ok[i]) continue;
+            stackLo = MathF.Min(stackLo, ys[i]);
+            stackHi = MathF.Max(stackHi, ys[i]);
+        }
+        float boxLo = box.MinY + textH * 0.5f + 2f;
+        float boxHi = box.MaxY - textH * 0.5f - 2f;
+        float shift = 0f;
+        if (stackHi > boxHi && stackHi > stackLo) shift = boxHi - stackHi;
+        else if (stackLo < boxLo) shift = boxLo - stackLo;
+        var saved = _ctx.Transform;
+        _ctx.Transform = s.Transform * (extra ?? Matrix3x2.Identity) * saved;
+        if (ElemFuncCompare.IsPowerCompare(s.Kind))
+            DrawElemFuncPowerSharedText(s, box, fmt, px, textH);
+        else
+        {
+            ElemFuncGeometry.LocalFrame(s, out var o, out float unit, out float maxU, out float maxV);
+            string refText = ElemFuncCompare.ReferenceLabel(s.Kind);
+            float refW = MathF.Max(MeasureTextWidth(refText, fmt), px * 1.2f);
+            Vector2 refCenter = s.Kind == StrokeKind.Exponential
+                ? new Vector2(Math.Clamp(o.X + unit, box.MinX + refW * 0.5f + 6f, box.MaxX - refW * 0.5f - 6f),
+                              box.MinY + textH * 0.5f + 4f)
+                : new Vector2(box.MaxX - refW * 0.5f - 6f, o.Y - unit);
+            DrawElemFuncCompareTag(refText, refCenter, new Color4(0.26f, 0.29f, 0.35f, 0.95f), fmt, refW, textH);
+        }
+        for (int i = 0; i < n; i++)
+        {
+            if (!ok[i]) continue;
+            var at = new Vector2(anchors[i].X, ys[i] + shift);
+            DrawElemFuncCompareTag(texts[i], at, ElemFuncCompare.ColorOf(s.Kind, i), fmt, widths[i], textH);
+        }
+        _ctx.Transform = saved;
+    }
+
+    private void DrawElemFuncPowerSharedText(Stroke s, in RectF box,
+        IDWriteTextFormat fmt, int px, float textH)
+    {
+        var hits = ElemFuncCompare.Intersections(s);
+        if (hits.Count == 0 || !hits[0].InBox) return;
+        const string label = "(1, 1)";
+        float w = MathF.Max(MeasureTextWidth(label, fmt), px * 1.4f);
+        var local = hits[0].Local;
+        float halfW = w * 0.5f + 4f;
+        float minX = box.MinX + halfW + 2f, maxX = MathF.Max(minX, box.MaxX - halfW - 2f);
+        float minY = box.MinY + textH * 0.5f + 2f, maxY = MathF.Max(minY, box.MaxY - textH * 0.5f - 2f);
+        var at = new Vector2(
+            Math.Clamp(local.X + px * 1.45f, minX, maxX),
+            Math.Clamp(local.Y - px * 1.35f, minY, maxY));
+        DrawElemFuncCompareTag(label, at, ElemFuncCompare.PowerColors[1], fmt, w, textH);
+    }
+
+    private void DrawElemFuncCompareTag(string text, Vector2 center, Color4 color,
+        IDWriteTextFormat fmt, float textW, float textH)
+    {
+        const float padX = 4f, padY = 2f;
+        float left = center.X - textW * 0.5f - padX;
+        float top = center.Y - textH * 0.5f - padY;
+        var rect = new Vortice.RawRectF(left, top, left + textW + padX * 2f, top + textH + padY * 2f);
+        _ctx.FillRoundedRectangle(new RoundedRectangle(rect, 4f, 4f),
+            Brush(new Color4(1f, 1f, 1f, 0.82f)));
+        _ctx.DrawText(text, fmt, new Rect(left + padX, top + padY, textW + 0.5f, textH), Brush(color));
+    }
+
+    private IDWriteTextFormat FuncFormulaFormat(int px)
+    {
+        if (_funcFormulaFormats.TryGetValue(px, out var f)) return f;
+        f = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
+            FontWeight.SemiBold, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
+        f.WordWrapping = WordWrapping.NoWrap;
+        f.TextAlignment = TextAlignment.Trailing;
+        f.ParagraphAlignment = ParagraphAlignment.Near;
+        _funcFormulaFormats[px] = f;
+        return f;
     }
 
     /// <summary>

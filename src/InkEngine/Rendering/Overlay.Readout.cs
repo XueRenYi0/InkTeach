@@ -1,6 +1,7 @@
 // [职责] 读数、收藏面板、滚动条、回放/PPT 条绘制。
 // [测试] --rotatetest
 
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -1750,5 +1751,245 @@ internal sealed partial class OverlayWindow
             _pageEdgeFmtPx = px;
         }
         return _pageEdgeFmt;
+    }
+
+    /// <summary>三件试点“演示定义”叠加层：动点 P、三角形/线段、垂足直角、字母标签。</summary>
+    private void DrawConicDemoOverlay(InkEngine app, float dpi)
+    {
+        if (app.Doc.Selected.Count != 1) return;
+        var s = app.Doc.Selected[0];
+        bool demo = s.ConicDemoOn;
+        // 2026-12-23：抛物线的静态「定义」图示也用同一套叠加层画标签 / 直角 / 焦点与 P 实心点
+        // （P 用静态 ParabolaPointLocal，可手拖；不是演示的动画点）。
+        bool staticDef = !demo && s.Kind == StrokeKind.Parabola && s.ParabolaShowDefinition;
+        if (ElemFuncDemo.Handles(s))
+        {
+            if (!demo || !ElemFuncDemo.Supports(s)) return;
+            var geoF = ConfigureVertexGhost(app) ?? s;
+            Matrix3x2? extraF = app.DragPreviewActive ? app.DragPreviewMatrix : null;
+            DrawElemFuncDemoOverlay(s, geoF, extraF, dpi);
+            return;
+        }
+        if (!ConicAuxGeometry.IsPilot(s) || (!demo && !staticDef)) return;
+        // 几何来源：平时是模型 s；拖 a/b 手柄期间是预览 ghost——不跟 ghost 的话，拖手柄时
+        // 椭圆本体跟着走、焦点三角形和 P 却钉在旧几何上，松手才跳过去（2026-12-23 实机截图①：
+        // 扁平预览 + 旧三角形）。
+        var geo = ConfigureVertexGhost(app) ?? s;
+        // 整体移动 / 旋转 / 缩放走"拖动预览"：模型 Transform 还没变，实时矩阵在 DragPreviewMatrix 里，
+        // 叠加层的 F₁/F₂/P 也得乘上它，否则演示中挪一下椭圆，三角形留在原地、松手才跟上。
+        Matrix3x2? extra = app.DragPreviewActive ? app.DragPreviewMatrix : null;
+        Vector2 ToCanvas(Vector2 local)
+        {
+            var v = Vector2.Transform(local, geo.Transform);
+            return extra.HasValue ? Vector2.Transform(v, extra.Value) : v;
+        }
+        var pLocal = demo ? ConicDemo.PointLocal(geo) : geo.ParabolaPointLocal();
+        var p = ToCanvas(pLocal);
+        var col = s.Color;
+        float lw = MathF.Max(1.4f * dpi, s.Width * 0.55f);
+        if (s.Kind == StrokeKind.ConicEllipse || s.Kind == StrokeKind.Hyperbola)
+        {
+            Vector2 f1, f2;
+            if (s.Kind == StrokeKind.ConicEllipse) (f1, f2) = geo.ConicEllipseFociLocal();
+            else (f1, f2) = geo.HyperbolaFociLocal();
+            f1 = ToCanvas(f1);
+            f2 = ToCanvas(f2);
+            _scratch.Color = col;
+            _ctx.DrawLine(f1, f2, _scratch, lw);
+            _ctx.DrawLine(f2, p, _scratch, lw);
+            _ctx.DrawLine(p, f1, _scratch, lw);
+            DrawDemoFocusDot(f1, col, dpi);
+            DrawDemoFocusDot(f2, col, dpi);
+            DrawDemoPoint(p, col, dpi);
+            var cc = s.Kind == StrokeKind.ConicEllipse
+                ? ToCanvas(geo.ShapeCenterLocal)
+                : ToCanvas(geo.CurvePointLocal(0));
+            var pd = p - cc;
+            if (pd.LengthSquared() < 1e-4f) pd = new Vector2(0f, -1f);
+            pd = Vector2.Normalize(pd);
+            DrawDemoLabel("F₁", f1, dpi, -28f, 0f);
+            DrawDemoLabel("F₂", f2, dpi, 28f, 0f);
+            DrawDemoLabel("P", p, dpi, pd.X * 28f, pd.Y * 28f);
+            return;
+        }
+        if (s.Kind == StrokeKind.Parabola)
+        {
+            var focus = ToCanvas(geo.ParabolaFocusLocal());
+            var (da, db) = ConicAuxGeometry.ParabolaDirectrixLocal(geo);
+            var pl = pLocal;
+            var dirL = geo.ParabolaDirLocal();
+            var foot = ToCanvas(pl - dirL * Vector2.Dot(pl - da, dirL));
+            _scratch.Color = col;
+            _ctx.DrawLine(focus, p, _scratch, lw);
+            _ctx.DrawLine(p, foot, _scratch, lw);
+            var ed = ToCanvas(db) - ToCanvas(da);
+            if (ed.LengthSquared() > 1e-4f) ed = Vector2.Normalize(ed);
+            var back = focus - foot;
+            if (back.LengthSquared() > 1e-4f) back = Vector2.Normalize(back);
+            float m = 7f * dpi;
+            var c1 = foot + back * m;
+            var c2 = foot - ed * m;
+            var c3 = c1 - ed * m;
+            _ctx.DrawLine(c1, c3, _scratch, 1.2f * dpi);
+            _ctx.DrawLine(c2, c3, _scratch, 1.2f * dpi);
+            DrawDemoFocusDot(focus, col, dpi);
+            DrawDemoPoint(p, col, dpi);
+            DrawDemoLabel("F", focus, dpi, -26f, 0f);
+            var vtx = ToCanvas(geo.CurvePointLocal(0));
+            var axisC = ToCanvas(geo.CurvePointLocal(0) + geo.ParabolaDirLocal()) - vtx;
+            if (axisC.LengthSquared() < 1e-4f) axisC = new Vector2(0f, -1f);
+            axisC = Vector2.Normalize(axisC);
+            var perpC = new Vector2(-axisC.Y, axisC.X);
+            float side = Vector2.Dot(p - vtx, perpC) >= 0f ? 1f : -1f;
+            DrawDemoLabel("P", p, dpi, perpC.X * 24f * side - axisC.X * 10f,
+                perpC.Y * 24f * side - axisC.Y * 10f);
+            DrawDemoLabel("l", ToCanvas(db), dpi, 0f, 22f);
+        }
+    }
+
+    private void DrawElemFuncDemoOverlay(Stroke s, Stroke geo, Matrix3x2? extra, float dpi)
+    {
+        // 7 类初等函数 + 正弦/余弦统一走「描点作图 / 五点作图法」叠加层。
+        if (!ElemFuncDemo.Handles(geo)) return;
+        DrawElemFuncPlotDemo(geo, extra, dpi);
+    }
+
+    /// <summary>
+    /// 统一「描点作图 / 五点作图法」演示（2026-12-25 重做）：
+    /// Phase1 逐点描出样本点（极淡垂足虚线 + 小实心蓝点 / 关键定点细外环 + 柔白底胶囊）；
+    /// Phase2 全部样本保留并按进度用**对象自己的笔色与线宽**把曲线真正一笔描出来（笔尖小实心点只在此阶段移动中显示）；
+    /// Phase3 完整成图停顿。演示态原曲线主体已在几何层隐藏，这里才算"描出来"。
+    /// 正弦/余弦用相位标签、不画垂足虚线，描线沿全部已选周期推进。
+    /// </summary>
+    private void DrawElemFuncPlotDemo(Stroke geo, Matrix3x2? extra, float dpi)
+    {
+        Vector2 ToCanvas(Vector2 local)
+        {
+            var v = Vector2.Transform(local, geo.Transform);
+            return extra.HasValue ? Vector2.Transform(v, extra.Value) : v;
+        }
+        var samples = ElemFuncDemo.PlotSamplePoints(geo);
+        float p = ElemFuncDemo.PlotProgress(geo);
+        int phase = ElemFuncDemo.PlotPhase(p);
+        int visible = phase == 1
+            ? ElemFuncDemo.VisiblePlotSampleCount(samples.Count, p) : samples.Count;
+        var accent = new Color4(0.10f, 0.45f, 0.91f, 1f);
+        float lw = MathF.Max(1.4f * dpi, geo.Width * 0.55f);
+        bool trig = geo.Kind is StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Wave;
+        List<Vector2> lastTrace = null;
+        if (phase >= 2)
+        {
+            var segments = ElemFuncDemo.PlotTracePolylines(geo, p);
+            var penCol = geo.Color;
+            float penW = MathF.Max(1f, geo.Width);
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var seg = segments[i];
+                if (seg.Count == 0) continue;
+                lastTrace = seg;
+                if (seg.Count < 2) continue;
+                using var path = Gfx.D2DFactory.CreatePathGeometry();
+                using (var sink = path.Open())
+                {
+                    sink.BeginFigure(ToCanvas(seg[0]), FigureBegin.Hollow);
+                    for (int k = 1; k < seg.Count; k++) sink.AddLine(ToCanvas(seg[k]));
+                    sink.EndFigure(FigureEnd.Open);
+                    sink.Close();
+                }
+                _ctx.DrawGeometry(path, Brush(penCol), penW, Gfx.StyleFor(StrokeDash.Solid));
+            }
+        }
+        var oL = ElemFuncGeometry.OriginLocal(geo);
+        for (int i = 0; i < visible && i < samples.Count; i++)
+        {
+            var sample = samples[i];
+            var pc = ToCanvas(sample.Local);
+            var fx = ToCanvas(new Vector2(sample.Local.X, oL.Y));
+            var fy = ToCanvas(new Vector2(oL.X, sample.Local.Y));
+            DrawElemFuncPlotSample(pc, fx, fy, sample, accent, lw, dpi, !trig);
+        }
+        // 描线笔尖圆点只在 Phase2 移动过程中显示，样式小巧清爽；Phase1 / Phase3 不在样本点上留圈。
+        if (phase == 2 && lastTrace != null && lastTrace.Count > 0)
+        {
+            float ratio = ElemFuncDemo.PlotTraceRatio(p);
+            if (ratio > 0.002f && ratio < 0.999f)
+                DrawElemFuncPlotTip(ToCanvas(lastTrace[lastTrace.Count - 1]), geo.Color, dpi);
+        }
+    }
+
+    private void DrawElemFuncPlotSample(Vector2 p, Vector2 fx, Vector2 fy,
+        in PlotSample sample, Color4 accent, float lw, float dpi, bool drawFeet)
+    {
+        if (drawFeet)
+        {
+            var faint = new Color4(accent.R, accent.G, accent.B, 0.24f);
+            DrawDemoDashed(p, fx, faint, lw * 0.55f, 4.5f * dpi, 3.5f * dpi);
+            DrawDemoDashed(p, fy, faint, lw * 0.55f, 4.5f * dpi, 3.5f * dpi);
+        }
+        // 普通样本点：小实心蓝点 + 细白描边；关键定点只多一层克制的细外环（6.2 逻辑像素），不再画大靶心。
+        float r = 3.6f * dpi;
+        _scratch.Color = new Color4(1f, 1f, 1f, 0.97f);
+        _ctx.FillEllipse(new Ellipse(p, r + 1.2f * dpi, r + 1.2f * dpi), _scratch);
+        _scratch.Color = accent;
+        _ctx.FillEllipse(new Ellipse(p, r, r), _scratch);
+        if (sample.IsKey)
+        {
+            float ring = 6.2f * dpi;
+            _scratch.Color = new Color4(1f, 1f, 1f, 0.92f);
+            _ctx.DrawEllipse(new Ellipse(p, ring, ring), _scratch, 2.6f * dpi);
+            _scratch.Color = accent;
+            _ctx.DrawEllipse(new Ellipse(p, ring, ring), _scratch, 1.3f * dpi);
+        }
+        DrawDemoLabel(sample.Label, p, dpi, 30f, -20f);
+    }
+
+    /// <summary>Phase2 移动中的描线笔尖：对象笔色实心小点 + 细白边，只在移动过程中出现。</summary>
+    private void DrawElemFuncPlotTip(Vector2 p, Color4 penCol, float dpi)
+    {
+        float r = 3.2f * dpi;
+        _scratch.Color = new Color4(1f, 1f, 1f, 0.98f);
+        _ctx.FillEllipse(new Ellipse(p, r + 1.4f * dpi, r + 1.4f * dpi), _scratch);
+        _scratch.Color = penCol;
+        _ctx.FillEllipse(new Ellipse(p, r, r), _scratch);
+    }
+
+    private void DrawDemoDashed(Vector2 a, Vector2 b, Color4 col, float width, float dash, float gap)
+    {
+        var d = b - a;
+        float len = d.Length();
+        if (len < 1e-3f) return;
+        var dir = d / len;
+        _scratch.Color = col;
+        for (float at = 0f; at < len; at += dash + gap)
+        {
+            float end = MathF.Min(len, at + dash);
+            _ctx.DrawLine(a + dir * at, a + dir * end, _scratch, width);
+        }
+    }
+
+    private void DrawDemoPoint(Vector2 p, Color4 col, float dpi)
+    {
+        float r = 4.2f * dpi;
+        _scratch.Color = col;
+        _ctx.FillEllipse(new Ellipse(p, r, r), _scratch);
+    }
+
+    private void DrawDemoFocusDot(Vector2 p, Color4 col, float dpi)
+    {
+        float r = 4.0f * dpi;
+        _scratch.Color = new Color4(1f, 1f, 1f, 0.96f);
+        _ctx.FillEllipse(new Ellipse(p, r + 1.2f * dpi, r + 1.2f * dpi), _scratch);
+        _scratch.Color = col;
+        _ctx.FillEllipse(new Ellipse(p, r, r), _scratch);
+    }
+
+    private void DrawDemoLabel(string text, Vector2 at, float dpi, float dx, float dy)
+    {
+        float w = (text.Length * 9f + 14f) * dpi;
+        float h = 18f * dpi;
+        float cx = at.X + dx * dpi, cy = at.Y + dy * dpi;
+        var r = new RectF { MinX = cx - w * 0.5f, MinY = cy - h * 0.5f,
+                            MaxX = cx + w * 0.5f, MaxY = cy + h * 0.5f };
+        DrawReadoutPill(r, text, false, true);
     }
 }

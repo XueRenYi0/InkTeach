@@ -38,12 +38,54 @@ public partial class InkEngine
         // 提交时会把这第三格写进模型（ApplyGeometry），对象也就从两个点补成三个。
         _vertexPreviewLocal = new Vector2[Math.Max(s.Points.Count, Stroke.MinCurvePoints(s.Kind))];
         _vertexPrevBounds = RectF.Empty;
+        _vertexPreviewFocusU = float.NaN;
+        _vertexPreviewFuncParam = float.NaN;
+        _vertexPreviewFuncParamB = float.NaN;
+        _vertexPreviewFuncParamC = float.NaN;
+        _vertexPreviewFuncParamD = float.NaN;
+        _vertexPreviewFuncPointU = float.NaN;
+        _vertexPreviewFuncIntervalA = float.NaN;
+        _vertexPreviewFuncIntervalB = float.NaN;
+        _vertexPreviewTrigAxesExtendX = float.NaN;
+        _vertexPreviewFuncNegHalfX = s.FuncNegHalfX;
+        _vertexPreviewFuncNegHalfY = s.FuncNegHalfY;
+        _vertexPreviewFuncNegHalfXDrag = false;
+        _vertexPreviewFuncNegHalfYDrag = false;
+        // 四端视野范围手柄（+x/-x/+y/-y）：起手即锁定当前单位格距（原本已锁定则沿用原锁定值），
+        // 此后拖动只改对应一侧半宽/半高，不再带动单位格距和 FuncParam。
+        bool funcRange = ElemFuncGeometry.IsElemFunc(s)
+            && (h is ShapeHandle.AxisRight or ShapeHandle.AxisLeft
+                  or ShapeHandle.AxisTop or ShapeHandle.AxisBottom);
+        _vertexPreviewFuncUnit = funcRange ? ElemFuncGeometry.GridUnitLocal(s) : float.NaN;
+        _vertexPreviewBranch = -1;
         _vertexPreviewCanvas = SelectionHandles.ShapeHandleCanvasPosition(s, h);
+        // 幽灵点表先照模型复制一份：演示态拖 P（不摘出内容层）和普通拖手柄都要有有效的点表。
+        for (int i = 0; i < _vertexPreviewLocal.Length; i++)
+            _vertexPreviewLocal[i] = i < s.Points.Count
+                ? new Vector2(s.Points[i].X, s.Points[i].Y) : Vector2.Zero;
         // "这一拖不是拖格距"（0 = 没在拖；格距自己不许是 0，见那个字段的注释）。
         _vertexPreviewGridStep = 0f;
+        // 演示态里拖 P：三件试点改运行态演示参数（不写文档、不进撤销、拖动期间先暂停动画，松手恢复）。
+        // 初等函数统一走描点作图演示、反比例面积矩形 P 只在静态常驻态可拖。
+        _vertexDemoDrag = s.ConicDemoOn && h == ShapeHandle.FocusPoint
+            && ConicAuxGeometry.IsPilot(s);
+        _vertexDemoDragWasPlaying = false;
+        if (_vertexDemoDrag)
+        {
+            _vertexDemoDragWasPlaying = s.ConicDemoPlaying;
+            s.ConicDemoPlaying = false;
+            s.ConicDemoLastMs = 0;
+        }
+        // 2026-12-23 用户："演示定义时暂停并手动拖动——刚开始椭圆是空白的，随着拖动逐渐出现，
+        // 像亲手画出来的一样"。三件试点统一走"描弧/描线"：起手清空描弧区间、把对象摘出内容层改由
+        // 幽灵几何画；幽灵的点表先照模型复制一份（拖 P 不改几何，点表一直有效）；
+        // 拖过的那一段由 ConicDemoTraceLo/Hi 决定（椭圆按参数角、双曲线按支上 t、抛物线按 t）。
+        bool tracePilot = _vertexDemoDrag && ConicAuxGeometry.IsPilot(s);
+        if (tracePilot) ConicDemo.BeginTrace(s);
         // 预览初始就是原样（这个时候还没动，画面不该有任何变化）。
-        WriteVertexLocalPoints(_vertexPreviewCanvas, snapping: false);
-        UpdateVertexReadout();
+        // 演示拖 P 不写预览点：直接改 ConicDemoParam，预览由演示叠加层照模型画出来。
+        if (_vertexDemoDrag) UpdateVertexReadout();
+        else { WriteVertexLocalPoints(_vertexPreviewCanvas, snapping: false); UpdateVertexReadout(); }
         _vertexSnapped = false;
         _shapeSnap = ShapeSnapKind.None;
         _shapeSnapText = "";
@@ -60,7 +102,12 @@ public partial class InkEngine
         _dragTargets = new[] { s };
         _selDragMatrix = Matrix3x2.Identity;
         _selDragMoved = false;
-        DetachForDrag();
+        // 演示态拖 P（运行态参数）**不许把对象摘出内容层**：这一拖不改几何，曲线本体一直有效；
+        // 摘出去又没有幽灵几何兜底（见 VertexPreviewStroke），拖动期间就只剩叠加层那颗动点、
+        // 整条曲线在屏幕上"消失"（2026-12-23 实机："拖动的时候整个都是空白的"）。
+        // 例外：三件试点的"描弧"（tracePilot）要的就是本体暂时消失、改由幽灵几何按拖过的弧画——
+        // 幽灵一直有效（点表已复制、描弧区间实时扩），不会再出现"全空白"。
+        if (!_vertexDemoDrag || tracePilot) DetachForDrag();
 
         SelDragging = true;
         _dirty = true;
@@ -100,6 +147,22 @@ public partial class InkEngine
             canvasPoint = SelectionHandles.SnapEndPoint(fixedPoint, canvasPoint, shift, alt, out snapped);
         }
 
+        // 演示态拖 P（见 _vertexDemoDrag）：只改运行态演示参数，不写预览点、不碰文档。
+        // 脏区交给演示叠加层（ComputeTransientBounds 里 ConicDemoOn 那一块）标。
+        if (_vertexDemoDrag)
+        {
+            var local = SelectionHandles.ToLocalPoint(canvasPoint, s.Transform);
+            float next = ConicDemo.ParamFromLocal(s, local);
+            // 三件试点：先把本帧参数接到连续描弧轨迹上（函数里用上一帧的 ConicDemoParam 算增量），再写新参数。
+            ConicDemo.TraceTo(s, next);
+            s.ConicDemoParam = next;
+            if (!_selDragMoved
+                && Vector2.Distance(new Vector2(x, y), _dragStartPoint) > ClickToleranceLogical * DpiScale)
+                _selDragMoved = true;
+            _dirty = true;
+            return;
+        }
+
         // 脏区只标"被拖的那个元素**走过的那一小段**"：旧、新两个小矩形分开加
         // （上一帧 ∪ 这一帧，和拖动预览同一套账）。整条线的包围盒横跨屏幕时几乎是整屏，
         // 而这里动的其实只有一个元素——按整条算等于每帧白重画一大片。
@@ -130,40 +193,92 @@ public partial class InkEngine
         var s = _vertexTarget;
         var pts = _vertexPreviewLocal;
         bool moved = _selDragMoved;
+        // 演示态拖 P：松手只结束手势。演示参数在拖动中已实时改掉（纯运行态，不写文档、
+        // 不产生撤销步）；拖动前若动画在跑，这里恢复播放。
+        if (_vertexDemoDrag && s != null)
+        {
+            bool wasPlaying = _vertexDemoDragWasPlaying;
+            // 描弧到此为止：收起描弧区间（幽灵几何回到整条），松手后内容层重烘也是整条。
+            if (ConicAuxGeometry.IsPilot(s)) ConicDemo.EndTrace(s);
+            ResetVertexDragState();
+            _vertexDemoDrag = false;
+            _vertexDemoDragWasPlaying = false;
+            if (wasPlaying) { s.ConicDemoPlaying = true; s.ConicDemoLastMs = 0; }
+            ReattachAfterDrag();
+            // 起手没有把这条摘出内容层（演示拖 P 不改几何，曲线本体一直在屏上）；
+            // 松手仍重烘一次兜底：演示参数改了，烧进分块的辅助元素范围跟着变
+            //（2026-12-23 上一轮实机："拖完 P 椭圆没了，点空白整条消失"）。
+            InvalidateConicDemoContent(s);
+            _dirty = true;
+            return;
+        }
         // 这一拖是不是"拖焦点三角形的顶点 P"（见 _vertexPreviewFocusU）——
         // 取值要在**清字段之前**，而且只有真的动过才算数。
         float focusU = _vertexPreviewFocusU;
         bool focusDrag = moved && s != null && !float.IsNaN(focusU);
+        // 双曲线静态 P 跨支：支位和 P 参数一起进撤销动作；其它曲线 / 手势没有支位。
+        int? focusBranch = s != null && s.Kind == StrokeKind.Hyperbola && _vertexPreviewBranch >= 0 ? _vertexPreviewBranch : null;
         // 同一个道理：这一拖是不是"拖坐标系的格距手柄"（见 _vertexPreviewGridStep）。
         float gridStep = _vertexPreviewGridStep;
         bool gridDrag = moved && s != null && gridStep > 0f;
+        // 初等函数：拖参数手柄 / 常驻动点 P。
+        float funcParam = _vertexPreviewFuncParam;
+        bool funcParamDrag = moved && s != null && !float.IsNaN(funcParam);
+        float funcParamB = _vertexPreviewFuncParamB;
+        bool funcParamBDrag = moved && s != null && !float.IsNaN(funcParamB);
+        float funcParamC = _vertexPreviewFuncParamC;
+        bool funcParamCDrag = moved && s != null && !float.IsNaN(funcParamC);
+        float funcParamD = _vertexPreviewFuncParamD;
+        bool funcParamDDrag = moved && s != null && !float.IsNaN(funcParamD);
+        float funcPointU = _vertexPreviewFuncPointU;
+        bool funcPointDrag = moved && s != null && !float.IsNaN(funcPointU);
+        // 初等函数：拖区间左 / 右端点手柄（点表不变，一步撤销）。
+        float funcIntervalA = _vertexPreviewFuncIntervalA;
+        bool funcIntervalADrag = moved && s != null && !float.IsNaN(funcIntervalA);
+        float funcIntervalB = _vertexPreviewFuncIntervalB;
+        bool funcIntervalBDrag = moved && s != null && !float.IsNaN(funcIntervalB);
+        // 三角函数：拖坐标系正 x 轴右端手柄只改 TrigAxesExtendX（不拉伸波形点）。
+        float trigAxesExtend = _vertexPreviewTrigAxesExtendX;
+        bool trigAxesExtendDrag = moved && s != null && !float.IsNaN(trigAxesExtend);
+        // 初等函数：拖 X/Y 视野范围手柄时锁定的单位格距与两侧负半宽（与点表一起一步提交 / 一步撤销）。
+        float funcUnit = _vertexPreviewFuncUnit;
+        bool funcRangeDrag = moved && s != null && !float.IsNaN(funcUnit);
+        float? funcNegHalfX = moved && s != null && _vertexPreviewFuncNegHalfXDrag
+            ? _vertexPreviewFuncNegHalfX : null;
+        float? funcNegHalfY = moved && s != null && _vertexPreviewFuncNegHalfYDrag
+            ? _vertexPreviewFuncNegHalfY : null;
         // 轴端吸到网格时要把起手那一档格距钉住（见 WriteVertexLocalPoints）。
         float pinGridStep = _vertexPinGridStep;
         bool pinGrid = moved && s != null && pinGridStep > 0f && !gridDrag;
 
-        _vertexDragging = false;
-        _vertexTarget = null;
-        _vertexPreviewLocal = null;
-        _vertexPreviewFocusU = float.NaN;       // 手势结束：预览字段归位
-        _vertexPreviewGridStep = 0f;
-        _vertexPrevBounds = RectF.Empty;
-        _dragTargets = null;
-        _dragHandle = SelHandle.None;
-        _dragIsMove = false;
-        _selDragMoved = false;
-        _shapeSnap = ShapeSnapKind.None;        // 手势结束：胶囊跟着消失
-        _shapeSnapText = "";
-        _vertexAxisGridStep = 0f;
-        _vertexPinGridStep = 0f;
+        ResetVertexDragState();
 
         // 拖 P：**点表一个字没变**（P 不是控制点），只有那个参数角要写
         //（撤销要不要跟着回，见 SetStrokeGeometryAction 的 newFocusU）。
         // ⚠ 传的是 `float?`：只有"真的在拖 P"才带值，别的改几何动作传 null（一个字都不动 P）。
-        if (focusDrag) Doc.ApplyGeometry(s, pts, focusU);
+        if (focusDrag) Doc.ApplyGeometry(s, pts, focusU, null, focusBranch);
         // 拖格距：同一个套路——点表一个字没变（格距不是控制点），只有那一个数要写。
         else if (gridDrag) Doc.ApplyGeometry(s, pts, null, gridStep);
         // 拖轴端且吸到了网格：点表和格距一起写（格距钉住，网格线才不会跑掉）。
         else if (pinGrid) Doc.ApplyGeometry(s, pts, null, pinGridStep);
+        // 初等函数：参数 / 常驻动点 P 的预览字段写回模型（点表不变，一样是一步撤销）。
+        else if (funcParamDrag || funcParamBDrag || funcParamCDrag || funcParamDDrag)
+            Doc.ApplyGeometry(s, pts, null, null, null,
+                funcParamDrag ? funcParam : null,
+                null, null,
+                funcParamBDrag ? funcParamB : null,
+                funcParamCDrag ? funcParamC : null,
+                newFuncParamD: funcParamDDrag ? funcParamD : null);
+        else if (funcPointDrag) Doc.ApplyGeometry(s, pts, null, null, null, null, funcPointU);
+        else if (funcRangeDrag)
+            Doc.ApplyGeometry(s, pts, newFuncUnit: funcUnit,
+                newFuncNegHalfX: funcNegHalfX, newFuncNegHalfY: funcNegHalfY);
+        else if (funcIntervalADrag || funcIntervalBDrag)
+            Doc.ApplyGeometry(s, pts, null, null, null, null, null, null, null, null,
+                funcIntervalADrag ? funcIntervalA : null,
+                funcIntervalBDrag ? funcIntervalB : null);
+        else if (trigAxesExtendDrag)
+            Doc.ApplyGeometry(s, pts, newTrigAxesExtendX: trigAxesExtend);
         else if (moved && s != null && pts != null) Doc.ApplyGeometry(s, pts);
         // 一点没动（只是点了一下端点手柄松手）：**也必须把它压过的那块重画一次**——
         // 起手那一下它已经从内容层摘出去了，不重画的话这一块就一直是"没有这条线"，
@@ -176,6 +291,39 @@ public partial class InkEngine
         // 带上它（而不是继续画预览）。
         ReattachAfterDrag();
         _dirty = true;
+    }
+
+    /// <summary>手势结束：把拖动期的预览字段 / 抓取状态一次性归位。</summary>
+    private void ResetVertexDragState()
+    {
+        _vertexDragging = false;
+        _vertexTarget = null;
+        _vertexPreviewLocal = null;
+        _vertexPreviewFocusU = float.NaN;
+        _vertexPreviewFuncParam = float.NaN;
+        _vertexPreviewFuncParamB = float.NaN;
+        _vertexPreviewFuncParamC = float.NaN;
+        _vertexPreviewFuncParamD = float.NaN;
+        _vertexPreviewFuncPointU = float.NaN;
+        _vertexPreviewFuncIntervalA = float.NaN;
+        _vertexPreviewFuncIntervalB = float.NaN;
+        _vertexPreviewTrigAxesExtendX = float.NaN;
+        _vertexPreviewFuncUnit = float.NaN;
+        _vertexPreviewFuncNegHalfX = float.NaN;
+        _vertexPreviewFuncNegHalfY = float.NaN;
+        _vertexPreviewFuncNegHalfXDrag = false;
+        _vertexPreviewFuncNegHalfYDrag = false;
+        _vertexPreviewBranch = -1;
+        _vertexPreviewGridStep = 0f;
+        _vertexPrevBounds = RectF.Empty;
+        _dragTargets = null;
+        _dragHandle = SelHandle.None;
+        _dragIsMove = false;
+        _selDragMoved = false;
+        _shapeSnap = ShapeSnapKind.None;
+        _shapeSnapText = "";
+        _vertexAxisGridStep = 0f;
+        _vertexPinGridStep = 0f;
     }
 
     /// <summary>
@@ -595,6 +743,148 @@ public partial class InkEngine
                 break;
             }
 
+            // 三件试点局部坐标系的**格距手柄**（2026-12-23，借用 Vertex3）：和现有「坐标系」工具同语义——
+            // 手柄在第一象限第一格外角 o+(step,−step)，拖到哪就按"横纵两个方向偏移的平均"当新格距，
+            // 夹在 [min, max]（min 防太密、max 保证 x/y 两个方向都还看得见网格线）。点表不动。
+            case StrokeKind.ConicEllipse or StrokeKind.Hyperbola or StrokeKind.Parabola
+                when _vertexHandle == ShapeHandle.Vertex3:
+            {
+                var og = ConicAuxGeometry.OriginLocal(s);
+                var dg = local - og;
+                float want = (MathF.Abs(dg.X) + MathF.Abs(dg.Y)) * 0.5f;
+                _vertexPreviewGridStep = Math.Clamp(want, ConicAuxGeometry.GridMinStepLocal(s),
+                                                    ConicAuxGeometry.GridMaxStepLocal(s));
+                break;
+            }
+
+            // 初等函数：参数手柄（k / a / α / 一次 k / 二次 a / 正弦型波峰 A,ω / 对勾拐点）与第二参数手柄（一次 b / 二次顶点 / 正弦型平衡 φ,B）。
+            case StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Wave
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                when _vertexHandle == ShapeHandle.FuncParam:
+            {
+                _vertexPreviewFuncParam = ElemFuncHandles.FuncParamFromLocal(
+                    s, local, !alt, out float newB, out bool hasB);
+                if (hasB) _vertexPreviewFuncParamB = newB;
+                break;
+            }
+
+            case StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.Wave
+                when _vertexHandle == ShapeHandle.FuncParam2:
+            {
+                ElemFuncHandles.FuncParam2FromLocal(s, local, !alt,
+                    out float newB, out float newC, out bool hasC, out float newD, out bool hasD);
+                if (!float.IsNaN(newB)) _vertexPreviewFuncParamB = newB;
+                if (hasC) _vertexPreviewFuncParamC = newC;
+                if (hasD) _vertexPreviewFuncParamD = newD;
+                break;
+            }
+
+            // 初等函数：通用定义域区间左右端点手柄（只改对应端点，保持 x₁ < x₂ − 0.15）。
+            case StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Wave
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                when _vertexHandle is ShapeHandle.FuncIntervalA or ShapeHandle.FuncIntervalB:
+            {
+                bool isA = _vertexHandle == ShapeHandle.FuncIntervalA;
+                float next = ElemFuncInterval.EndpointFromLocal(s, local, isA, !alt);
+                if (isA) _vertexPreviewFuncIntervalA = next;
+                else _vertexPreviewFuncIntervalB = next;
+                break;
+            }
+
+            case StrokeKind.Reciprocal when _vertexHandle == ShapeHandle.FocusPoint:
+            {
+                _vertexPreviewFuncPointU = ElemFuncHandles.ReciprocalPointUFromLocal(s, local);
+                break;
+            }
+
+            // 初等函数：四端独立视野手柄（+x/-x/+y/-y），只改对应一侧，单位格距锁定在 _vertexPreviewFuncUnit。
+            case StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Wave
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                when _vertexHandle == ShapeHandle.AxisRight:
+            {
+                if (pts.Length >= 2)
+                    pts[1] = ElemFuncHandles.RangeResizeCorner(s, local, horizontal: true,
+                        lockedUnit: _vertexPreviewFuncUnit);
+                if (!_vertexPreviewFuncNegHalfXDrag)
+                {
+                    ElemFuncGeometry.WindowHalfExtents(s, out _, out _, out float negX0, out _);
+                    _vertexPreviewFuncNegHalfX = negX0;
+                    _vertexPreviewFuncNegHalfXDrag = true;
+                }
+                break;
+            }
+
+            case StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Wave
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                when _vertexHandle == ShapeHandle.AxisLeft:
+            {
+                _vertexPreviewFuncNegHalfX = ElemFuncHandles.RangeResizeNegHalf(
+                    s, local, horizontal: true, lockedUnit: _vertexPreviewFuncUnit);
+                _vertexPreviewFuncNegHalfXDrag = true;
+                break;
+            }
+
+            case StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Wave
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                when _vertexHandle == ShapeHandle.AxisTop:
+            {
+                if (pts.Length >= 2)
+                    pts[1] = ElemFuncHandles.RangeResizeCorner(s, local, horizontal: false,
+                        lockedUnit: _vertexPreviewFuncUnit);
+                if (!_vertexPreviewFuncNegHalfYDrag)
+                {
+                    ElemFuncGeometry.WindowHalfExtents(s, out _, out _, out _, out float negY0);
+                    _vertexPreviewFuncNegHalfY = negY0;
+                    _vertexPreviewFuncNegHalfYDrag = true;
+                }
+                break;
+            }
+
+            case StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Wave
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                when _vertexHandle == ShapeHandle.AxisBottom:
+            {
+                _vertexPreviewFuncNegHalfY = ElemFuncHandles.RangeResizeNegHalf(
+                    s, local, horizontal: false, lockedUnit: _vertexPreviewFuncUnit);
+                _vertexPreviewFuncNegHalfYDrag = true;
+                break;
+            }
+
+            case StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Wave
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                when _vertexHandle == ShapeHandle.Vertex3:
+            {
+                var og = ElemFuncGeometry.IsElemFunc(s)
+                    ? ElemFuncGeometry.OriginLocal(s)
+                    : ConicAuxGeometry.OriginLocal(s);
+                var dg = local - og;
+                float want = (MathF.Abs(dg.X) + MathF.Abs(dg.Y)) * 0.5f;
+                _vertexPreviewGridStep = Math.Clamp(want, ConicAuxGeometry.GridMinStepLocal(s),
+                                                    ConicAuxGeometry.GridMaxStepLocal(s));
+                break;
+            }
+
             case StrokeKind.Ellipse when _vertexHandle == ShapeHandle.AxisRight:
             case StrokeKind.ConicEllipse when _vertexHandle == ShapeHandle.AxisRight:
             {
@@ -622,6 +912,30 @@ public partial class InkEngine
                 break;
             }
 
+            case StrokeKind.ConicEllipse when _vertexHandle == ShapeHandle.ConicFocus:
+            {
+                // **椭圆焦点手柄**（2026-12-23）：拖它改焦半距 c；长半轴 a 钉住不动，
+                // 短半轴 b = √(a²−c²) 跟着变（所以 a、b、c 三个参数都能用手柄调）。
+                // 焦点永远在长轴上：拖到哪只取它沿长轴方向离中心多远（横向 / 纵向都成立）。
+                // 刚画出来是正圆（a≈b）时按指针主要偏移方向决定往哪条轴拉长。
+                if (pts.Length < 2) break;
+                var cc = new Vector2(pts[0].X, pts[0].Y);
+                float curA = MathF.Abs(pts[1].X - cc.X), curB = MathF.Abs(pts[1].Y - cc.Y);
+                bool horizontalMajor;
+                if (MathF.Abs(curA - curB) <= 0.5f)
+                    horizontalMajor = MathF.Abs(local.X - cc.X) >= MathF.Abs(local.Y - cc.Y);
+                else horizontalMajor = curA > curB;
+                float major = MathF.Max(curA, curB);
+                float maxC = MathF.Sqrt(MathF.Max(0f, major * major - minAxis * minAxis));
+                float cRaw = horizontalMajor ? MathF.Abs(local.X - cc.X) : MathF.Abs(local.Y - cc.Y);
+                float cNew = Math.Clamp(cRaw, 0f, maxC);
+                float minor = MathF.Sqrt(MathF.Max(minAxis * minAxis, major * major - cNew * cNew));
+                pts[1] = horizontalMajor
+                    ? new Vector2(cc.X + major, cc.Y + minor)
+                    : new Vector2(cc.X + minor, cc.Y + major);
+                break;
+            }
+
             case StrokeKind.ConicEllipse when _vertexHandle == ShapeHandle.FocusPoint:
             {
                 // **焦点三角形的顶点 P**：它**不在 pts 里**（P 是参数角算出来的，
@@ -629,6 +943,85 @@ public partial class InkEngine
                 // 只把"拖到哪儿"折成参数角记到预览字段里——浮动层拿它画预览，
                 // 松手由 CommitVertexDrag 写进对象（那一步才进撤销栈）。
                 _vertexPreviewFocusU = s.ConicEllipseAngleOf(local);
+                break;
+            }
+
+            case StrokeKind.Hyperbola when _vertexHandle == ShapeHandle.FocusPoint:
+            {
+                // 双曲线焦点三角形的顶点 P：沿当前支拖，折成支上参数 t。
+                // 静态态按指针在实轴哪一侧自动换支：跨过中心就能从右支拖到左支（纵向则是上支/下支）。
+                int branch = 0;
+                if (s.ConicDemoOn) branch = s.ConicDemoBranch;
+                else
+                {
+                    var oc = s.CurvePointLocal(0);
+                    if (Vector2.Dot(local - oc, ConicAuxGeometry.HyperbolaRealPositiveDir(s)) < 0f) branch = 1;
+                }
+                _vertexPreviewBranch = branch;
+                _vertexPreviewFocusU = s.HyperbolaFocusPointTFromLocal(local, branch);
+                break;
+            }
+
+            case StrokeKind.Parabola when _vertexHandle == ShapeHandle.FocusPoint:
+            {
+                // 抛物线常驻动点 P：只沿曲线走，不改 p / 焦点 / 准线（演示中走上面的运行态分支）。
+                // P 不在 pts 里，只把折出来的参数 u 记到预览字段，松手才写 ParabolaPointU。
+                _vertexPreviewFocusU = s.ParabolaPointUFromLocal(local);
+                break;
+            }
+
+            case StrokeKind.Parabola when _vertexHandle == ShapeHandle.Rim:
+            {
+                // 抛物线末端 Q（经过点）：横拖只改宽度 W、竖拖只改纵深 D（按开口局部基分解）；
+                // 焦点 / p / span 随点表自动重算，纵深夹最小防翻到顶点背面。
+                if (pts.Length < 2) break;
+                var resized = ConicAuxGeometry.ParabolaEndpointResizePoints(s, local, minAxis);
+                for (int k = 0; k < pts.Length && k < resized.Length; k++) pts[k] = resized[k];
+                break;
+            }
+
+            case StrokeKind.Parabola when _vertexHandle == ShapeHandle.ConicFocus:
+            {
+                // 抛物线焦点手柄（特殊点）：拖 F 改 p（顶点不动、span 保持）。
+                if (pts.Length < 2) break;
+                var resized = ConicAuxGeometry.ParabolaFocusResizePoints(s, local);
+                for (int k = 0; k < pts.Length && k < resized.Length; k++) pts[k] = resized[k];
+                break;
+            }
+
+            case StrokeKind.Hyperbola when _vertexHandle == ShapeHandle.ConicFocus:
+            {
+                // 双曲线焦点手柄：a 钉住，拖它改 c，b = √(c²−a²) 自动跟随（三参数都可调）。
+                if (pts.Length < 3) break;
+                var resized = ConicAuxGeometry.HyperbolaFocusResizePoints(s, local);
+                for (int k = 0; k < pts.Length && k < resized.Length; k++) pts[k] = resized[k];
+                break;
+            }
+
+            case StrokeKind.Hyperbola when _vertexHandle == ShapeHandle.ConicAsymptote:
+            {
+                // 双曲线渐近线手柄：绕中心转渐近线，a 钉住，b = a·tanθ；不吸附特殊角。
+                if (pts.Length < 3) break;
+                var resized = ConicAuxGeometry.HyperbolaAsymptoteResizePoints(s, local);
+                for (int k = 0; k < pts.Length && k < resized.Length; k++) pts[k] = resized[k];
+                break;
+            }
+
+            case StrokeKind.Hyperbola when _vertexHandle == ShapeHandle.AxisRight
+                                      || _vertexHandle == ShapeHandle.AxisTop:
+            {
+                // 双曲线定义点手柄：实轴正顶点只改 a，虚轴正端只改 b；
+                // 渐近线框与经过点同步更新，保证总是标准双曲线（形状/焦点/坐标系一起变）。
+                if (pts.Length < 3) break;
+                var o = new Vector2(pts[0].X, pts[0].Y);
+                var (realDir, imagDir) = Stroke.HyperbolaBasis(s.EffectiveAxis);
+                float real = s.HyperbolaRealLocal(), imag = s.HyperbolaImagLocal();
+                if (_vertexHandle == ShapeHandle.AxisRight)
+                    real = MathF.Max(Stroke.HyperbolaMinA, MathF.Abs(Vector2.Dot(local - o, realDir)));
+                else
+                    imag = MathF.Max(Stroke.HyperbolaMinA, MathF.Abs(Vector2.Dot(local - o, imagDir)));
+                var resized = ConicAuxGeometry.HyperbolaResizePoints(s, real, imag);
+                for (int k = 0; k < pts.Length && k < resized.Length; k++) pts[k] = resized[k];
                 break;
             }
 
@@ -877,7 +1270,145 @@ public partial class InkEngine
             _vertexReadout = VertexReadoutKind.None;
             return;
         }
-
+        if (_vertexDemoDrag)
+        {
+            // 演示拖 P：几何没变，_vertexPreviewLocal 从没写过点（全 0），别拿它算读数
+            // （胶囊会冒出 0 或垃圾数）。演示读数行照模型即时算，见 DrawUnifiedDemoRow。
+            _vertexReadout = VertexReadoutKind.None;
+            return;
+        }
+        if (ElemFuncGeometry.IsElemFunc(s))
+        {
+            _vertexReadout = VertexReadoutKind.None;
+            _vertexReadoutValue = 0f;
+            _vertexReadoutSecondary = 0f;
+            if (_vertexHandle == ShapeHandle.FuncParam)
+            {
+                float param = float.IsNaN(_vertexPreviewFuncParam)
+                    ? ElemFuncGeometry.EffectiveParam(s)
+                    : ElemFuncGeometry.EffectiveParam(s.Kind, _vertexPreviewFuncParam);
+                if (s.Kind == StrokeKind.Wave || ElemFuncTrig.IsKind(s.Kind))
+                {
+                    float omegaVal = float.IsNaN(_vertexPreviewFuncParamB)
+                        ? ElemFuncGeometry.EffectiveParamB(s)
+                        : ElemFuncGeometry.EffectiveParamB(s.Kind, _vertexPreviewFuncParamB);
+                    _vertexReadout = VertexReadoutKind.FuncWavePeak;
+                    _vertexReadoutValue = param;
+                    _vertexReadoutSecondary = omegaVal;
+                }
+                else if (s.Kind == StrokeKind.CheckFunc)
+                {
+                    float bVal = float.IsNaN(_vertexPreviewFuncParamB)
+                        ? ElemFuncGeometry.EffectiveParamB(s)
+                        : ElemFuncGeometry.EffectiveParamB(StrokeKind.CheckFunc, _vertexPreviewFuncParamB);
+                    ElemFuncBatch2.CheckVertex(param, bVal, out float x0, out float y0);
+                    _vertexReadout = VertexReadoutKind.FuncCheckVertex;
+                    _vertexReadoutValue = x0;
+                    _vertexReadoutSecondary = y0;
+                }
+                else
+                {
+                    _vertexReadout = s.Kind switch
+                    {
+                        StrokeKind.Reciprocal => VertexReadoutKind.FuncK,
+                        StrokeKind.Exponential or StrokeKind.Logarithmic => VertexReadoutKind.FuncBase,
+                        StrokeKind.Linear => VertexReadoutKind.FuncLinearK,
+                        StrokeKind.Quadratic => VertexReadoutKind.FuncQuadraticA,
+                        _ => VertexReadoutKind.FuncAlpha,
+                    };
+                    _vertexReadoutValue = param;
+                }
+            }
+            else if (_vertexHandle == ShapeHandle.FuncParam2)
+            {
+                if (s.Kind == StrokeKind.Wave)
+                {
+                    float phiVal = float.IsNaN(_vertexPreviewFuncParamC)
+                        ? ElemFuncWave.EffectivePhi(s)
+                        : ElemFuncWave.EffectivePhi(StrokeKind.Wave, _vertexPreviewFuncParamC);
+                    float bVal = float.IsNaN(_vertexPreviewFuncParamD)
+                        ? ElemFuncWave.EffectiveB(s)
+                        : ElemFuncWave.EffectiveB(StrokeKind.Wave, _vertexPreviewFuncParamD);
+                    _vertexReadout = VertexReadoutKind.FuncWavePhase;
+                    _vertexReadoutValue = phiVal;
+                    _vertexReadoutSecondary = bVal;
+                }
+                else if (s.Kind == StrokeKind.Linear)
+                {
+                    float bVal = float.IsNaN(_vertexPreviewFuncParamB)
+                        ? ElemFuncGeometry.EffectiveParamB(s)
+                        : ElemFuncGeometry.EffectiveParamB(StrokeKind.Linear, _vertexPreviewFuncParamB);
+                    _vertexReadout = VertexReadoutKind.FuncLinearB;
+                    _vertexReadoutValue = bVal;
+                }
+                else if (s.Kind == StrokeKind.Quadratic)
+                {
+                    float hVal = float.IsNaN(_vertexPreviewFuncParamB)
+                        ? ElemFuncGeometry.EffectiveParamB(s)
+                        : ElemFuncGeometry.EffectiveParamB(StrokeKind.Quadratic, _vertexPreviewFuncParamB);
+                    float kVal = float.IsNaN(_vertexPreviewFuncParamC)
+                        ? ElemFuncGeometry.EffectiveParamC(s)
+                        : ElemFuncGeometry.EffectiveParamC(StrokeKind.Quadratic, _vertexPreviewFuncParamC);
+                    _vertexReadout = VertexReadoutKind.FuncQuadraticVertex;
+                    _vertexReadoutValue = hVal;
+                    _vertexReadoutSecondary = kVal;
+                }
+            }
+            else if (_vertexHandle == ShapeHandle.Vertex3)
+            {
+                _vertexReadout = VertexReadoutKind.GridStep;
+                _vertexReadoutValue = _vertexPreviewGridStep > 0f
+                    ? _vertexPreviewGridStep : ConicAuxGeometry.GridStepLocal(s);
+            }
+            else if (_vertexHandle is ShapeHandle.FuncIntervalA or ShapeHandle.FuncIntervalB)
+            {
+                bool isA = _vertexHandle == ShapeHandle.FuncIntervalA;
+                ElemFuncInterval.PreviewInterval(s, _vertexPreviewFuncIntervalA,
+                    _vertexPreviewFuncIntervalB, out float x1, out float x2);
+                _vertexReadout = isA ? VertexReadoutKind.FuncIntervalA : VertexReadoutKind.FuncIntervalB;
+                _vertexReadoutValue = isA ? x1 : x2;
+            }
+            else if (_vertexHandle == ShapeHandle.Vertex3)
+            {
+                _vertexReadout = VertexReadoutKind.GridStep;
+                _vertexReadoutValue = _vertexPreviewGridStep > 0f
+                    ? _vertexPreviewGridStep : ConicAuxGeometry.GridStepLocal(s);
+            }
+            else if (_vertexHandle is ShapeHandle.AxisRight or ShapeHandle.AxisLeft
+                                            or ShapeHandle.AxisTop or ShapeHandle.AxisBottom)
+            {
+                float unit = float.IsFinite(_vertexPreviewFuncUnit) && _vertexPreviewFuncUnit >= 4f
+                    ? _vertexPreviewFuncUnit : ElemFuncGeometry.GridUnitLocal(s);
+                float u = MathF.Max(unit, 1e-4f);
+                if (_vertexHandle == ShapeHandle.AxisRight)
+                {
+                    _vertexReadout = VertexReadoutKind.FuncRangeX;
+                    _vertexReadoutValue = MathF.Abs(pts[1].X - pts[0].X) / u;
+                }
+                else if (_vertexHandle == ShapeHandle.AxisLeft)
+                {
+                    float negX = _vertexPreviewFuncNegHalfXDrag ? _vertexPreviewFuncNegHalfX
+                        : (float.IsFinite(s.FuncNegHalfX) && s.FuncNegHalfX >= ElemFuncGeometry.MinHalfLocal
+                            ? s.FuncNegHalfX : MathF.Abs(pts[1].X - pts[0].X));
+                    _vertexReadout = VertexReadoutKind.FuncRangeX;
+                    _vertexReadoutValue = -negX / u;
+                }
+                else if (_vertexHandle == ShapeHandle.AxisTop)
+                {
+                    _vertexReadout = VertexReadoutKind.FuncRangeY;
+                    _vertexReadoutValue = MathF.Abs(pts[1].Y - pts[0].Y) / u;
+                }
+                else
+                {
+                    float negY = _vertexPreviewFuncNegHalfYDrag ? _vertexPreviewFuncNegHalfY
+                        : (float.IsFinite(s.FuncNegHalfY) && s.FuncNegHalfY >= ElemFuncGeometry.MinHalfLocal
+                            ? s.FuncNegHalfY : MathF.Abs(pts[1].Y - pts[0].Y));
+                    _vertexReadout = VertexReadoutKind.FuncRangeY;
+                    _vertexReadoutValue = -negY / u;
+                }
+            }
+            return;
+        }
         var c = Vector2.Transform(pts[0], s.Transform);
         var e = Vector2.Transform(pts[^1], s.Transform);
         switch (s.Kind)
@@ -912,13 +1443,103 @@ public partial class InkEngine
                 break;
             }
 
+            case StrokeKind.ConicEllipse when _vertexHandle == ShapeHandle.ConicFocus:
+            {
+                // 拖焦点手柄（2026-12-23）：报焦半距 c = √(a²−b²)（取预览点算出来的 a、b）。
+                var d = pts[^1] - pts[0];
+                float dxc = MathF.Abs(d.X), dyc = MathF.Abs(d.Y);
+                float majorC = MathF.Max(dxc, dyc), minorC = MathF.Min(dxc, dyc);
+                _vertexReadout = VertexReadoutKind.EllipseC;
+                _vertexReadoutValue = MathF.Sqrt(MathF.Max(0f, majorC * majorC - minorC * minorC));
+                _vertexReadoutSecondary = 0f;
+                break;
+            }
+
+            case StrokeKind.ConicEllipse when _vertexHandle == ShapeHandle.Vertex3:
+            case StrokeKind.Hyperbola when _vertexHandle == ShapeHandle.Vertex3:
+            case StrokeKind.Parabola when _vertexHandle == ShapeHandle.Vertex3:
+            {
+                // 拖格距手柄（2026-12-23）：读数报当前（预览）格距，比现有坐标系那条「单位长度」读数更直白。
+                _vertexReadout = VertexReadoutKind.GridStep;
+                _vertexReadoutValue = _vertexPreviewGridStep > 0f
+                    ? _vertexPreviewGridStep : ConicAuxGeometry.GridStepLocal(s);
+                _vertexReadoutSecondary = 0f;
+                break;
+            }
+
+            case StrokeKind.Parabola when _vertexHandle is ShapeHandle.Rim or ShapeHandle.ConicFocus:
+            {
+                // 拖曲线末端 Q 或焦点 F：都报形状参数 p（按预览点表算，实时反映当前开口）。
+                float pP = Stroke.ParabolaPThroughPoint(pts[0], pts[1], s.EffectiveAxis, Stroke.ParabolaMinP);
+                _vertexReadout = VertexReadoutKind.ParabolaP;
+                _vertexReadoutValue = pP;
+                _vertexReadoutSecondary = 0f;
+                break;
+            }
+
+            case StrokeKind.Parabola when _vertexHandle == ShapeHandle.FocusPoint:
+            {
+                // 常驻动点 P：只沿曲线移动，不改曲线参数，不弹读数胶囊。
+                _vertexReadout = VertexReadoutKind.None;
+                break;
+            }
+
+            case StrokeKind.Hyperbola when _vertexHandle == ShapeHandle.ConicFocus:
+            {
+                // 拖焦点手柄：报焦半距 c = √(a²+b²)（a 钉住，b 由预览实时算）。
+                _vertexReadout = VertexReadoutKind.HyperbolaC;
+                _vertexReadoutValue = ConicAuxGeometry.HyperbolaCFromPoints(s, pts);
+                _vertexReadoutSecondary = 0f;
+                break;
+            }
+
+            case StrokeKind.Hyperbola when _vertexHandle == ShapeHandle.ConicAsymptote:
+            {
+                // 拖渐近线手柄：报倾角 θ（度，从实轴起算；不吸附特殊角）。
+                _vertexReadout = VertexReadoutKind.HyperbolaAngle;
+                _vertexReadoutValue = ConicAuxGeometry.HyperbolaAngleDegFromPoints(s, pts);
+                _vertexReadoutSecondary = 0f;
+                break;
+            }
+
+            case StrokeKind.Hyperbola:
+            {
+                float realV = ConicAuxGeometry.HyperbolaRealOfPoints(s, pts);
+                float imagV = ConicAuxGeometry.HyperbolaImagOfPoints(s, pts);
+                if (_vertexHandle == ShapeHandle.AxisTop)
+                {
+                    _vertexReadout = VertexReadoutKind.HyperbolaImag;
+                    _vertexReadoutValue = imagV;
+                }
+                else if (_vertexHandle == ShapeHandle.AxisRight)
+                {
+                    _vertexReadout = VertexReadoutKind.HyperbolaReal;
+                    _vertexReadoutValue = realV;
+                }
+                else
+                {
+                    _vertexReadout = VertexReadoutKind.None;
+                    _vertexReadoutValue = 0f;
+                }
+                _vertexReadoutSecondary = 0f;
+                break;
+            }
+
             case StrokeKind.Ellipse:
             case StrokeKind.ConicEllipse:
             {
+                // 读数按**长短语义**互换（2026-12-23 实机：竖直椭圆拖上端点，胶囊还写着 `b = 491.3`）：
+                // 课本里 a 恒指长半轴、b 恒指短半轴，与它在屏幕上横着还是竖着无关。
+                // 拖哪个手柄就报哪一条半轴的长度，但**名字**由"这一条是不是更长"决定——
+                // 拖过 a = b 那个交叉点时胶囊实时从 b 变 a（或反过来）。
+                // 注意 pts[1] 的写法：拖右端点时 pts[1]=(c.X+预览a, c.Y+当前b)，拖上端点时
+                // pts[1]=(c.X+当前a, c.Y+预览b)，所以 |d.X| / |d.Y| 永远分别是 a / b 的当前值。
                 bool vertical = _vertexHandle == ShapeHandle.AxisTop;
                 var d = pts[^1] - pts[0];
-                _vertexReadout = vertical ? VertexReadoutKind.AxisB : VertexReadoutKind.AxisA;
-                _vertexReadoutValue = vertical ? MathF.Abs(d.Y) : MathF.Abs(d.X);
+                float dx = MathF.Abs(d.X), dy = MathF.Abs(d.Y);
+                bool isLong = vertical ? dy >= dx : dx >= dy;   // 正在拖的这一条是不是长半轴
+                _vertexReadout = isLong ? VertexReadoutKind.AxisA : VertexReadoutKind.AxisB;
+                _vertexReadoutValue = vertical ? dy : dx;
                 _vertexReadoutSecondary = 0f;
                 break;
             }

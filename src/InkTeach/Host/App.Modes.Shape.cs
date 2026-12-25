@@ -197,7 +197,42 @@ internal sealed partial class App
             SelTest();
             return null;
         }),
-        new("--shapeaudittest", "图形面板 45 张卡逐张仿真（种类 / 档位 / 紧框 / 手柄 / 小样）", args =>
+        new("--conicpaneltest", "三件圆锥曲线试点统一上下文面板专项（数学开关/下拉/撤销/锁定回退/几何/手柄/演示）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            ShapeContextPanelTest();
+            return null;
+        }),
+        new("--conicpanelshow", "[出图] 三件试点统一面板 / 全开 / 下拉 / 演示（参数：输出目录）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            ShapeConicShow(args.Length > 1 ? args[1] : "reports");
+            return null;
+        }),
+        new("--elemfunctest", "第一批初等函数（反比例/指数/对数/幂函数）专项 E2E（默认态/面板/手柄拖动/一步撤销/网格格距/演示/弹层互斥/原点吸附）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            ShapeElemFuncTest();
+            return null;
+        }),
+        new("--elemfuncshow", "[出图] 第一批初等函数：默认 / 解析式 / 演示 / 下拉 / 更多 / 网格 / 吸附多函数（参数：输出目录）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            ShapeElemFuncShow(args.Length > 1 ? args[1] : "reports");
+            return null;
+        }),
+        new("--conicvideo", "[出图] 椭圆/双曲线拖动逐帧录屏（参数：输出目录）再合 mp4", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            ShapeConicVideo(args.Length > 1 ? args[1] : "reports\\conic-video\\frames");
+            return null;
+        }),
+        new("--shapeaudittest", "图形面板 42 张卡逐张仿真（种类 / 默认态 / 紧框 / 手柄 / 小样）", args =>
         {
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;
