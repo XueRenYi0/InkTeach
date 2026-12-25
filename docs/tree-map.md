@@ -23,7 +23,7 @@
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 189 行
       - `Engine.cs` 3,319 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 3,550 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.Host.cs` 3,558 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 529 行
       - `Engine.Selection.Gesture.cs` 1,603 行 — 框选/套索/拖动/对齐吸附/美化入口。

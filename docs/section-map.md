@@ -137,7 +137,7 @@
 | 3077 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
 | 3165 | 延时探针（见 Latency.cs） |
 
-## src/InkEngine/Core/Engine.Host.cs（3,550 行）
+## src/InkEngine/Core/Engine.Host.cs（3,558 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
