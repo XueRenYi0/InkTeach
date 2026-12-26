@@ -6,16 +6,16 @@ namespace InkTeach;
 internal sealed partial class App
 {
     /// <summary>
-    /// 图形面板 **42 张卡逐张仿真**（2026-11-03 用户："把所有图形全部挨个仿真检测"）。
+    /// 图形面板 **45 张卡逐张仿真**（2026-11-03 用户："把所有图形全部挨个仿真检测"）。
     ///
     /// 每张卡都走正式路径：`SetShapePresetFromUi(p)` 设工具 / 档位 → 按
     /// `ShapeStepCount` 拖 1~2 笔 → 检查 `StrokeKind`、档位、紧框、轮廓、手柄、卡片小样。
-    /// 只做几何与对象层，不依赖鼠标/屏幕像素，所以 42 张能在一秒内跑完。
+    /// 只做几何与对象层，不依赖鼠标/屏幕像素，所以 45 张能在一秒内跑完。
     /// </summary>
     private void ShapeAuditTest()
     {
         Console.WriteLine();
-        Console.WriteLine("=== 图形面板 · 42 张卡逐张仿真 ===");
+        Console.WriteLine("=== 图形面板 · 45 张卡逐张仿真 ===");
         int pass = 0, fail = 0;
         void Check(string name, bool ok, string detail)
         {
@@ -67,7 +67,7 @@ internal sealed partial class App
             {
                 variantOk = p.Tool switch
                 {
-                    Tool.Coordinate => s.Grid == (p.Variant == 0),
+                    Tool.Coordinate => s.Grid == (p.Variant == 0) && !s.ShowAsymptotes,
                     Tool.ConicEllipse => !s.FocusTriangle && !s.ShowAxes,
                     Tool.Hyperbola => s.ShowAsymptotes && !s.HyperbolaFocusTriangle && !s.ShowAxes,
                     Tool.Parabola => s.CurveAxis == CurveAxis.OpenUp

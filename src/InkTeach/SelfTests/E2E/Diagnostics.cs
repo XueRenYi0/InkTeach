@@ -2189,9 +2189,10 @@ internal sealed partial class App
               rb != null && rb.Kind == StrokeKind.SpaceCoordinate && rb.Points.Count == 4,
               rb == null ? "没有对象" : $"{rb.Kind}，{rb.Points.Count} 个点");
 
-        Check("立体组开头：空间坐标系是第 1 张，立体 17 / 全部 46",
-              ShapeCatalog.All.Length == 46 && ShapeCatalog.CountFor("solid") == 17
-              && ShapeCatalog.ForCategory("solid")[0].Tool == Tool.SpaceCoordinate,
+        Check("立体组开头：空间坐标系是第 1 张，立体 9 / 全部 45",
+              ShapeCatalog.All.Length == 45 && ShapeCatalog.CountFor("solid") == 9
+              && ShapeCatalog.ForCategory("solid")[0].Tool == Tool.SpaceCoordinate
+              && ShapeCatalog.ForCategory("solid")[1].Tool == Tool.Cuboid,
               $"all={ShapeCatalog.All.Length} solid={ShapeCatalog.CountFor("solid")}"
               + $" first={ShapeCatalog.ForCategory("solid")[0].Tool}");
         var preview = ShapePreview.Create(ShapeCatalog.ForCategory("solid")[0]);
@@ -2234,8 +2235,10 @@ internal sealed partial class App
         ViewOffsetY = 0f;
         foreach (var w in _windows) { w.ViewOffsetX = 0f; w.ViewOffsetY = 0f; }
 
+        // 2026-12-25 坐标系 2.0 回归元老外观：轴线跟随对象自身笔色与正常线宽（不再降灰 / 0.68× 变细），
+        // 探针里的纯品红像素充足；阈值保持对轴线/数轴都有余量。
         const int ProbeHalf = 12;
-        const int HasInk = 60, NoInk = 20;
+        const int HasInk = 36, NoInk = 20;
         int Ink(float x, float y)
             => ScreenProbe.CountMagenta((int)x - ProbeHalf, (int)y - ProbeHalf,
                                         ProbeHalf * 2, ProbeHalf * 2);
@@ -2272,6 +2275,11 @@ internal sealed partial class App
 
         Check("坐标系：三个定义元素（外框两角 / 原点）",
               cs.Points.Count == 3, $"控制点 {cs.Points.Count} 个");
+        Check("坐标系：新画默认极致干净（刻度/刻度数字/参照线/象限/复平面全关）",
+              !cs.CoordShowTicks && !cs.CoordShowTickLabels && !cs.CoordShowRefYX
+              && !cs.CoordShowQuadrants && !cs.CoordComplex,
+              $"ticks={cs.CoordShowTicks} labels={cs.CoordShowTickLabels} ref={cs.CoordShowRefYX} "
+              + $"quad={cs.CoordShowQuadrants} cpx={cs.CoordComplex}");
         // 按下点 = **原点**（用户 2026-09-19："先确定原点，原点确定以后，再把它展开"）；
         // 外框 = 原点 ± 拖动量（对称展开，所以框是拖出来的那个框的两倍大、原点在正中间）。
         var fr = cs.AxisFrameLocal();

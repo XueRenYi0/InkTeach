@@ -232,22 +232,24 @@ internal static class UnitTestsElemFuncInterval
                    && UnifiedShapePanel.FindItem(L, ContextItemId.MoreMath) >= 0,
             $"正弦/余弦面板 = 收起+坐标系+演示+更多+分隔+通用4 = 9 且无周期下拉，实际 {L.ItemCount}", file: "ElemFuncInterval");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigWave, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.TrigKeyPoints
+        Check.True(L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.TrigKeyPoints
                    && L.MoreIds[1] == ContextItemId.FuncFormula
                    && L.MoreIds[2] == ContextItemId.AxesGrid
-                   && L.MoreIds[3] == ContextItemId.FuncInterval,
-            "正弦/余弦「更多」= 五点标注/解析式/网格/区间最值", file: "ElemFuncInterval");
+                   && L.MoreIds[3] == ContextItemId.FuncInterval
+                   && L.MoreIds[4] == ContextItemId.FuncTangent,
+            "正弦/余弦「更多」= 五点标注/解析式/网格/区间最值/切线", file: "ElemFuncInterval");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigTangent, frame, 1f, wide, 0, false, true);
         Check.True(L.ItemCount == 9 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.TrigPeriods) < 0,
             $"正切面板条目 = 9 且含演示、无周期下拉，实际 {L.ItemCount}", file: "ElemFuncInterval");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigTangent, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.Asymptote
+        Check.True(L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.Asymptote
                    && L.MoreIds[1] == ContextItemId.FuncFormula
                    && L.MoreIds[2] == ContextItemId.AxesGrid
-                   && L.MoreIds[3] == ContextItemId.FuncInterval,
-            "正切「更多」= 渐近线/解析式/网格/区间最值", file: "ElemFuncInterval");
+                   && L.MoreIds[3] == ContextItemId.FuncInterval
+                   && L.MoreIds[4] == ContextItemId.FuncTangent,
+            "正切「更多」= 渐近线/解析式/网格/区间最值/切线", file: "ElemFuncInterval");
 
         Check.Equal("区间最值", UnifiedShapePanel.ToggleLabel(ContextItemId.FuncInterval), file: "ElemFuncInterval");
         Check.Equal("五点标注", UnifiedShapePanel.ToggleLabel(ContextItemId.TrigKeyPoints), file: "ElemFuncInterval");
@@ -329,7 +331,7 @@ internal static class UnitTestsElemFuncInterval
             "Clone 应复制 FuncShowInterval / FuncIntervalA/B", file: "ElemFuncInterval");
 
         byte[] blob = InkSerializer.SaveStrokes(new[] { s });
-        Check.Equal(46, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
+        Check.Equal(InkSerializer.FormatVersion, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
         var back = InkSerializer.LoadStrokes(blob, out _)[0];
         Check.True(back.FuncShowInterval && Near(back.FuncIntervalA, 1.25f, 1e-4f)
                    && Near(back.FuncIntervalB, 2.5f, 1e-4f) && Near(back.FuncParam, 2f, 1e-4f)
@@ -343,8 +345,8 @@ internal static class UnitTestsElemFuncInterval
                    && float.IsNaN(blankBack.FuncIntervalB),
             "v44 默认 false / NaN / NaN 保持往返", file: "InkSerializer");
 
-        // v43 回退：掉末尾 v44(1+4+4=9) + v45(1+4+1=6) + v46(12) = 27 字节并改版本号为 43，模拟 v43 旧文件。
-        byte[] v43 = blob.AsSpan(0, blob.Length - 27).ToArray();
+        // v43 回退：掉末尾 v44(1+4+4=9) + v45(1+4+1=6) + v46(12) + v47(5) = 32 字节并改版本号为 43，模拟 v43 旧文件。
+        byte[] v43 = blob.AsSpan(0, blob.Length - 32).ToArray();
         BitConverter.GetBytes(43).CopyTo(v43, 4);
         var old = InkSerializer.LoadStrokes(v43, out _)[0];
         Check.True(Near(2f, old.FuncParam, 1e-4f) && Near(1.5f, old.FuncParamB, 1e-4f)

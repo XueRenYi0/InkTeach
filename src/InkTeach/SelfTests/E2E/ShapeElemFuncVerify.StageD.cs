@@ -105,13 +105,14 @@ internal sealed partial class App
             (ContextItemId.FuncFormula, "解析式"),
             (ContextItemId.AxesGrid, "网格"),
             (ContextItemId.FuncInterval, "区间最值"),
+            (ContextItemId.FuncTangent, "切线"),
         };
-        bool moreOk = more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 5 && !Lm.MorePopup.IsEmpty;
+        bool moreOk = more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 6 && !Lm.MorePopup.IsEmpty;
         for (int i = 0; i < wantMore.Length && moreOk; i++)
             moreOk &= Lm.MoreIds[i] == wantMore[i].Item1
                 && UnifiedShapePanel.ToggleLabel(w, wantMore[i].Item1) == wantMore[i].Item2
                 && UnifiedShapePanel.KindOf(wantMore[i].Item1) == ContextItemKind.Toggle;
-        c.Ok("正弦型·「更多」溢出 5 行顺序与标签：原图 sin x / 五点标注 / 解析式 / 网格 / 区间最值",
+        c.Ok("正弦型·「更多」溢出 6 行顺序与标签：原图 sin x / 五点标注 / 解析式 / 网格 / 区间最值 / 切线",
             moreOk,
             Lm == null ? "layout null" : $"more={more} rows={Lm.MoreCount} open={ConicPanel.MoreOpen}");
 
@@ -440,24 +441,26 @@ internal sealed partial class App
         ElemSelect(sine);
         bool moreS = ElemClickItem(ContextItemId.MoreMath); SettleFrames(10);
         var Ls = UnifiedPanelLayoutNow();
-        c.Ok("正弦·更多溢出 4 行：五点标注 / 解析式 / 网格 / 区间最值",
-            moreS && ConicPanel.MoreOpen && Ls != null && Ls.MoreCount == 4
+        c.Ok("正弦·更多溢出 5 行：五点标注 / 解析式 / 网格 / 区间最值 / 切线",
+            moreS && ConicPanel.MoreOpen && Ls != null && Ls.MoreCount == 5
             && Ls.MoreIds[0] == ContextItemId.TrigKeyPoints
             && Ls.MoreIds[1] == ContextItemId.FuncFormula
             && Ls.MoreIds[2] == ContextItemId.AxesGrid
             && Ls.MoreIds[3] == ContextItemId.FuncInterval
+            && Ls.MoreIds[4] == ContextItemId.FuncTangent
             && UnifiedShapePanel.ToggleLabel(sine, ContextItemId.FuncInterval) == "区间最值",
             Ls == null ? "layout null" : $"more={moreS} rows={Ls.MoreCount}");
         var tan = ElemBatch2Wave(Tool.Tangent, StrokeKind.Tangent, 120f, 140f);
         ElemSelect(tan);
         bool moreT = ElemClickItem(ContextItemId.MoreMath); SettleFrames(10);
         var Lt = UnifiedPanelLayoutNow();
-        c.Ok("正切·更多溢出 4 行：渐近线 / 解析式 / 网格 / 区间最值",
-            moreT && ConicPanel.MoreOpen && Lt != null && Lt.MoreCount == 4
+        c.Ok("正切·更多溢出 5 行：渐近线 / 解析式 / 网格 / 区间最值 / 切线",
+            moreT && ConicPanel.MoreOpen && Lt != null && Lt.MoreCount == 5
             && Lt.MoreIds[0] == ContextItemId.Asymptote
             && Lt.MoreIds[1] == ContextItemId.FuncFormula
             && Lt.MoreIds[2] == ContextItemId.AxesGrid
             && Lt.MoreIds[3] == ContextItemId.FuncInterval
+            && Lt.MoreIds[4] == ContextItemId.FuncTangent
             && UnifiedShapePanel.ToggleLabel(tan, ContextItemId.Asymptote) == "渐近线",
             Lt == null ? "layout null" : $"more={moreT} rows={Lt.MoreCount}");
         return c.Done();
@@ -563,7 +566,7 @@ internal sealed partial class App
         ShapeElemFuncStageDCurvePanel(dir);
     }
 
-    /// <summary>「曲线」分类页 14 张卡终版总览：真实 ShapePreview.Create + 面板卡片圆角框，7 列 × 2 行。</summary>
+    /// <summary>「曲线」分类页 18 张卡终版总览：真实 ShapePreview.Create + 面板卡片圆角框，7 列 × 3 行。</summary>
     private void ShapeElemFuncStageDCurvePanel(string dir)
     {
         Doc.Clear(); Doc.ClearHistory();
@@ -578,7 +581,7 @@ internal sealed partial class App
         SettleFrames(400);
         var panel = LibraryPanelRectNow();
         string path = Path.Combine(dir, "elem4-curve-panel-final.png");
-        bool ok = !panel.IsEmpty && ShapeCatalog.CountFor("curve") == 14
+        bool ok = !panel.IsEmpty && ShapeCatalog.CountFor("curve") == 18
             && OffscreenFloatingShot(path, panel.Inflate(16f));
         Console.WriteLine($"  elem4-curve-panel-final: {(ok ? "OK" : "失败")}  {path}");
         CloseLibraryPanel();

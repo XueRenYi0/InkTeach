@@ -23,8 +23,9 @@ internal static class UnitTestsConicProperties
     [UnitTest]
     internal static void ShapeCatalog_ConicCards_MergedToThree()
     {
-        Check.Equal(49, ShapeCatalog.All.Length, file: "ShapeCatalog");
-        Check.Equal(14, ShapeCatalog.CountFor("curve"), file: "ShapeCatalog");
+        Check.Equal(45, ShapeCatalog.All.Length, file: "ShapeCatalog");
+        Check.Equal(18, ShapeCatalog.CountFor("curve"), file: "ShapeCatalog");
+        Check.Equal(9, ShapeCatalog.CountFor("solid"), file: "ShapeCatalog");
 
         var ellipseCards = Array.FindAll(ShapeCatalog.All, p => p.Tool == Tool.ConicEllipse);
         var hyperbolaCards = Array.FindAll(ShapeCatalog.All, p => p.Tool == Tool.Hyperbola);
@@ -81,14 +82,14 @@ internal static class UnitTestsConicProperties
         Check.Near(0.875f, back.ParabolaPointU, file: "InkSerializer");
 
         // v40 在每条对象末尾多 1 字节（双曲线 P 支位）；截掉改回 39，模拟 v39 文件（截掉 v40..v45 共 37 字节）。
-        byte[] v39 = blob.AsSpan(0, blob.Length - 49).ToArray();
+        byte[] v39 = blob.AsSpan(0, blob.Length - 54).ToArray();
         BitConverter.GetBytes(39).CopyTo(v39, 4);
         var old39 = InkSerializer.LoadStrokes(v39, out _)[0];
         Check.True(old39.ParabolaShowDefinition && old39.HyperbolaFocusPointBranch == 0,
             "v39 文件读 v40 追加位前字段不错位、支位默认 0（右支）", file: "InkSerializer");
 
         // v39 之前还有 v39 的 1 字节（ParabolaShowDefinition）；截掉改回 38，模拟 v38 文件（共 38 字节）。
-        byte[] v38 = blob.AsSpan(0, blob.Length - 50).ToArray();
+        byte[] v38 = blob.AsSpan(0, blob.Length - 55).ToArray();
         BitConverter.GetBytes(38).CopyTo(v38, 4);
         var old38 = InkSerializer.LoadStrokes(v38, out _)[0];
         Check.True(!old38.ParabolaShowDefinition && old38.ParabolaShowFocus
@@ -97,7 +98,7 @@ internal static class UnitTestsConicProperties
             "v38 文件读 v39/v40 追加位前字段不错位、定义图示默认关", file: "InkSerializer");
 
         // 再截掉 v38 的 4 字节（ParabolaPointU），改回 37，模拟 v37 文件（共 42 字节）。
-        byte[] v37 = blob.AsSpan(0, blob.Length - 54).ToArray();
+        byte[] v37 = blob.AsSpan(0, blob.Length - 59).ToArray();
         BitConverter.GetBytes(37).CopyTo(v37, 4);
         var old37 = InkSerializer.LoadStrokes(v37, out _)[0];
         Check.True(old37.ShowAxes && old37.HyperbolaFocusTriangle && old37.ParabolaShowDirectrix
@@ -108,7 +109,7 @@ internal static class UnitTestsConicProperties
             "v37 旧文件抛物线 P 参数默认 NaN（默认位置）", file: "InkSerializer");
 
         // v36 及之前字段共 50 字节（v37 8 + v38 4 + v39 1 + v40 1 + v41 9 + v42 4 + v43 8 + v44 9 + v45 6）；去掉后段改回 36。
-        byte[] v36 = blob.AsSpan(0, blob.Length - 62).ToArray();
+        byte[] v36 = blob.AsSpan(0, blob.Length - 67).ToArray();
         BitConverter.GetBytes(36).CopyTo(v36, 4);
         var old = InkSerializer.LoadStrokes(v36, out _)[0];
         Check.True(old.ShowAsymptotes == false && old.FocusTriangle,
@@ -310,10 +311,11 @@ internal static class UnitTestsConicProperties
 
         // 溢出弹层：点「更多」展开——双曲线 渐近线 / 焦点三角形 / 网格；命中行与绘制同源。
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Hyperbola, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 3 && L.MoreIds[0] == ContextItemId.Asymptote
+        Check.True(L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.Asymptote
                    && L.MoreIds[1] == ContextItemId.FocusTriangle && L.MoreIds[2] == ContextItemId.AxesGrid
+                   && L.MoreIds[3] == ContextItemId.ConicFocalChord
                    && !L.MorePopup.IsEmpty,
-            "双曲线溢出弹层：渐近线、焦点三角形、网格三行", file: "PanelLayout");
+            "双曲线溢出弹层：渐近线、焦点三角形、网格、焦点弦四行", file: "PanelLayout");
         var mr = L.MoreRows[1];
         var mHit = UnifiedShapePanel.HitTest(L, (mr.MinX + mr.MaxX) * 0.5f, (mr.MinY + mr.MaxY) * 0.5f);
         Check.True(mHit.Kind == ContextHitKind.MoreRow && mHit.Row == 1, "溢出弹层行命中与绘制同源", file: "PanelLayout");
@@ -321,13 +323,14 @@ internal static class UnitTestsConicProperties
                    && UnifiedShapePanel.KindOf(ContextItemId.Axes) == ContextItemKind.Toggle,
             "条目种类：更多=More、坐标系=Toggle", file: "PanelLayout");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.FocusEllipse, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.ItemCount == 9 && L.MoreCount == 2 && L.MoreIds[0] == ContextItemId.FocusTriangle
-                   && L.MoreIds[1] == ContextItemId.AxesGrid,
-            "椭圆：主面板 9 条（无方向选择）、溢出弹层是焦点三角形、网格", file: "PanelLayout");
+        Check.True(L.ItemCount == 9 && L.MoreCount == 3 && L.MoreIds[0] == ContextItemId.FocusTriangle
+                   && L.MoreIds[1] == ContextItemId.AxesGrid && L.MoreIds[2] == ContextItemId.ConicFocalChord,
+            "椭圆：主面板 9 条（无方向选择）、溢出弹层是焦点三角形、网格、焦点弦", file: "PanelLayout");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Parabola, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.ItemCount == 10 && L.MoreCount == 3 && L.MoreIds[0] == ContextItemId.Directrix
-                   && L.MoreIds[1] == ContextItemId.Definition && L.MoreIds[2] == ContextItemId.AxesGrid,
-            "抛物线：溢出弹层是准线、定义、网格（焦点常显无开关）", file: "PanelLayout");
+        Check.True(L.ItemCount == 10 && L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.Directrix
+                   && L.MoreIds[1] == ContextItemId.Definition && L.MoreIds[2] == ContextItemId.AxesGrid
+                   && L.MoreIds[3] == ContextItemId.ConicFocalChord,
+            "抛物线：溢出弹层是准线、定义、网格、焦点弦（焦点常显无开关）", file: "PanelLayout");
 
         var narrow = new RectF { MinX = 0f, MinY = 0f, MaxX = 360f, MaxY = 700f };
         var f2 = new RectF { MinX = 100f, MinY = 120f, MaxX = 260f, MaxY = 240f };

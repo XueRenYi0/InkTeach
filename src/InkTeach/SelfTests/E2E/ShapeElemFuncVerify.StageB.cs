@@ -123,7 +123,7 @@ internal sealed partial class App
         if (Lm != null) for (int i = 0; i < Lm.MoreCount; i++)
             if (Lm.MoreIds[i] == ContextItemId.FuncFourCompare) row = i;
         c.Ok("幂函数·「更多」溢出首行「五线对比」、标签按种类显示",
-            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 5 && row == 0
+            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 6 && row == 0
             && UnifiedShapePanel.ToggleLabel(p, ContextItemId.FuncFourCompare) == "五线对比"
             && UnifiedShapePanel.KindOf(ContextItemId.FuncFourCompare) == ContextItemKind.Toggle,
             Lm == null ? "layout null" : $"more={more} rows={Lm.MoreCount} row={row} label={UnifiedShapePanel.ToggleLabel(p, ContextItemId.FuncFourCompare)}");

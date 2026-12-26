@@ -9,8 +9,22 @@ internal enum PilotKind
 {
     None = 0, FocusEllipse, Hyperbola, Parabola,
     Reciprocal, Exponential, Logarithmic, PowerFunc,
-    Linear, Quadratic, CheckFunc,
+    Linear, Quadratic, CubicFunc, CheckFunc,
     TrigWave, TrigTangent, SineWave,
+    /// <summary>独立平面坐标系 2.0（StrokeKind.Coordinate）。</summary>
+    Coordinate,
+    /// <summary>智能数轴（StrokeKind.NumberLine，含区间表达）。</summary>
+    NumberLine,
+    /// <summary>空间直角坐标系（StrokeKind.SpaceCoordinate，P1 阶段 2）。</summary>
+    SpaceCoordinate,
+    // 立体几何四族（2026-12-25 P1 阶段 1）：棱柱/棱锥/棱台、长方体、旋转体、球。
+    SolidPrism, SolidCuboid, SolidRevolution, SolidSphere,
+    // 平面几何 2.0（2026-12-26 P2 阶段 1）：三角形、圆。
+    Triangle, Circle,
+    // P2 阶段 2（2026-12-26）：高中单位圆（三角函数线）、概率统计正态分布曲线。
+    UnitCircle, NormalDist,
+    /// <summary>收官增强 2（2026-12-26）：高三导数「自定义函数表达式」。</summary>
+    CustomFunc,
 }
 
 internal enum ContextItemId
@@ -54,9 +68,61 @@ internal enum ContextItemId
     TrigKeyPoints,
     /// <summary>正弦 / 余弦：周期数下拉（1 / 2 / 3 周期）。</summary>
     TrigPeriods,
+    /// <summary>坐标系 2.0：网格开关（主行图标，存 Stroke.Grid）。</summary>
+    CoordGrid,
+    /// <summary>坐标系 / 数轴：短刻度线开关（主行图标）。</summary>
+    CoordTicks,
+    NumberTicks,
+    /// <summary>坐标系 / 数轴：刻度旁整数标注开关（溢出）。</summary>
+    CoordTickLabels,
+    NumberTickLabels,
+    /// <summary>坐标系：y = x 参照线开关（溢出）。</summary>
+    CoordRefYX,
+    /// <summary>坐标系：象限标识 Ⅰ/Ⅱ/Ⅲ/Ⅳ 开关（溢出）。</summary>
+    CoordQuadrants,
+    /// <summary>坐标系：复平面 Re/Im 开关（溢出）。</summary>
+    CoordComplex,
+    /// <summary>数轴：区间图形开关（主行图标）。</summary>
+    NumberInterval,
+    /// <summary>数轴：区间左端实心（闭）/空心（开）。</summary>
+    NumberLeftClosed,
+    /// <summary>数轴：区间右端实心（闭）/空心（开）。</summary>
+    NumberRightClosed,
+    /// <summary>数轴：区间形态 有界 / 左射线 / 右射线（互斥选项）。</summary>
+    NumberModeBounded,
+    NumberModeLeftRay,
+    NumberModeRightRay,
+    /// <summary>初等 / 三角函数 12 类共用：「动切线 &amp; 斜率」开关（溢出）。</summary>
+    FuncTangent,
+    // 空间直角坐标系面板条目（P1 阶段 2，详见 UnifiedShapePanel.Axis2.cs）。
+    SpaceLabels, SpaceXoyPlane, SpaceNegAxes, SpaceUnitTicks, SpaceStandard135,
+    // 立体几何面板条目（2026-12-25 P1 阶段 1，详见 UnifiedShapePanel.Solid.cs）。
+    SolidPrismSides, SolidHeight, SolidBaseDiag, SolidCircumsphere,
+    SolidBodyDiagonal, SolidFaceDiagonal, SolidEdgeMidpoints, SolidAxialSection,
+    SolidSectionCircle, SolidCuboidRegularize,
+    SolidViewStandard, SolidViewLeft, SolidViewRight,
+    /// <summary>圆柱 / 圆锥 / 圆台：侧面展开图（复用 FuncShowInverse，见 Model.Stroke.Solid2.cs）。</summary>
+    SolidLateralNet,
+    /// <summary>三棱锥高考 4 大构型：正三棱锥 / 侧棱垂底 / 墙角三棱锥 / 侧面垂底（动作，一步撤销）。</summary>
+    SolidTriPresetRegular, SolidTriPresetLateralPerp, SolidTriPresetWallCorner, SolidTriPresetSidePerp,
+    // 平面几何 2.0 面板条目（2026-12-26 P2 阶段 1，详见 UnifiedShapePanel.PlaneGeom2.cs）。
+    TriangleAltitude, TriangleCircumcircle, TriangleMedian, TriangleBisector,
+    TriangleIncircle, TriangleAnnotate,
+    TriangleRegRight, TriangleRegIsosceles, TriangleRegEquilateral,
+    CircleCenterDiameter, CircleTangent, CircleChord, CircleInscribedAngle,
+    // P2 阶段 2 面板条目（2026-12-26）：单位圆（三角函数线）与正态分布曲线。
+    UnitTrigLines, UnitUseRadian, UnitSpecialAngles, UnitQuadrantSigns, UnitCoordLabel,
+    NormalSigma3, NormalAxis, NormalInterval,
+    // P2 阶段 3 面板条目（2026-12-26）：三件圆锥曲线焦点弦 / 中点弦（溢出弹层开关）。
+    ConicFocalChord,
+    // 收官增强 1：顶点字母（三角形 / 长方体 / 棱锥 / 棱柱 / 棱台 / 圆 / 球，溢出弹层开关）与「更多」底部「设为默认样式」动作。
+    VertexLabels,
+    SaveAsDefault,
+    /// <summary>收官增强 2：自定义函数主行「编辑公式」动作（弹原生轻量 Win32 对话框）。</summary>
+    FuncEditExpr,
 }
 
-internal enum ContextItemKind { Collapse, Toggle, Dropdown, Demo, Separator, Generic, More }
+internal enum ContextItemKind { Collapse, Toggle, Dropdown, Demo, Action, Separator, Generic, More }
 
 internal readonly struct ContextItem
 {
@@ -102,10 +168,13 @@ internal sealed class ContextPanelLayout
     public RectF DropdownPopup;
     /// <summary>数学区「更多」溢出弹层（从悬浮条上再展开的一层面板）。空 = 没开。</summary>
     public RectF MorePopup;
+    /// <summary>「更多」弹层最底部固定动作（设为默认样式）；None = 没有。独立于 MoreIds，不挤占原有溢出项。</summary>
+    public ContextItemId MoreFooterId;
+    public RectF MoreFooterRect;
 
     public const int MaxItems = 20;
     public const int MaxDropdownRows = 8;
-    public const int MaxMoreRows = 6;
+    public const int MaxMoreRows = 12;
 
     public readonly ContextItemId[] Ids = new ContextItemId[MaxItems];
     public readonly RectF[] Rects = new RectF[MaxItems];
@@ -125,6 +194,8 @@ internal sealed class ContextPanelLayout
         Card = RectF.Empty; MainRect = RectF.Empty; ExtraRect = RectF.Empty;
         MathRow = RectF.Empty; GenericRow = RectF.Empty; DropdownPopup = RectF.Empty;
         MorePopup = RectF.Empty;
+        MoreFooterId = ContextItemId.None;
+        MoreFooterRect = RectF.Empty;
         ItemCount = 0; DropdownCount = 0; MoreCount = 0;
     }
 }
@@ -155,6 +226,11 @@ internal static partial class UnifiedShapePanel
     public const float MoreRowHeightLogical = 40f;
     public const float MorePopupPadLogical = 6f;
     public const float MoreCheckInsetLogical = 12f;
+    /// <summary>「更多」弹层底部动作行（设为默认样式）：比普通行轻巧一点，中间一条分隔缝。</summary>
+    public const float MoreFooterHeightLogical = 34f;
+    public const float MoreFooterGapLogical = 4f;
+    /// <summary>悬停 / 命中用：ConicPanel.HoverMoreRow 取该值表示停在底部动作行（-1 无 / -2 空白 / -3 底部动作）。</summary>
+    public const int MoreFooterHoverRow = -3;
     /// <summary>大屏触达带：可见工作区下方占 58%（上方 42% 以上的候选自动吸进触达带）。</summary>
     public const float ReachBandRatio = 0.58f;
 
@@ -201,16 +277,18 @@ internal static partial class UnifiedShapePanel
     private static readonly ContextItemId[] HyperbolaOverflow =
     {
         ContextItemId.Asymptote, ContextItemId.FocusTriangle, ContextItemId.AxesGrid,
+        ContextItemId.ConicFocalChord,
     };
     private static readonly ContextItemId[] FocusEllipseOverflow =
     {
-        ContextItemId.FocusTriangle, ContextItemId.AxesGrid,
+        ContextItemId.FocusTriangle, ContextItemId.AxesGrid, ContextItemId.ConicFocalChord,
     };
     // 2026-12-23：抛物线的焦点和椭圆 / 双曲线一致恒显、不再给开关；
     // 「定义」是抛物线对应椭圆/双曲线「焦点三角形」的静态定义展示位（默认关）。
     private static readonly ContextItemId[] ParabolaOverflow =
     {
         ContextItemId.Directrix, ContextItemId.Definition, ContextItemId.AxesGrid,
+        ContextItemId.ConicFocalChord,
     };
 
     private static readonly ContextItem[] GenericItems =
@@ -232,11 +310,20 @@ internal static partial class UnifiedShapePanel
         StrokeKind.PowerFunc => PilotKind.PowerFunc,
         StrokeKind.Linear => PilotKind.Linear,
         StrokeKind.Quadratic => PilotKind.Quadratic,
+        StrokeKind.CubicFunc => PilotKind.CubicFunc,
         StrokeKind.CheckFunc => PilotKind.CheckFunc,
         StrokeKind.Sine or StrokeKind.Cosine => PilotKind.TrigWave,
         StrokeKind.Tangent => PilotKind.TrigTangent,
         StrokeKind.Wave => PilotKind.SineWave,
-        _ => PilotKind.None,
+        StrokeKind.Coordinate => PilotKind.Coordinate,
+        StrokeKind.NumberLine => PilotKind.NumberLine,
+        StrokeKind.SpaceCoordinate => PilotKind.SpaceCoordinate,
+        StrokeKind.Triangle => PilotKind.Triangle,
+        StrokeKind.Circle => PilotKind.Circle,
+        StrokeKind.UnitCircle => PilotKind.UnitCircle,
+        StrokeKind.NormalDist => PilotKind.NormalDist,
+        StrokeKind.CustomFunc => PilotKind.CustomFunc,
+        _ => SolidPilotKindOf(s),
     };
 
     public static bool IsPilotKind(PilotKind k) => k != PilotKind.None;
@@ -268,11 +355,20 @@ internal static partial class UnifiedShapePanel
         PilotKind.PowerFunc => PowerFuncMath,
         PilotKind.Linear => LinearMath,
         PilotKind.Quadratic => QuadraticMath,
+        PilotKind.CubicFunc => CubicMath,
         PilotKind.CheckFunc => CheckFuncMath,
         PilotKind.TrigWave => TrigWaveMath,
         PilotKind.TrigTangent => TrigTangentMath,
         PilotKind.SineWave => SineWaveMath,
-        _ => FocusEllipseMath,
+        PilotKind.Coordinate => CoordinateMath,
+        PilotKind.NumberLine => NumberLineMath,
+        PilotKind.SpaceCoordinate => SpaceCoordinateMath,
+        PilotKind.Triangle => TriangleMath,
+        PilotKind.Circle => CircleMath,
+        PilotKind.UnitCircle => UnitCircleMath,
+        PilotKind.NormalDist => NormalDistMath,
+        PilotKind.CustomFunc => CustomFuncMath,
+        _ => SolidMathItemsOf(kind) ?? FocusEllipseMath,
     };
 
     /// <summary>该图形收进溢出弹层的不常用项（顺序 = 弹层里从上到下）。</summary>
@@ -285,11 +381,24 @@ internal static partial class UnifiedShapePanel
         PilotKind.PowerFunc => PowerFuncOverflow,
         PilotKind.Linear => LinearOverflow,
         PilotKind.Quadratic or PilotKind.CheckFunc => CurveAxisOverflow,
+        PilotKind.CubicFunc => CubicOverflow,
         PilotKind.TrigWave => TrigWaveOverflow,
         PilotKind.TrigTangent => TrigTangentOverflow,
         PilotKind.SineWave => SineWaveOverflow,
-        _ => FocusEllipseOverflow,
+        PilotKind.Coordinate => CoordinateOverflow,
+        PilotKind.NumberLine => NumberLineOverflow,
+        PilotKind.SpaceCoordinate => SpaceCoordinateOverflow,
+        PilotKind.Triangle => TriangleOverflow,
+        PilotKind.Circle => CircleOverflow,
+        PilotKind.UnitCircle => UnitCircleOverflow,
+        PilotKind.NormalDist => NormalDistOverflow,
+        PilotKind.CustomFunc => CustomFuncOverflow,
+        _ => SolidOverflowItemsOf(kind) ?? FocusEllipseOverflow,
     };
+
+    /// <summary>按具体对象取溢出项：三棱锥（3 棱）额外追加 4 个高考构型动作。</summary>
+    public static ContextItemId[] OverflowItemsOf(PilotKind kind, Stroke s)
+        => s == null ? OverflowItemsOf(kind) : SolidOverflowItemsOf(kind, s) ?? OverflowItemsOf(kind);
 
     public static string ToggleLabel(ContextItemId id) => id switch
     {
@@ -302,9 +411,37 @@ internal static partial class UnifiedShapePanel
         ContextItemId.Definition => "定义",
         ContextItemId.Demo => "演示定义",
         ContextItemId.FuncAreaRect or ContextItemId.FuncInverse or ContextItemId.FuncFourCompare
-            or ContextItemId.FuncFormula or ContextItemId.FuncInterval => FuncToggleLabel(id),
+            or ContextItemId.FuncFormula or ContextItemId.FuncInterval or ContextItemId.FuncTangent
+            => FuncToggleLabel(id),
         ContextItemId.TrigKeyPoints => "五点标注",
-        _ => "",
+        ContextItemId.CoordGrid => "网格",
+        ContextItemId.CoordTicks or ContextItemId.NumberTicks => "刻度",
+        ContextItemId.CoordTickLabels or ContextItemId.NumberTickLabels => "刻度数字",
+        ContextItemId.CoordRefYX => "y = x 参照线",
+        ContextItemId.CoordQuadrants => "象限标识",
+        ContextItemId.CoordComplex => "复平面 Re/Im",
+        ContextItemId.NumberInterval => "区间",
+        ContextItemId.NumberLeftClosed => "左端实心",
+        ContextItemId.NumberRightClosed => "右端实心",
+        ContextItemId.NumberModeBounded => "有界区间",
+        ContextItemId.NumberModeLeftRay => "向左射线",
+        ContextItemId.NumberModeRightRay => "向右射线",
+        ContextItemId.SpaceLabels or ContextItemId.SpaceXoyPlane or ContextItemId.SpaceNegAxes
+            or ContextItemId.SpaceUnitTicks or ContextItemId.SpaceStandard135 => SpaceToggleLabel(id),
+        ContextItemId.TriangleAltitude or ContextItemId.TriangleCircumcircle or ContextItemId.TriangleMedian
+            or ContextItemId.TriangleBisector or ContextItemId.TriangleIncircle or ContextItemId.TriangleAnnotate
+            or ContextItemId.TriangleRegRight or ContextItemId.TriangleRegIsosceles or ContextItemId.TriangleRegEquilateral
+            or ContextItemId.CircleCenterDiameter or ContextItemId.CircleTangent or ContextItemId.CircleChord
+            or ContextItemId.CircleInscribedAngle => PlaneGeom2ToggleLabel(id),
+        ContextItemId.UnitTrigLines or ContextItemId.UnitUseRadian or ContextItemId.UnitSpecialAngles
+            or ContextItemId.UnitQuadrantSigns or ContextItemId.UnitCoordLabel
+            or ContextItemId.NormalSigma3 or ContextItemId.NormalAxis or ContextItemId.NormalInterval
+            => UnitCircleNormalToggleLabel(id),
+        ContextItemId.ConicFocalChord => "焦点弦",
+        ContextItemId.VertexLabels => "顶点字母",
+        ContextItemId.SaveAsDefault => "设为默认样式",
+        ContextItemId.FuncEditExpr => "编辑公式",
+        _ => SolidToggleLabel(id),
     };
 
     /// <summary>按具体对象取开关标签：二次函数的「渐近线」槽复用为对称轴；幂函数四线槽复用为「五线对比」。</summary>
@@ -316,6 +453,8 @@ internal static partial class UnifiedShapePanel
             return "原图 sin x";
         if (id == ContextItemId.FuncFourCompare && s != null)
             return FuncToggleLabel(s, id);
+        if (id == ContextItemId.TrigKeyPoints && s != null && s.Kind == StrokeKind.CubicFunc)
+            return "极值/拐点";
         return ToggleLabel(id);
     }
 
@@ -335,11 +474,13 @@ internal static partial class UnifiedShapePanel
         }
         if (id is ContextItemId.FuncBasePreset or ContextItemId.FuncPowerPreset)
             return FuncDropdownText(s, id);
+        if (id == ContextItemId.SolidPrismSides) return SolidSidesText(s);
         return "";
     }
 
     public static int DropdownOpenIndex(Stroke s, ContextItemId id)
     {
+        if (id == ContextItemId.SolidPrismSides) return SolidSidesOpenIndex(s);
         if (id == ContextItemId.TransverseAxis)
             return s.EffectiveAxis == CurveAxis.TransverseY ? 1 : 0;
         if (id == ContextItemId.OpenDirection)
@@ -358,14 +499,18 @@ internal static partial class UnifiedShapePanel
     public static int DropdownOptionCount(PilotKind kind) => kind switch
     {
         PilotKind.Hyperbola => 2,
+        PilotKind.SolidPrism => Stroke.MaxPrismSides - Stroke.MinPrismSides + 1,
         PilotKind.Exponential or PilotKind.Logarithmic => 5,
         PilotKind.PowerFunc => 8,
+        PilotKind.CubicFunc => 0,
         PilotKind.TrigWave or PilotKind.TrigTangent => 0,
         _ => 4,
     };
 
     public static string DropdownOptionLabel(PilotKind kind, int i)
-        => kind is PilotKind.TrigWave or PilotKind.TrigTangent
+        => kind == PilotKind.SolidPrism
+            ? (i >= 0 ? $"{i + Stroke.MinPrismSides} 条棱" : "")
+            : kind is PilotKind.TrigWave or PilotKind.TrigTangent
             ? ""
             : IsElemFuncPilot(kind) ? FuncDropdownOptionLabel(kind, i)
             : kind == PilotKind.Hyperbola
@@ -386,6 +531,7 @@ internal static partial class UnifiedShapePanel
     {
         PilotKind.Hyperbola => ContextItemId.TransverseAxis,
         PilotKind.Parabola => ContextItemId.OpenDirection,
+        PilotKind.SolidPrism => ContextItemId.SolidPrismSides,
         PilotKind.Exponential or PilotKind.Logarithmic => ContextItemId.FuncBasePreset,
         PilotKind.PowerFunc => ContextItemId.FuncPowerPreset,
         _ => ContextItemId.None,
@@ -406,8 +552,37 @@ internal static partial class UnifiedShapePanel
         ContextItemId.FuncFourCompare => s.FuncShowFourCompare,
         ContextItemId.FuncFormula => s.FuncShowFormula,
         ContextItemId.FuncInterval => s.FuncShowInterval,
+        ContextItemId.FuncTangent => s.FuncShowTangent,
         ContextItemId.TrigKeyPoints => s.FocusTriangle,
-        _ => false,
+        ContextItemId.CoordGrid => s.Grid,
+        ContextItemId.CoordTicks or ContextItemId.NumberTicks => s.ShowAsymptotes,
+        ContextItemId.CoordTickLabels => s.ParabolaShowDefinition,
+        ContextItemId.NumberTickLabels => s.NumberShowTickLabels,
+        ContextItemId.CoordRefYX => s.FuncShowFormula,
+        ContextItemId.CoordQuadrants => s.FuncShowInverse,
+        ContextItemId.CoordComplex => s.FuncShowAreaRect,
+        ContextItemId.NumberInterval => s.FuncShowInterval,
+        ContextItemId.NumberLeftClosed => !s.FuncShowInverse,
+        ContextItemId.NumberRightClosed => !s.FuncShowAreaRect,
+        ContextItemId.NumberModeBounded => s.NumberIntervalMode == 0,
+        ContextItemId.NumberModeLeftRay => s.NumberIntervalMode == 1,
+        ContextItemId.NumberModeRightRay => s.NumberIntervalMode == 2,
+        ContextItemId.SpaceLabels => s.SpaceCoordShowLabels,
+        ContextItemId.SpaceXoyPlane => s.SpaceCoordShowXoyPlane,
+        ContextItemId.SpaceNegAxes => s.SpaceCoordShowNegAxes,
+        ContextItemId.SpaceUnitTicks => s.SpaceCoordShowUnitTicks,
+        ContextItemId.TriangleAltitude or ContextItemId.TriangleCircumcircle or ContextItemId.TriangleMedian
+            or ContextItemId.TriangleBisector or ContextItemId.TriangleIncircle or ContextItemId.TriangleAnnotate
+            or ContextItemId.TriangleRegRight or ContextItemId.TriangleRegIsosceles or ContextItemId.TriangleRegEquilateral
+            or ContextItemId.CircleCenterDiameter or ContextItemId.CircleTangent or ContextItemId.CircleChord
+            or ContextItemId.CircleInscribedAngle => PlaneGeom2ToggleOn(s, id),
+        ContextItemId.UnitTrigLines or ContextItemId.UnitUseRadian or ContextItemId.UnitSpecialAngles
+            or ContextItemId.UnitQuadrantSigns or ContextItemId.UnitCoordLabel
+            or ContextItemId.NormalSigma3 or ContextItemId.NormalAxis or ContextItemId.NormalInterval
+            => UnitCircleNormalToggleOn(s, id),
+        ContextItemId.ConicFocalChord => s.ConicFocalChordOn,
+        ContextItemId.VertexLabels => s.ShowVertexLabels,
+        _ => SolidToggleOn(s, id),
     };
 
     /// <summary>演示态必须显示的元素（仅圆锥曲线 3 件的解析几何强制项）：演示期间几何恒显示；
@@ -467,7 +642,7 @@ internal static partial class UnifiedShapePanel
     public static void ComputeLayout(ContextPanelLayout L, PilotKind kind, in RectF frame,
                                      float dpi, in RectF viewport, int extraRows, bool dropdownOpen,
                                      bool rotateVisible = true, bool moreOpen = false,
-                                     in RectF keepOut = default)
+                                     in RectF keepOut = default, Stroke stroke = null)
     {
         L.Reset();
         L.Kind = kind; L.ExtraRows = Math.Max(0, extraRows);
@@ -555,71 +730,8 @@ internal static partial class UnifiedShapePanel
         if (dropdownOpen)
             ComputeDropdown(L, kind, dpi, viewport, margin);
         if (moreOpen)
-            ComputeMorePopup(L, kind, dpi, viewport, margin);
+            ComputeMorePopup(L, kind, dpi, viewport, margin, stroke);
     }
-
-    /// <summary>卡片摆放结果（左上角 + 是否按"下方"语义排主行 / 读数行）。</summary>
-    private readonly struct CardSpot
-    {
-        public readonly float X, Y;
-        public readonly bool Below;
-        public CardSpot(float x, float y, bool below) { X = x; Y = y; Below = below; }
-    }
-
-    /// <summary>
-    /// 在"不压住选区 / 图形"的前提下给卡片挑位置（2026-12-23 实机：演示态拖 P 时悬浮条压住图形）。
-    ///
-    /// 以前"低位可达优先"的吸带把上方候选无条件往下拉到 58% 线，拉下来就盖在图形上——
-    /// 现在**拉进触达带的前提是拉完仍不碰让位框**（上方候选：整张卡底 ≤ 让位框上沿与旋转柄；
-    /// 下方候选：整张卡顶 ≥ 让位框下沿）。上下都不行就改左右侧放；再不行才挑重叠少的一侧。
-    /// </summary>
-    private static CardSpot PlaceCard(in RectF avoid, in RectF viewport, float cardW, float totalH,
-                                      float gap, float margin, float gripTop, float centeredX)
-    {
-        float vpMinY = viewport.IsEmpty ? float.MinValue : viewport.MinY + margin;
-        float vpMaxY = viewport.IsEmpty ? float.MaxValue : viewport.MaxY - margin;
-        bool frameLow = !viewport.IsEmpty
-            && (avoid.MinY + avoid.MaxY) * 0.5f >= (viewport.MinY + viewport.MaxY) * 0.5f;
-        float belowY = avoid.MaxY + gap;
-        float aboveBottom = MathF.Min(avoid.MinY - gap, gripTop);
-        float aboveY = aboveBottom - totalH;
-        float reachTop = viewport.IsEmpty ? float.MinValue
-            : viewport.MinY + (viewport.MaxY - viewport.MinY) * (1f - ReachBandRatio);
-        float maxCardY = viewport.IsEmpty ? float.MaxValue : MathF.Max(vpMinY, vpMaxY - totalH);
-        float minX = viewport.IsEmpty ? float.MinValue : viewport.MinX + margin;
-        float maxX = viewport.IsEmpty ? float.MaxValue : viewport.MaxX - margin;
-
-        bool noVp = viewport.IsEmpty;
-        // 上方候选：拉进触达带的前提是拉完仍在让位框 + 旋转柄之上（不压图形）。
-        float aboveFinal = aboveY < reachTop && reachTop + totalH <= aboveBottom + 0.01f ? reachTop : aboveY;
-        // 下方候选：拉进触达带时仍须整张落在让位框下方。
-        float belowFinal = belowY < reachTop && reachTop >= avoid.MaxY + gap - 0.01f ? reachTop : belowY;
-        bool aboveOk = noVp || (aboveFinal >= vpMinY - 0.01f && aboveFinal + totalH <= vpMaxY + 0.01f);
-        bool belowOk = noVp || (belowFinal >= vpMinY - 0.01f && belowFinal + totalH <= vpMaxY + 0.01f);
-        if (aboveOk && (frameLow || !belowOk)) return new CardSpot(centeredX, aboveFinal, below: false);
-        if (belowOk) return new CardSpot(centeredX, belowFinal, below: true);
-        if (aboveOk) return new CardSpot(centeredX, aboveFinal, below: false);
-
-        // 上下都放不下：改左右侧放（不与选区相交），优先空间更大的一侧。
-        float leftX = avoid.MinX - gap - cardW, rightX = avoid.MaxX + gap;
-        bool rightOk = rightX + cardW <= maxX + 0.01f, leftOk = leftX >= minX - 0.01f;
-        if (rightOk || leftOk)
-        {
-            bool right = rightOk && (!leftOk || maxX - rightX >= leftX - minX);
-            float sx = right ? MathF.Min(rightX, MathF.Max(minX, maxX - cardW)) : MathF.Max(leftX, minX);
-            float sy = Math.Clamp((avoid.MinY + avoid.MaxY) * 0.5f - totalH * 0.5f, vpMinY, maxCardY);
-            return new CardSpot(sx, sy, below: true);
-        }
-        // 实在放不下（对象比视口还大）：上下各夹进视口，取与让位框纵向重叠更少的那一侧。
-        float cyA = Math.Clamp(aboveFinal, vpMinY, maxCardY);
-        float cyB = Math.Clamp(belowFinal, vpMinY, maxCardY);
-        return OverlapHeight(cyA, totalH, avoid) <= OverlapHeight(cyB, totalH, avoid)
-            ? new CardSpot(centeredX, cyA, below: false)
-            : new CardSpot(centeredX, cyB, below: true);
-    }
-
-    private static float OverlapHeight(float y, float h, in RectF r)
-        => MathF.Max(0f, MathF.Min(y + h, r.MaxY) - MathF.Max(y, r.MinY));
 
     private static void PlaceItems(ContextPanelLayout L, PilotKind kind, bool twoRows,
                                    float cardX, float cardY, float mathY, float genericY,
@@ -695,18 +807,21 @@ internal static partial class UnifiedShapePanel
     /// 以后函数参数面板沿用同一套锚点 / 夹取 / 命中（见计划文档）。
     /// </summary>
     private static void ComputeMorePopup(ContextPanelLayout L, PilotKind kind, float dpi,
-                                         in RectF viewport, float margin)
+                                         in RectF viewport, float margin, Stroke stroke = null)
     {
         int mi = FindItem(L, ContextItemId.MoreMath);
         if (mi < 0) return;
         var anchor = L.Rects[mi];
-        var ov = OverflowItemsOf(kind);
+        var ov = OverflowItemsOf(kind, stroke);
         int n = Math.Min(ov.Length, ContextPanelLayout.MaxMoreRows);
         if (n <= 0) return;
         float pad = MorePopupPadLogical * dpi;
         float drh = MoreRowHeightLogical * dpi;
+        float footerH = MoreFooterHeightLogical * dpi;
+        float footerGap = MoreFooterGapLogical * dpi;
         float dw = MathF.Max(anchor.MaxX - anchor.MinX, MorePopupWidthLogical * dpi);
-        float h = n * drh + pad * 2;
+        // 最底部固定一条「设为默认样式」轻动作行（独立于溢出复选框列表，不挤占原有行）。
+        float h = n * drh + pad * 2 + footerGap + footerH;
         float gap = DropdownGapLogical * dpi;
         float x = anchor.MaxX - dw;                  // 右缘对齐「更多」按钮
         float y = L.Card.MaxY + gap;                 // 纵向贴卡片底边（不压住演示读数行）
@@ -722,24 +837,12 @@ internal static partial class UnifiedShapePanel
                 MaxX = x + dw - pad, MaxY = y + pad + (i + 1) * drh,
             };
         }
-    }
-
-    /// <summary>浮层定位：默认在锚点下方；下方放不下优先翻到上方，仍不行再夹进可见区（下拉 / 溢出弹层同一套）。</summary>
-    private static void PlaceFloatingPopup(in RectF viewport, float margin, float gap, float w, float h,
-                                           in RectF anchor, ref float x, ref float y)
-    {
-        if (viewport.IsEmpty) return;
-        float minX = viewport.MinX + margin;
-        x = Math.Clamp(x, minX, MathF.Max(minX, viewport.MaxX - margin - w));
-        float yTop = viewport.MinY + margin;
-        float yBot = viewport.MaxY - margin;
-        if (y + h > yBot)
+        L.MoreFooterId = ContextItemId.SaveAsDefault;
+        L.MoreFooterRect = new RectF
         {
-            float dropAboveY = anchor.MinY - gap - h;
-            if (dropAboveY >= yTop) y = dropAboveY;
-            else y = MathF.Max(yTop, yBot - h);
-        }
-        y = Math.Clamp(y, yTop, MathF.Max(yTop, yBot - h));
+            MinX = x + pad, MinY = y + pad + n * drh + footerGap,
+            MaxX = x + dw - pad, MaxY = y + pad + n * drh + footerGap + footerH,
+        };
     }
 
     public static int FindItem(in ContextPanelLayout L, ContextItemId id)
@@ -791,5 +894,9 @@ internal static partial class UnifiedShapePanel
             if (L.MoreRows[i].Contains(x, y)) return i;
         return -1;
     }
+
+    public static bool MoreFooterAt(in ContextPanelLayout L, float x, float y)
+        => L.MoreFooterId != ContextItemId.None && !L.MoreFooterRect.IsEmpty
+           && L.MoreFooterRect.Contains(x, y);
 
 }

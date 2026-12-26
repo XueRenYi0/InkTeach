@@ -216,7 +216,8 @@ public partial class InkEngine
         Tool.Marquee or Tool.Line or Tool.Rectangle or Tool.Ellipse or Tool.Arrow
             or Tool.Polyline or Tool.ConicEllipse or Tool.Hyperbola or Tool.Parabola
             or Tool.Reciprocal or Tool.Exponential or Tool.Logarithmic or Tool.PowerFunc
-            or Tool.Linear or Tool.Quadratic or Tool.CheckFunc
+            or Tool.Linear or Tool.Quadratic or Tool.CubicFunc or Tool.CheckFunc
+            or Tool.UnitCircle or Tool.NormalDist or Tool.CustomFunc
             => CursorKind.Cross,
         _ => CursorKind.Default,
     };
@@ -332,8 +333,10 @@ public partial class InkEngine
         SelHandle.EndpointA or SelHandle.EndpointB => CursorKind.Cross,
         // 焦点三角形的顶点 P 与椭圆焦点手柄同理：都是"精确取一个点"（同 EndpointA 那条理由）。
         SelHandle.FocusPoint or SelHandle.ConicFocus or SelHandle.ConicAsymptote
+            or SelHandle.ConicFocalChord
             or SelHandle.FuncParam or SelHandle.FuncParam2
-            or SelHandle.FuncIntervalA or SelHandle.FuncIntervalB => CursorKind.Cross,
+            or SelHandle.FuncIntervalA or SelHandle.FuncIntervalB
+            or SelHandle.FuncTangent => CursorKind.Cross,
         _ => CursorKind.Default,
     };
 

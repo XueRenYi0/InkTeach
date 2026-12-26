@@ -45,6 +45,7 @@ public partial class InkEngine
         // ☰ 主菜单：只放“调整 / 补充内容”，使用态不出现删除/改名。
         // “导入图片”是**内容导入**（透明贴纸），不是收藏备份的导入/导出。
         rows.Add(new LibraryMenuItem("importimg", Loc.Tr("导入图片 / 贴纸…"), false, true));
+        rows.Add(new LibraryMenuItem("importmath", Loc.Tr("导入数学常用模板"), false, true));
         rows.Add(new LibraryMenuItem("manage", Loc.Tr("整理收藏…"), false, true));
         rows.Add(new LibraryMenuItem("categories", Loc.Tr("管理分类…"), false, true));
         bool trashView = LibraryCategoryId == ShapeLibrary.TrashCategory;
@@ -140,6 +141,10 @@ public partial class InkEngine
                 CloseLibraryMenu();
                 ImportLibraryImages();
                 break;
+            case "importmath":
+                CloseLibraryMenu();
+                ImportMathTemplatesFromUi();
+                break;
             case "manage":
                 CloseLibraryMenu();
                 LibrarySelectMode = true;
@@ -186,6 +191,22 @@ public partial class InkEngine
                 EmptyLibraryTrash();
                 break;
         }
+    }
+
+    /// <summary>收藏面板右上角 ⋯「导入数学常用模板」：写入/复用「数学模板」分类，指纹去重后切到该分类并 Toast。</summary>
+    internal void ImportMathTemplatesFromUi()
+    {
+        var res = MathTemplates.ImportAll();
+        ReloadLibrary();
+        var cat = LibraryCategories.Find(c => string.Equals(c.Name, MathTemplates.CategoryName, StringComparison.Ordinal));
+        if (LibraryTab != LibraryTab.Favorites) SetLibraryTab(LibraryTab.Favorites);
+        if (cat != null) SetLibraryCategory(cat.Id);
+        if (res.Imported > 0)
+            ShowToast($"已导入 {res.Imported} 组初高中数学常用模板", 2600);
+        else
+            ShowToast("数学常用模板已在收藏库中", 2200);
+        NotifyUiStateChanged();
+        _dirty = true;
     }
 
     private void ApplyLibraryFilter()
@@ -311,7 +332,9 @@ public partial class InkEngine
             Tool.Line => LineDash == (StrokeDash)Math.Clamp(p.Variant, 0, 2),
             // 三件圆锥曲线各只有一张合并卡：选中该工具即高亮，档位全在属性条里。
             Tool.Parabola or Tool.Hyperbola or Tool.ConicEllipse => true,
-            Tool.Coordinate => CoordGridDefault == (p.Variant == 0),
+            // 坐标系 2.0 合并卡（默认无网格）；数轴回归一张卡。
+            Tool.Coordinate => true,
+            Tool.NumberLine => true,
             Tool.Prism or Tool.Pyramid or Tool.Frustum => SidesFor(p.Tool) == p.Variant,
             _ => true,
         };
@@ -348,6 +371,8 @@ public partial class InkEngine
             case Tool.Coordinate:
                 CoordGridDefault = p.Variant == 0;
                 SetUiPref("coordGrid", CoordGridDefault ? "1" : null);
+                break;
+            case Tool.NumberLine:
                 break;
             case Tool.Prism:
                 _sidesPrism = p.Variant;

@@ -255,6 +255,166 @@ internal sealed partial class Stroke
     }
 
     // =====================================================================
+    //  2026-12-25 P1 阶段 2：空间直角坐标系装饰/建系（沿用 v47 字节布局，不追加字节）
+    //
+    //  复用 SpaceCoordinate 本身未用的持久位（与 Solid2 同一套 schema 策略）：
+    //    · ShowAxes           → 轴标 x / y / z / O（新对象 / 旧文件语义默认开）
+    //    · FuncShowFormula    → xOy 坐标面（默认关）
+    //    · FuncShowInverse    → 负半轴虚线（默认关）
+    //    · FuncShowInterval   → 单位刻度（默认关）
+    //    · FuncShowAreaRect   → SpaceCoordinate schema 标记（旧 .inkb 恒 false）
+    //    · ShowAsymptotes 等  → 旧文件历史噪音位，首次编辑时归零（PrepareSpaceCoordEdit）
+    // =====================================================================
+
+    /// <summary>标准右手斜二测：x 轴朝左下方 135°（屏幕 y 向下）。</summary>
+    public static readonly Vector2 SpaceCoordStandard135XDir =
+        Vector2.Normalize(new Vector2(-1f, 1f));
+    /// <summary>标准右手斜二测：y 轴水平向右。</summary>
+    public static readonly Vector2 SpaceCoordStandard135YDir = new(1f, 0f);
+    /// <summary>标准右手斜二测：z 轴竖直向上。</summary>
+    public static readonly Vector2 SpaceCoordStandard135ZDir = new(0f, -1f);
+    /// <summary>标准斜二测 x 轴长度相对 y/z 轴的比例（约 0.65×）。</summary>
+    public const float SpaceCoordStandard135XScale = 0.65f;
+
+    /// <summary>新格式空间坐标系标记（复用 FuncShowAreaRect 位）；旧 .inkb 为 false。</summary>
+    public bool SpaceCoordSchema => FuncShowAreaRect;
+
+    public void MarkSpaceCoordSchema() => FuncShowAreaRect = true;
+
+    /// <summary>旧 .inkb 空间坐标系首次进入新语义前清理历史噪音位并打上 schema 标记（幂等）。</summary>
+    public void PrepareSpaceCoordEdit()
+    {
+        if (SpaceCoordSchema) return;
+        ShowAsymptotes = false;
+        ParabolaShowDefinition = false;
+        ShowAxes = true;
+        FuncShowFormula = false;
+        FuncShowInverse = false;
+        FuncShowInterval = false;
+        FuncShowAreaRect = true;
+    }
+
+    /// <summary>轴标 x/y/z/O（默认开；旧文件也按开显示，保持旧图观感稳定）。</summary>
+    public bool SpaceCoordShowLabels => !SpaceCoordSchema || ShowAxes;
+
+    /// <summary>xOy 坐标面（默认关）。</summary>
+    public bool SpaceCoordShowXoyPlane => SpaceCoordSchema && FuncShowFormula;
+
+    /// <summary>负半轴淡虚线（默认关）。</summary>
+    public bool SpaceCoordShowNegAxes => SpaceCoordSchema && FuncShowInverse;
+
+    /// <summary>单位刻度（默认关）。</summary>
+    public bool SpaceCoordShowUnitTicks => SpaceCoordSchema && FuncShowInterval;
+
+    public void SetSpaceCoordShowLabels(bool on)
+    {
+        PrepareSpaceCoordEdit();
+        if (ShowAxes == on) return;
+        ShowAxes = on;
+        Revision++;
+    }
+
+    public void SetSpaceCoordShowXoyPlane(bool on)
+    {
+        PrepareSpaceCoordEdit();
+        if (FuncShowFormula == on) return;
+        FuncShowFormula = on;
+        Revision++;
+    }
+
+    public void SetSpaceCoordShowNegAxes(bool on)
+    {
+        PrepareSpaceCoordEdit();
+        if (FuncShowInverse == on) return;
+        FuncShowInverse = on;
+        Revision++;
+    }
+
+    public void SetSpaceCoordShowUnitTicks(bool on)
+    {
+        PrepareSpaceCoordEdit();
+        if (FuncShowInterval == on) return;
+        FuncShowInterval = on;
+        Revision++;
+    }
+
+    /// <summary>直接写入空间坐标系的四个定义点（O / +x / +y / +z，局部坐标）。</summary>
+    public void SetSpaceAxisEndpoints(Vector2 o, Vector2 x, Vector2 y, Vector2 z)
+    {
+        while (Points.Count < 4) AddPoint(o.X, o.Y, 1f, 0f);
+        SetPoint(0, o);
+        SetPoint(1, x);
+        SetPoint(2, y);
+        SetPoint(3, z);
+    }
+
+    /// <summary>
+    /// 标准右手斜二测 135° 的目标点（局部坐标）：原点不变；y 水平向右、z 竖直向上、
+    /// x 朝左下方 135°，长度约为 y/z 轴的 0.65×。y/z 取当前较长轴作为统一长度。
+    /// </summary>
+    public Vector2[] SpaceCoordStandard135PointsLocal()
+    {
+        if (Points.Count < 4) return SpaceAxisPointsLocal();
+        var o = new Vector2(Points[0].X, Points[0].Y);
+        float yLen = Vector2.Distance(o, new Vector2(Points[2].X, Points[2].Y));
+        float zLen = Vector2.Distance(o, new Vector2(Points[3].X, Points[3].Y));
+        float len = MathF.Max(0.5f, MathF.Max(yLen, zLen));
+        return new[]
+        {
+            o,
+            o + SpaceCoordStandard135XDir * (len * SpaceCoordStandard135XScale),
+            o + SpaceCoordStandard135YDir * len,
+            o + SpaceCoordStandard135ZDir * len,
+        };
+    }
+
+    /// <summary>原地规整为标准斜二测 135°（动作层用 SetSpaceCoordStandard135Action 做一步撤销）。</summary>
+    public void RegularizeSpaceCoord135()
+    {
+        if (Kind != StrokeKind.SpaceCoordinate || Points.Count < 4) return;
+        PrepareSpaceCoordEdit();
+        SetPoints(SpaceCoordStandard135PointsLocal());
+    }
+
+    /// <summary>
+    /// 空间坐标系装饰（轴标 / xOy 坐标面 / 负半轴 / 单位刻度）的局部外接估计：
+    /// 只进脏区 / 擦除 / 导出范围，不进选中框（和立体辅助同一口径）。
+    /// </summary>
+    public RectF SpaceCoordDecorLocalBounds()
+    {
+        if (Kind != StrokeKind.SpaceCoordinate || Points.Count < 4) return RectF.Empty;
+        var o = new Vector2(Points[0].X, Points[0].Y);
+        var x = new Vector2(Points[1].X, Points[1].Y);
+        var y = new Vector2(Points[2].X, Points[2].Y);
+        var z = new Vector2(Points[3].X, Points[3].Y);
+        var r = RectF.Empty;
+        void Add(Vector2 p) => r.Add(p.X, p.Y);
+        Add(o); Add(x); Add(y); Add(z);
+        if (SpaceCoordShowNegAxes)
+        {
+            Add(o - (x - o) * 0.4f);
+            Add(o - (y - o) * 0.4f);
+            Add(o - (z - o) * 0.4f);
+        }
+        if (SpaceCoordShowXoyPlane) Add(x + y - o);
+        if (SpaceCoordShowLabels)
+        {
+            float pad = 28f + Width;
+            for (int i = 0; i < 4; i++)
+            {
+                var p = i == 0 ? o : i == 1 ? x : i == 2 ? y : z;
+                Add(new Vector2(p.X - pad, p.Y - pad));
+                Add(new Vector2(p.X + pad, p.Y + pad));
+            }
+        }
+        else if (SpaceCoordShowUnitTicks || SpaceCoordShowNegAxes)
+        {
+            r = r.Inflate(10f + Width);
+        }
+        return r.IsEmpty ? r : r.Inflate(4f);
+    }
+
+    // =====================================================================
     //  四种曲线（2026-09-20 第四批）：抛物线 / 双曲线 / 正弦 / 余弦
     //
     //  这一段只有三件事，但它们必须**严格同源**（仓库的老教训：
@@ -795,6 +955,20 @@ internal sealed partial class Stroke
     public bool ParabolaShowDefinition;
 
     /// <summary>
+    /// 三件圆锥曲线是否显示「焦点弦」：过焦点作倾角 θ 的弦 AB，标 A/B/中点 M 与 OM 虚线。
+    /// 复用既有持久位 <see cref="FuncShowInterval"/>（三件圆锥曲线原先未使用，旧文件恒 false）。
+    /// </summary>
+    public bool ConicFocalChordOn => FuncShowInterval;
+
+    public void SetConicFocalChord(bool on) => SetFuncShowInterval(on);
+
+    /// <summary>焦点弦倾斜角（度；<see cref="FuncParam"/> 为 NaN 时用默认 60°）。</summary>
+    public float ConicFocalChordAngleDeg => ConicFocalChord.AngleDegOf(this);
+
+    public void SetConicFocalChordAngleDeg(float deg)
+        => SetFuncParam(float.IsFinite(deg) ? ConicFocalChord.FoldAngle(deg) : float.NaN);
+
+    /// <summary>
     /// 抛物线静态动点 P 的**参数 u**（`ParabolaPointAt(u)` 里的那个 u；u=±span 是曲线端点，
     /// u=0 是顶点）；`NaN` = 还没拖过，按朝向摆在曲线一侧的默认位置。
     /// 2026-12-23：P 是高中抛物线教学里的常驻控制点（拖只沿曲线移动，不改 p / 焦点 / 准线）。
@@ -873,6 +1047,7 @@ internal sealed partial class Stroke
 
     public void SetParabolaShowDefinition(bool on)
     {
+        if (IsSolid2Kind(Kind)) PrepareSolid2Edit();
         if (ParabolaShowDefinition == on) return;
         ParabolaShowDefinition = on;
         Revision++;
@@ -931,6 +1106,32 @@ internal sealed partial class Stroke
     {
         if (_auxBoundsRevision == Revision) return _auxBoundsLocal;
         _auxBoundsLocal = ConicAuxGeometry.AuxLocalBounds(this);
+        // 立体辅助几何（高线 / 对角线 / 外接球 / 轴截面 / 截面圆）同样进脏区/导出范围；
+        // 只在开关打开时扩展，默认干净、选中框（WorldInkBounds）不跳。
+        if (IsSolid2Kind(Kind))
+        {
+            var sb = Solid2AuxBoundsLocal();
+            if (!sb.IsEmpty) _auxBoundsLocal.Add(sb);
+        }
+        // 空间坐标系装饰（轴标 / xOy 坐标面 / 负半轴 / 单位刻度）同样进脏区/导出范围；
+        // 默认不扩选中框（WorldInkBounds 只含三轴本体）。
+        if (Kind == StrokeKind.SpaceCoordinate)
+        {
+            var sb = SpaceCoordDecorLocalBounds();
+            if (!sb.IsEmpty) _auxBoundsLocal.Add(sb);
+        }
+        // 平面几何 2.0（三角形 / 圆）：外接圆、钝角高线垂足、切线等辅助装饰同样进脏区/导出/让位范围。
+        if (IsPlaneGeom2Kind(Kind))
+        {
+            var pb = PlaneGeom2AuxBoundsLocal();
+            if (!pb.IsEmpty) _auxBoundsLocal.Add(pb);
+        }
+        // 单位圆：坐标轴箭头 / 三角函数线 / 标注同样进脏区/导出/让位范围（选中框仍走 WorldInkBounds）。
+        if (Kind == StrokeKind.UnitCircle)
+        {
+            var ub = UnitCircleAuxBoundsLocal();
+            if (!ub.IsEmpty) _auxBoundsLocal.Add(ub);
+        }
         _auxBoundsRevision = Revision;
         return _auxBoundsLocal;
     }
@@ -1173,6 +1374,7 @@ internal sealed partial class Stroke
 
     public void SetShowAsymptotes(bool on)
     {
+        if (IsSolid2Kind(Kind)) PrepareSolid2Edit();
         if (ShowAsymptotes == on) return;
         ShowAsymptotes = on;
         Revision++;                     // 辅助几何（那两条虚线）重建的触发点

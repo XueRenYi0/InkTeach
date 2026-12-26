@@ -69,7 +69,7 @@ internal static partial class ElemFuncGeometry
     public static List<List<Vector2>> SampleWindow(StrokeKind kind, Vector2 o, float unit,
         float minU, float maxU, float minV, float maxV,
         float rawParam, int segments = 0, float rawParamB = float.NaN, float rawParamC = float.NaN,
-        float rawParamD = float.NaN)
+        float rawParamD = float.NaN, string customExpr = null)
     {
         var result = new List<List<Vector2>>();
         if (!IsElemFuncKind(kind)) return result;
@@ -103,6 +103,19 @@ internal static partial class ElemFuncGeometry
             case StrokeKind.CheckFunc:
                 ElemFuncBatch2.SampleCheck(o, unit, minU, maxU, minV, maxV, p,
                     ElemFuncBatch2.EffectiveParamB(kind, rawParamB), segments, result);
+                break;
+            case StrokeKind.CubicFunc:
+                ElemFuncCubic.SampleCubic(o, unit, minU, maxU, minV, maxV, p,
+                    ElemFuncCubic.EffectiveParamB(kind, rawParamB),
+                    ElemFuncCubic.EffectiveParamC(kind, rawParamC),
+                    ElemFuncCubic.EffectiveParamD(kind, rawParamD), segments, result);
+                break;
+            case StrokeKind.NormalDist:
+                ElemFuncNormal.SampleNormal(o, unit, minU, maxU, minV, maxV, p,
+                    ElemFuncNormal.EffectiveMu(kind, rawParamB), segments, result);
+                break;
+            case StrokeKind.CustomFunc:
+                ElemFuncCustom.SampleCustom(customExpr, o, unit, minU, maxU, minV, maxV, result);
                 break;
             case StrokeKind.Wave:
             case StrokeKind.Sine:

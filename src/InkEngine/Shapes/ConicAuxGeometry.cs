@@ -536,6 +536,15 @@ internal static class ConicAuxGeometry
     {
         var r = RectF.Empty;
         if (!IsPilotOrFunc(s)) return r;
+        // P2 阶段 3：三件圆锥曲线「焦点弦 / 中点弦」开启时，弦 AB / 中点 M / OM 虚线（含 A/B/M 文字余量）计入辅助外接。
+        if (ConicFocalChord.IsConicKind(s) && s.ConicFocalChordOn && !s.PreviewNoAux && !s.PreviewSmooth
+            && !s.PreviewFocusDots && ConicFocalChord.TrySolve(s, out var fg) && fg.Valid)
+        {
+            var fr = RectF.Empty;
+            fr.Add(fg.A.X, fg.A.Y); fr.Add(fg.B.X, fg.B.Y); fr.Add(fg.Mid.X, fg.Mid.Y);
+            if (fg.HasCenter) fr.Add(fg.Center.X, fg.Center.Y);
+            r.Add(fr.Inflate(18f));
+        }
         if (s.ShowAxes) r.Add(AxesBoundsLocal(s));
         // 演示态（ConicDemoOn）是"强制点亮"焦点三角形 / 焦点 / 准线的（字段本身不改，见
         // UnifiedShapePanel.IsForcedOnByDemo）：这里也必须把它们算进来，否则演示中分块失效
@@ -591,6 +600,12 @@ internal static class ConicAuxGeometry
         }
         else if (ElemFuncGeometry.IsElemFuncKind(s.Kind))
         {
+            // 正态分布：3σ 标签 / 区间概率文字 / 对称轴标注可能略伸出局部框，外扩进辅助外接防残影。
+            if (s.Kind == StrokeKind.NormalDist && !s.PreviewNoAux)
+            {
+                var nb = ElemFuncGeometry.BoxLocal(s);
+                if (!nb.IsEmpty) r.Add(nb.Inflate(34f));
+            }
             // 初等函数辅助层：渐近线 / 对称轴 / y=x 与反函数镜像 / 反比例面积矩形 / 定点。
             // 全部按各自的常驻开关画；演示态（ConicDemoOn）不强制点亮任何辅助项。
             if (s.ShowAsymptotes)
@@ -611,6 +626,7 @@ internal static class ConicAuxGeometry
             }
             if (s.Kind == StrokeKind.Wave) ElemFuncWave.AddAuxBounds(ref r, s);
             if (s.Kind is StrokeKind.Sine or StrokeKind.Cosine) ElemFuncTrig.AddAuxBounds(ref r, s);
+            ElemFuncTangent.AddAuxBounds(ref r, s);
             AddFourCompareBounds(ref r, s);
             if (s.FuncShowAreaRect && s.Kind == StrokeKind.Reciprocal)
             {

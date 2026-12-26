@@ -1,4 +1,4 @@
-﻿// [职责] 图形面板专项 E2E。
+// [职责] 图形面板专项 E2E。
 // [测试] --shapepaneltest
 
 // 图形面板专项（--shapepaneltest）
@@ -114,13 +114,13 @@ internal sealed partial class App
               !ShapeRepeatContinuous && ShapeOneShotForTest,
               $"continuous={ShapeRepeatContinuous} oneShot={ShapeOneShotForTest}");
 
-        // 2a. 46 张档位卡 + 分类；图形卡 72×82，固定 5 行高
-        Check("档位展开后共 46 张卡",
-              ShapeCatalog.All.Length == 49 && ShapeCatalog.CountFor("all") == 49,
+        // 2a. 45 张卡 + 分类；图形卡 56×56，固定 5 行高
+        Check("档位展开后共 45 张卡",
+              ShapeCatalog.All.Length == 45 && ShapeCatalog.CountFor("all") == 45,
               $"all={ShapeCatalog.CountFor("all")}");
-        Check("分类数量：全部46 / 常用18 / 曲线11 / 立体17",
-              ShapeCatalog.CountFor("common") == 18 && ShapeCatalog.CountFor("curve") == 14
-              && ShapeCatalog.CountFor("solid") == 17,
+        Check("分类数量：全部45 / 常用18 / 曲线18 / 立体9",
+              ShapeCatalog.CountFor("common") == 18 && ShapeCatalog.CountFor("curve") == 18
+              && ShapeCatalog.CountFor("solid") == 9,
               $"常用={ShapeCatalog.CountFor("common")} 曲线={ShapeCatalog.CountFor("curve")} 立体={ShapeCatalog.CountFor("solid")}");
 
         // 2026-11-12 用户定：直线拆成 3 张卡（实线 / 虚线 / 点线），
@@ -184,14 +184,14 @@ internal sealed partial class App
               && MathF.Abs((LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY) - shapesPageH) < 1f,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length} h={(LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY):F0}");
         ClickShapeTab("curve");
-        Check("点「曲线」→ 14 张", ShapeCategoryId == "curve" && ShapeCardsNow().Length == 14,
+        Check("点「曲线」→ 18 张", ShapeCategoryId == "curve" && ShapeCardsNow().Length == 18,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("solid");
-        Check("点「立体」→ 17 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 17,
+        Check("点「立体」→ 9 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 9,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("all");
-        Check("点「全部」→ 49 张、仍是 5 行高",
-              ShapeCategoryId == "all" && ShapeCardsNow().Length == 49
+        Check("点「全部」→ 45 张、仍是 5 行高",
+              ShapeCategoryId == "all" && ShapeCardsNow().Length == 45
               && LibraryPanelInfoNow().Rows == 5,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length} rows={LibraryPanelInfoNow().Rows}");
 
@@ -468,12 +468,12 @@ internal sealed partial class App
               !m.Pin.IsEmpty && !m.Repeat.IsEmpty && !m.RepeatSingle.IsEmpty
               && !m.RepeatContinuous.IsEmpty,
               $"pin={m.Pin.MinX:F0}..{m.Pin.MaxX:F0} repeat={m.Repeat.MinX:F0}..{m.Repeat.MaxX:F0}");
-        Check("档位展开后共 46 张卡",
-              ShapeCatalog.All.Length == 49 && ShapeCatalog.CountFor("all") == 49,
+        Check("档位展开后共 45 张卡",
+              ShapeCatalog.All.Length == 45 && ShapeCatalog.CountFor("all") == 45,
               $"all={ShapeCatalog.CountFor("all")}");
-        Check("分类数量：常用18 / 曲线11 / 立体17",
-              ShapeCatalog.CountFor("common") == 18 && ShapeCatalog.CountFor("curve") == 14
-              && ShapeCatalog.CountFor("solid") == 17,
+        Check("分类数量：常用18 / 曲线18 / 立体9",
+              ShapeCatalog.CountFor("common") == 18 && ShapeCatalog.CountFor("curve") == 18
+              && ShapeCatalog.CountFor("solid") == 9,
               $"常用={ShapeCatalog.CountFor("common")} 曲线={ShapeCatalog.CountFor("curve")} 立体={ShapeCatalog.CountFor("solid")}");
         Check("图形页默认「全部」、9 列 × 5 行、卡片 56×56",
               ShapeCategoryId == "all" && m.Cols == 9
@@ -528,10 +528,10 @@ internal sealed partial class App
               && MathF.Abs((LibraryPanelRectNow().MaxY - LibraryPanelRectNow().MinY) - shapesPageH) < 1f,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("curve");
-        Check("点「曲线」→ 14 张", ShapeCategoryId == "curve" && ShapeCardsNow().Length == 14,
+        Check("点「曲线」→ 18 张", ShapeCategoryId == "curve" && ShapeCardsNow().Length == 18,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("solid");
-        Check("点「立体」→ 17 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 17,
+        Check("点「立体」→ 9 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 9,
               $"cat={ShapeCategoryId} n={ShapeCardsNow().Length}");
         ClickShapeTab("all");
 
@@ -616,13 +616,13 @@ internal sealed partial class App
               LibraryPanelOpen && LibraryTab == LibraryTab.Shapes && ui.CellActiveForTest(10),
               $"open={LibraryPanelOpen} tab={LibraryTab} 图形={ui.CellActiveForTest(10)}");
 
-        // 六棱台：立体组最后一张，工具 + 档位都要对上。
+        // 棱台：立体组最后一张，工具 + 默认三棱档位都要对上。
         ClickShapeTab("solid");
         cards = ShapeCardsNow();
         m = LibraryPanelInfoNow();
         Click(LibraryLayout.CellRect(m, cards.Length - 1, 0f));
-        Check("点「六棱台」卡 = 棱台 + 6 边档",
-              Tool == Tool.Frustum && SidesFor(Tool.Frustum) == 6
+        Check("点「棱台」卡 = 棱台 + 默认 3 边档",
+              Tool == Tool.Frustum && SidesFor(Tool.Frustum) == 3
               && ShapePresetActive(cards[^1]),
               $"tool={Tool} sides={SidesFor(Tool.Frustum)}");
 
@@ -738,7 +738,7 @@ internal sealed partial class App
         OpenLibraryPanel(LibraryTab.Shapes);
         SettleFrames(150);
         SetShapeCategory("solid");
-        Check("图形页切到「立体」→ 17 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 17,
+        Check("图形页切到「立体」→ 9 张", ShapeCategoryId == "solid" && ShapeCardsNow().Length == 9,
               $"分类 {ShapeCategoryId}，{ShapeCardsNow().Length} 张");
 
         ResizeBy(-2f * (LibraryLayout.ShapeCellWLogical + LibraryLayout.ShapeCellGapLogical),
@@ -763,7 +763,7 @@ internal sealed partial class App
               + $"({reopened.MinX:F0},{reopened.MinY:F0}) "
               + $"{reopened.MaxX - reopened.MinX:F0}×{reopened.MaxY - reopened.MinY:F0}");
         Check("图形页：关闭重开后仍停在「立体」",
-              ShapeCategoryId == "solid" && ShapeCardsNow().Length == 17,
+              ShapeCategoryId == "solid" && ShapeCardsNow().Length == 9,
               $"分类 {ShapeCategoryId}，{ShapeCardsNow().Length} 张");
 
         // ---- 收藏页：高度是另一份；缩到 1 行后照样记得 ----

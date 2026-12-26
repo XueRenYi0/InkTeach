@@ -58,7 +58,7 @@ internal sealed class ConicPanelState
                     && _layoutDropdown == dropdownOpen && _layoutMore == moreOpen && _layoutRotate == rotateVisible;
         if (same) return _layout;
         UnifiedShapePanel.ComputeLayout(_layout, kind, aabb, dpi, viewport, extraRows, dropdownOpen,
-                                        rotateVisible, moreOpen, keepOut);
+                                        rotateVisible, moreOpen, keepOut, s);
         _layoutStroke = s; _layoutKind = kind; _layoutDocVersion = doc.Version;
         _layoutDpi = dpi; _layoutAabb = aabb; _layoutViewport = viewport;
         _layoutKeepOut = keepOut;
@@ -91,7 +91,7 @@ internal sealed class ConicPanelState
         if (!same)
         {
             UnifiedShapePanel.ComputeLayout(_cardLayout, kind, aabb, dpi, viewport, extraRows, false,
-                                            rotateVisible, false, keepOut);
+                                            rotateVisible, false, keepOut, s);
             _cachedCardRect = _cardLayout.Card;
             _cardStroke = s; _cardKind = kind; _cardDocVer = docVersion;
             _cardDpi = dpi; _cardAabb = aabb; _cardVp = viewport; _cardKeepOut = keepOut;

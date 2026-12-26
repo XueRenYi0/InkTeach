@@ -1373,9 +1373,17 @@ public static class ShapeSpec
     /// 顶点位置（`PrismBasePointOffset`）和"哪个侧面看得见"（`PrismFaceVisible`）都从它出发。
     /// </summary>
     public static void PrismFrame(float rx, float ry, out float rxUse, out float skew)
+        => PrismFrame(rx, ry, PrismDepthSkew, out rxUse, out skew);
+
+    /// <summary>
+    /// 立体视角三档（标准 / 偏左 / 偏右）复用的错切系数版本：标准档 = <see cref="PrismDepthSkew"/>，
+    /// 与老行为逐点一致；偏左 / 偏右只改错切量的符号与大小（见 `Stroke.SolidPrismSkewFactor`）。
+    /// 半宽扣减用绝对值，负错切不会把底面撑出外接框。
+    /// </summary>
+    public static void PrismFrame(float rx, float ry, float skewFactor, out float rxUse, out float skew)
     {
-        skew = PrismDepthSkew * ry;
-        rxUse = MathF.Max(0.5f, rx - skew * 0.5f);
+        skew = skewFactor * ry;
+        rxUse = MathF.Max(0.5f, rx - MathF.Abs(skew) * 0.5f);
     }
 
     /// <summary>
@@ -1389,8 +1397,11 @@ public static class ShapeSpec
     /// **只有这一份实现**：画布与图标共用（见 <see cref="PrismBaseOffsetDegrees"/> 那段）。
     /// </summary>
     public static System.Numerics.Vector2 PrismBasePointOffset(float cosT, float sinT, float rx, float ry)
+        => PrismBasePointOffset(cosT, sinT, rx, ry, PrismDepthSkew);
+
+    public static System.Numerics.Vector2 PrismBasePointOffset(float cosT, float sinT, float rx, float ry, float skewFactor)
     {
-        PrismFrame(rx, ry, out float rxUse, out float skew);
+        PrismFrame(rx, ry, skewFactor, out float rxUse, out float skew);
         return new System.Numerics.Vector2(rxUse * cosT - skew * sinT, ry * sinT);
     }
 
@@ -1409,8 +1420,11 @@ public static class ShapeSpec
     /// 画布（`Stroke.PrismFamilyEdges`）和图标（`IconAtlas.DrawPrism`）**都调它**。
     /// </summary>
     public static bool PrismFaceVisible(float midCos, float midSin, float rx, float ry)
+        => PrismFaceVisible(midCos, midSin, rx, ry, PrismDepthSkew);
+
+    public static bool PrismFaceVisible(float midCos, float midSin, float rx, float ry, float skewFactor)
     {
-        PrismFrame(rx, ry, out float rxUse, out float skew);
+        PrismFrame(rx, ry, skewFactor, out float rxUse, out float skew);
         return midCos * (skew / rxUse) + midSin > 0f;
     }
 

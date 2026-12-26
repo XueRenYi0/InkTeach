@@ -335,7 +335,7 @@ internal static class UnitTestsElemFuncWave
             "Clone 应复制正弦型全部复用字段", file: "ElemFuncWave");
 
         byte[] blob = InkSerializer.SaveStrokes(new[] { s });
-        Check.Equal(46, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
+        Check.Equal(InkSerializer.FormatVersion, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
         var back = InkSerializer.LoadStrokes(blob, out _)[0];
         Check.True(back.Tool == Tool.Wave && back.Kind == StrokeKind.Wave
                    && Near(back.FuncParam, 2f, 1e-4f) && Near(back.FuncParamB, 2f, 1e-4f)
@@ -371,11 +371,11 @@ internal static class UnitTestsElemFuncWave
         var wantMore = new[]
         {
             ContextItemId.FuncInverse, ContextItemId.TrigKeyPoints, ContextItemId.FuncFormula,
-            ContextItemId.AxesGrid, ContextItemId.FuncInterval,
+            ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
         };
-        bool moreOk = L.MoreCount == 5 && !L.MorePopup.IsEmpty;
+        bool moreOk = L.MoreCount == 6 && !L.MorePopup.IsEmpty;
         for (int i = 0; i < wantMore.Length && moreOk; i++) moreOk &= L.MoreIds[i] == wantMore[i];
-        Check.True(moreOk, $"正弦型溢出弹层应为 5 行（原图 sin x/五点标注/解析式/网格/区间最值），实际 {L.MoreCount}",
+        Check.True(moreOk, $"正弦型溢出弹层应为 6 行（原图 sin x/五点标注/解析式/网格/区间最值/切线），实际 {L.MoreCount}",
             file: "ElemFuncWave");
     }
 }

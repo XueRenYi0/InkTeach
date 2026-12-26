@@ -661,9 +661,12 @@ internal sealed partial class OverlayWindow
             //   · 单点笔迹 → 几何本身就是一个圆，填充它（零长度的线描边什么都画不出来）；
             //   · 其余（笔迹的中心线、直线/矩形/椭圆/箭头）→ 统一交给 D2D 描边：
             //     宽度、端帽、拐角全由它算；**线型就在这一步按 StrokeDash 选描边样式**。
+            // 独立平面坐标系 2.0：轴线一律跟随对象自身的笔色 s.Color 与正常线宽 s.Width，
+            // 不强行降灰、不变细——回归元老版干干净净的十字坐标轴；数轴同此一条。
             if (s.RendersAsDot) _ctx.FillGeometry(geo, Brush(s.Color));
             else if (!DrawPressureInk(s))
-                _ctx.DrawGeometry(geo, Brush(s.Color), MathF.Max(1f, s.Width), Gfx.StyleFor(s.Dash));
+                _ctx.DrawGeometry(geo, Brush(s.Color),
+                    MathF.Max(1f, s.Width), Gfx.StyleFor(s.Dash));
         }
 
         void DrawAux()
@@ -677,7 +680,7 @@ internal sealed partial class OverlayWindow
                 : waveGhost ? new Color4(0.55f, 0.58f, 0.62f, 0.62f)
                 : s.Color;
             if (s.PreviewAuxAlpha > 0.01f) auxColor = Stroke.Fade(auxColor, s.PreviewAuxAlpha);
-            float auxScale = grid ? Stroke.AxisGridWidthFactor
+            float auxScale = grid ? (s.Kind == StrokeKind.Coordinate ? 0.34f : Stroke.AxisGridWidthFactor)
                             : waveGhost ? 0.55f
                             : (s.PreviewAuxWidthScale > 0.01f ? s.PreviewAuxWidthScale : 0.6f);
             _ctx.DrawGeometry(aux, Brush(auxColor),
@@ -724,6 +727,8 @@ internal sealed partial class OverlayWindow
             DrawPilotLayer(Stroke.GeoLayer.Grid, Stroke.AxisGridWidthFactor, StrokeDash.Solid, Stroke.AxisGridAlpha);
             DrawPilotLayer(Stroke.GeoLayer.Light, 1f, StrokeDash.Solid);
             DrawAux();
+            // 正态分布：3σ 递进阴影 / 区间概率阴影铺在曲线主体之下，保持曲线清晰锐利。
+            if (!auxOnly && s.Kind == StrokeKind.NormalDist) DrawNormalDistFills(s, extra);
             DrawMain();
         }
         else
@@ -733,6 +738,31 @@ internal sealed partial class OverlayWindow
             if (!auxOnly) DrawAux();
             else DrawAux();
         }
+
+        // 独立平面坐标系 2.0 的刻度 / 刻度数字 / y=x / 象限 / 复平面标签，以及智能数轴的刻度与区间图形。
+        // 画在主体与网格之后（开启区间时半透明填充会盖住轴线一点点，端点空心圆的白底要遮住轴线）。
+        if (s.Kind is StrokeKind.Coordinate or StrokeKind.NumberLine)
+            DrawAxis2Decorations(s, extra);
+
+        // 空间直角坐标系装饰（轴标 / xOy 坐标面 / 负半轴虚线 / 单位刻度）：默认只开轴标，
+        // 卡片小样（PreviewNoAux / PreviewSmooth）在方法内直接跳过。
+        if (!auxOnly && s.Kind == StrokeKind.SpaceCoordinate)
+            DrawSpaceCoordDecorations(s, extra);
+
+        // 立体几何第二阶段辅助装饰（高线 / 对角线 / 外接球 / 轴截面 / 球截面圆）：
+        // 默认全关；只在 Solid2Schema 立体且对应开关打开时才有绘制，卡片小样与旧文件完全干净。
+        if (!auxOnly) DrawSolid2Decorations(s, extra);
+
+        // 平面几何 2.0（三角形 / 圆）辅助装饰：默认全关；只在 PlaneGeom2Schema 且对应开关打开时绘制，
+        // 卡片小样 / 旧存档 100% 干净。
+        if (!auxOnly) DrawPlaneGeom2Decorations(s, extra);
+
+        // 高中单位圆（三角函数线）装饰：坐标轴箭头 / 角度弧 / 正余弦正切线 / 特殊角 / 象限符号 / 点 P 坐标。
+        // 卡片小样（PreviewNoAux / PreviewSmooth）不画文字与辅助线，只保留主几何的极简十字轴 + 圆 + 终边射线。
+        if (!auxOnly) DrawUnitCircleDecorations(s, extra);
+
+        // 正态分布：3σ 教材数值 / 虚线对称轴 / 区间概率标签（阴影已在主几何之前铺设）。
+        if (!auxOnly) DrawNormalDistOverlays(s, extra);
 
         // **圆锥曲线静态实心点**（2026-12-25 实机：焦点曾画成空心小圆环）：
         //   · 正式画布：双曲线 / 焦点椭圆两焦点、抛物线焦点、定义点与垂足统一用 FillEllipse 实心圆点，
@@ -768,6 +798,8 @@ internal sealed partial class OverlayWindow
             }
             else DrawPilotSolidDots(s, extra);
         }
+        // P2 阶段 3：三件圆锥曲线「焦点弦 / 中点弦」叠加绘制（默认关闭，仅开开关时出现）。
+        if (!auxOnly) DrawConicFocalChord(s, extra);
 
         // **圆心点是墨迹本身**（2026-10-18 用户定）：只有圆要，一直存在，
         // 选中不消失、导出/存档都带着。画在主几何之后，颜色同笔迹；大小固定。
@@ -780,10 +812,14 @@ internal sealed partial class OverlayWindow
         DrawElemFuncCompare(s, extra);
         // 初等函数解析式标签（局部框右上角内侧；跟随颜色 / 变换 / 幽灵预览）。
         DrawElemFuncFormula(s, extra);
+        // 初等 / 三角函数通用「动切线 &amp; 斜率」：暖橙切线、白底切点、避让斜率标签。
+        DrawElemFuncTangent(s, extra);
         // 正弦 / 余弦「五点标注」实心小圆点。
         DrawTrigKeyDots(s, extra);
         // 正弦型「五点标注」：五颗关键点 + 坐标小标签。
         DrawElemFuncWaveKeyPoints(s, extra);
+        // 一键顶点字母（三角形 / 长方体 / 棱锥 / 棱柱 / 棱台 / 圆 / 球）：画在最上层，随图形实时联动。
+        DrawVertexLabels(s, extra);
     }
 
     /// <summary>
@@ -1420,6 +1456,46 @@ internal sealed partial class OverlayWindow
         }
     }
 
+    private static readonly Color4 FocalChordOrange = new(0.96f, 0.45f, 0.08f, 0.98f);
+    private static readonly Color4 FocalChordLabel = new(0.82f, 0.32f, 0.03f, 0.98f);
+
+    /// <summary>三件圆锥曲线「焦点弦 / 中点弦」叠加绘制：暖橙弦 AB、A/B 白边实心点与标注、M 白心空心点、OM 淡虚线。</summary>
+    private void DrawConicFocalChord(Stroke s, Matrix3x2? extra)
+    {
+        if (s == null || !ConicFocalChord.IsConicKind(s)) return;
+        if (!s.ConicFocalChordOn) return;
+        // 卡片小样 / 缩略图保持极致干净。
+        if (s.PreviewNoAux || s.PreviewSmooth || s.PreviewFocusDots) return;
+        if (!ConicFocalChord.TrySolve(s, out var g) || !g.Valid) return;
+
+        var m = s.Transform * (extra ?? Matrix3x2.Identity);
+        float ui = Dpi / 96f;
+        float chordW = MathF.Max(1.6f, s.Width * 0.66f);
+        float fadeW = MathF.Max(1f, s.Width * 0.46f);
+
+        // 中心 O → 中点 M 的淡虚线 OM（点差法：k_OM · k_AB = −b²/a² 或 b²/a²）。
+        if (g.HasCenter && Vector2.DistanceSquared(g.Center, g.Mid) > 1f)
+        {
+            SolidSegment(g.Center, g.Mid, m, Stroke.Fade(FocalChordOrange, 0.62f),
+                fadeW, dashed: true, 6.5f * ui, 4.5f * ui);
+            SolidLabelAt("O", g.Center, m, -13f * ui, 12f * ui, FocalChordLabel, ui, backing: true);
+        }
+
+        // 焦点弦 AB（暖橙高对比实线）。
+        SolidSegment(g.A, g.B, m, FocalChordOrange, chordW, dashed: false, 0f, 0f);
+
+        // A / B：白边实心高对比圆点 + 轻巧字母（极轻白底胶囊遮罩，压在曲线 / 坐标轴上仍清晰）。
+        var dotCol = new Color4(FocalChordOrange.R, FocalChordOrange.G, FocalChordOrange.B, 1f);
+        SolidKeyDot(g.A, m, dotCol, ui);
+        SolidKeyDot(g.B, m, dotCol, ui);
+        SolidLabelAt("A", g.A, m, -16f * ui, -13f * ui, FocalChordLabel, ui, backing: true);
+        SolidLabelAt("B", g.B, m, 15f * ui, -13f * ui, FocalChordLabel, ui, backing: true);
+
+        // M：白心空心圆点（讲中点弦 / 点差法时一眼看到弦中点）+ 白底标签。
+        SolidHollowDot(g.Mid, m, FocalChordOrange, ui);
+        SolidLabelAt("M", g.Mid, m, 15f * ui, 13f * ui, FocalChordLabel, ui, backing: true);
+    }
+
     /// <summary>初等函数定点实心小圆点（尊重 PreviewNoAux，卡片小样不画；演示态交给叠加层样本点）。</summary>
     private void DrawElemFuncKeyDot(Stroke s, Matrix3x2? extra)
     {
@@ -1438,6 +1514,8 @@ internal sealed partial class OverlayWindow
     private void DrawElemFuncInterval(Stroke s, Matrix3x2? extra)
     {
         if (!ElemFuncGeometry.IsElemFunc(s) || !s.FuncShowInterval || s.PreviewNoAux || s.Points.Count < 2) return;
+        // 正态分布的区间概率阴影与精确误差函数标注由 DrawNormalDistFills / DrawNormalDistOverlays 专门绘制。
+        if (s.Kind == StrokeKind.NormalDist) return;
         ElemFuncInterval.EffectiveInterval(s, out float x1, out float x2);
         ElemFuncInterval.EvaluateExtrema(s, x1, x2, out var ext);
         if (!ext.Valid) return;
@@ -1637,6 +1715,63 @@ internal sealed partial class OverlayWindow
             Brush(new Color4(1f, 1f, 1f, 0.72f)));
         _ctx.DrawText(text, fmt, rect, Brush(s.Color));
         _ctx.Transform = saved;
+    }
+
+    /// <summary>
+    /// 初等 / 三角函数通用「动切线 &amp; 斜率」：在四向窗口内画暖橙切线（#EA580C 细实线）、
+    /// 切点 P 实心圆点（白底外圈防遮挡）与避让曲线的斜率标签（k = 1 / k = 0）。
+    /// 跟随 s.Transform 与幽灵 extra；PreviewNoAux / 演示态不画。
+    /// </summary>
+    private void DrawElemFuncTangent(Stroke s, Matrix3x2? extra)
+    {
+        if (!ElemFuncTangent.Supports(s.Kind) || !s.FuncShowTangent
+            || s.PreviewNoAux || s.ConicDemoOn || s.Points.Count < 2) return;
+        if (!ElemFuncTangent.TryGeometryLocal(s, out bool hasLine, out var pLocal,
+                out var la, out var lb, out _, out float slope)) return;
+        var m = s.Transform * (extra ?? Matrix3x2.Identity);
+        var orange = new Color4(0.918f, 0.345f, 0.047f, 1f);
+        float unitPx = Dpi / 96f;
+        if (hasLine)
+        {
+            float width = MathF.Max(1.5f * unitPx, s.Width * 0.78f);
+            _ctx.DrawLine(Vector2.Transform(la, m), Vector2.Transform(lb, m), Brush(orange), width);
+        }
+        var pc = Vector2.Transform(pLocal, m);
+        float dotR = MathF.Max(3.4f * unitPx, s.Width * 0.9f + 1.2f * unitPx);
+        float halo = dotR + 1.8f * unitPx;
+        _ctx.FillEllipse(new Ellipse(pc, halo, halo), Brush(new Color4(1f, 1f, 1f, 0.95f)));
+        _ctx.FillEllipse(new Ellipse(pc, dotR, dotR), Brush(orange));
+
+        var box = ElemFuncGeometry.BoxLocal(s);
+        if (box.IsEmpty) return;
+        float halfShort = MathF.Min(box.MaxX - box.MinX, box.MaxY - box.MinY) * 0.5f;
+        if (!(halfShort > 0.5f)) return;
+        string text = ElemFuncTangent.FormatSlopeLabel(slope);
+        float fontPx = Math.Clamp(halfShort * 0.17f, 9f, 18f);
+        int px = Math.Max(8, (int)MathF.Round(fontPx));
+        var fmt = FuncFormulaFormat(px);
+        float textH = px * 1.45f;
+        var saved = _ctx.Transform;
+        _ctx.Transform = m * saved;
+        try
+        {
+            float w = MeasureTextWidth(text, fmt);
+            if (!(w > 0.5f)) w = px * 3f;
+            // 标签沿切线法向避开曲线（k = 0 时在切点正上方）。
+            var t = new Vector2(1f, -slope);
+            float tl = t.Length();
+            var normal = tl > 1e-4f ? new Vector2(t.Y, -t.X) / tl : new Vector2(0f, -1f);
+            var center = pLocal + normal * (px * 1.35f + textH * 0.5f);
+            float halfW = w * 0.5f + 4f;
+            float minX = box.MinX + halfW + 2f;
+            float maxX = MathF.Max(minX, box.MaxX - halfW - 2f);
+            center.X = Math.Clamp(center.X, minX, maxX);
+            float minY = box.MinY + textH * 0.5f + 2f;
+            float maxY = MathF.Max(minY, box.MaxY - textH * 0.5f - 2f);
+            center.Y = Math.Clamp(center.Y, minY, maxY);
+            DrawElemFuncCompareTag(text, center, orange, fmt, w, textH);
+        }
+        finally { _ctx.Transform = saved; }
     }
 
     /// <summary>

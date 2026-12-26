@@ -163,6 +163,57 @@ public partial class InkEngine
             }
         }
 
+        // ---- ②b 统一上下文面板（坐标系 2.0 / 数轴 / 空间坐标系 / 曲线 / 立体几何 / 平面几何 2.0 三角形与圆）：主行图标与弹层行的悬停提示 ----
+        if (UnifiedPanelActive && Doc.Selected.Count == 1)
+        {
+            var sel = Doc.Selected[0];
+            var L = UnifiedPanelLayoutNow();
+            if (L != null && sel != null)
+            {
+                if (ConicPanel.HoverMoreRow == UnifiedShapePanel.MoreFooterHoverRow
+                    && L.MoreFooterId != ContextItemId.None && !L.MoreFooterRect.IsEmpty)
+                {
+                    var fid = L.MoreFooterId;
+                    EngineTooltipHover(300 + (int)fid, UnifiedShapePanel.TooltipTitle(fid),
+                        null, UnifiedShapePanel.TooltipNote(fid), L.MoreFooterRect);
+                    return;
+                }
+                if (ConicPanel.HoverMoreRow >= 0 && ConicPanel.HoverMoreRow < L.MoreCount)
+                {
+                    var id = L.MoreIds[ConicPanel.HoverMoreRow];
+                    EngineTooltipHover(300 + (int)id, UnifiedShapePanel.ToggleLabel(sel, id),
+                        null, UnifiedShapePanel.TooltipNote(id), L.MoreRows[ConicPanel.HoverMoreRow]);
+                    return;
+                }
+                if (ConicPanel.HoverDropdownRow >= 0 && ConicPanel.HoverDropdownRow < L.DropdownCount)
+                {
+                    var kind = UnifiedShapePanel.KindOf(sel);
+                    string t = UnifiedShapePanel.DropdownOptionLabel(kind, ConicPanel.HoverDropdownRow);
+                    if (t.Length > 0)
+                    {
+                        EngineTooltipHover(360 + ConicPanel.HoverDropdownRow, t, null, null,
+                            L.DropdownRows[ConicPanel.HoverDropdownRow]);
+                        return;
+                    }
+                }
+                if (ConicPanel.HoverItem != ContextItemId.None)
+                {
+                    int idx = UnifiedShapePanel.FindItem(L, ConicPanel.HoverItem);
+                    if (idx >= 0)
+                    {
+                        var id = ConicPanel.HoverItem;
+                        string title = UnifiedShapePanel.TooltipTitle(id);
+                        if (title.Length > 0)
+                        {
+                            EngineTooltipHover(420 + (int)id, title, null,
+                                UnifiedShapePanel.TooltipNote(id), L.Rects[idx]);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
         ClearEngineTooltip();
     }
 
@@ -277,6 +328,14 @@ public partial class InkEngine
                                       "点一次去黄、提亮、白纸；再点一次恢复原图；不改字，不转图"),
             SelBarButton.Ai => ("AI 识别", null, "把手写内容识别成文本（公式保留）"),
             SelBarButton.More => ("更多", null, "锁定 / 层级 / 保存 / 翻转 / 收藏"),
+            SelBarButton.VectorSum => ("合成 a+b", null,
+                "平行四边形法则：以两条箭头为邻边补虚线辅助边，并生成合成向量 OC（一步撤销）"),
+            SelBarButton.VectorDiff => ("差 a-b", null,
+                "三角形减法法则：共起点两条箭头 OA、OB，从 B 指向 A 生成差向量 BA = a - b（一步撤销）"),
+            SelBarButton.VectorProjection => ("投影向量", null,
+                "第一条箭头在第二条箭头方向上的投影：生成垂线 AH 与投影向量 OH（一步撤销）"),
+            SelBarButton.VectorTriangleSum => ("三角形合成 a+b", null,
+                "三角形法则：首尾相连箭头 AB、BC 从首起点 A 指向尾终点 C 生成合成向量 AC（一步撤销）"),
             _ => default,
         };
     }

@@ -439,13 +439,14 @@ internal static class UnitTestsTrigOptimization
             $"正弦/余弦面板应为 [✕][坐标系][▶演示][⌄更多] 共 9 条且无周期下拉，实际 items={L.ItemCount} dd={L.DropdownCount}",
             file: "TrigOptimization");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigWave, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 4
+        Check.True(L.MoreCount == 5
                    && L.MoreIds[0] == ContextItemId.TrigKeyPoints
                    && L.MoreIds[1] == ContextItemId.FuncFormula
                    && L.MoreIds[2] == ContextItemId.AxesGrid
                    && L.MoreIds[3] == ContextItemId.FuncInterval
+                   && L.MoreIds[4] == ContextItemId.FuncTangent
                    && !L.MorePopup.IsEmpty,
-            $"正弦/余弦「更多」= 五点标注/解析式/网格/区间最值，实际 {L.MoreCount}",
+            $"正弦/余弦「更多」= 五点标注/解析式/网格/区间最值/切线，实际 {L.MoreCount}",
             file: "TrigOptimization");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigTangent, frame, 1f, wide, 0, false, true);
         Check.True(L.ItemCount == 9 && L.DropdownCount == 0
@@ -453,12 +454,13 @@ internal static class UnitTestsTrigOptimization
                    && L.Ids[3] == ContextItemId.MoreMath,
             "正切面板应为 [✕][坐标系][▶演示][⌄更多] 共 9 条", file: "TrigOptimization");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigTangent, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 4
+        Check.True(L.MoreCount == 5
                    && L.MoreIds[0] == ContextItemId.Asymptote
                    && L.MoreIds[1] == ContextItemId.FuncFormula
                    && L.MoreIds[2] == ContextItemId.AxesGrid
-                   && L.MoreIds[3] == ContextItemId.FuncInterval,
-            $"正切「更多」= 渐近线/解析式/网格/区间最值，实际 {L.MoreCount}", file: "TrigOptimization");
+                   && L.MoreIds[3] == ContextItemId.FuncInterval
+                   && L.MoreIds[4] == ContextItemId.FuncTangent,
+            $"正切「更多」= 渐近线/解析式/网格/区间最值/切线，实际 {L.MoreCount}", file: "TrigOptimization");
 
         // 小样：正弦 / 余弦展示 1 个清晰完整周期；正切展示主支 + 两条竖虚线渐近线。
         foreach (var tool in new[] { Tool.Sine, Tool.Cosine, Tool.Tangent })
@@ -507,7 +509,7 @@ internal static class UnitTestsTrigOptimization
             "Clone 应复制全部字段（含旧占位周期/延展与四向窗口）", file: "TrigOptimization");
 
         byte[] blob = InkSerializer.SaveStrokes(new[] { s });
-        Check.Equal(46, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
+        Check.Equal(InkSerializer.FormatVersion, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
         var back = InkSerializer.LoadStrokes(blob, out _)[0];
         Check.True(back.TrigPeriods == 2 && Near(back.TrigAxesExtendX, 64.5f, 1e-4f)
                    && back.FuncShowFourCompare && back.FocusTriangle && back.FuncShowInterval
@@ -538,7 +540,8 @@ internal static class UnitTestsTrigOptimization
         Check.True(nanBack.TrigPeriods == 1 && nanBack.TrigAxesExtendX == 0f && !nanBack.FuncShowFourCompare,
             "v46 0 周期归 1、NaN 延展归 0", file: "InkSerializer");
 
-        byte[] v44 = blob.AsSpan(0, blob.Length - 18).ToArray();
+        // v44 回退：v45(6)+v46(12)+v47(5)=23 字节；截掉并改版本号 44。
+        byte[] v44 = blob.AsSpan(0, blob.Length - 23).ToArray();
         BitConverter.GetBytes(44).CopyTo(v44, 4);
         var old = InkSerializer.LoadStrokes(v44, out _)[0];
         Check.True(old.TrigPeriods == 1 && old.TrigAxesExtendX == 0f && !old.FuncShowFourCompare

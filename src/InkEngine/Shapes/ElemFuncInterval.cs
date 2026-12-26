@@ -42,6 +42,10 @@ internal static class ElemFuncInterval
                 a = -1.5f; b = 2.0f; break;
             case StrokeKind.Quadratic:
                 a = p - 1.0f; b = p + 1.8f; break;
+            case StrokeKind.CubicFunc:
+                a = p - 1.5f; b = p + 1.5f; break;
+            case StrokeKind.NormalDist:
+                a = p - k; b = p + k; break;
             case StrokeKind.Reciprocal:
                 if (k > 0f) { a = 0.6f; b = 2.5f; }
                 else { a = -2.5f; b = -0.6f; }
@@ -127,6 +131,14 @@ internal static class ElemFuncInterval
         if (s == null || s.Points.Count < 2) return;
         ElemFuncGeometry.LocalFrame4(s, out _, out _, out float minU, out float maxU, out _, out _);
         if (!(maxU > 1e-4f)) return;
+        if (s.Kind == StrokeKind.CustomFunc)
+        {
+            ElemFuncCustom.DefaultInterval(s, minU, maxU, out float cDefA, out float cDefB);
+            float ca = float.IsFinite(s.FuncIntervalA) ? s.FuncIntervalA : cDefA;
+            float cb = float.IsFinite(s.FuncIntervalB) ? s.FuncIntervalB : cDefB;
+            Normalize(ca, cb, minU, maxU, false, out x1, out x2);
+            return;
+        }
         DefaultInterval(s, out float defA, out float defB);
         float a = float.IsFinite(s.FuncIntervalA) ? s.FuncIntervalA : defA;
         float b = float.IsFinite(s.FuncIntervalB) ? s.FuncIntervalB : defB;
@@ -153,6 +165,12 @@ internal static class ElemFuncInterval
                 float d = x - h;
                 return a * d * d + k;
             }
+            case StrokeKind.CubicFunc:
+                return ElemFuncCubic.ValueAt(s, x);
+            case StrokeKind.NormalDist:
+                return ElemFuncNormal.VisualValue(s, x);
+            case StrokeKind.CustomFunc:
+                return ElemFuncCustom.Eval(s, x);
             case StrokeKind.Reciprocal:
                 return MathF.Abs(x) < 1e-6f ? float.NaN : ElemFuncGeometry.EffectiveParam(s) / x;
             case StrokeKind.Exponential:
@@ -227,6 +245,7 @@ internal static class ElemFuncInterval
     {
         int steps = SampleSteps;
         bool periodic = s.Kind == StrokeKind.Wave || ElemFuncTrig.IsKind(s.Kind);
+        if (s.Kind == StrokeKind.CustomFunc) steps = 240;
         if (periodic)
         {
             float omega0 = ElemFuncGeometry.EffectiveParamB(s);
@@ -247,6 +266,26 @@ internal static class ElemFuncInterval
         }
         if (s.Kind == StrokeKind.Quadratic)
             AddCandidate(ElemFuncGeometry.EffectiveParamB(s));
+        else if (s.Kind == StrokeKind.CubicFunc)
+        {
+            float a = ElemFuncGeometry.EffectiveParam(s);
+            float h = ElemFuncGeometry.EffectiveParamB(s);
+            float p = ElemFuncGeometry.EffectiveParamD(s);
+            AddCandidate(h);
+            if (ElemFuncCubic.TryExtremaX(a, h, p, out float xl, out float xr))
+            {
+                AddCandidate(xl);
+                AddCandidate(xr);
+            }
+        }
+        else if (s.Kind == StrokeKind.NormalDist)
+        {
+            float mu = ElemFuncGeometry.EffectiveParamB(s);
+            float sigma = ElemFuncGeometry.EffectiveParam(s);
+            AddCandidate(mu);
+            AddCandidate(mu - sigma);
+            AddCandidate(mu + sigma);
+        }
         else if (s.Kind == StrokeKind.CheckFunc)
         {
             float a = ElemFuncGeometry.EffectiveParam(s);
@@ -313,6 +352,10 @@ internal static class ElemFuncInterval
         bool poleKind = s.Kind is StrokeKind.Reciprocal or StrokeKind.CheckFunc;
         bool tangent = s.Kind == StrokeKind.Tangent;
         float tanOmega = tangent ? ElemFuncGeometry.EffectiveParamB(s) : 0f;
+        bool customKind = s.Kind == StrokeKind.CustomFunc;
+        bool havePrevCustom = false;
+        float prevCustomY = 0f;
+        float prevCustomX = 0f;
 
         void Flush()
         {
@@ -339,12 +382,20 @@ internal static class ElemFuncInterval
             {
                 Flush();
                 prevX = x;
+                havePrevCustom = false;
                 continue;
+            }
+            if (customKind && havePrevCustom
+                && ElemFuncCustom.IsBreakBetween(s, prevCustomX, prevCustomY, x, y, minV, maxV))
+            {
+                Flush();
+                prevX = x;
             }
             if (poleKind && !float.IsNaN(prevX) && (prevX < 0f) != (x < 0f))
                 Flush();
             var local = ElemFuncGeometry.ToLocal(o, unit, minU, maxU, minV, maxV, x, y);
             current.Add(local);
+            if (customKind) { prevCustomX = x; prevCustomY = y; havePrevCustom = true; }
             if (!haveMin || y < minY) { minY = y; minX = x; haveMin = true; }
             if (!haveMax || y > maxY) { maxY = y; maxX = x; haveMax = true; }
             prevX = x;
@@ -378,7 +429,8 @@ internal static class ElemFuncInterval
         float minX = s.Kind == StrokeKind.Logarithmic ? MathF.Max(0.05f, minU) : minU;
         float maxX = maxU;
         float x = (local.X - o.X) / MathF.Max(unit, 1e-4f);
-        if (snap) x = SnapHalf(x);
+        if (snap)
+            x = s.Kind == StrokeKind.NormalDist ? MathF.Round(x * 10f) * 0.1f : SnapHalf(x);
         if (isA)
         {
             float hi = MathF.Max(minX, x2 - MinGap);

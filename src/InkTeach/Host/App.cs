@@ -264,6 +264,14 @@ internal sealed partial class App : InkEngine.InkEngine
             catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
             BoardHistory.CloseSession();
         }
+        // 图形默认样式偏好：自检绝不读写用户真实的 shape-defaults.json
+        if (ShapeDefaultPrefs.PathOverride == null)
+        {
+            ShapeDefaultPrefs.PathOverride = TempRoot.Combine("inkteach-selfcheck-shape-defaults.json");
+            try { if (File.Exists(ShapeDefaultPrefs.FilePath)) File.Delete(ShapeDefaultPrefs.FilePath); }
+            catch { /* 有意忽略：清理失败不影响主流程（ADR-005 D5） */ }
+            ShapeDefaultPrefs.ReloadForTests();
+        }
         // 运行日志：自检不往用户日志目录灌（2026-10-16）
         if (DiagLog.DirOverride == null)
             DiagLog.Retarget(TempRoot.Combine("inkteach-selfcheck-logs"));

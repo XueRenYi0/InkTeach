@@ -73,7 +73,8 @@ internal sealed partial class Stroke
     /// </summary>
     public CurveAxis CurveAxis = CurveAxis.OpenUp;
 
-    /// <summary>初等函数参数：反比例 k / 指数底 a / 对数底 a / 幂函数 α / 一次函数 k / 二次函数 a / 对勾函数 a；NaN = 默认。</summary>
+    /// <summary>初等函数参数：反比例 k / 指数底 a / 对数底 a / 幂函数 α / 一次函数 k / 二次函数 a / 对勾函数 a；NaN = 默认。
+    /// 立体几何复用位：圆台上底比 k（ConeFrustum）/ 球截面高度比 d/R（Sphere）也存这里（旧存档 NaN 回退默认）。</summary>
     public float FuncParam = float.NaN;
 
     /// <summary>初等函数第二参数：一次函数截距 b（默认 1）/ 二次函数顶点横坐标 h（默认 0）/ 对勾函数 b（默认 1）；NaN = 默认。</summary>
@@ -119,6 +120,18 @@ internal sealed partial class Stroke
     /// <summary>通用定义域区间右端点 x₂（数学 x；NaN = 用按函数类型给的默认区间）。</summary>
     public float FuncIntervalB = float.NaN;
 
+    /// <summary>初等 / 三角函数通用「动切线」开关（默认关闭；12 类函数共用）。</summary>
+    public bool FuncShowTangent;
+
+    /// <summary>切点 P 的横坐标 x₀（数学 x；NaN = 按函数类型自动选默认切点）。</summary>
+    public float FuncTangentX = float.NaN;
+
+    /// <summary>
+    /// 自定义函数表达式（仅 <see cref="StrokeKind.CustomFunc"/> 使用；默认 `"x*exp(x)"` = 高三导数母图 y = x·eˣ）。
+    /// v48 存档只在该 Kind 时追加读写字符串，其它笔画零额外字节。
+    /// </summary>
+    public string CustomFuncExpr = "x*exp(x)";
+
     /// <summary>正弦 / 余弦续画周期数（1..3，默认 1）。</summary>
     public int TrigPeriods = 1;
 
@@ -127,6 +140,25 @@ internal sealed partial class Stroke
 
     /// <summary>阶段 2 预留：指数 / 对数四线对比开关（默认 false）。</summary>
     public bool FuncShowFourCompare;
+
+    /// <summary>
+    /// 一键标顶点字母（三角形 / 长方体 / 棱锥 / 棱柱 / 棱台 / 圆 / 球，默认 false）。
+    /// **沿用 v47 持久位 FuncShowFourCompare**（这些图形不使用四线对比位），
+    /// 不追加字节、不升 FormatVersion：老 .inkb 读入保持 false，Golden Master 字节不变。
+    /// </summary>
+    public bool ShowVertexLabels
+    {
+        get => FuncShowFourCompare;
+        set => FuncShowFourCompare = value;
+    }
+
+    /// <summary>切换顶点字母开关；改渲染并抬 Revision（辅助外接 / 脏区随 Revision 重算）。</summary>
+    public void SetShowVertexLabels(bool on)
+    {
+        if (ShowVertexLabels == on) return;
+        ShowVertexLabels = on;
+        Revision++;
+    }
 
     public readonly List<InkPoint> Points = new();
 
@@ -669,7 +701,10 @@ internal sealed partial class Stroke
             case StrokeKind.PowerFunc:
             case StrokeKind.Linear:
             case StrokeKind.Quadratic:
+            case StrokeKind.CubicFunc:
             case StrokeKind.CheckFunc:
+            case StrokeKind.NormalDist:
+            case StrokeKind.CustomFunc:
             case StrokeKind.Wave:
             case StrokeKind.Sine:
             case StrokeKind.Cosine:

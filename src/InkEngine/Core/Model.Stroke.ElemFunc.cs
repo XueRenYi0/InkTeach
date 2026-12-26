@@ -60,6 +60,7 @@ internal sealed partial class Stroke
 
     public void SetFuncShowFormula(bool on)
     {
+        if (IsSolid2Kind(Kind)) PrepareSolid2Edit();
         if (FuncShowFormula == on) return;
         FuncShowFormula = on;
         Revision++;
@@ -67,6 +68,7 @@ internal sealed partial class Stroke
 
     public void SetFuncShowInverse(bool on)
     {
+        if (IsSolid2Kind(Kind)) PrepareSolid2Edit();
         if (FuncShowInverse == on) return;
         FuncShowInverse = on;
         Revision++;
@@ -97,6 +99,28 @@ internal sealed partial class Stroke
     {
         FuncIntervalA = float.IsFinite(a) ? a : float.NaN;
         FuncIntervalB = float.IsFinite(b) ? b : float.NaN;
+        Revision++;
+    }
+
+    public void SetFuncShowTangent(bool on)
+    {
+        if (FuncShowTangent == on) return;
+        FuncShowTangent = on;
+        Revision++;
+    }
+
+    public void SetFuncTangentX(float x)
+    {
+        FuncTangentX = float.IsFinite(x) ? x : float.NaN;
+        Revision++;
+    }
+
+    /// <summary>设置自定义函数表达式（去首尾空白；空串回默认母图 `x*exp(x)`；抬 Revision 让几何缓存失效）。</summary>
+    public void SetCustomFuncExpr(string expr)
+    {
+        string next = string.IsNullOrWhiteSpace(expr) ? "x*exp(x)" : expr.Trim();
+        if (CustomFuncExpr == next) return;
+        CustomFuncExpr = next;
         Revision++;
     }
 

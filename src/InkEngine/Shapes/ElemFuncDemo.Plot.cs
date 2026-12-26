@@ -51,6 +51,9 @@ internal static partial class ElemFuncDemo
             case StrokeKind.Quadratic:
                 return "描点作图：顶点 (" + FormatCoord(ElemFuncGeometry.EffectiveParamB(s))
                     + ", " + FormatCoord(ElemFuncGeometry.EffectiveParamC(s)) + ")";
+            case StrokeKind.CubicFunc:
+                return "描点作图：拐点 (" + FormatCoord(ElemFuncGeometry.EffectiveParamB(s))
+                    + ", " + FormatCoord(ElemFuncGeometry.EffectiveParamC(s)) + ")";
             case StrokeKind.CheckFunc:
             {
                 float a = ElemFuncGeometry.EffectiveParam(s);
@@ -177,6 +180,35 @@ internal static partial class ElemFuncDemo
                 h + d, a * d * d + k, d == 0);
     }
 
+    private static void AddCubicSamples(List<PlotSample> list, Stroke s, Vector2 o, float unit,
+        float minU, float maxU, float minV, float maxV)
+    {
+        float a = ElemFuncGeometry.EffectiveParam(s);
+        float h = ElemFuncGeometry.EffectiveParamB(s);
+        float k = ElemFuncGeometry.EffectiveParamC(s);
+        float p = ElemFuncGeometry.EffectiveParamD(s);
+        var ds = new List<float> { 0f, -2f, -1f, 1f, 2f };
+        if (ElemFuncCubic.TryExtremaX(a, h, p, out float xl, out float xr))
+        {
+            float de = ((xr - xl) * 0.5f);
+            if (de > 1e-4f)
+            {
+                if (!ds.Exists(x => MathF.Abs(x + de) < 1e-4f)) ds.Add(-de);
+                if (!ds.Exists(x => MathF.Abs(x - de) < 1e-4f)) ds.Add(de);
+            }
+        }
+        ds.Sort();
+        for (int i = 0; i < ds.Count; i++)
+        {
+            float d = ds[i];
+            float x = h + d;
+            float y = ElemFuncCubic.ValueAt(a, h, k, p, x);
+            bool isKey = MathF.Abs(d) < 1e-4f
+                         || (ElemFuncCubic.HasExtrema(a, p) && MathF.Abs(ElemFuncCubic.SlopeAt(a, h, p, x)) < 0.05f);
+            AddPlotSample(list, o, unit, minU, maxU, minV, maxV, x, y, isKey);
+        }
+    }
+
     private static void AddCheckSamples(List<PlotSample> list, Stroke s, Vector2 o, float unit,
         float minU, float maxU, float minV, float maxV)
     {
@@ -247,6 +279,9 @@ internal static partial class ElemFuncDemo
                 break;
             case StrokeKind.Quadratic:
                 AddQuadraticSamples(list, s, o, unit, minU, maxU, minV, maxV);
+                break;
+            case StrokeKind.CubicFunc:
+                AddCubicSamples(list, s, o, unit, minU, maxU, minV, maxV);
                 break;
             case StrokeKind.CheckFunc:
                 AddCheckSamples(list, s, o, unit, minU, maxU, minV, maxV);

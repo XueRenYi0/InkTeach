@@ -35,7 +35,7 @@ internal static partial class ElemFuncDemo
     public static bool Supports(StrokeKind kind)
         => kind is StrokeKind.Reciprocal or StrokeKind.Exponential or StrokeKind.Logarithmic
                 or StrokeKind.PowerFunc or StrokeKind.Linear or StrokeKind.Quadratic
-                or StrokeKind.CheckFunc or StrokeKind.Sine or StrokeKind.Cosine
+                or StrokeKind.CubicFunc or StrokeKind.CheckFunc or StrokeKind.Sine or StrokeKind.Cosine
                 or StrokeKind.Tangent or StrokeKind.Wave;
 
     public static bool Supports(Stroke s) => s != null && Supports(s.Kind);
@@ -139,6 +139,18 @@ internal static partial class ElemFuncDemo
         return ElemFuncGeometry.ToLocal(o, unit, minU, maxU, minV, maxV, MathF.Pow(a, v), v);
     }
 
+    private static Vector2 CubicPoint(Stroke s, Vector2 o, float unit,
+        float minU, float maxU, float minV, float maxV)
+    {
+        float a = ElemFuncGeometry.EffectiveParam(s);
+        float h = ElemFuncGeometry.EffectiveParamB(s);
+        float k = ElemFuncGeometry.EffectiveParamC(s);
+        float p = ElemFuncGeometry.EffectiveParamD(s);
+        float u = Math.Clamp(h - 1.2f + 2.4f * Phase01(s), minU, maxU);
+        float v = ElemFuncCubic.ValueAt(a, h, k, p, u);
+        return ElemFuncGeometry.ToLocal(o, unit, minU, maxU, minV, maxV, u, v);
+    }
+
     private static Vector2 QuadraticPoint(Stroke s, Vector2 o, float unit,
         float minU, float maxU, float minV, float maxV, bool mirrored)
     {
@@ -167,6 +179,8 @@ internal static partial class ElemFuncDemo
                 LogarithmicPoint(s, o, unit, minU, maxU, minV, maxV),
             StrokeKind.Quadratic =>
                 QuadraticPoint(s, o, unit, minU, maxU, minV, maxV, mirrored: false),
+            StrokeKind.CubicFunc =>
+                CubicPoint(s, o, unit, minU, maxU, minV, maxV),
             StrokeKind.CheckFunc =>
                 ElemFuncBatch2.CheckDemoPoint(s, o, unit, minU, maxU, minV, maxV, Phase01(s)),
             _ => o,

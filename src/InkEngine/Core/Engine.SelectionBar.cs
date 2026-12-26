@@ -565,7 +565,16 @@ public partial class InkEngine
                 if (!Stroke.IsShapeKind(s.Kind)) allShapes = false;
             }
             if (allImages) return SelBarSurface.Image;
-            if (allShapes) return SelBarSurface.Shape;
+            if (allShapes)
+            {
+                // 恰好两条共起点箭头 → 向量条（合成 a+b / 差 a-b / 投影向量）；
+                // 首尾相连（不共起点）→ 三角形法则向量条（三角形合成 a+b）；普通多选仍走原条，不污染。
+                if (VectorCompose.TryGetSharedOriginPair(Doc.Selected, DpiScale, out _, out _))
+                    return SelBarSurface.VectorPair;
+                if (VectorCompose.TryGetHeadToTailPair(Doc.Selected, DpiScale, out _, out _))
+                    return SelBarSurface.VectorTriangle;
+                return SelBarSurface.Shape;
+            }
             return SelBarSurface.Normal;
         }
     }

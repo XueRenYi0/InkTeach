@@ -64,6 +64,9 @@ internal static class ElemFuncTrig
             MathF.Abs(s.Points[1].X - o.X));
         float posY = MathF.Max(ElemFuncGeometry.MinHalfLocal,
             MathF.Abs(s.Points[1].Y - o.Y));
+        // 注意：!keepUnit（非同原点吸附叠画）时这里每帧都按当前 posX 重写格距，
+        // 不能加「FuncUnitLocal 已有有效值就跳过」的判断——否则首帧几像素的拖曳会把格距锁死，
+        // 后续拖多大都沿用极小格距（正态分布曾经踩过这个坑，见 ElemFuncNormal.ApplyCreationView）。
         if (s.Kind == StrokeKind.Tangent)
         {
             if (!keepUnit) s.SetFuncUnitLocal(posX / TangentHalfMaxU);

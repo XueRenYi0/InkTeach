@@ -518,9 +518,10 @@ public partial class InkEngine
                               // 焦点三角形的顶点 P（2026-09-22）与椭圆焦点手柄（2026-12-23）：**都是定义元素手柄**
                               // ——少写一格，屏幕上会画出一个"看得见、按不动"的点。
                               || h is SelHandle.FocusPoint or SelHandle.ConicFocus
-                                   or SelHandle.ConicAsymptote or SelHandle.FuncParam
+                                   or SelHandle.ConicAsymptote or SelHandle.ConicFocalChord or SelHandle.FuncParam
                                    or SelHandle.FuncParam2
-                                   or SelHandle.FuncIntervalA or SelHandle.FuncIntervalB;
+                                   or SelHandle.FuncIntervalA or SelHandle.FuncIntervalB
+                                   or SelHandle.FuncTangent;
             if (handleLike && SelectionHandles.ShapeEditable(Doc.Selected, out var shape))
             {
                 var sh = SelectionHandles.HandleOf(shape, h);
@@ -1486,8 +1487,13 @@ public partial class InkEngine
             }
             else
             {
+                // 立体几何单选：四角角柄可能被外扩（见 SolidCornerGripPosition），拖动换算要共用同一份坐标，
+                // 否则按在角柄上第一帧会按外扩偏移量跳一下。
+                Stroke solidDrag = _dragTargets.Length == 1 && Stroke.UsesCornerGrips(_dragTargets[0].Kind)
+                    ? _dragTargets[0] : null;
                 localM = SelectionHandles.DragMatrix(_dragHandle, _dragFrame,
-                                                     _dragStartPoint, cur, furniture, shift, shift, alt);
+                                                     _dragStartPoint, cur, furniture, shift, shift, alt,
+                                                     solidDrag);
             }
             m = Conjugate(_dragFrame.ToCanvas, localM);
         }

@@ -47,13 +47,14 @@ public partial class InkEngine
              // 它也是"一按一拖出一个参数化对象"，不是自由笔迹。
              or Tool.ConicEllipse
              or Tool.Reciprocal or Tool.Exponential or Tool.Logarithmic or Tool.PowerFunc
-             or Tool.Linear or Tool.Quadratic or Tool.CheckFunc
+             or Tool.Linear or Tool.Quadratic or Tool.CubicFunc or Tool.CheckFunc
              or Tool.Cylinder or Tool.Cone or Tool.Cuboid or Tool.Tetrahedron
              or Tool.Prism or Tool.Pyramid or Tool.Frustum
              or Tool.ConeFrustum or Tool.Sphere
              or Tool.Star or Tool.Trapezoid or Tool.Sector
              or Tool.SpaceCoordinate
-             or Tool.RegularPentagon or Tool.RegularHexagon or Tool.RegularOctagon;
+             or Tool.RegularPentagon or Tool.RegularHexagon or Tool.RegularOctagon
+             or Tool.UnitCircle or Tool.NormalDist or Tool.CustomFunc;
 
     /// <summary>
     /// **一笔**做什么：把"这一笔拖到的位置"写进半成品的几何。
@@ -120,16 +121,18 @@ public partial class InkEngine
     };
 
     /// <summary>
-    /// **长方体：两笔**（照 InkClass 的 `case 9`）——第 1 笔正面矩形、第 2 笔深度。
+    /// **长方体：两笔**（2026-12-25 统一为「先底面后拉高」，与棱柱 / 棱锥 / 棱台同一套肌肉记忆）：
+    /// 第 1 笔拖出斜二测底面平行四边形（高度 0，只画 4 条底面实线）；第 2 笔向上/向下拉高。
+    /// 控制点仍是 3 个（正面左上、正面右下、背面右下），旧 .inkb 100% 兼容。
     /// </summary>
     private static readonly StepPlan CuboidPlan = new()
     {
         Apply = new StepApply[]
         {
-            static (s, o, p, _) => s.SetCuboidFront(o.X, o.Y, p.X, p.Y),
-            static (s, o, p, _) => s.SetCuboidDepth(p.X, p.Y),
+            static (s, o, p, _) => s.SetCuboidBase(o.X, o.Y, p.X, p.Y),
+            static (s, o, p, min) => s.SetCuboidHeight(p.Y, min),
         },
-        NextStepHint = "第 2/2 步：拖动拉出长方体深度（Esc 取消）",
+        NextStepHint = "第 2/2 步：拖动拉起长方体高度（Esc 取消）",
     };
 
     /// <summary>**四面体：两笔**（照他的 `case 26`）——第 1 笔底面三角形、第 2 笔顶点。</summary>
@@ -267,12 +270,32 @@ public partial class InkEngine
                 _stepSnap = UprightSnapOf(s.Kind);
             }
         }
+        // 长方体第 2 笔「等高」轻微吸附：高度接近正面宽（约 8 逻辑像素容差）时吸成 高 = 宽。
+        else if (_stepIndex == 1 && s.Kind == StrokeKind.Cuboid)
+        {
+            var (x0, y0, x1, y1) = s.CuboidFrontLocal();
+            float w = x1 - x0;
+            float h = MathF.Max(0f, y1 - y0);
+            if (MathF.Abs(h - w) <= CuboidEqualHeightToleranceLogical * DpiScale)
+            {
+                s.SnapCuboidHeightToWidth(w);
+                _stepSnap = ShapeSnapKind.EqualHeight;
+            }
+        }
         // 胶囊挂在"**吸完之后**那个顶面中心"上（画布坐标）——绘制与脏区都读这一个数
         //（理由同 VertexPreviewCanvasPoint：两边各算一份就会差一帧、留残影）。
-        StepSnapAnchor = Vector2.Transform(s.PrismApexLocal(), s.Transform);
+        StepSnapAnchor = s.Kind == StrokeKind.Cuboid
+            ? Vector2.Transform(s.CuboidTopFaceCenterLocal(), s.Transform)
+            : Vector2.Transform(s.PrismApexLocal(), s.Transform);
         _dirty = true;
         return true;
     }
+
+    /// <summary>
+    /// 长方体第 2 笔「等高」吸附的**高度容差**（逻辑像素）：高与正面宽差在这个范围内就吸成 高 = 宽。
+    /// 8 是照"手抖一两像素 + 目测对齐时的轻微偏"定的，比点选容差（4）宽、但不会把明显不同比例吸歪。
+    /// </summary>
+    internal const float CuboidEqualHeightToleranceLogical = 8f;
 
     /// <summary>
     /// "直棱柱"吸附的**横向容差**（逻辑像素）：顶心和底心的横坐标差在这个范围内就扳直。
@@ -361,7 +384,11 @@ public partial class InkEngine
         Tool.PowerFunc => StrokeKind.PowerFunc,
         Tool.Linear => StrokeKind.Linear,
         Tool.Quadratic => StrokeKind.Quadratic,
+        Tool.CubicFunc => StrokeKind.CubicFunc,
         Tool.CheckFunc => StrokeKind.CheckFunc,
+        Tool.UnitCircle => StrokeKind.UnitCircle,
+        Tool.NormalDist => StrokeKind.NormalDist,
+        Tool.CustomFunc => StrokeKind.CustomFunc,
         _ => StrokeKind.Arrow,
     };
 
@@ -504,9 +531,9 @@ public partial class InkEngine
     /// 三格共用一个数反而没法表达。所以这里是**三个字段**，问谁要问
     /// <see cref="SidesFor"/>（**唯一判据**，别在外面各写一份 switch）。
     /// </summary>
-    private int _sidesPrism = Stroke.DefaultPrismSides;
-    private int _sidesPyramid = Stroke.DefaultPrismSides;
-    private int _sidesFrustum = Stroke.DefaultPrismSides;
+    private int _sidesPrism = Stroke.MinPrismSides;
+    private int _sidesPyramid = Stroke.MinPrismSides;
+    private int _sidesFrustum = Stroke.MinPrismSides;
 
     /// <summary>
     /// **某个立体工具当前那一档**（底面几边形，3~6）。不是这一族的工具给默认档
@@ -517,7 +544,7 @@ public partial class InkEngine
         Tool.Pyramid => _sidesPyramid,
         Tool.Frustum => _sidesFrustum,
         Tool.Prism => _sidesPrism,
-        _ => Stroke.DefaultPrismSides,
+        _ => Stroke.MinPrismSides,
     };
 
     /// <summary>
@@ -617,7 +644,8 @@ public partial class InkEngine
         snapped = raw;
         if (!ShapeAnchorSnapEnabled(alt))
         {
-            ShapeAnchorSnap.Clear();
+            ShapeAnchorSnap.Clear();      // 连带清掉几何关系吸附（两者共用同一生命周期）
+            ShapeRelationSnap.Clear();
             return false;
         }
         return ShapeAnchorSnap.TrySnap(Doc, ActiveStroke, raw, ShapeAnchorSnapRadiusCanvas,
@@ -633,9 +661,34 @@ public partial class InkEngine
     /// </summary>
     private void BeginShapeAt(Tool tool, float x, float y)
     {
+        // 新一笔开始：上一笔可能留下的几何关系提示先收干净。
+        ShapeRelationSnap.Clear();
+        ShapeAnchorSnap.SpaceAxesValid = false;
+        // **空间坐标系建系吸附**（2026-12-25 P1 阶段 2）：落笔靠近已有立体底面顶点 / 底面中心时
+        // 吸附原点，并记录该立体的三条自然棱方向（Alt 临时关闭；自检受 AllowInSelfCheck 控制）。
+        bool spaceSnapped = false;
+        if (tool == Tool.SpaceCoordinate && ShapeAnchorSnapEnabled(AltHeld)
+            && ShapeAnchorSnap.TrySnapSpaceCoordOrigin(Doc, ActiveStroke, new Vector2(x, y),
+                ShapeAnchorSnapRadiusCanvas, out var spaceOrigin, out var sx, out var sy, out var sz,
+                out bool hasSpaceAxes))
+        {
+            x = spaceOrigin.X;
+            y = spaceOrigin.Y;
+            if (hasSpaceAxes)
+            {
+                ShapeAnchorSnap.SpaceAxesValid = true;
+                ShapeAnchorSnap.SpaceAxisDirX = sx;
+                ShapeAnchorSnap.SpaceAxisDirY = sy;
+                ShapeAnchorSnap.SpaceAxisDirZ = sz;
+            }
+            ShapeAnchorSnap.Active = true;
+            ShapeAnchorSnap.Point = spaceOrigin;
+            ShapeAnchorSnap.Kind = ShapeAnchorKind.Origin;
+            spaceSnapped = true;
+        }
         // **起笔也吸**（2026-11-25 阶段 2）：从已有图形的顶点 / 圆心起笔是最常见的画法
         // （连两个顶点、从圆心拉半径）。`Alt` 按住 = 完全自由，一个像素都不动。
-        if (TrySnapShapePoint(new Vector2(x, y), AltHeld, out var snappedStart))
+        if (!spaceSnapped && TrySnapShapePoint(new Vector2(x, y), AltHeld, out var snappedStart))
         {
             x = snappedStart.X;
             y = snappedStart.Y;
@@ -682,10 +735,23 @@ public partial class InkEngine
             // 双曲线的渐近线**画的时候一律画**（那是画法的向导，见 HyperbolaAsymptotes）
             // ——按档收口在松手那一刻（见 EndStroke 的提交那一段）。
             // 初等函数：坐标系默认开（老师画函数图像几乎必带坐标系），渐近线默认关；正切默认画渐近线。
-            ShowAsymptotes = kind == StrokeKind.Tangent || !Stroke.IsElemFuncKind(kind),
-            ShowAxes = Stroke.IsElemFuncKind(kind),
+            // 独立平面坐标系：刻度（复用 ShowAsymptotes）默认关——刚画出来是元老那种干净十字轴，
+            // 需要刻度时选中后在统一面板点开；数轴 / 其它非函数图形的原默认保持不变。
+            // 立体几何 / 平面几何 2.0（2026-12-25/26）：默认极致干净——所有辅助元素全关；FuncShowAreaRect 作 schema 标记。
+            ShowAsymptotes = kind == StrokeKind.Tangent
+                || (!Stroke.IsElemFuncKind(kind) && kind != StrokeKind.Coordinate
+                    && kind != StrokeKind.SpaceCoordinate && !Stroke.IsSolid2Kind(kind)
+                    && !Stroke.IsPlaneGeom2Kind(kind)),
+            ShowAxes = Stroke.IsElemFuncKind(kind) || kind == StrokeKind.SpaceCoordinate,
+            // 数轴：刻度数字默认开（反相复用 ParabolaShowDefinition 位：false = 显示）。
+            ParabolaShowDefinition = false,
+            FuncShowAreaRect = Stroke.IsSolid2Kind(kind) || kind == StrokeKind.SpaceCoordinate
+                               || Stroke.IsPlaneGeom2Kind(kind) || kind == StrokeKind.UnitCircle,
         };
         ActiveStroke.AddPoint(x, y, 1f, NowMs);
+        if (kind == StrokeKind.UnitCircle) ActiveStroke.MarkUnitCircleDefaults();
+        // 老师主动「设为默认样式」记住的偏好：仅真实使用时套用（自检 / 单测绝不受污染）。
+        if (!SelfCheckMode) ShapeDefaultPrefs.ApplyIfSaved(ActiveStroke);
         if (funcSnapUnit > 0f)
         {
             ActiveStroke.AxisGridStep = funcSnapUnit;
@@ -754,18 +820,40 @@ public partial class InkEngine
         bool shift = (Native.GetAsyncKeyState(0x10 /* VK_SHIFT */) & 0x8000) != 0;
         bool alt = AltHeld;
 
-        // **关键点吸附**（2026-11-25 阶段 2）：把这一拖的终点吸到已有图形的顶点 / 圆心 /
-        // 中点 / 原点上。`Alt` = 完全自由；自检默认关（见 ShapeAnchorSnap）。
-        // 多笔图形不吃这一句（它每一笔的落点由 ApplyStepGeometry 自己吸，那里才知道
-        // "这一笔在定义什么"）；抛物线也不吃（它拖的是"曲线经过哪"，不是几何端点）。
+        // **关键点吸附 + 几何关系吸附**（2026-11-25 阶段 2 / 2026-12-25 关系吸附 2.0）：
+        // 直线 / 箭头走统一优先级（点锚点 > 几何关系；`Alt` 全关、`Shift` 让位角度锁）；
+        // 其余图形仍只走点锚点吸附（多笔图形由 ApplyStepGeometry 自己吸；抛物线拖的不是几何端点）。
         bool anchorSnapped = false;
-        if (_stepPlan == null && s.Kind != StrokeKind.Parabola
-            && TrySnapShapePoint(end, alt, out var snappedEnd))
+        bool relationSnapped = false;
+        if (_stepPlan == null && s.Kind is StrokeKind.Line or StrokeKind.Arrow)
         {
-            anchorSnapped = true;
-            end = snappedEnd;
-            x = end.X;
-            y = end.Y;
+            if (ShapeRelationSnap.TrySnapLineEnd(Doc, ActiveStroke, start, end,
+                    ShapeAnchorSnapRadiusCanvas, alt, shift, SelfCheckMode,
+                    ShapeAnchorSnap.AllowInSelfCheck,
+                    out var snappedEnd, out bool anchorHit, out bool relationHit))
+            {
+                anchorSnapped = anchorHit;
+                relationSnapped = relationHit;
+                end = snappedEnd;
+                x = end.X;
+                y = end.Y;
+            }
+        }
+        else
+        {
+            // 别的图形没有几何关系吸附，按完一帧就把可能残留的标记收掉。
+            ShapeRelationSnap.Clear();
+            // 建系吸附固定三轴方向时，拖动端不再吸别的锚点（否则会把自然棱方向拉歪、
+            // 也会顺手清掉建系框架）。
+            bool spaceFrame = s.Kind == StrokeKind.SpaceCoordinate && ShapeAnchorSnap.SpaceAxesValid;
+            if (_stepPlan == null && s.Kind != StrokeKind.Parabola && !spaceFrame
+                && TrySnapShapePoint(end, alt, out var snappedEnd))
+            {
+                anchorSnapped = true;
+                end = snappedEnd;
+                x = end.X;
+                y = end.Y;
+            }
         }
 
         // **Shift = 1:1**（矩形 → 正方形、椭圆 / 椭圆（带焦点）→ 正圆）。
@@ -816,9 +904,28 @@ public partial class InkEngine
         }
 
         // 空间直角坐标系：按下 = 原点，拖出去只定 x/z 两截；y 按斜二测自动半长。
+        // 若起笔吸在长方体底面角点 / 直棱柱底面顶点上，则三轴方向锁定为该立体的三条自然棱，
+        // 拖动只按指针在这三条方向上的投影延展长度（右手系视角保持不变）。
         if (s.Kind == StrokeKind.SpaceCoordinate)
         {
-            s.SetSpaceAxisBox(_shapeBoxOrigin.X, _shapeBoxOrigin.Y, x, y);
+            if (ShapeAnchorSnap.SpaceAxesValid)
+            {
+                var d = new Vector2(x, y) - _shapeBoxOrigin;
+                float len = d.Length();
+                float floorLen = MathF.Max(0.5f, len * 0.45f);
+                float xLen = MathF.Max(0.5f, MathF.Max(MathF.Abs(Vector2.Dot(d, ShapeAnchorSnap.SpaceAxisDirX)), floorLen));
+                float yLen = MathF.Max(0.5f, MathF.Max(MathF.Abs(Vector2.Dot(d, ShapeAnchorSnap.SpaceAxisDirY)), floorLen));
+                float zLen = MathF.Max(0.5f, MathF.Max(MathF.Abs(Vector2.Dot(d, ShapeAnchorSnap.SpaceAxisDirZ)), floorLen));
+                var o = _shapeBoxOrigin;
+                s.SetSpaceAxisEndpoints(o,
+                    o + ShapeAnchorSnap.SpaceAxisDirX * xLen,
+                    o + ShapeAnchorSnap.SpaceAxisDirY * yLen,
+                    o + ShapeAnchorSnap.SpaceAxisDirZ * zLen);
+            }
+            else
+            {
+                s.SetSpaceAxisBox(_shapeBoxOrigin.X, _shapeBoxOrigin.Y, x, y);
+            }
             _shapeAnchor = new Vector2(s.Points[^1].X, s.Points[^1].Y);
             return;
         }
@@ -872,9 +979,9 @@ public partial class InkEngine
         // 松手前按对象种类归一默认视野：正弦余弦偏右 [-0.5π, 2.2π]，正切对称 [-0.55π, 0.55π]）。
         if (s.Kind is StrokeKind.Line or StrokeKind.Arrow)
         {
-            // **锚点吸附优先于角度吸附**（2026-11-25 阶段 2）：连两个任意顶点时，
-            // 15° 网格会把端点从顶点拉偏；已经吸住锚点就**不再走角度吸附**。
-            if (!anchorSnapped)
+            // **吸附优先于软角度吸附**：已吸住点锚点或几何关系就保持精确结果；
+            // 否则才走角度吸附（Shift 硬网格 / 软特殊角）。`Alt` = 完全自由。
+            if (!anchorSnapped && !relationSnapped)
             {
                 end = SelectionHandles.SnapEndPoint(start, end, shift, alt, out bool snapped);
                 // 画线过程中也把 α 报给浮动层（用户 2026-09-18 要的：边画边看这条线是多少度）。
@@ -882,7 +989,7 @@ public partial class InkEngine
             }
             else
             {
-                _shapeInclinationSnapped = true;     // 吸在顶点上 = 这一下是"吸出来的"，胶囊走强调色
+                _shapeInclinationSnapped = true;     // 吸出来的（锚点或几何关系）胶囊走强调色
             }
             // α 由**权威函数**算，这里只是把它和"吸没吸住"一起存下来，供渲染与脏区用。
             _shapeInclination = SelectionHandles.InclinationDegrees(start, end);
@@ -891,6 +998,10 @@ public partial class InkEngine
         s.SetEnd(end.X, end.Y);
         if (ElemFuncTrig.IsKind(s.Kind))
             ElemFuncTrig.ApplyCreationView(s, _shapeTrigKeepUnit);
+        else if (s.Kind == StrokeKind.NormalDist)
+            ElemFuncNormal.ApplyCreationView(s, _shapeTrigKeepUnit);
+        else if (s.Kind == StrokeKind.CustomFunc)
+            ElemFuncCustom.ApplyCreationView(s, _shapeTrigKeepUnit);
         _shapeAnchor = new Vector2(s.Points[^1].X, s.Points[^1].Y);
     }
 
@@ -953,6 +1064,10 @@ public partial class InkEngine
             var o = new Vector2(s.Points[2].X, s.Points[2].Y);
             var c = new Vector2(s.Points[0].X, s.Points[0].Y);
             return Vector2.Distance(o, c) >= ShapeMinDragLogical * DpiScale;
+        }
+        if (s.Kind == StrokeKind.NumberLine && s.Points.Count >= 2)
+        {
+            return MathF.Abs(s.Points[1].X - s.Points[0].X) >= ShapeMinDragLogical * DpiScale;
         }
         var a = new Vector2(s.Points[0].X, s.Points[0].Y);
         var b = new Vector2(s.Points[^1].X, s.Points[^1].Y);
@@ -1862,15 +1977,43 @@ public partial class InkEngine
     internal void PolylinePointerDown(float x, float y)
     {
         _polylinePressPoint = new Vector2(x, y);
-        _polylineCursor = _polylinePressPoint;
+        _polylineCursor = SnapPolylineCursor(_polylinePressPoint);
         _dirty = true;
     }
 
     /// <summary>移动：只更新预览末端。**没按下时的悬停也走这里**，不然两次点击之间橡皮筋不跟手（2026-12-20 用户反馈）。</summary>
     internal void PolylinePointerMove(float x, float y)
     {
-        _polylineCursor = new Vector2(x, y);
+        _polylineCursor = SnapPolylineCursor(new Vector2(x, y));
         if (PolylineActive) _dirty = true;
+    }
+
+    /// <summary>
+    /// 折线这一段的终点吸附（几何关系 2.0）：以上一个落点为起点 A、当前落点 / 指针为 raw，
+    /// 走垂直 / 相切 / 共线 / 平行；`Alt` 关闭、`Shift` 让位、自检默认关。
+    /// 靠近起点（闭合多边形提示）时优先闭合提示，不去抢关系点。
+    /// </summary>
+    private Vector2 SnapPolylineCursor(Vector2 raw)
+    {
+        bool shift = (Native.GetAsyncKeyState(0x10 /* VK_SHIFT */) & 0x8000) != 0;
+        if (!PolylineActive || _polylineDraft.Points.Count == 0
+            || !ShapeAnchorSnapEnabled(AltHeld) || shift)
+        {
+            ShapeRelationSnap.Clear();
+            return raw;
+        }
+        var first = new Vector2(_polylineDraft.Points[0].X, _polylineDraft.Points[0].Y);
+        if (_polylineDraft.Points.Count >= 3
+            && Vector2.Distance(raw, first) <= PolylineSnapRadiusCanvas)
+        {
+            ShapeRelationSnap.Clear();
+            return raw;
+        }
+        var last = new Vector2(_polylineDraft.Points[^1].X, _polylineDraft.Points[^1].Y);
+        if (ShapeRelationSnap.TrySnap(Doc, null, last, raw, ShapeAnchorSnapRadiusCanvas,
+                out var snapped, out _))
+            return snapped;
+        return raw;
     }
 
     /// <summary>抬起：**按下的那个位置**落点——老师瞄准的是按下去的地方，按下后手抖几像素不作数。
@@ -1903,11 +2046,12 @@ public partial class InkEngine
             && Vector2.Distance(p, _polylineLastClickPoint) <= snap;
         if (doubleClick)
         {
+            ShapeRelationSnap.Clear();
             if (_polylineDraft.Points.Count >= 2) CommitPolyline(closed: false);
             return;
         }
 
-        AddPolylinePoint(p);
+        AddPolylinePoint(SnapPolylineCursor(p), p);
     }
 
     /// <summary>Enter / 右键 / 工具切换：结束成开放折线。</summary>
@@ -1930,6 +2074,7 @@ public partial class InkEngine
         _polylineCursor = pts[^1];
         _polylineLastClickPoint = pts[^1];
         _polylineLastClickMs = NowMs;
+        ShapeRelationSnap.Clear();
         _dirty = true;
         NotifyUiStateChanged();
     }
@@ -1940,6 +2085,7 @@ public partial class InkEngine
         if (_polylineDraft == null) return;
         _polylineDraft = null;
         _polylineLastClickMs = double.NegativeInfinity;
+        ShapeRelationSnap.Clear();
         SetInkStatus("已取消折线");
         _dirty = true;
         NotifyUiStateChanged();
@@ -1967,12 +2113,14 @@ public partial class InkEngine
         NotifyUiStateChanged();
     }
 
-    private void AddPolylinePoint(Vector2 p)
+    private void AddPolylinePoint(Vector2 p, Vector2 rawClick)
     {
         _polylineDraft.AddPoint(p.X, p.Y, 1f, NowMs);
         _polylineCursor = p;
-        _polylineLastClickPoint = p;
+        // 双击判据用**原始按下位置**：关系吸附会把落点挪几像素，用吸附后的点会让"原地双击"失灵。
+        _polylineLastClickPoint = rawClick;
         _polylineLastClickMs = NowMs;
+        ShapeRelationSnap.Clear();      // 下一个落点换了起点，上一段的关系提示收起
         _dirty = true;
         NotifyUiStateChanged();
     }
@@ -1982,6 +2130,7 @@ public partial class InkEngine
         var s = _polylineDraft;
         _polylineDraft = null;
         _polylineLastClickMs = double.NegativeInfinity;
+        ShapeRelationSnap.Clear();
 
         if (s == null || s.Points.Count < 2)
         {

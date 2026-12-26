@@ -140,12 +140,16 @@ internal static class ElemFuncHandles
             case StrokeKind.Quadratic:
             case StrokeKind.CheckFunc:
                 return ElemFuncBatch2.ParamHandleLocal(s, o, unit, minU, maxU, minV, maxV);
+            case StrokeKind.CubicFunc:
+                return ElemFuncCubic.ShapeHandleLocal(s, o, unit, minU, maxU, minV, maxV);
             case StrokeKind.Wave:
                 return ElemFuncWave.PeakHandleLocal(s, o, unit, minU, maxU, minV, maxV);
             case StrokeKind.Sine:
             case StrokeKind.Cosine:
             case StrokeKind.Tangent:
                 return ElemFuncTrig.ParamHandleLocal(s, o, unit, minU, maxU, minV, maxV);
+            case StrokeKind.NormalDist:
+                return ElemFuncNormal.SigmaHandleLocal(s);
             default:
                 return o;
         }
@@ -159,6 +163,10 @@ internal static class ElemFuncHandles
             out float minV, out float maxV);
         if (s.Kind == StrokeKind.Wave)
             return ElemFuncWave.EquilibriumHandleLocal(s, o, unit, minU, maxU, minV, maxV);
+        if (s.Kind == StrokeKind.CubicFunc)
+            return ElemFuncCubic.InflectionHandleLocal(s, o, unit, minU, maxU, minV, maxV);
+        if (s.Kind == StrokeKind.NormalDist)
+            return ElemFuncNormal.MuHandleLocal(s);
         if (s.Kind is not (StrokeKind.Linear or StrokeKind.Quadratic))
             return o;
         return ElemFuncBatch2.FuncParam2HandleLocal(s, o, unit, minU, maxU, minV, maxV);
@@ -275,10 +283,25 @@ internal static class ElemFuncHandles
     /// <summary>拖动 FuncParam 手柄；对勾函数会同时改 a 和 b（<paramref name="hasB"/> 为真）。</summary>
     public static float FuncParamFromLocal(Stroke s, Vector2 local, bool snapClassic,
                                            out float newB, out bool hasB)
+        => FuncParamFromLocal(s, local, snapClassic, out newB, out hasB, out _, out _);
+
+    /// <summary>拖动 FuncParam 手柄；对勾函数同时改 b，三次函数同时改 p（FuncParamD）。</summary>
+    public static float FuncParamFromLocal(Stroke s, Vector2 local, bool snapClassic,
+                                           out float newB, out bool hasB,
+                                           out float newD, out bool hasD)
     {
         newB = float.NaN; hasB = false;
+        newD = float.NaN; hasD = false;
         if (s == null || s.Points.Count < 2) return ElemFuncGeometry.EffectiveParam(s);
         if (!ElemFuncGeometry.IsElemFuncKind(s.Kind)) return ElemFuncGeometry.EffectiveParam(s);
+        if (s.Kind == StrokeKind.NormalDist)
+            return ElemFuncNormal.SigmaFromLocal(s, local, snapClassic);
+        if (s.Kind == StrokeKind.CubicFunc)
+        {
+            ElemFuncCubic.ShapeFromLocal(s, local, snapClassic, out float cubicA, out float cubicP);
+            newD = cubicP; hasD = true;
+            return cubicA;
+        }
         if (s.Kind == StrokeKind.Linear)
             return ElemFuncBatch2.LinearKFromLocal(s, local, snapClassic, out _, out _);
         if (s.Kind == StrokeKind.CheckFunc)
@@ -347,6 +370,11 @@ internal static class ElemFuncHandles
     {
         newB = float.NaN; newC = float.NaN; hasC = false; newD = float.NaN; hasD = false;
         if (s == null) return;
+        if (s.Kind == StrokeKind.NormalDist)
+        {
+            newB = ElemFuncNormal.MuFromLocal(s, local, snap);
+            return;
+        }
         if (s.Kind == StrokeKind.Wave)
         {
             ElemFuncWave.EquilibriumFromLocal(s, local, snap, out float phi, out float b);
@@ -362,6 +390,12 @@ internal static class ElemFuncHandles
         if (s.Kind == StrokeKind.Quadratic)
         {
             ElemFuncBatch2.QuadraticVertexFromLocal(s, local, snap, out newB, out newC);
+            hasC = true;
+            return;
+        }
+        if (s.Kind == StrokeKind.CubicFunc)
+        {
+            ElemFuncCubic.InflectionFromLocal(s, local, snap, out newB, out newC);
             hasC = true;
         }
     }
@@ -421,6 +455,10 @@ internal static class ElemFuncHandles
                 return "a = " + ElemFuncBatch2.FormatShort(value);
             case StrokeKind.CheckFunc:
                 return "a = " + ElemFuncBatch2.FormatShort(value);
+            case StrokeKind.CubicFunc:
+                return "a = " + ElemFuncBatch2.FormatShort(value);
+            case StrokeKind.NormalDist:
+                return ElemFuncNormal.FormatSigmaReadout(value);
             default:
                 return "";
         }

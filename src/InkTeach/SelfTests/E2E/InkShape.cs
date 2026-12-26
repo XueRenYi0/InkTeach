@@ -1438,10 +1438,16 @@ internal sealed partial class App
               && Near(cu.CurvePointLocal(2).X, 750f, .5f) && Near(cu.CurvePointLocal(2).Y, 750f, .5f),
               $"深度 {cu.CuboidDepthLocal():F1}，第 3 点 "
               + $"({cu.CurvePointLocal(2).X:F0},{cu.CurvePointLocal(2).Y:F0})");
-        Check("长方体不受影响：它给的还是**通用八手柄**那一套（棱柱没有碰它）",
-              !SelectionHandles.HasShapeHandles(cu)
-              && SelectionHandles.HasShapeHandles(NewPrism(4)) == false,
-              "长方体 / 棱柱 都没有定义元素手柄（走通用框）");
+        var prismHandlesProbe = NewPrism(4);
+        prismHandlesProbe.SetPrismBase(400f, 300f, 700f, 420f);
+        prismHandlesProbe.SetPrismApex(550f, 120f);
+        Span<ShapeHandle> solidH = stackalloc ShapeHandle[8];
+        Check("立体全系专属手柄：长方体 3 颗、棱柱 3 颗（不再走通用八手柄）",
+              SelectionHandles.HasShapeHandles(cu)
+              && SelectionHandles.HasShapeHandles(prismHandlesProbe)
+              && SelectionHandles.ShapeHandlesOf(cu, solidH) == 3
+              && SelectionHandles.ShapeHandlesOf(prismHandlesProbe, solidH) == 3,
+              $"长方体={SelectionHandles.ShapeHandlesOf(cu, solidH)} 棱柱={SelectionHandles.ShapeHandlesOf(prismHandlesProbe, solidH)}");
 
         Doc.Clear();
         Doc.ClearHistory();

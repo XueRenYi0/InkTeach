@@ -46,6 +46,16 @@ internal static class ShapeAnchorSnap
     /// <summary>自检里要不要也吸附（默认关，见类型注释）。</summary>
     internal static bool AllowInSelfCheck;
 
+    /// <summary>吸附类型的极轻巧语义提示（高光环旁小字胶囊用）：顶点 / 中点 / 圆心 / 原点。</summary>
+    internal static string LabelOf(ShapeAnchorKind kind) => kind switch
+    {
+        ShapeAnchorKind.Vertex => "顶点",
+        ShapeAnchorKind.Midpoint => "中点",
+        ShapeAnchorKind.Center => "圆心",
+        ShapeAnchorKind.Origin => "原点",
+        _ => "",
+    };
+
     /// <summary>近等距判定的容差（**画布像素**）：差这么一点就算"一样近"，按种类优先级挑。</summary>
     private const float TieEpsilon = 0.75f;
 
@@ -55,12 +65,28 @@ internal static class ShapeAnchorSnap
     /// <summary>单个对象的锚点缓冲（同样复用，避免每帧为每个候选分配）。</summary>
     private static readonly List<(Vector2 Pos, ShapeAnchorKind Kind)> s_anchors = new();
 
+    /// <summary>
+    /// 空间坐标系建系吸附得到的「三条自然棱方向」（画布单位向量，0..1 共三位）；
+    /// 由 <see cref="TrySnapSpaceCoordOrigin"/> 在吸附到长方体底面角点或直棱柱底面顶点时给出，
+    /// 引擎拖动预览时沿这三条方向延展三轴（状态不挂在引擎上，见 ADR-005 D3）。
+    /// </summary>
+    internal static bool SpaceAxesValid;
+    internal static Vector2 SpaceAxisDirX;
+    internal static Vector2 SpaceAxisDirY;
+    internal static Vector2 SpaceAxisDirZ;
+
     /// <summary>抬笔 / 取消 / 切工具时立即清空（不清就会在屏幕上留一个环）。</summary>
     internal static void Clear()
     {
         Active = false;
         Point = default;
         Kind = ShapeAnchorKind.None;
+        SpaceAxesValid = false;
+        SpaceAxisDirX = default;
+        SpaceAxisDirY = default;
+        SpaceAxisDirZ = default;
+        // 几何关系吸附与点锚点吸附共用同一套生命周期（抬笔 / 取消 / 切工具一起清）。
+        ShapeRelationSnap.Clear();
     }
 
     /// <summary>
@@ -211,6 +237,7 @@ internal static class ShapeAnchorSnap
                 return true;
 
             case StrokeKind.Circle:
+            case StrokeKind.UnitCircle:
             case StrokeKind.Ellipse:
                 Add(dst, t, s.ShapeCenterLocal, ShapeAnchorKind.Center);
                 return true;
@@ -252,7 +279,10 @@ internal static class ShapeAnchorSnap
             case StrokeKind.PowerFunc:
             case StrokeKind.Linear:
             case StrokeKind.Quadratic:
+            case StrokeKind.CubicFunc:
             case StrokeKind.CheckFunc:
+            case StrokeKind.NormalDist:
+            case StrokeKind.CustomFunc:
                 if (n >= 1) Add(dst, t, ElemFuncGeometry.OriginLocal(s), ShapeAnchorKind.Origin);
                 return true;
 
@@ -288,6 +318,18 @@ internal static class ShapeAnchorSnap
 
             case StrokeKind.Cuboid:
                 if (n < 2) return true;
+                if (n >= 3)
+                {
+                    // 2026-12-25：长方体 8 个顶点 + 12 条棱中点全部可吸附（画辅助线直接吸）。
+                    var verts = s.CuboidVerticesLocal();
+                    for (int i = 0; i < verts.Length; i++)
+                        Add(dst, t, verts[i], ShapeAnchorKind.Vertex);
+                    var mids = s.CuboidEdgeMidpointsLocal();
+                    for (int i = 0; i < mids.Length; i++)
+                        Add(dst, t, mids[i], ShapeAnchorKind.Midpoint);
+                    Add(dst, t, s.CuboidBodyCenterLocal(), ShapeAnchorKind.Center);
+                }
+                else
                 {
                     var (x0, y0, x1, y1) = s.CuboidFrontLocal();
                     Add(dst, t, new Vector2(x0, y0), ShapeAnchorKind.Vertex);
@@ -309,15 +351,219 @@ internal static class ShapeAnchorSnap
         }
 
         if (CollectRevolutionAnchors(s, dst, t)) return true;
-        // 棱柱 / 棱锥 / 棱台：底面中心 ＋ 顶上那个中心（顶点）。
+        // 棱柱 / 棱锥 / 棱台：底面中心 ＋ 底面顶点、顶面顶点（棱柱 / 棱台）、
+        // 全部底棱 / 侧棱中点（按 Vertex / Midpoint 优先级，方便虚线连空间辅助线）。
         if (Stroke.IsPrismFamily(s.Kind))
         {
             Add(dst, t, s.PrismBaseCenterLocal(), ShapeAnchorKind.Center);
-            if (n >= 3) Add(dst, t, s.PrismApexLocal(), ShapeAnchorKind.Vertex);
+            if (s.Points.Count >= 2)
+            {
+                var b = s.PrismBaseLocal();
+                int sides = b.Length;
+                for (int i = 0; i < sides; i++)
+                    Add(dst, t, b[i], ShapeAnchorKind.Vertex);
+                for (int i = 0; i < sides; i++)
+                    Add(dst, t, (b[i] + b[(i + 1) % sides]) * 0.5f, ShapeAnchorKind.Midpoint);
+                if (s.Points.Count >= 3)
+                {
+                    if (s.Kind == StrokeKind.Pyramid)
+                    {
+                        var apex = s.PrismApexLocal();
+                        Add(dst, t, apex, ShapeAnchorKind.Vertex);
+                        for (int i = 0; i < sides; i++)
+                            Add(dst, t, (b[i] + apex) * 0.5f, ShapeAnchorKind.Midpoint);
+                    }
+                    else
+                    {
+                        var top = s.PrismTopLocal();
+                        for (int i = 0; i < sides; i++)
+                            Add(dst, t, top[i], ShapeAnchorKind.Vertex);
+                        for (int i = 0; i < sides; i++)
+                            Add(dst, t, (b[i] + top[i]) * 0.5f, ShapeAnchorKind.Midpoint);
+                        // 保留旧的「顶心」锚点（老行为），并给顶心按 Vertex 档。
+                        Add(dst, t, s.PrismApexLocal(), ShapeAnchorKind.Vertex);
+                    }
+                }
+            }
             return true;
         }
         return false;
     }
+
+    /// <summary>
+    /// 空间直角坐标系**建系吸附**（2026-12-25 P1 阶段 2）：
+    /// 落笔靠近长方体 / 棱柱 / 棱锥 / 棱台 / 圆柱 / 圆锥的底面顶点或底面中心时，
+    /// 把原点吸到该点；若吸在长方体底面角点（尤其经典背面左下顶点 D）或直棱柱底面顶点上，
+    /// 顺带提取三条自然棱方向（x 朝斜前下方、y 水平向右、z 竖直向上，右手系视角），
+    /// 供拖动时沿棱方向延展三轴。只走局部网格查询 + 静态缓冲，不扫全表、不分配集合。
+    /// </summary>
+    internal static bool TrySnapSpaceCoordOrigin(InkDocument doc, Stroke exclude, Vector2 raw,
+        float radiusCanvas, out Vector2 origin, out Vector2 dirX, out Vector2 dirY, out Vector2 dirZ,
+        out bool hasAxes)
+    {
+        origin = raw;
+        dirX = Stroke.SpaceCoordStandard135XDir;
+        dirY = Stroke.SpaceCoordStandard135YDir;
+        dirZ = Stroke.SpaceCoordStandard135ZDir;
+        hasAxes = false;
+        if (doc == null || !(radiusCanvas > 0f)) return false;
+
+        var rect = RectF.Empty;
+        rect.Add(raw.X - radiusCanvas, raw.Y - radiusCanvas);
+        rect.Add(raw.X + radiusCanvas, raw.Y + radiusCanvas);
+        doc.QueryGrid(rect, s_hits);
+
+        bool found = false;
+        float best = radiusCanvas;
+        int bestRank = 0;
+        Vector2 bestPos = raw;
+        Stroke bestStroke = null;
+        Vector2 bestLocal = default;
+        int bestVertex = -1;
+
+        for (int i = 0; i < s_hits.Count; i++)
+        {
+            var s = s_hits[i];
+            if (s == null || ReferenceEquals(s, exclude) || s.HiddenForPairing) continue;
+            var t = s.Transform;
+            switch (s.Kind)
+            {
+                case StrokeKind.Cuboid:
+                    if (s.Points.Count >= 3)
+                    {
+                        var v = s.CuboidVerticesLocal();
+                        ConsiderSpaceSnap(s, t, v[2], ShapeAnchorKind.Vertex, 0, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                        ConsiderSpaceSnap(s, t, v[3], ShapeAnchorKind.Vertex, 1, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                        ConsiderSpaceSnap(s, t, v[6], ShapeAnchorKind.Vertex, 2, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                        ConsiderSpaceSnap(s, t, v[7], ShapeAnchorKind.Vertex, 3, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                        ConsiderSpaceSnap(s, t, (v[3] + v[6]) * 0.5f, ShapeAnchorKind.Center, -1, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                    }
+                    else if (s.Points.Count >= 2)
+                    {
+                        var (x0, y0, x1, y1) = s.CuboidFrontLocal();
+                        ConsiderSpaceSnap(s, t, new Vector2(x1, y1), ShapeAnchorKind.Vertex, 0, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                        ConsiderSpaceSnap(s, t, new Vector2(x0, y1), ShapeAnchorKind.Vertex, 1, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                        ConsiderSpaceSnap(s, t, new Vector2((x0 + x1) * 0.5f, y1), ShapeAnchorKind.Center, -1, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                    }
+                    break;
+                case StrokeKind.Prism:
+                case StrokeKind.Pyramid:
+                case StrokeKind.Frustum:
+                    if (s.Points.Count < 2) break;
+                    {
+                        var b = s.PrismBaseLocal();
+                        for (int k = 0; k < b.Length; k++)
+                            ConsiderSpaceSnap(s, t, b[k], ShapeAnchorKind.Vertex, k, raw, radiusCanvas,
+                                ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                        ConsiderSpaceSnap(s, t, s.PrismBaseCenterLocal(), ShapeAnchorKind.Center, -1, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                    }
+                    break;
+                case StrokeKind.Cylinder:
+                case StrokeKind.Cone:
+                    if (s.Points.Count < 2) break;
+                    {
+                        var (cx, _, bottomCy, _, _) = s.SolidEllipsesLocal();
+                        ConsiderSpaceSnap(s, t, new Vector2(cx, bottomCy), ShapeAnchorKind.Center, -1, raw, radiusCanvas,
+                            ref found, ref best, ref bestRank, ref bestPos, ref bestStroke, ref bestLocal, ref bestVertex);
+                    }
+                    break;
+            }
+        }
+
+        if (!found) return false;
+        origin = bestPos;
+        if (bestStroke != null && bestVertex >= 0)
+        {
+            if (bestStroke.Kind == StrokeKind.Cuboid)
+                hasAxes = TryBuildCuboidSpaceAxes(bestStroke, out dirX, out dirY, out dirZ);
+            else if (bestStroke.Kind == StrokeKind.Prism)
+                hasAxes = TryBuildPrismSpaceAxes(bestStroke, bestVertex, out dirX, out dirY, out dirZ);
+        }
+        return true;
+    }
+
+    private static void ConsiderSpaceSnap(
+        Stroke s, in Matrix3x2 t, Vector2 localPos, ShapeAnchorKind kind, int vertexIndex,
+        Vector2 raw, float radiusCanvas, ref bool found, ref float best, ref int bestRank,
+        ref Vector2 bestPos, ref Stroke bestStroke, ref Vector2 bestLocal, ref int bestVertex)
+    {
+        var pos = Vector2.Transform(localPos, t);
+        float d = Vector2.Distance(pos, raw);
+        if (d > radiusCanvas) return;
+        int rank = kind == ShapeAnchorKind.Vertex ? 2 : 1;
+        bool better = !found || d < best - TieEpsilon
+                      || (d <= best + TieEpsilon && rank > bestRank)
+                      || (d <= best + TieEpsilon && rank == bestRank && d < best);
+        if (!better) return;
+        found = true;
+        best = d;
+        bestRank = rank;
+        bestPos = pos;
+        bestStroke = s;
+        bestLocal = localPos;
+        bestVertex = vertexIndex;
+    }
+
+    private static bool TryBuildCuboidSpaceAxes(Stroke s, out Vector2 dx, out Vector2 dy, out Vector2 dz)
+    {
+        dx = Stroke.SpaceCoordStandard135XDir;
+        dy = Stroke.SpaceCoordStandard135YDir;
+        dz = Stroke.SpaceCoordStandard135ZDir;
+        if (s == null || s.Kind != StrokeKind.Cuboid || s.Points.Count < 3) return false;
+        var v = s.CuboidVerticesLocal();
+        Vector2 front = v[3] - v[7];   // 斜前下方（背面左下 D → 正面左下）
+        Vector2 right = v[2] - v[3];   // 水平向右
+        Vector2 up = v[0] - v[3];      // 竖直向上
+        return TryTransformSpaceDirs(s.Transform, front, right, up, out dx, out dy, out dz);
+    }
+
+    private static bool TryBuildPrismSpaceAxes(Stroke s, int vertexIndex,
+        out Vector2 dx, out Vector2 dy, out Vector2 dz)
+    {
+        dx = Stroke.SpaceCoordStandard135XDir;
+        dy = Stroke.SpaceCoordStandard135YDir;
+        dz = Stroke.SpaceCoordStandard135ZDir;
+        if (s == null || s.Kind != StrokeKind.Prism || s.Points.Count < 3) return false;
+        var lat = s.PrismLateralLocal();
+        // 仅直棱柱（侧棱竖直向上）：拖歪的斜棱柱不强行套三条自然棱方向。
+        if (!(lat.Y < -1e-3f) || MathF.Abs(lat.X) > MathF.Max(1e-3f, MathF.Abs(lat.Y) * 0.08f))
+            return false;
+        var b = s.PrismBaseLocal();
+        int n = b.Length;
+        if (vertexIndex < 0 || vertexIndex >= n) return false;
+        var p = b[vertexIndex];
+        Vector2 eNext = b[(vertexIndex + 1) % n] - p;
+        Vector2 ePrev = b[(vertexIndex + n - 1) % n] - p;
+        if (eNext.LengthSquared() < 1e-8f || ePrev.LengthSquared() < 1e-8f) return false;
+        Vector2 yLocal, xLocal;
+        if (MathF.Abs(eNext.Y) <= MathF.Abs(ePrev.Y)) { yLocal = eNext; xLocal = ePrev; }
+        else { yLocal = ePrev; xLocal = eNext; }
+        // y 朝水平向右（局部 +x）；x 朝斜前下方（屏幕左下，局部 (-1,+1) 方向）。
+        if (yLocal.X < 0f || (MathF.Abs(yLocal.X) < 1e-4f && yLocal.Y > 0f)) yLocal = -yLocal;
+        if (-xLocal.X + xLocal.Y < 0f) xLocal = -xLocal;
+        return TryTransformSpaceDirs(s.Transform, xLocal, yLocal, lat, out dx, out dy, out dz);
+    }
+
+    private static bool TryTransformSpaceDirs(Matrix3x2 t, Vector2 xLocal, Vector2 yLocal, Vector2 zLocal,
+        out Vector2 dx, out Vector2 dy, out Vector2 dz)
+    {
+        dx = Vector2.Normalize(Vector2.TransformNormal(xLocal, t));
+        dy = Vector2.Normalize(Vector2.TransformNormal(yLocal, t));
+        dz = Vector2.Normalize(Vector2.TransformNormal(zLocal, t));
+        return IsFiniteDir(dx) && IsFiniteDir(dy) && IsFiniteDir(dz);
+    }
+
+    private static bool IsFiniteDir(Vector2 v)
+        => float.IsFinite(v.X) && float.IsFinite(v.Y) && v.LengthSquared() > 0.5f;
 
     /// <summary>
     /// 同坐标系原点吸附（初等函数）：扫描当前页已有初等函数 / 圆锥曲线 / 坐标系对象的画布原点，

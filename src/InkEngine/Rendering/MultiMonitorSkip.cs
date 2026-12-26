@@ -251,6 +251,13 @@ internal static class WindowSkipScheduler
             r.Add(p.X - d, p.Y - d);
             r.Add(p.X + d, p.Y + d);
         }
+        // 几何关系吸附反馈（2026-12-25）：方框 / 切点环 / 半径虚线 / 双斜杠 / 延长虚线都可能
+        // 伸出正在画的那一笔之外，同样按画布坐标并入逐窗判定。
+        if (ShapeRelationSnap.Active && ShapeRelationSnap.Kind != ShapeRelationKind.None)
+        {
+            var rb = ShapeRelationSnap.BoundsCanvas(app.FurnitureDpi);
+            if (!rb.IsEmpty) r.Add(rb);
+        }
         if (app.Doc.Selected.Count == 0) return r;
         var aabb = app.LiveSelectionFrame.CanvasAabb;
         if (aabb.IsEmpty) return r;
@@ -353,6 +360,12 @@ internal static class WindowSkipScheduler
         // 按**这一扇屏**判：环在别的屏上时，这扇窗不用陪着重画。
         if (ShapeAnchorSnap.Active
             && vis.Contains(ShapeAnchorSnap.Point.X, ShapeAnchorSnap.Point.Y)) return true;
+        // 几何关系反馈跟着指针 / 拖端点每帧换位置；按本窗可见画布相交判断，别的屏不陪画。
+        if (ShapeRelationSnap.Active && ShapeRelationSnap.Kind != ShapeRelationKind.None)
+        {
+            var rb = ShapeRelationSnap.BoundsCanvas(app.FurnitureDpi);
+            if (!rb.IsEmpty && rb.Intersects(vis)) return true;
+        }
         if (app.TouchEraseSessionActive) return true;
         if (scene.HasActiveStroke && scene.ActiveStrokeBounds.Intersects(vis)) return true;
         // 滚动条：悬停 / 拖动 / 3.5 秒淡出窗口内都在变（淡出结束才停）。

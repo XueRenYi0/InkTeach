@@ -100,7 +100,9 @@ internal static class UnitTestsCore
         // + 阶段 2 预留四线对比开关（FuncShowFourCompare 1 字节）。
         // 2026-12-24 v46：每条笔画末尾再追加初等函数四向视野负半宽/半高（FuncNegHalfX/Y 8 字节）
         // + 阶段 C 预留纵向平移（FuncParamD 4 字节）。
-        Check.Equal("376133A99B3D04A217086FC85D308B1BA0FF9181C95F6A330874463ABEA3E1D7",
+        // 2026-12-25 v47：每条笔画末尾再追加通用动切线开关（FuncShowTangent 1 字节）+ 切点横坐标（FuncTangentX 4 字节）。
+        // 2026-12-26 v48：仅 StrokeKind.CustomFunc 在末尾追加表达式字符串；其它笔画零额外字节，这里只头版本号变了。
+        Check.Equal("D8D08EC7FF67C12DDB168F69DAB5B20256FF335E72952E436002F4031819716F",
             hash, file: "InkSerializer");
     }
 

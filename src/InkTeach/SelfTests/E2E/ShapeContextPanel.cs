@@ -1,4 +1,4 @@
-// [职责] 三件圆锥曲线试点统一上下文面板专项 E2E（阶段 2：开关/下拉/撤销/锁回退/几何/命中同源）。
+// [职责] 统一上下文面板专项 E2E（三件圆锥曲线试点 / 轴与数轴 / 全系立体几何与三棱锥高考构型 / 空间坐标系：开关、下拉、撤销、锁回退、几何与命中同源）。
 // [测试] --conicpaneltest
 
 using System.Numerics;
@@ -36,6 +36,20 @@ internal sealed partial class App
         r = PanelEllipseDemoDragTests(); pass += r.pass; fail += r.fail;
         r = PanelEllipseFocusDragTests(); pass += r.pass; fail += r.fail;
         r = PanelAxesGridTests(); pass += r.pass; fail += r.fail; r = HighSchoolControlsTests(); pass += r.pass; fail += r.fail;
+        r = PanelAxis2Tests(); pass += r.pass; fail += r.fail;
+        r = PanelSolidPrismTests(); pass += r.pass; fail += r.fail;
+        r = PanelSolidCuboidTests(); pass += r.pass; fail += r.fail;
+        r = PanelSolidRevolutionTests(); pass += r.pass; fail += r.fail;
+        r = PanelSolidSphereTests(); pass += r.pass; fail += r.fail;
+        r = PanelSolidTriPyramidTests(); pass += r.pass; fail += r.fail;
+        r = PanelSpaceCoordTests(); pass += r.pass; fail += r.fail;
+        r = PanelTrianglePlaneTests(); pass += r.pass; fail += r.fail;
+        r = PanelCirclePlaneTests(); pass += r.pass; fail += r.fail;
+        r = PanelUnitCircleTests(); pass += r.pass; fail += r.fail;
+        r = PanelNormalDistTests(); pass += r.pass; fail += r.fail;
+        r = PanelCustomFuncTests(); pass += r.pass; fail += r.fail;
+        r = PanelFocalChordTests(); pass += r.pass; fail += r.fail;
+        r = PanelSaveDefaultPrefsTests(); pass += r.pass; fail += r.fail;
 
         Console.WriteLine($"  统一上下文面板专项：通过 {pass} 项，失败 {fail} 项");
         ExitCode = fail == 0 ? 0 : 1;
@@ -107,6 +121,40 @@ internal sealed partial class App
         return false;
     }
 
+    /// <summary>点溢出弹层最底部「设为默认样式」动作行中心（不存在返回 false）。</summary>
+    private bool PanelClickMoreFooter()
+    {
+        var L = UnifiedPanelLayoutNow();
+        if (L == null || L.MoreFooterId != ContextItemId.SaveAsDefault || L.MoreFooterRect.IsEmpty) return false;
+        var r = L.MoreFooterRect;
+        bool took = SelectionGestureForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+        EndSelectionGestureForTest();
+        return took;
+    }
+
+    /// <summary>点统一面板主行里的 <paramref name="id"/> 图标（不存在返回 false）。</summary>
+    private bool PanelClickCardItem(ContextItemId id)
+    {
+        var L = UnifiedPanelLayoutNow();
+        int idx = UnifiedShapePanel.FindItem(L, id);
+        if (idx < 0) return false;
+        var r = L.Rects[idx];
+        bool took = SelectionGestureForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+        EndSelectionGestureForTest();
+        return took;
+    }
+
+    /// <summary>点开着的下拉弹层第 <paramref name="row"/> 行。</summary>
+    private bool PanelClickDropdownRow(int row)
+    {
+        var L = UnifiedPanelLayoutNow();
+        if (row < 0 || row >= L.DropdownCount) return false;
+        var r = L.DropdownRows[row];
+        bool took = SelectionGestureForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+        EndSelectionGestureForTest();
+        return took;
+    }
+
     private (int pass, int fail) PanelLayoutTests()
     {
         int pass = 0, fail = 0;
@@ -162,9 +210,10 @@ internal sealed partial class App
               $"directrix={s.ParabolaShowDirectrix} def={s.ParabolaShowDefinition}");
         bool moreOpen = PanelOpenMore();
         var L = UnifiedPanelLayoutNow();
-        Check("抛物线·点「更多」：溢出弹层展开（准线 / 定义 / 网格三行）",
-              moreOpen && L.MoreCount == 3 && L.MoreIds[0] == ContextItemId.Directrix
-              && L.MoreIds[1] == ContextItemId.Definition && L.MoreIds[2] == ContextItemId.AxesGrid,
+        Check("抛物线·点「更多」：溢出弹层展开（准线 / 定义 / 网格 / 焦点弦四行）",
+              moreOpen && L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.Directrix
+              && L.MoreIds[1] == ContextItemId.Definition && L.MoreIds[2] == ContextItemId.AxesGrid
+              && L.MoreIds[3] == ContextItemId.ConicFocalChord,
               $"open={moreOpen} rows={L.MoreCount}");
         bool took = PanelClickMoreRow(ContextItemId.Directrix);
         Check("抛物线·点溢出行「准线」：开关置开、一步撤销、弹层保持打开",
@@ -299,9 +348,9 @@ internal sealed partial class App
         // 2026-12-23 图标化改版：「焦点三角形」收进「更多」溢出弹层（椭圆：焦点三角形 / 网格两行）。
         bool moreOpen = PanelOpenMore();
         var L = UnifiedPanelLayoutNow();
-        Check("焦点椭圆·点「更多」：溢出弹层是焦点三角形 / 网格两行",
-              moreOpen && L.MoreCount == 2 && L.MoreIds[0] == ContextItemId.FocusTriangle
-              && L.MoreIds[1] == ContextItemId.AxesGrid,
+        Check("焦点椭圆·点「更多」：溢出弹层是焦点三角形 / 网格 / 焦点弦三行",
+              moreOpen && L.MoreCount == 3 && L.MoreIds[0] == ContextItemId.FocusTriangle
+              && L.MoreIds[1] == ContextItemId.AxesGrid && L.MoreIds[2] == ContextItemId.ConicFocalChord,
               $"open={moreOpen} rows={L.MoreCount}");
         bool took = PanelClickMoreRow(ContextItemId.FocusTriangle);
         Check("焦点椭圆·点溢出行「焦点三角形」：开 + 一步撤销（弹层保持打开）",
@@ -454,8 +503,8 @@ internal sealed partial class App
         // 演示中打开「更多」：准线/定义两行灰显为"演示自带"（静态字段仍关）；点它则勾成常驻（1 步撤销），演示不退出。
         bool moreOpen = PanelOpenMore();
         L = UnifiedPanelLayoutNow();
-        Check("演示中·溢出弹层：准线/定义灰显为开（强制），网格不受影响",
-              moreOpen && L.MoreCount == 3
+        Check("演示中·溢出弹层：准线/定义灰显为开（强制），网格与焦点弦不受影响",
+              moreOpen && L.MoreCount == 4
               && UnifiedShapePanel.DisplayOn(p, ContextItemId.Directrix)
               && UnifiedShapePanel.DisplayOn(p, ContextItemId.Definition)
               && !UnifiedShapePanel.IsToggleOn(p, ContextItemId.Directrix)
@@ -778,6 +827,1586 @@ internal sealed partial class App
         return (pass, fail);
     }
 
+    /// <summary>
+    /// P0 阶段 1 专项（2026-12-25）：独立平面坐标系 2.0 + 智能数轴统一面板
+    /// （主行顺序 / 网格与刻度切换 / 溢出四项 / 数轴区间与形态 / 区间端点拖动吸附与撤销）。
+    /// </summary>
+    private (int pass, int fail) PanelAxis2Tests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var c = new Stroke
+        {
+            Tool = Tool.Coordinate, Kind = StrokeKind.Coordinate,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        c.AddPoint(cx, cy, 1f, 0);
+        c.SetAxisBox(cx, cy, cx + 260f, cy + 180f);
+        // 新画的独立坐标系：刻度/刻度数字/参照线/象限/复平面/网格全关（回归元老极简外观）。
+        c.AxisGridStep = 0f;
+        PanelSelect(c);
+        Check("坐标系·选中后统一面板激活", UnifiedPanelActive, $"active={UnifiedPanelActive}");
+        Check("坐标系·默认极致干净（刻度/刻度数字/参照线/象限/复平面/网格全关）",
+              !c.CoordShowTicks && !c.CoordShowTickLabels && !c.CoordShowRefYX
+              && !c.CoordShowQuadrants && !c.CoordComplex && !c.Grid,
+              $"ticks={c.CoordShowTicks} labels={c.CoordShowTickLabels} ref={c.CoordShowRefYX} "
+              + $"quad={c.CoordShowQuadrants} cpx={c.CoordComplex} grid={c.Grid}");
+
+        bool ClickItem(ContextItemId id)
+        {
+            var L0 = UnifiedPanelLayoutNow();
+            int idx = UnifiedShapePanel.FindItem(L0, id);
+            if (idx < 0) return false;
+            var r0 = L0.Rects[idx];
+            bool took = SelectionGestureForTest((r0.MinX + r0.MaxX) * 0.5f, (r0.MinY + r0.MaxY) * 0.5f);
+            EndSelectionGestureForTest();
+            return took;
+        }
+
+        var Lc = UnifiedPanelLayoutNow();
+        Check("坐标系·主行 [收起][网格][刻度][更多] + 通用区",
+              Lc != null && Lc.ItemCount == 9
+              && Lc.Ids[0] == ContextItemId.Collapse && Lc.Ids[1] == ContextItemId.CoordGrid
+              && Lc.Ids[2] == ContextItemId.CoordTicks && Lc.Ids[3] == ContextItemId.MoreMath,
+              Lc == null ? "layout null" : $"items={Lc.ItemCount}");
+
+        bool tookGrid = ClickItem(ContextItemId.CoordGrid);
+        Check("坐标系·点「网格」开关：Grid 置开且一步撤销",
+              tookGrid && c.Grid && Doc.UndoDepth == 1, $"took={tookGrid} grid={c.Grid} undo={Doc.UndoDepth}");
+        Doc.Undo();
+        SettleFrames(40);
+
+        bool tookTicks = ClickItem(ContextItemId.CoordTicks);
+        Check("坐标系·点「刻度」开关：默认关 → 翻转为开", tookTicks && c.CoordShowTicks,
+              $"took={tookTicks} ticks={c.CoordShowTicks}");
+        ClickItem(ContextItemId.CoordTicks);
+        SettleFrames(40);
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("坐标系·「更多」溢出 4 行：刻度数字 / y=x / 象限 / 复平面",
+              moreOpen && Lm.MoreCount == 4
+              && Lm.MoreIds[0] == ContextItemId.CoordTickLabels
+              && Lm.MoreIds[1] == ContextItemId.CoordRefYX
+              && Lm.MoreIds[2] == ContextItemId.CoordQuadrants
+              && Lm.MoreIds[3] == ContextItemId.CoordComplex,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+
+        bool tookLabel = PanelClickMoreRow(ContextItemId.CoordTickLabels);
+        bool tookRef = PanelClickMoreRow(ContextItemId.CoordRefYX);
+        bool tookQuad = PanelClickMoreRow(ContextItemId.CoordQuadrants);
+        bool tookCpx = PanelClickMoreRow(ContextItemId.CoordComplex);
+        Check("坐标系·溢出四项依次点开（刻度数字 / y=x / 象限 / 复平面）",
+              tookLabel && tookRef && tookQuad && tookCpx
+              && c.CoordShowTickLabels && c.CoordShowRefYX && c.CoordShowQuadrants && c.CoordComplex
+              && ConicPanel.MoreOpen,
+              $"label={c.CoordShowTickLabels} ref={c.CoordShowRefYX} quad={c.CoordShowQuadrants} cpx={c.CoordComplex}");
+        SettleFrames(80);                  // 让渲染路径真正跑过刻度 / 标签 / y=x / 象限 / Re Im
+        Check("坐标系·全开状态可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        Doc.Undo(); Doc.Undo(); Doc.Undo(); Doc.Undo();
+        SettleFrames(40);
+
+        // ---- 智能数轴 ----
+        var nl = new Stroke
+        {
+            Tool = Tool.NumberLine, Kind = StrokeKind.NumberLine,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        nl.AddPoint(cx - 360f, cy + 40f, 1f, 0);
+        nl.AddPoint(cx + 360f, cy + 40f, 1f, 0);
+        nl.SetShowAsymptotes(true);
+        nl.SetFuncUnitLocal(60f);
+        PanelSelect(nl);
+        Check("数轴·选中后统一面板激活", UnifiedPanelActive, $"active={UnifiedPanelActive}");
+        var Ln = UnifiedPanelLayoutNow();
+        Check("数轴·主行 [收起][刻度][区间][更多] + 通用区",
+              Ln != null && Ln.ItemCount == 9
+              && Ln.Ids[0] == ContextItemId.Collapse && Ln.Ids[1] == ContextItemId.NumberTicks
+              && Ln.Ids[2] == ContextItemId.NumberInterval && Ln.Ids[3] == ContextItemId.MoreMath,
+              Ln == null ? "layout null" : $"items={Ln.ItemCount}");
+        Check("数轴·默认干净（区间关、2 颗端点手柄）",
+              !nl.NumberShowInterval && CountNumberLineHandles(nl) == 2,
+              $"interval={nl.NumberShowInterval} handles={CountNumberLineHandles(nl)}");
+
+        bool tookInterval = ClickItem(ContextItemId.NumberInterval);
+        Check("数轴·点「区间」开关：区间开启、追加左右端点手柄、一步撤销",
+              tookInterval && nl.NumberShowInterval && CountNumberLineHandles(nl) == 4
+              && Doc.UndoDepth == 1,
+              $"took={tookInterval} interval={nl.NumberShowInterval} handles={CountNumberLineHandles(nl)} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+
+        // 拖左端区间手柄：目标数学值 -1.4 → 自动吸附 -1.5（单位 60 → 本地 cx - 90）
+        // 端点拖动前先把左端设为空心（开），读数应为 (-1.5, 2]；直接改字段（不计撤销步）。
+        nl.NumberIntervalLeftClosed = false;
+        int undoBefore = Doc.UndoDepth;
+        var aPos = SelectionHandles.ShapeHandleCanvasPosition(nl, ShapeHandle.FuncIntervalA);
+        SelectionGestureForTest(aPos.X, aPos.Y);
+        UpdateSelectionGestureForTest(cx - 1.4f * 60f, aPos.Y + 17f);
+        SettleFrames(40);
+        string readout = VertexReadoutText ?? "";
+        EndSelectionGestureForTest();
+        SettleFrames(80);
+        Check("数轴·拖左区间端点吸附 0.5 并实时显示规范区间胶囊",
+              readout == "(-1.5, 2]" && MathF.Abs(nl.FuncIntervalA - (cx - 1.5f * 60f)) < 1.5f,
+              $"readout={readout} A={nl.FuncIntervalA:F1} expect≈{cx - 90f:F1}");
+        Check("数轴·区间端点拖动 = 一步撤销", Doc.UndoDepth == undoBefore + 1,
+              $"undo {undoBefore}→{Doc.UndoDepth}");
+        Doc.Undo();
+        Check("数轴·撤销区间端点拖动回到自动档", float.IsNaN(nl.FuncIntervalA),
+              $"A={nl.FuncIntervalA}");
+        SettleFrames(40);
+
+        bool moreN = PanelOpenMore();
+        var Lmn = UnifiedPanelLayoutNow();
+        Check("数轴·「更多」6 行：左端 / 右端 / 有界 / 左射线 / 右射线 / 刻度数字",
+              moreN && Lmn.MoreCount == 6
+              && Lmn.MoreIds[2] == ContextItemId.NumberModeBounded
+              && Lmn.MoreIds[3] == ContextItemId.NumberModeLeftRay
+              && Lmn.MoreIds[4] == ContextItemId.NumberModeRightRay,
+              $"open={moreN} rows={Lmn.MoreCount}");
+        bool tookLeftRay = PanelClickMoreRow(ContextItemId.NumberModeLeftRay);
+        Check("数轴·切「向左射线」：形态=1、只有有限端点 A 手柄",
+              tookLeftRay && nl.NumberIntervalMode == 1 && CountNumberLineHandles(nl) == 3,
+              $"mode={nl.NumberIntervalMode} handles={CountNumberLineHandles(nl)}");
+        bool tookRightOpen = PanelClickMoreRow(ContextItemId.NumberRightClosed);
+        Check("数轴·切「右端空心」：有限端点变开（(-∞, a)）",
+              tookRightOpen && !nl.NumberIntervalRightClosed
+              && !nl.NumberLineFiniteEndpointClosed(true),
+              $"rightClosed={nl.NumberIntervalRightClosed}");
+        bool tookRightRay = PanelClickMoreRow(ContextItemId.NumberModeRightRay);
+        Check("数轴·切「向右射线」：形态=2、只有有限端点 B 手柄、读数 [b,+∞) 形态",
+              tookRightRay && nl.NumberIntervalMode == 2 && CountNumberLineHandles(nl) == 3
+              && (nl.FormatNumberLineIntervalLocal() == "(-1, +∞)"
+                  || nl.FormatNumberLineIntervalLocal() == "[1, +∞)"
+                  || nl.FormatNumberLineIntervalLocal().EndsWith(", +∞)", StringComparison.Ordinal)),
+              $"mode={nl.NumberIntervalMode} readout={nl.FormatNumberLineIntervalLocal()}");
+        SettleFrames(80);
+        Check("数轴·区间图形出帧（无异常）", UnifiedPanelActive, $"v={Doc.Version}");
+
+        // ---- 坐标系·四向独立拉轴 + 网格步长锁定 ----
+        var c2 = new Stroke
+        {
+            Tool = Tool.Coordinate, Kind = StrokeKind.Coordinate,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+            Grid = true,
+        };
+        c2.AddPoint(cx, cy, 1f, 0);
+        c2.SetAxisBox(cx, cy, cx + 260f, cy + 200f);
+        // 刻度保持新画默认关，只验四向拉轴与格距锁定。
+        c2.AxisGridStep = 0f;                     // 自动档
+        PanelSelect(c2);
+        float step0 = c2.AxisGridStepLocal();
+        var fr0 = c2.AxisFrameLocal();
+        var rh = SelectionHandles.ShapeHandleCanvasPosition(c2, ShapeHandle.AxisRight);
+        bool tookR = SelectionGestureForTest(rh.X, rh.Y);
+        UpdateSelectionGestureForTest(rh.X + 120f, rh.Y + 35f);
+        SettleFrames(60);
+        EndSelectionGestureForTest();
+        SettleFrames(120);
+        var fr1 = c2.AxisFrameLocal();
+        Check("坐标系·四向拉轴：拖 +x 只延展右边界，左侧/上下不动",
+              tookR && MathF.Abs(fr1.MaxX - (fr0.MaxX + 120f)) < 3f
+              && MathF.Abs(fr1.MinX - fr0.MinX) < 0.5f
+              && MathF.Abs(fr1.MinY - fr0.MinY) < 0.5f
+              && MathF.Abs(fr1.MaxY - fr0.MaxY) < 0.5f,
+              $"frame {fr0.MinX:F0}..{fr0.MaxX:F0} → {fr1.MinX:F0}..{fr1.MaxX:F0}");
+        Check("坐标系·拉轴时网格步长锁定（不跟框短边缩放，松手钉住）",
+              MathF.Abs(c2.AxisGridStep - step0) < 0.05f && c2.AxisGridStep > 0f
+              && MathF.Abs(c2.AxisGridStepLocal() - step0) < 0.05f,
+              $"step {step0:F1} → {c2.AxisGridStep:F1}");
+        Doc.Undo();
+        SettleFrames(60);
+        var fr2 = c2.AxisFrameLocal();
+        Check("坐标系·撤销拉轴：外框与自动格距一起恢复",
+              MathF.Abs(fr2.MaxX - fr0.MaxX) < 0.5f && MathF.Abs(c2.AxisGridStep) < 1e-4f,
+              $"maxX={fr2.MaxX:F0} step={c2.AxisGridStep:F2}");
+        return (pass, fail);
+    }
+
+    private static int CountNumberLineHandles(Stroke s)
+    {
+        Span<ShapeHandle> buf = stackalloc ShapeHandle[8];
+        return SelectionHandles.ShapeHandlesOf(s, buf);
+    }
+
+    // =====================================================================
+    //  P1 阶段 1：全系立体几何统一上下文面板 E2E（2026-12-25）
+    // =====================================================================
+
+    private (int pass, int fail) PanelSolidPrismTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.Prism, Kind = StrokeKind.Prism,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx, cy, 1f, 0);
+        s.SetPrismBase(cx - 180f, cy + 40f, cx + 180f, cy + 160f);
+        s.SetPrismApex(cx, cy - 150f);
+        s.SetPrismSides(4);
+        PanelSelect(s);
+        Check("棱柱·选中激活统一面板", UnifiedPanelActive, $"active={UnifiedPanelActive}");
+        Check("棱柱·默认干净：高线/底心线/外接球全关、视角标准",
+              !s.SolidHeightOn && !s.SolidBaseDiagOn && !s.SolidCircumsphereOn && s.SolidViewIndex == 0
+              && s.PrismSidesClamped == 4,
+              $"h={s.SolidHeightOn} diag={s.SolidBaseDiagOn} cs={s.SolidCircumsphereOn} v={s.SolidViewIndex} n={s.PrismSidesClamped}");
+        var L = UnifiedPanelLayoutNow();
+        Check("棱柱·主行 [收起][棱数▾][高线][更多⌄] + 通用区",
+              L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.SolidPrismSides && L.Ids[2] == ContextItemId.SolidHeight
+              && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator
+              && L.Ids[5] == ContextItemId.GenericColor && L.Ids[8] == ContextItemId.GenericMore,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+        Check("棱柱·悬停提示表：棱数 / 高线均有标题与说明",
+              UnifiedShapePanel.TooltipTitle(ContextItemId.SolidPrismSides) == "棱数"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.SolidHeight) == "高线"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.SolidHeight).Length > 0,
+              UnifiedShapePanel.TooltipTitle(ContextItemId.SolidHeight));
+
+        bool tookH = PanelClickCardItem(ContextItemId.SolidHeight);
+        Check("棱柱·点「高线」：开关置开、一步撤销、出帧",
+              tookH && s.SolidHeightOn && Doc.UndoDepth == 1,
+              $"took={tookH} on={s.SolidHeightOn} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo();
+        SettleFrames(40);
+        Check("棱柱·撤销高线回关", !s.SolidHeightOn, $"on={s.SolidHeightOn}");
+
+        bool tookDD = PanelClickCardItem(ContextItemId.SolidPrismSides);
+        var Ldd = UnifiedPanelLayoutNow();
+        Check("棱柱·点「棱数 ▾」：下拉打开、4 项（3/4/5/6）",
+              tookDD && ConicPanel.DropdownOpen && Ldd.DropdownCount == 4
+              && UnifiedShapePanel.DropdownOptionLabel(PilotKind.SolidPrism, 2) == "5 条棱",
+              $"open={ConicPanel.DropdownOpen} rows={Ldd.DropdownCount}");
+        bool tookRow = PanelClickDropdownRow(2);
+        Check("棱柱·选「5 条棱」：实时重建 5 棱、一步撤销、下拉保持可见",
+              tookRow && s.PrismSidesClamped == 5 && s.PrismBaseLocal().Length == 5
+              && Doc.UndoDepth == 1 && ConicPanel.DropdownOpen,
+              $"n={s.PrismSidesClamped} base={s.PrismBaseLocal().Length} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo();
+        SettleFrames(40);
+        Check("棱柱·撤销棱数回 4", s.PrismSidesClamped == 4, $"n={s.PrismSidesClamped}");
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("棱柱·「更多」溢出 6 行：底面中心/对角线、外接球、视角三档、顶点字母",
+              moreOpen && Lm.MoreCount == 6 && Lm.MoreIds[0] == ContextItemId.SolidBaseDiag
+              && Lm.MoreIds[1] == ContextItemId.SolidCircumsphere
+              && Lm.MoreIds[2] == ContextItemId.SolidViewStandard
+              && Lm.MoreIds[3] == ContextItemId.SolidViewLeft && Lm.MoreIds[4] == ContextItemId.SolidViewRight
+              && Lm.MoreIds[5] == ContextItemId.VertexLabels,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+        bool tookDiag = PanelClickMoreRow(ContextItemId.SolidBaseDiag);
+        bool tookCs = PanelClickMoreRow(ContextItemId.SolidCircumsphere);
+        bool tookLeft = PanelClickMoreRow(ContextItemId.SolidViewLeft);
+        bool tookRight = PanelClickMoreRow(ContextItemId.SolidViewRight);
+        Check("棱柱·溢出：底心对角线 + 外接球 + 视角偏左→偏右全开（一步撤销/次）",
+              tookDiag && tookCs && tookLeft && tookRight && s.SolidBaseDiagOn && s.SolidCircumsphereOn
+              && s.SolidViewIndex == 2 && Doc.UndoDepth == 4 && ConicPanel.MoreOpen,
+              $"diag={s.SolidBaseDiagOn} cs={s.SolidCircumsphereOn} view={s.SolidViewIndex} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+        Check("棱柱·辅助全开可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        return (pass, fail);
+    }
+
+    private (int pass, int fail) PanelSolidCuboidTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.Cuboid, Kind = StrokeKind.Cuboid,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx, cy, 1f, 0);
+        s.SetCuboidFront(cx - 200f, cy - 60f, cx + 120f, cy + 120f);
+        s.SetCuboidDepth(cx + 120f, cy - 160f);
+        s.SetSolidBodyDiagonal(false);
+        PanelSelect(s);
+        Check("长方体·选中激活统一面板且默认干净",
+              UnifiedPanelActive && !s.SolidBodyDiagonalOn && !s.SolidFaceDiagonalOn
+              && !s.SolidCircumsphereOn && !s.SolidEdgeMidpointsOn,
+              $"active={UnifiedPanelActive} body={s.SolidBodyDiagonalOn} face={s.SolidFaceDiagonalOn}");
+        var L = UnifiedPanelLayoutNow();
+        Check("长方体·主行 [收起][正方体][体对角线][更多⌄] + 通用区",
+              L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.SolidCuboidRegularize && L.Ids[2] == ContextItemId.SolidBodyDiagonal
+              && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+
+        bool tookReg = PanelClickCardItem(ContextItemId.SolidCuboidRegularize);
+        var (x0, y0, x1, y1) = s.CuboidFrontLocal();
+        float w = x1 - x0, h = y1 - y0, d = s.CuboidDepthLocal();
+        Check("长方体·点「正方体」：宽=高、深度=0.35×宽、一步撤销",
+              tookReg && MathF.Abs(w - h) < 0.5f && MathF.Abs(d - w * 0.35f) < 0.5f && Doc.UndoDepth == 1,
+              $"w={w:F1} h={h:F1} depth={d:F1} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo();
+        SettleFrames(40);
+        var (_, uy0, _, uy1) = s.CuboidFrontLocal();
+        Check("长方体·撤销正方体规整恢复原比例",
+              MathF.Abs((uy1 - uy0) - 180f) < 0.5f && MathF.Abs(s.CuboidDepthLocal() - 100f) < 0.5f,
+              $"h={uy1 - uy0:F1} depth={s.CuboidDepthLocal():F1}");
+
+        bool tookBody = PanelClickCardItem(ContextItemId.SolidBodyDiagonal);
+        Check("长方体·点「体对角线」：开关置开、一步撤销", tookBody && s.SolidBodyDiagonalOn && Doc.UndoDepth == 1,
+              $"took={tookBody} on={s.SolidBodyDiagonalOn} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("长方体·「更多」溢出 4 行：面对角线 / 外接球 / 棱中点标记 / 顶点字母",
+              moreOpen && Lm.MoreCount == 4 && Lm.MoreIds[0] == ContextItemId.SolidFaceDiagonal
+              && Lm.MoreIds[1] == ContextItemId.SolidCircumsphere
+              && Lm.MoreIds[2] == ContextItemId.SolidEdgeMidpoints
+              && Lm.MoreIds[3] == ContextItemId.VertexLabels,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+        bool tookFace = PanelClickMoreRow(ContextItemId.SolidFaceDiagonal);
+        bool tookCs = PanelClickMoreRow(ContextItemId.SolidCircumsphere);
+        bool tookEdge = PanelClickMoreRow(ContextItemId.SolidEdgeMidpoints);
+        Check("长方体·溢出三项依次点开（面对角线 / 外接球 / 棱中点）",
+              tookFace && tookCs && tookEdge && s.SolidFaceDiagonalOn && s.SolidCircumsphereOn
+              && s.SolidEdgeMidpointsOn && Doc.UndoDepth == 4 && ConicPanel.MoreOpen,
+              $"face={s.SolidFaceDiagonalOn} cs={s.SolidCircumsphereOn} edge={s.SolidEdgeMidpointsOn} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+        Check("长方体·辅助全开可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        return (pass, fail);
+    }
+
+    private (int pass, int fail) PanelSolidRevolutionTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var cases = new (StrokeKind Kind, Tool Tool, string Name)[]
+        {
+            (StrokeKind.Cylinder, Tool.Cylinder, "圆柱"),
+            (StrokeKind.Cone, Tool.Cone, "圆锥"),
+            (StrokeKind.ConeFrustum, Tool.ConeFrustum, "圆台"),
+        };
+        Span<ShapeHandle> netH = stackalloc ShapeHandle[8];
+        foreach (var (kind, tool, name) in cases)
+        {
+            var s = new Stroke
+            {
+                Tool = tool, Kind = kind,
+                Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+            };
+            s.AddPoint(cx - 140f, cy - 140f, 1f, 0);
+            s.SetSolidBox(cx - 140f, cy - 140f, cx + 140f, cy + 140f);
+            s.SetSolidHeight(false);
+            PanelSelect(s);
+            Check($"{name}·选中激活统一面板且默认干净",
+                  UnifiedPanelActive && !s.SolidHeightOn && !s.SolidAxialSectionOn
+                  && !s.SolidCircumsphereOn && !s.SolidLateralNetOn,
+                  $"active={UnifiedPanelActive} h={s.SolidHeightOn} axial={s.SolidAxialSectionOn} net={s.SolidLateralNetOn}");
+            var L = UnifiedPanelLayoutNow();
+            Check($"{name}·主行 [收起][高线][轴截面][更多⌄] + 通用区",
+                  L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+                  && L.Ids[1] == ContextItemId.SolidHeight && L.Ids[2] == ContextItemId.SolidAxialSection
+                  && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator,
+                  L == null ? "layout null" : $"items={L.ItemCount}");
+            bool tookH = PanelClickCardItem(ContextItemId.SolidHeight);
+            bool tookAxial = PanelClickCardItem(ContextItemId.SolidAxialSection);
+            Check($"{name}·点「高线」「轴截面」：依次置开、两步撤销",
+                  tookH && tookAxial && s.SolidHeightOn && s.SolidAxialSectionOn && Doc.UndoDepth == 2,
+                  $"h={s.SolidHeightOn} axial={s.SolidAxialSectionOn} undo={Doc.UndoDepth}");
+            bool moreOpen = PanelOpenMore();
+            var Lm = UnifiedPanelLayoutNow();
+            Check($"{name}·「更多」溢出 2 行：外接球 / 侧面展开图",
+                  moreOpen && Lm.MoreCount == 2 && Lm.MoreIds[0] == ContextItemId.SolidCircumsphere
+                  && Lm.MoreIds[1] == ContextItemId.SolidLateralNet
+                  && UnifiedShapePanel.TooltipTitle(ContextItemId.SolidLateralNet) == "侧面展开图"
+                  && UnifiedShapePanel.TooltipNote(ContextItemId.SolidLateralNet).Length > 0,
+                  $"open={moreOpen} rows={Lm.MoreCount} title={UnifiedShapePanel.TooltipTitle(ContextItemId.SolidLateralNet)}");
+            bool tookCs = PanelClickMoreRow(ContextItemId.SolidCircumsphere);
+            Check($"{name}·点溢出行「外接球」：置开、一步撤销",
+                  tookCs && s.SolidCircumsphereOn && Doc.UndoDepth == 3,
+                  $"cs={s.SolidCircumsphereOn} undo={Doc.UndoDepth}");
+            bool tookNet = PanelClickMoreRow(ContextItemId.SolidLateralNet);
+            Check($"{name}·点溢出行「侧面展开图」：置开、一步撤销",
+                  tookNet && s.SolidLateralNetOn && s.FuncShowInverse && Doc.UndoDepth == 4
+                  && UnifiedShapePanel.IsToggleOn(s, ContextItemId.SolidLateralNet) && ConicPanel.MoreOpen,
+                  $"net={s.SolidLateralNetOn} inverse={s.FuncShowInverse} undo={Doc.UndoDepth}");
+            bool undoneNet = Doc.Undo();
+            Check($"{name}·撤销「侧面展开图」回关",
+                  undoneNet && !s.SolidLateralNetOn && !s.FuncShowInverse && Doc.UndoDepth == 3,
+                  $"net={s.SolidLateralNetOn} inverse={s.FuncShowInverse} undo={Doc.UndoDepth}");
+            bool redoneNet = Doc.Redo();
+            Check($"{name}·重做「侧面展开图」回开",
+                  redoneNet && s.SolidLateralNetOn && Doc.UndoDepth == 4,
+                  $"net={s.SolidLateralNetOn} undo={Doc.UndoDepth}");
+            if (kind is StrokeKind.Cone or StrokeKind.ConeFrustum)
+            {
+                int netN = SelectionHandles.ShapeHandlesOf(s, netH);
+                var net0 = s.SolidLateralNetLocal();
+                var hp = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.SolidNetTheta);
+                float thetaRad = 120f * MathF.PI / 180f;
+                float targetAng = net0.StartAngle - thetaRad;
+                var target = net0.Apex + new Vector2(MathF.Cos(targetAng), MathF.Sin(targetAng)) * net0.OuterRadius;
+                int uBefore = Doc.UndoDepth;
+                VertexDragForTest(s, ShapeHandle.SolidNetTheta, hp.X, hp.Y, target.X, target.Y);
+                var net1 = s.SolidLateralNetLocal();
+                float deg1 = net1.Theta * 180f / MathF.PI;
+                bool snapped120 = MathF.Abs(deg1 - 120f) < 0.5f;
+                var aux1 = s.Solid2AuxBoundsLocal();
+                var hp1 = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.SolidNetTheta);
+                Check($"{name}·拖外弧端点手柄到 120°：吸附 120°、FuncParamB 持久化、一步撤销",
+                      netN == (kind == StrokeKind.Cone ? 3 : 4) && netH[netN - 1] == ShapeHandle.SolidNetTheta
+                      && snapped120 && float.IsFinite(s.FuncParamB)
+                      && Doc.UndoDepth == uBefore + 1
+                      && aux1.Contains(hp1.X, hp1.Y)
+                      && UnifiedPanelKeepOut(s, LiveSelectionFrame.CanvasAabb).Contains(hp1.X, hp1.Y),
+                      $"n={netN} θ={deg1:F1}° undo={Doc.UndoDepth}");
+                bool undoneTheta = Doc.Undo();
+                Check($"{name}·撤销圆心角拖动回自动公式",
+                      undoneTheta && !float.IsFinite(s.FuncParamB)
+                      && MathF.Abs(s.SolidLateralNetLocal().Theta - net0.Theta) < 1e-3f,
+                      $"B={s.FuncParamB} θ={s.SolidLateralNetLocal().Theta:F3}");
+                bool redoneTheta = Doc.Redo();
+                Check($"{name}·重做圆心角拖动回 120°",
+                      redoneTheta && MathF.Abs(s.SolidLateralNetLocal().Theta - thetaRad) < 0.05f,
+                      $"θ={s.SolidLateralNetLocal().Theta * 180f / MathF.PI:F1}°");
+                SettleFrames(60);
+                Check($"{name}·圆心角调至 120° 后可正常出帧（不裁边、无异常）",
+                      !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+            }
+            SettleFrames(60);
+            Check($"{name}·辅助全开可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        }
+        return (pass, fail);
+    }
+
+    private (int pass, int fail) PanelSolidSphereTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.Sphere, Kind = StrokeKind.Sphere,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx - 140f, cy - 140f, 1f, 0);
+        s.SetSolidBox(cx - 140f, cy - 140f, cx + 140f, cy + 140f);
+        s.SetSolidSectionCircle(false);
+        PanelSelect(s);
+        Check("球·选中激活统一面板且默认干净",
+              UnifiedPanelActive && !s.SolidSectionCircleOn,
+              $"active={UnifiedPanelActive} section={s.SolidSectionCircleOn}");
+        var L = UnifiedPanelLayoutNow();
+        Check("球·主行 [收起][截面圆][更多⌄] + 通用区",
+              L != null && L.ItemCount == 8 && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.SolidSectionCircle && L.Ids[2] == ContextItemId.MoreMath
+              && L.Ids[3] == ContextItemId.Separator && L.Ids[4] == ContextItemId.GenericColor
+              && UnifiedShapePanel.FindItem(L, ContextItemId.MoreMath) >= 0,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+        bool sphereMore = PanelOpenMore();
+        var Ls = UnifiedPanelLayoutNow();
+        Check("球·「更多」溢出 1 行：顶点字母 + 底部设为默认样式",
+              sphereMore && Ls != null && Ls.MoreCount == 1 && Ls.MoreIds[0] == ContextItemId.VertexLabels
+              && Ls.MoreFooterId == ContextItemId.SaveAsDefault && !Ls.MoreFooterRect.IsEmpty,
+              $"open={sphereMore} rows={Ls?.MoreCount} footer={Ls?.MoreFooterId}");
+        bool tookSphereLabels = PanelClickMoreRow(ContextItemId.VertexLabels);
+        Check("球·点「顶点字母」：置开、一步撤销",
+              tookSphereLabels && s.ShowVertexLabels && Doc.UndoDepth == 1,
+              $"took={tookSphereLabels} labels={s.ShowVertexLabels} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Check("球·顶点字母开启可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        Doc.Undo(); SettleFrames(30);
+        Check("球·撤销顶点字母回关", !s.ShowVertexLabels, $"labels={s.ShowVertexLabels}");
+        bool took = PanelClickCardItem(ContextItemId.SolidSectionCircle);
+        Check("球·点「截面圆」：开关置开、一步撤销",
+              took && s.SolidSectionCircleOn && Doc.UndoDepth == 1,
+              $"took={took} on={s.SolidSectionCircleOn} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+        Check("球·截面圆开启可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        return (pass, fail);
+    }
+
+    private (int pass, int fail) PanelSolidTriPyramidTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.Pyramid, Kind = StrokeKind.Pyramid,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx - 180f, cy - 40f, 1f, 0);
+        s.SetPrismBase(cx - 180f, cy - 40f, cx + 180f, cy + 140f);
+        s.SetPrismApex(cx, cy - 200f);
+        s.SetPrismSides(3);
+        PanelSelect(s);
+        Check("三棱锥·选中后面板激活、4 颗自由顶点手柄 A/B/C/P",
+              UnifiedPanelActive && SelectionHandles.ShapeHandlesOf(s, stackalloc ShapeHandle[8]) == 4,
+              $"handles={SelectionHandles.ShapeHandlesOf(s, stackalloc ShapeHandle[8])}");
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("三棱锥·「更多」溢出 10 行：原 5 项 + 4 高考构型动作 + 顶点字母",
+              moreOpen && Lm != null && Lm.MoreCount == 10
+              && Lm.MoreIds[5] == ContextItemId.SolidTriPresetRegular
+              && Lm.MoreIds[6] == ContextItemId.SolidTriPresetLateralPerp
+              && Lm.MoreIds[7] == ContextItemId.SolidTriPresetWallCorner
+              && Lm.MoreIds[8] == ContextItemId.SolidTriPresetSidePerp
+              && Lm.MoreIds[9] == ContextItemId.VertexLabels,
+              $"open={moreOpen} rows={Lm?.MoreCount}");
+
+        bool tookLat = PanelClickMoreRow(ContextItemId.SolidTriPresetLateralPerp);
+        var latA = s.PrismBaseLocal()[0];
+        var latP = s.PrismApexLocal();
+        Check("三棱锥·「侧棱垂底」：4 点自由模式、PA 竖直、垂足在 A、一步撤销",
+              tookLat && s.IsFreeTriPyramid && s.Points.Count == 4
+              && MathF.Abs(latP.X - latA.X) < 0.5f
+              && Vector2.Distance(s.PrismHeightFootLocal(), latA) < 0.5f
+              && Doc.UndoDepth == 1,
+              $"free={s.IsFreeTriPyramid} undo={Doc.UndoDepth}");
+
+        bool tookWall = PanelClickMoreRow(ContextItemId.SolidTriPresetWallCorner);
+        var (wc, wr) = s.PrismCircumsphereLocal();
+        var wv = s.TriPyramidVerticesLocal();
+        var wantCenter = (wv[1] + wv[2] + wv[3] - wv[0]) * 0.5f;
+        Check("三棱锥·「墙角三棱锥」：3 条内部棱虚线、外接球心按体对角线中点、一步撤销",
+              tookWall && s.PrismFamilyEdges(true).Count == 3 && s.PrismFamilyEdges(false).Count == 3
+              && Vector2.Distance(wc, wantCenter) < 0.5f && wr > 1f && Doc.UndoDepth == 2,
+              $"hidden={s.PrismFamilyEdges(true).Count} undo={Doc.UndoDepth}");
+
+        bool tookSide = PanelClickMoreRow(ContextItemId.SolidTriPresetSidePerp);
+        var backMid = (s.TriPyramidVerticesLocal()[1] + s.TriPyramidVerticesLocal()[2]) * 0.5f;
+        Check("三棱锥·「侧面垂底」：P 在后边中点正上方、垂足=后边中点、一步撤销",
+              tookSide && MathF.Abs(s.PrismApexLocal().X - backMid.X) < 0.5f
+              && Vector2.Distance(s.PrismHeightFootLocal(), backMid) < 0.5f
+              && Doc.UndoDepth == 3,
+              $"undo={Doc.UndoDepth}");
+
+        bool tookReg = PanelClickMoreRow(ContextItemId.SolidTriPresetRegular);
+        Check("三棱锥·「正三棱锥」：还原标准 3 点模式、顶点在底心正上方、一步撤销",
+              tookReg && !s.IsFreeTriPyramid && s.Points.Count == 3
+              && MathF.Abs(s.PrismApexLocal().X - s.PrismBaseCenterLocal().X) < 0.5f
+              && Doc.UndoDepth == 4,
+              $"free={s.IsFreeTriPyramid} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+        Check("三棱锥·四种构型切换后正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+
+        bool undoReg = Doc.Undo();
+        Check("三棱锥·撤销「正三棱锥」回自由四顶点（侧面垂底）",
+              undoReg && s.IsFreeTriPyramid && s.Points.Count == 4, $"free={s.IsFreeTriPyramid}");
+        Doc.Undo(); Doc.Undo(); Doc.Undo();
+        SettleFrames(40);
+
+        // 标准 3 点三棱锥拖底面顶点 A → 自动转入自由 4 点预览并提交。
+        var s2 = new Stroke
+        {
+            Tool = Tool.Pyramid, Kind = StrokeKind.Pyramid,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s2.AddPoint(cx - 180f, cy - 40f, 1f, 0);
+        s2.SetPrismBase(cx - 180f, cy - 40f, cx + 180f, cy + 140f);
+        s2.SetPrismApex(cx, cy - 200f);
+        s2.SetPrismSides(3);
+        PanelSelect(s2);
+        var aH = SelectionHandles.ShapeHandleCanvasPosition(s2, ShapeHandle.SolidTriA);
+        VertexDragForTest(s2, ShapeHandle.SolidTriA, aH.X, aH.Y, aH.X - 35f, aH.Y + 18f);
+        Check("三棱锥·拖底面顶点 A：首次拖动自动转入自由四点模式、一步撤销",
+              s2.IsFreeTriPyramid && s2.Points.Count == 4 && Doc.UndoDepth == 1
+              && Vector2.Distance(s2.PrismBaseLocal()[0], new Vector2(aH.X - 35f, aH.Y + 18f)) < 1f,
+              $"free={s2.IsFreeTriPyramid} pts={s2.Points.Count} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+
+        // 拖锥顶 P 靠近底心正上方（偏 3px 内）→ 轻微竖直吸附并提示。
+        var pVertices = s2.TriPyramidVerticesLocal();
+        var centroid = (pVertices[0] + pVertices[1] + pVertices[2]) / 3f;
+        var pH = SelectionHandles.ShapeHandleCanvasPosition(s2, ShapeHandle.SolidTriP);
+        VertexDragForTest(s2, ShapeHandle.SolidTriP, pH.X, pH.Y, centroid.X + 3f, cy - 190f);
+        Check("三棱锥·拖锥顶 P 靠近底心正上方：轻微竖直吸附",
+              MathF.Abs(s2.PrismApexLocal().X - centroid.X) < 0.05f && Doc.UndoDepth == 2,
+              $"P.x={s2.PrismApexLocal().X:F2} centroid.x={centroid.X:F2} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+
+        // 自由四顶点切 5 棱：自动折回标准 3 点，一步撤销无损恢复 4 点。
+        bool tookDD = PanelClickCardItem(ContextItemId.SolidPrismSides);
+        bool tookRow = PanelClickDropdownRow(2);
+        Check("三棱锥·4 点自由模式切 5 棱：自动折回标准 3 点、一步撤销",
+              tookDD && tookRow && s2.PrismSidesClamped == 5 && s2.Points.Count == 3
+              && !s2.IsFreeTriPyramid && Doc.UndoDepth == 3,
+              $"sides={s2.PrismSidesClamped} pts={s2.Points.Count} undo={Doc.UndoDepth}");
+        bool undo5 = Doc.Undo();
+        Check("三棱锥·撤销 5 棱恢复自由 4 点与 3 棱",
+              undo5 && s2.PrismSidesClamped == 3 && s2.Points.Count == 4 && s2.IsFreeTriPyramid,
+              $"sides={s2.PrismSidesClamped} pts={s2.Points.Count}");
+        SettleFrames(80);
+        Check("三棱锥·自由拖动后可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        return (pass, fail);
+    }
+
+    // =====================================================================
+    //  P1 阶段 2：空间直角坐标系统一上下文面板 E2E（2026-12-25）
+    // =====================================================================
+
+    private (int pass, int fail) PanelSpaceCoordTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.SpaceCoordinate, Kind = StrokeKind.SpaceCoordinate,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx, cy, 1f, 0);
+        s.SetSpaceAxisBox(cx, cy, cx + 260f, cy - 200f);
+        s.PrepareSpaceCoordEdit();
+        PanelSelect(s);
+        Check("空间坐标系·选中激活统一面板且默认干净（只开轴标）",
+              UnifiedPanelActive && s.SpaceCoordShowLabels && !s.SpaceCoordShowXoyPlane
+              && !s.SpaceCoordShowNegAxes && !s.SpaceCoordShowUnitTicks,
+              $"active={UnifiedPanelActive} labels={s.SpaceCoordShowLabels} plane={s.SpaceCoordShowXoyPlane} "
+              + $"neg={s.SpaceCoordShowNegAxes} ticks={s.SpaceCoordShowUnitTicks}");
+        var L = UnifiedPanelLayoutNow();
+        Check("空间坐标系·主行 [收起][轴标 x/y/z][xOy 坐标面][更多⌄] + 通用区",
+              L != null && L.ItemCount == 9
+              && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.SpaceLabels
+              && L.Ids[2] == ContextItemId.SpaceXoyPlane
+              && L.Ids[3] == ContextItemId.MoreMath
+              && L.Ids[4] == ContextItemId.Separator
+              && L.Ids[5] == ContextItemId.GenericColor
+              && L.Ids[8] == ContextItemId.GenericMore,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+        Check("空间坐标系·悬停提示表：五个条目均有标题与说明",
+              UnifiedShapePanel.TooltipTitle(ContextItemId.SpaceLabels) == "轴标 x/y/z/O"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.SpaceXoyPlane) == "xOy 坐标面"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.SpaceNegAxes) == "负半轴虚线"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.SpaceUnitTicks) == "单位刻度"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.SpaceStandard135) == "标准斜二测 135°"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.SpaceXoyPlane).Length > 0,
+              UnifiedShapePanel.TooltipTitle(ContextItemId.SpaceXoyPlane));
+
+        bool tookLabelsOff = PanelClickCardItem(ContextItemId.SpaceLabels);
+        Check("空间坐标系·点「轴标 x/y/z」：轴标关、一步撤销",
+              tookLabelsOff && !s.SpaceCoordShowLabels && Doc.UndoDepth == 1,
+              $"took={tookLabelsOff} labels={s.SpaceCoordShowLabels} undo={Doc.UndoDepth}");
+        bool tookLabelsOn = PanelClickCardItem(ContextItemId.SpaceLabels);
+        Check("空间坐标系·再点「轴标 x/y/z」：轴标开、两步撤销",
+              tookLabelsOn && s.SpaceCoordShowLabels && Doc.UndoDepth == 2,
+              $"took={tookLabelsOn} labels={s.SpaceCoordShowLabels} undo={Doc.UndoDepth}");
+        Doc.Undo(); Doc.Undo();
+        SettleFrames(40);
+
+        bool tookPlane = PanelClickCardItem(ContextItemId.SpaceXoyPlane);
+        Check("空间坐标系·点「xOy 坐标面」：坐标面开、一步撤销",
+              tookPlane && s.SpaceCoordShowXoyPlane && Doc.UndoDepth == 1,
+              $"took={tookPlane} plane={s.SpaceCoordShowXoyPlane} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("空间坐标系·「更多」溢出 3 行：负半轴虚线 / 单位刻度 / 标准斜二测 135°",
+              moreOpen && Lm.MoreCount == 3
+              && Lm.MoreIds[0] == ContextItemId.SpaceNegAxes
+              && Lm.MoreIds[1] == ContextItemId.SpaceUnitTicks
+              && Lm.MoreIds[2] == ContextItemId.SpaceStandard135
+              && UnifiedShapePanel.KindOf(ContextItemId.SpaceStandard135) == ContextItemKind.Action,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+        bool tookNeg = PanelClickMoreRow(ContextItemId.SpaceNegAxes);
+        bool tookTicks = PanelClickMoreRow(ContextItemId.SpaceUnitTicks);
+        Check("空间坐标系·溢出点开「负半轴虚线」「单位刻度」：依次置开、各一步撤销",
+              tookNeg && tookTicks && s.SpaceCoordShowNegAxes && s.SpaceCoordShowUnitTicks
+              && Doc.UndoDepth == 3 && ConicPanel.MoreOpen,
+              $"neg={s.SpaceCoordShowNegAxes} ticks={s.SpaceCoordShowUnitTicks} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+
+        var before135 = s.SpaceAxisPointsLocal();
+        int undoBefore135 = Doc.UndoDepth;
+        bool took135 = PanelClickMoreRow(ContextItemId.SpaceStandard135);
+        var o = new Vector2(s.Points[0].X, s.Points[0].Y);
+        var xv = new Vector2(s.Points[1].X, s.Points[1].Y) - o;
+        var yv = new Vector2(s.Points[2].X, s.Points[2].Y) - o;
+        var zv = new Vector2(s.Points[3].X, s.Points[3].Y) - o;
+        Check("空间坐标系·「标准斜二测 135°」：y 右 / z 上 / x 左下 135° 且约 0.65×、一步撤销",
+              took135 && Doc.UndoDepth == undoBefore135 + 1
+              && MathF.Abs(yv.Y) < 0.5f && yv.X > 0f
+              && MathF.Abs(zv.X) < 0.5f && zv.Y < 0f
+              && xv.X < 0f && xv.Y > 0f
+              && MathF.Abs(MathF.Abs(xv.X) - MathF.Abs(xv.Y)) < 1f
+              && MathF.Abs(xv.Length() - 0.65f * yv.Length()) < 1f,
+              $"x=({xv.X:F0},{xv.Y:F0}) y=({yv.X:F0},{yv.Y:F0}) z=({zv.X:F0},{zv.Y:F0})");
+        SettleFrames(80);
+        Check("空间坐标系·装饰全开（轴标/坐标面/负半轴/刻度）可正常出帧（无异常）",
+              !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        Doc.Undo();
+        SettleFrames(40);
+        Check("空间坐标系·撤销标准斜二测恢复原四点",
+              MathF.Abs(s.Points[1].X - before135[1].X) < 0.5f
+              && MathF.Abs(s.Points[2].Y - before135[2].Y) < 0.5f,
+              $"X=({s.Points[1].X:F0},{s.Points[1].Y:F0})");
+        return (pass, fail);
+    }
+
+    // =====================================================================
+    //  P2 阶段 1：平面几何 2.0 三角形 & 圆统一上下文面板 E2E（2026-12-26）
+    // =====================================================================
+
+    private (int pass, int fail) PanelTrianglePlaneTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.Triangle, Kind = StrokeKind.Triangle,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx, cy - 170f, 1f, 0);
+        s.AddPoint(cx - 240f, cy + 170f, 1f, 0);
+        s.AddPoint(cx + 240f, cy + 170f, 1f, 0);
+        s.PreparePlaneGeom2Edit();
+        PanelSelect(s);
+        Check("三角形·选中激活统一面板且默认干净（六开关全关）",
+              UnifiedPanelActive && s.PlaneGeom2Schema
+              && !s.TriangleAltitudeOn && !s.TriangleCircumcircleOn && !s.TriangleMedianOn
+              && !s.TriangleBisectorOn && !s.TriangleIncircleOn && !s.TriangleAnnotateOn,
+              $"active={UnifiedPanelActive} schema={s.PlaneGeom2Schema}");
+        var L = UnifiedPanelLayoutNow();
+        Check("三角形·主行 [收起][高线][外接圆][更多⌄] + 通用区",
+              L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.TriangleAltitude && L.Ids[2] == ContextItemId.TriangleCircumcircle
+              && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator
+              && L.Ids[5] == ContextItemId.GenericColor && L.Ids[8] == ContextItemId.GenericMore,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+        Check("三角形·悬停提示表：高线/外接圆/规整动作均有标题与说明",
+              UnifiedShapePanel.TooltipTitle(ContextItemId.TriangleAltitude) == "高线"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.TriangleAltitude).Length > 0
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.TriangleCircumcircle) == "外接圆"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.TriangleRegRight) == "规整：直角三角形"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.TriangleRegEquilateral).Length > 0,
+              UnifiedShapePanel.TooltipTitle(ContextItemId.TriangleAltitude));
+
+        bool tookAlt = PanelClickCardItem(ContextItemId.TriangleAltitude);
+        Check("三角形·点「高线」：置开、一步撤销、出帧", tookAlt && s.TriangleAltitudeOn && Doc.UndoDepth == 1,
+              $"took={tookAlt} on={s.TriangleAltitudeOn} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo(); SettleFrames(40);
+        Check("三角形·撤销高线回关", !s.TriangleAltitudeOn, $"on={s.TriangleAltitudeOn}");
+
+        bool tookCc = PanelClickCardItem(ContextItemId.TriangleCircumcircle);
+        Check("三角形·点「外接圆」：置开、一步撤销", tookCc && s.TriangleCircumcircleOn && Doc.UndoDepth == 1,
+              $"took={tookCc} on={s.TriangleCircumcircleOn} undo={Doc.UndoDepth}");
+        var g = PlaneGeom2.TriangleGeometryOf(s);
+        Check("三角形·外接圆开启：PaddedBounds 纳入圆外区域",
+              s.PaddedBounds.Contains(g.Circumcenter.X + g.Circumradius, g.Circumcenter.Y),
+              $"O=({g.Circumcenter.X:F0},{g.Circumcenter.Y:F0}) R={g.Circumradius:F0}");
+        SettleFrames(60);
+        Doc.Undo(); SettleFrames(40);
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("三角形·「更多」溢出 8 行：中线/角平分线/内切圆/标注 + 3 规整动作 + 顶点字母",
+              moreOpen && Lm.MoreCount == 8 && Lm.MoreIds[0] == ContextItemId.TriangleMedian
+              && Lm.MoreIds[1] == ContextItemId.TriangleBisector && Lm.MoreIds[2] == ContextItemId.TriangleIncircle
+              && Lm.MoreIds[3] == ContextItemId.TriangleAnnotate && Lm.MoreIds[4] == ContextItemId.TriangleRegRight
+              && Lm.MoreIds[5] == ContextItemId.TriangleRegIsosceles && Lm.MoreIds[6] == ContextItemId.TriangleRegEquilateral
+              && Lm.MoreIds[7] == ContextItemId.VertexLabels
+              && UnifiedShapePanel.KindOf(ContextItemId.TriangleRegRight) == ContextItemKind.Action,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+        bool tookLabels = PanelClickMoreRow(ContextItemId.VertexLabels);
+        Check("三角形·点「顶点字母」：置开、一步撤销、弹层保持",
+              tookLabels && s.ShowVertexLabels && Doc.UndoDepth == 1 && ConicPanel.MoreOpen,
+              $"took={tookLabels} labels={s.ShowVertexLabels} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Check("三角形·顶点字母开启可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+        Doc.Undo(); SettleFrames(30);
+        Check("三角形·撤销顶点字母回关", !s.ShowVertexLabels, $"labels={s.ShowVertexLabels}");
+        bool tookMed = PanelClickMoreRow(ContextItemId.TriangleMedian);
+        bool tookBis = PanelClickMoreRow(ContextItemId.TriangleBisector);
+        bool tookInc = PanelClickMoreRow(ContextItemId.TriangleIncircle);
+        bool tookAnn = PanelClickMoreRow(ContextItemId.TriangleAnnotate);
+        Check("三角形·溢出四项依次置开（中线/角平分线/内切圆/标注）",
+              tookMed && tookBis && tookInc && tookAnn && s.TriangleMedianOn && s.TriangleBisectorOn
+              && s.TriangleIncircleOn && s.TriangleAnnotateOn && Doc.UndoDepth == 4 && ConicPanel.MoreOpen,
+              $"med={s.TriangleMedianOn} bis={s.TriangleBisectorOn} inc={s.TriangleIncircleOn} ann={s.TriangleAnnotateOn} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+        Check("三角形·六项辅助全开可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+
+        var beforeRight = new Vector2[3];
+        for (int i = 0; i < 3; i++) beforeRight[i] = new Vector2(s.Points[i].X, s.Points[i].Y);
+        int undoBeforeReg = Doc.UndoDepth;
+        bool tookRight = PanelClickMoreRow(ContextItemId.TriangleRegRight);
+        var gr = PlaneGeom2.TriangleGeometryOf(s);
+        bool rightOk = PlaneGeom2.IsRightAngleDegrees(gr.AngleADeg) || PlaneGeom2.IsRightAngleDegrees(gr.AngleBDeg)
+                       || PlaneGeom2.IsRightAngleDegrees(gr.AngleCDeg);
+        Check("三角形·「规整：直角三角形」：内角恰为 90°、一步撤销、弹层保持",
+              tookRight && rightOk && Doc.UndoDepth == undoBeforeReg + 1 && ConicPanel.MoreOpen,
+              $"A={gr.AngleADeg:F1} B={gr.AngleBDeg:F1} C={gr.AngleCDeg:F1} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo(); SettleFrames(40);
+        Check("三角形·撤销规整恢复原三顶点",
+              MathF.Abs(s.Points[0].X - beforeRight[0].X) < 0.01f
+              && MathF.Abs(s.Points[1].Y - beforeRight[1].Y) < 0.01f
+              && MathF.Abs(s.Points[2].X - beforeRight[2].X) < 0.01f,
+              $"A=({s.Points[0].X:F1},{s.Points[0].Y:F1})");
+
+        bool tookIso = PanelClickMoreRow(ContextItemId.TriangleRegIsosceles);
+        var gi = PlaneGeom2.TriangleGeometryOf(s);
+        Check("三角形·「规整：等腰三角形」：AB = AC、底边固定",
+              tookIso && MathF.Abs(Vector2.Distance(gi.A, gi.B) - Vector2.Distance(gi.A, gi.C)) < 0.05f,
+              $"AB={Vector2.Distance(gi.A, gi.B):F2} AC={Vector2.Distance(gi.A, gi.C):F2}");
+        Doc.Undo(); SettleFrames(30);
+        bool tookEq = PanelClickMoreRow(ContextItemId.TriangleRegEquilateral);
+        var ge = PlaneGeom2.TriangleGeometryOf(s);
+        Check("三角形·「规整：等边三角形」：三边等长",
+              tookEq && MathF.Abs(ge.SideA - ge.SideB) < 0.05f && MathF.Abs(ge.SideB - ge.SideC) < 0.05f,
+              $"a={ge.SideA:F2} b={ge.SideB:F2} c={ge.SideC:F2}");
+        Doc.Undo(); SettleFrames(40);
+        return (pass, fail);
+    }
+
+    private (int pass, int fail) PanelCirclePlaneTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f, radius = 150f;
+        var s = new Stroke
+        {
+            Tool = Tool.Circle, Kind = StrokeKind.Circle,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx, cy, 1f, 0);
+        s.AddPoint(cx + radius, cy, 1f, 0);
+        s.PreparePlaneGeom2Edit();
+        PanelSelect(s);
+        Check("圆·选中激活统一面板且默认干净（四开关全关）",
+              UnifiedPanelActive && s.PlaneGeom2Schema && !s.CircleCenterDiameterOn && !s.CircleTangentOn
+              && !s.CircleChordOn && !s.CircleInscribedAngleOn,
+              $"active={UnifiedPanelActive} schema={s.PlaneGeom2Schema}");
+        var L = UnifiedPanelLayoutNow();
+        Check("圆·主行 [收起][圆心与直径][切线][更多⌄] + 通用区",
+              L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.CircleCenterDiameter && L.Ids[2] == ContextItemId.CircleTangent
+              && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator
+              && L.Ids[5] == ContextItemId.GenericColor && L.Ids[8] == ContextItemId.GenericMore,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+        Check("圆·悬停提示表：圆心与直径 / 切线 / 弦与垂径 / 圆周角演示",
+              UnifiedShapePanel.TooltipTitle(ContextItemId.CircleCenterDiameter) == "圆心与直径"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.CircleTangent).Length > 0
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.CircleChord) == "弦与垂径"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.CircleInscribedAngle) == "圆周角演示",
+              UnifiedShapePanel.TooltipTitle(ContextItemId.CircleTangent));
+
+        bool tookDia = PanelClickCardItem(ContextItemId.CircleCenterDiameter);
+        Check("圆·点「圆心与直径」：置开、一步撤销、出帧",
+              tookDia && s.CircleCenterDiameterOn && Doc.UndoDepth == 1,
+              $"took={tookDia} on={s.CircleCenterDiameterOn} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo(); SettleFrames(40);
+        Check("圆·撤销圆心与直径回关", !s.CircleCenterDiameterOn, $"on={s.CircleCenterDiameterOn}");
+
+        bool tookTan = PanelClickCardItem(ContextItemId.CircleTangent);
+        Span<ShapeHandle> hs = stackalloc ShapeHandle[10];
+        int hn = SelectionHandles.ShapeHandlesOf(s, hs);
+        Check("圆·点「切线」：置开、追加切点手柄、一步撤销",
+              tookTan && s.CircleTangentOn && hn == 2 && hs[1] == ShapeHandle.CircleTangentPoint
+              && Doc.UndoDepth == 1,
+              $"took={tookTan} on={s.CircleTangentOn} handles={hn} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        var tph = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.CircleTangentPoint);
+        int undoBeforeTanDrag = Doc.UndoDepth;
+        bool tanDrag = DragPlaneHandle(tph, new Vector2(cx + radius * MathF.Cos(31f * PlaneGeom2.Deg2Rad),
+                                                        cy + radius * MathF.Sin(31f * PlaneGeom2.Deg2Rad)),
+            out string tanReadout, out var tanReadoutKind);
+        Check("圆·拖切点 P 沿圆周旋转并吸附 15° 倍数（31°→30°）、读数胶囊更新",
+              tanDrag && MathF.Abs(s.CircleTangentAngleRad - 30f * PlaneGeom2.Deg2Rad) < 0.02f
+              && tanReadout.Contains("θ") && tanReadoutKind == VertexReadoutKind.PlaneGeomText
+              && Doc.UndoDepth == undoBeforeTanDrag + 1,
+              $"angle={s.CircleTangentAngleRad * PlaneGeom2.Rad2Deg:F1}° readout={tanReadout} undo={Doc.UndoDepth}");
+        Check("圆·切线拖点一步撤销，撤销回默认 -45°",
+              Doc.Undo() && MathF.Abs(s.CircleTangentAngleRad - (-45f * PlaneGeom2.Deg2Rad)) < 1e-3f,
+              $"angle={s.CircleTangentAngleRad * PlaneGeom2.Rad2Deg:F1}°");
+        SettleFrames(50);
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("圆·「更多」溢出 3 行：弦与垂径 / 圆周角演示 / 顶点字母",
+              moreOpen && Lm.MoreCount == 3 && Lm.MoreIds[0] == ContextItemId.CircleChord
+              && Lm.MoreIds[1] == ContextItemId.CircleInscribedAngle
+              && Lm.MoreIds[2] == ContextItemId.VertexLabels,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+        int undoBeforeMore = Doc.UndoDepth;
+        bool tookChord = PanelClickMoreRow(ContextItemId.CircleChord);
+        bool tookIns = PanelClickMoreRow(ContextItemId.CircleInscribedAngle);
+        hn = SelectionHandles.ShapeHandlesOf(s, hs);
+        Check("圆·弦与垂径 + 圆周角演示置开：手柄 4 颗、两步撤销、弹层保持",
+              tookChord && tookIns && s.CircleChordOn && s.CircleInscribedAngleOn
+              && hn == 4 && hs[2] == ShapeHandle.CircleChordMid && hs[3] == ShapeHandle.CircleInscribedP
+              && Doc.UndoDepth == undoBeforeMore + 2 && ConicPanel.MoreOpen,
+              $"handles={hn} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+        Check("圆·四项辅助全开可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+
+        // 拖弦中点 M 往上：弦心距比 0.55 → 0.30，垂径定理保持。
+        int undoBeforeM = Doc.UndoDepth;
+        var mh = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.CircleChordMid);
+        bool mDrag = DragPlaneHandle(mh, new Vector2(cx, cy + 0.30f * radius), out string mReadout, out _);
+        PlaneGeom2.CircleChord(s, out _, out _, out _, out float dNew, out float halfNew);
+        Check("圆·拖弦中点 M 改弦心距 d/R=0.30：一步撤销 + R²=d²+(L/2)²",
+              mDrag && MathF.Abs(s.CircleChordRatio - 0.30f) < 0.015f
+              && MathF.Abs(dNew * dNew + halfNew * halfNew - radius * radius) < 1f
+              && mReadout.Contains("L/2") && Doc.UndoDepth == undoBeforeM + 1,
+              $"k={s.CircleChordRatio:F2} d={dNew:F1} half={halfNew:F1} undo={Doc.UndoDepth} readout={mReadout}");
+        Doc.Undo(); SettleFrames(40);
+
+        // 拖圆周角动点 P：读数显示 ∠AOB / ∠APB 且恒为一半。
+        int undoBeforeP = Doc.UndoDepth;
+        var ph = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.CircleInscribedP);
+        bool pDrag = DragPlaneHandle(ph, new Vector2(cx + radius * MathF.Cos(-35f * PlaneGeom2.Deg2Rad),
+                                                    cy + radius * MathF.Sin(-35f * PlaneGeom2.Deg2Rad)),
+            out string insReadout, out _);
+        PlaneGeom2.CircleInscribed(s, out _, out _, out _, out float central, out float inscribed);
+        Check("圆·拖圆周角动点 P：∠APB 恒为 ½∠AOB、一步撤销、读数胶囊更新",
+              pDrag && MathF.Abs(inscribed - central * 0.5f) < 0.1f && MathF.Abs(inscribed - 50f) < 0.2f
+              && insReadout.Contains("AOB") && Doc.UndoDepth == undoBeforeP + 1,
+              $"central={central:F1}° inscribed={inscribed:F1}° readout={insReadout}");
+        SettleFrames(60);
+        Doc.Undo(); SettleFrames(40);
+
+        // 圆的四角等比缩放角柄可命中；四边中点不再有非等比拉伸。
+        var frame = SelectionHandles.FrameOf(Doc.Selected);
+        var tl = SelectionHandles.SolidCornerGripPosition(s, SelHandle.TopLeft, frame, DpiScale);
+        var cornerHit = SelectionHandles.HitTest(tl.X, tl.Y, Doc.Selected, frame, DpiScale);
+        Check("圆·保留四角等比缩放角柄（可命中），无四边非等比拉伸",
+              cornerHit == SelHandle.TopLeft
+              && SelectionHandles.HitTest(cx - radius - 10f, cy, Doc.Selected, frame, DpiScale) == SelHandle.None
+              && SelectionHandles.HitTest(cx, cy + radius + 10f, Doc.Selected, frame, DpiScale) == SelHandle.None,
+              $"cornerHit={cornerHit}");
+        return (pass, fail);
+    }
+
+    // =====================================================================
+    //  P2 阶段 2：高中「单位圆（三角函数线）」+ 概率统计「正态分布曲线」统一上下文面板 E2E（2026-12-26）
+    // =====================================================================
+
+    private (int pass, int fail) PanelUnitCircleTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f, radius = 150f;
+        var s = new Stroke
+        {
+            Tool = Tool.UnitCircle, Kind = StrokeKind.UnitCircle,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx, cy, 1f, 0);
+        s.AddPoint(cx + radius, cy, 1f, 0);
+        s.MarkUnitCircleDefaults();
+        PanelSelect(s);
+        Check("单位圆·选中激活统一面板且默认开三角函数线（其余关）",
+              UnifiedPanelActive && s.UnitCircleSchema && s.UnitShowTrigLinesOn
+              && !s.UnitUseRadian && !s.UnitShowSpecialAnglesOn && !s.UnitShowQuadrantSignsOn
+              && !s.UnitShowCoordLabelOn,
+              $"active={UnifiedPanelActive} schema={s.UnitCircleSchema} trig={s.UnitShowTrigLinesOn}");
+        var L = UnifiedPanelLayoutNow();
+        Check("单位圆·主行 [收起][三角函数线][弧度角度][更多⌄] + 通用区",
+              L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.UnitTrigLines && L.Ids[2] == ContextItemId.UnitUseRadian
+              && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator
+              && L.Ids[5] == ContextItemId.GenericColor && L.Ids[8] == ContextItemId.GenericMore,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+        Check("单位圆·悬停提示：三角函数线 / 弧度角度 / 特殊角 / 象限符号 / 点 P 坐标",
+              UnifiedShapePanel.TooltipTitle(ContextItemId.UnitTrigLines) == "三角函数线"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.UnitTrigLines).Length > 0
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.UnitUseRadian) == "弧度/角度"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.UnitSpecialAngles) == "特殊角刻点"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.UnitQuadrantSigns) == "象限符号"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.UnitCoordLabel) == "点 P 坐标",
+              UnifiedShapePanel.TooltipTitle(ContextItemId.UnitTrigLines));
+
+        bool tookTrig = PanelClickCardItem(ContextItemId.UnitTrigLines);
+        Check("单位圆·点「三角函数线」：置关、一步撤销、出帧",
+              tookTrig && !s.UnitShowTrigLinesOn && Doc.UndoDepth == 1,
+              $"took={tookTrig} on={s.UnitShowTrigLinesOn} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo(); SettleFrames(40);
+        Check("单位圆·撤销三角函数线恢复开启", s.UnitShowTrigLinesOn, $"on={s.UnitShowTrigLinesOn}");
+
+        bool tookRad = PanelClickCardItem(ContextItemId.UnitUseRadian);
+        Check("单位圆·点「弧度/角度」：切弧度模式、一步撤销",
+              tookRad && s.UnitUseRadian && Doc.UndoDepth == 1,
+              $"took={tookRad} rad={s.UnitUseRadian} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo(); SettleFrames(40);
+        Check("单位圆·撤销弧度模式回角度", !s.UnitUseRadian, $"rad={s.UnitUseRadian}");
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("单位圆·「更多」溢出 3 行：特殊角刻点 / 象限符号 / 点 P 坐标",
+              moreOpen && Lm.MoreCount == 3
+              && Lm.MoreIds[0] == ContextItemId.UnitSpecialAngles
+              && Lm.MoreIds[1] == ContextItemId.UnitQuadrantSigns
+              && Lm.MoreIds[2] == ContextItemId.UnitCoordLabel,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+        int undoBeforeMore = Doc.UndoDepth;
+        bool tookSp = PanelClickMoreRow(ContextItemId.UnitSpecialAngles);
+        bool tookQuad = PanelClickMoreRow(ContextItemId.UnitQuadrantSigns);
+        bool tookCoord = PanelClickMoreRow(ContextItemId.UnitCoordLabel);
+        Check("单位圆·溢出三项依次置开（特殊角/象限符号/点 P 坐标）、各一步撤销、弹层保持",
+              tookSp && tookQuad && tookCoord && s.UnitShowSpecialAnglesOn && s.UnitShowQuadrantSignsOn
+              && s.UnitShowCoordLabelOn && Doc.UndoDepth == undoBeforeMore + 3 && ConicPanel.MoreOpen,
+              $"spec={s.UnitShowSpecialAnglesOn} quad={s.UnitShowQuadrantSignsOn} coord={s.UnitShowCoordLabelOn} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+        Check("单位圆·全部辅助开可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+
+        // 拖 P 到 31° → 吸附 30° + 精确根式胶囊 + 一步撤销。
+        Span<ShapeHandle> hs = stackalloc ShapeHandle[8];
+        int hn = SelectionHandles.ShapeHandlesOf(s, hs);
+        Check("单位圆·两颗手柄：圆周点 + 动点 P", hn == 2 && hs[0] == ShapeHandle.Rim
+              && hs[1] == ShapeHandle.UnitCircleP, $"n={hn}");
+        var ph = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.UnitCircleP);
+        var target30 = new Vector2(cx + radius * MathF.Cos(31f * PlaneGeom2.Deg2Rad),
+                                   cy - radius * MathF.Sin(31f * PlaneGeom2.Deg2Rad));
+        int undoBeforeP = Doc.UndoDepth;
+        bool pDrag = DragPlaneHandle(ph, target30, out string pReadout, out VertexReadoutKind pKind);
+        Check("单位圆·拖 P 吸附 30°、胶囊给精确根式、一步撤销",
+              pDrag && MathF.Abs(s.UnitCircleAngleRad - 30f * PlaneGeom2.Deg2Rad) < 0.02f
+              && pKind == VertexReadoutKind.PlaneGeomText
+              && pReadout.Contains("π/6") && pReadout.Contains("sin=1/2") && pReadout.Contains("cos=√3/2")
+              && Doc.UndoDepth == undoBeforeP + 1,
+              $"angle={PlaneGeom2.Rad2Deg * s.UnitCircleAngleRad:F1}° readout={pReadout} undo={Doc.UndoDepth}");
+        Check("单位圆·撤销拖 P 回默认 45°",
+              Doc.Undo() && MathF.Abs(s.UnitCircleAngleRad - MathF.PI * 0.25f) < 1e-3f,
+              $"angle={PlaneGeom2.Rad2Deg * s.UnitCircleAngleRad:F1}°");
+        SettleFrames(40);
+
+        // 四角等比缩放角柄可命中，四边非等比拉伸隐藏。
+        var frame = SelectionHandles.FrameOf(Doc.Selected);
+        var tl = SelectionHandles.SolidCornerGripPosition(s, SelHandle.TopLeft, frame, DpiScale);
+        var cornerHit = SelectionHandles.HitTest(tl.X, tl.Y, Doc.Selected, frame, DpiScale);
+        Check("单位圆·保留四角等比缩放角柄（可命中），无四边非等比拉伸",
+              cornerHit == SelHandle.TopLeft
+              && SelectionHandles.HitTest(cx - radius - 6f, cy, Doc.Selected, frame, DpiScale) == SelHandle.None
+              && SelectionHandles.HitTest(cx, cy + radius + 6f, Doc.Selected, frame, DpiScale) == SelHandle.None,
+              $"cornerHit={cornerHit}");
+        return (pass, fail);
+    }
+
+    /// <summary>
+    /// P2 阶段 3 E2E：三件圆锥曲线「焦点弦」溢出开关、手柄倾角拖动吸附 90°（通径）、读数、一步撤销与撤销开关。
+    /// </summary>
+    private (int pass, int fail) PanelFocalChordTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        Span<ShapeHandle> hs = stackalloc ShapeHandle[12];
+        foreach (var kind in new[] { PilotKind.FocusEllipse, PilotKind.Hyperbola, PilotKind.Parabola })
+        {
+            var s = PanelNewPilot(kind);
+            PanelSelect(s);
+            Check($"{kind}·焦点弦默认关、倾角默认 60°",
+                  !s.ConicFocalChordOn && MathF.Abs(ConicFocalChord.AngleDegOf(s) - 60f) < 0.01f,
+                  $"on={s.ConicFocalChordOn} angle={ConicFocalChord.AngleDegOf(s):F1}");
+            bool moreOpen = PanelOpenMore();
+            var L = UnifiedPanelLayoutNow();
+            bool hasRow = false;
+            for (int i = 0; i < L.MoreCount; i++) if (L.MoreIds[i] == ContextItemId.ConicFocalChord) hasRow = true;
+            Check($"{kind}·「更多」溢出弹层含焦点弦",
+                  moreOpen && hasRow && UnifiedShapePanel.ToggleLabel(s, ContextItemId.ConicFocalChord) == "焦点弦"
+                  && UnifiedShapePanel.TooltipNote(ContextItemId.ConicFocalChord).Length > 0,
+                  $"open={moreOpen} rows={L.MoreCount} row={hasRow}");
+            bool took = PanelClickMoreRow(ContextItemId.ConicFocalChord);
+            Check($"{kind}·点溢出行「焦点弦」：置开、一步撤销、弹层保持打开",
+                  took && s.ConicFocalChordOn && Doc.UndoDepth == 1 && ConicPanel.MoreOpen,
+                  $"took={took} on={s.ConicFocalChordOn} undo={Doc.UndoDepth} popup={ConicPanel.MoreOpen}");
+            ConicFocalChord.TrySolve(s, out var g0);
+            int hn = SelectionHandles.ShapeHandlesOf(s, hs);
+            bool hasHandle = false;
+            for (int i = 0; i < hn; i++) if (hs[i] == ShapeHandle.ConicFocalChord) hasHandle = true;
+            Check($"{kind}·开焦点弦：可解 + 挂出倾角手柄",
+                  g0.Valid && g0.Length > 1f && hasHandle,
+                  $"valid={g0.Valid} len={g0.Length:F1} handles={hn}");
+
+            // 收起溢出弹层，拖倾角手柄到 90°（通径）。
+            CloseUnifiedDropdown();
+            SettleFrames(60);
+            var hp = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.ConicFocalChord);
+            ConicFocalChord.Frame(s, out var axis, out _, out var focus, out _);
+            var d90 = ConicFocalChord.DirectionFromAngle(axis, 90f);
+            var targetLocal = focus + d90 * 140f;
+            var target = Vector2.Transform(targetLocal, s.Transform);
+            bool down = SelectionGestureForTest(hp.X, hp.Y);
+            UpdateSelectionGestureForTest(target.X, target.Y);
+            bool readKind = VertexReadout == VertexReadoutKind.ConicFocalChordAngle;
+            float readVal = VertexReadoutValue;
+            string readText = ConicFocalChord.FormatReadout(readVal);
+            EndSelectionGestureForTest();
+            SettleFrames(80);
+            ConicFocalChord.TrySolve(s, out var g90);
+            float expectLatus = kind switch
+            {
+                PilotKind.FocusEllipse => 2f * MathF.Min(s.SemiAxisALocal, s.SemiAxisBLocal)
+                                           * MathF.Min(s.SemiAxisALocal, s.SemiAxisBLocal)
+                                           / MathF.Max(s.SemiAxisALocal, s.SemiAxisBLocal),
+                PilotKind.Hyperbola => 2f * s.HyperbolaImagLocal() * s.HyperbolaImagLocal() / s.HyperbolaRealLocal(),
+                _ => 2f * s.ParabolaPLocal(),
+            };
+            Check($"{kind}·拖倾角手柄到 90°：吸附读数/通径长/一步撤销",
+                  down && readKind && MathF.Abs(readVal - 90f) < 0.05f && readText == "倾角 90° (通径)"
+                  && MathF.Abs(s.ConicFocalChordAngleDeg - 90f) < 0.05f && Doc.UndoDepth == 2
+                  && g90.Valid && MathF.Abs(g90.Length - expectLatus) < 0.5f,
+                  $"down={down} kind={readKind} read={readVal:F1} text={readText} angle={s.ConicFocalChordAngleDeg:F1} undo={Doc.UndoDepth} len={g90.Length:F2}/{expectLatus:F2}");
+
+            Doc.Undo();
+            SettleFrames(60);
+            Check($"{kind}·撤销倾角拖动：回默认 60°、焦点弦仍开",
+                  MathF.Abs(ConicFocalChord.AngleDegOf(s) - 60f) < 0.05f && Doc.UndoDepth == 1
+                  && s.ConicFocalChordOn,
+                  $"angle={ConicFocalChord.AngleDegOf(s):F1} undo={Doc.UndoDepth} on={s.ConicFocalChordOn}");
+
+            Doc.Undo();
+            SettleFrames(60);
+            Check($"{kind}·再撤销：焦点弦开关回关、撤销栈清空",
+                  !s.ConicFocalChordOn && Doc.UndoDepth == 0,
+                  $"on={s.ConicFocalChordOn} undo={Doc.UndoDepth}");
+        }
+        var (pp, pf) = PanelFocalChordPointPCoexistCheck();
+        pass += pp; fail += pf;
+        return (pass, fail);
+    }
+
+    /// <summary>焦点弦倾角手柄 + 焦点三角形动点 P 同时开启：两颗手柄各自命中，拖动互不干扰、字段互不串。</summary>
+    private (int pass, int fail) PanelFocalChordPointPCoexistCheck()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        var e = PanelNewPilot(PilotKind.FocusEllipse);
+        e.SetFocusTriangle(true);
+        e.SetConicFocalChord(true);
+        e.SetConicFocalChordAngleDeg(60f);
+        PanelSelect(e);
+        CloseUnifiedDropdown();
+        SettleFrames(80);
+        var frame = SelectionHandles.FrameOf(Doc.Selected);
+        var pH = SelectionHandles.ShapeHandleCanvasPosition(e, ShapeHandle.FocusPoint);
+        var cH = SelectionHandles.ShapeHandleCanvasPosition(e, ShapeHandle.ConicFocalChord);
+        var hitP = SelectionHandles.HitTest(pH.X, pH.Y, Doc.Selected, frame, DpiScale);
+        var hitC = SelectionHandles.HitTest(cH.X, cH.Y, Doc.Selected, frame, DpiScale);
+        // 拖 P 到椭圆左下远离弦端点：倾角保持 60° 不动，只写 FocusPointU（一步撤销）。
+        var cc = e.ShapeCenterLocal;
+        var pTargetLocal = cc + new Vector2(-e.SemiAxisALocal * 0.65f, e.SemiAxisBLocal * 0.80f);
+        var pTarget = Vector2.Transform(pTargetLocal, e.Transform);
+        bool downP = SelectionGestureForTest(pH.X, pH.Y);
+        UpdateSelectionGestureForTest(pTarget.X, pTarget.Y);
+        EndSelectionGestureForTest();
+        SettleFrames(80);
+        float pU1 = e.FocusPointU;
+        float angAfterP = e.ConicFocalChordAngleDeg;
+        int undoAfterP = Doc.UndoDepth;
+        // 再拖焦点弦倾角手柄到 90°（通径）：P 的参数角与落点保持不动。
+        var pAfter = SelectionHandles.ShapeHandleCanvasPosition(e, ShapeHandle.FocusPoint);
+        ConicFocalChord.Frame(e, out var axis, out _, out var focus, out _);
+        var d90 = ConicFocalChord.DirectionFromAngle(axis, 90f);
+        var cTarget = Vector2.Transform(focus + d90 * 140f, e.Transform);
+        bool downC = SelectionGestureForTest(cH.X, cH.Y);
+        UpdateSelectionGestureForTest(cTarget.X, cTarget.Y);
+        EndSelectionGestureForTest();
+        SettleFrames(80);
+        float pU2 = e.FocusPointU;
+        var pAfter2 = SelectionHandles.ShapeHandleCanvasPosition(e, ShapeHandle.FocusPoint);
+        Check("焦点弦 + 焦点三角形 P 同开：各自命中、拖动互不干扰",
+              hitP == SelHandle.FocusPoint && hitC == SelHandle.ConicFocalChord
+              && downP && float.IsFinite(pU1) && MathF.Abs(angAfterP - 60f) < 0.05f
+              && Doc.UndoDepth == undoAfterP + 1
+              && downC && MathF.Abs(e.ConicFocalChordAngleDeg - 90f) < 0.05f
+              && MathF.Abs(pU2 - pU1) < 1e-4f && Vector2.Distance(pAfter, pAfter2) < 1e-3f,
+              $"hitP={hitP} hitC={hitC} angP={angAfterP:F1} pU={pU1:F2}→{pU2:F2} "
+              + $"angC={e.ConicFocalChordAngleDeg:F1} undo={Doc.UndoDepth}");
+        Doc.Clear();
+        Doc.ClearHistory();
+        return (pass, fail);
+    }
+
+    private (int pass, int fail) PanelNormalDistTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 700f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.NormalDist, Kind = StrokeKind.NormalDist,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f, ShowAxes = true,
+        };
+        s.AddPoint(cx, cy, 1f, 0);
+        s.SetEnd(cx + 300f, cy + 120f);
+        ElemFuncNormal.ApplyCreationView(s, keepUnit: false);
+        PanelSelect(s);
+        Check("正态分布·选中激活统一面板且默认干净（仅坐标系开）",
+              UnifiedPanelActive && s.ShowAxes && NearF(ElemFuncNormal.EffectiveSigma(s), 1f)
+              && NearF(ElemFuncNormal.EffectiveMu(s), 0f)
+              && !s.FocusTriangle && !s.FuncShowAreaRect && !s.FuncShowInterval
+              && !s.FuncShowTangent && !s.FuncShowFormula && !s.Grid,
+              $"active={UnifiedPanelActive} σ={ElemFuncNormal.EffectiveSigma(s):F2} μ={ElemFuncNormal.EffectiveMu(s):F2}");
+        var L = UnifiedPanelLayoutNow();
+        Check("正态分布·主行 [收起][坐标系][3σ 区间][更多⌄] + 通用区",
+              L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.Axes && L.Ids[2] == ContextItemId.NormalSigma3
+              && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator
+              && L.Ids[5] == ContextItemId.GenericColor && L.Ids[8] == ContextItemId.GenericMore,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+        Check("正态分布·悬停提示：3σ 区间 / 对称轴 x=μ / 区间概率 / 切线 / 解析式 / 网格",
+              UnifiedShapePanel.TooltipTitle(ContextItemId.NormalSigma3) == "3σ 区间"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.NormalSigma3).Length > 0
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.NormalAxis) == "对称轴 x=μ"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.NormalInterval) == "区间概率"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.NormalInterval).Length > 0,
+              UnifiedShapePanel.TooltipTitle(ContextItemId.NormalSigma3));
+
+        bool took3s = PanelClickCardItem(ContextItemId.NormalSigma3);
+        Check("正态分布·点「3σ 区间」：置开、标注可出帧、一步撤销",
+              took3s && s.FocusTriangle && Doc.UndoDepth == 1,
+              $"took={took3s} on={s.FocusTriangle} undo={Doc.UndoDepth}");
+        SettleFrames(60);
+        Doc.Undo(); SettleFrames(40);
+        Check("正态分布·撤销 3σ 区间回关", !s.FocusTriangle, $"on={s.FocusTriangle}");
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("正态分布·「更多」溢出 5 行：对称轴 / 区间概率 / 切线 / 解析式 / 网格",
+              moreOpen && Lm.MoreCount == 5
+              && Lm.MoreIds[0] == ContextItemId.NormalAxis
+              && Lm.MoreIds[1] == ContextItemId.NormalInterval
+              && Lm.MoreIds[2] == ContextItemId.FuncTangent
+              && Lm.MoreIds[3] == ContextItemId.FuncFormula
+              && Lm.MoreIds[4] == ContextItemId.AxesGrid,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+        int undoBeforeMore = Doc.UndoDepth;
+        bool tookAxis = PanelClickMoreRow(ContextItemId.NormalAxis);
+        bool tookInt = PanelClickMoreRow(ContextItemId.NormalInterval);
+        bool tookTan = PanelClickMoreRow(ContextItemId.FuncTangent);
+        bool tookFor = PanelClickMoreRow(ContextItemId.FuncFormula);
+        static bool NearF(float a, float b, float tol = 1e-3f) => MathF.Abs(a - b) <= tol;
+        bool tookGrid = PanelClickMoreRow(ContextItemId.AxesGrid);
+        Check("正态分布·溢出五项依次置开、各一步撤销、弹层保持",
+              tookAxis && tookInt && tookTan && tookFor && tookGrid
+              && s.FuncShowAreaRect && s.FuncShowInterval && s.FuncShowTangent
+              && s.FuncShowFormula && s.Grid && Doc.UndoDepth == undoBeforeMore + 5 && ConicPanel.MoreOpen,
+              $"axis={s.FuncShowAreaRect} int={s.FuncShowInterval} tan={s.FuncShowTangent} "
+              + $"formula={s.FuncShowFormula} grid={s.Grid} undo={Doc.UndoDepth}");
+        SettleFrames(80);
+        Check("正态分布·全部辅助开可正常出帧（无异常）", !PassThrough && UnifiedPanelActive, $"v={Doc.Version}");
+
+        // 手柄：μ / σ + 四轴端 + 切线 + 区间两端 + 格距。
+        Span<ShapeHandle> hs = stackalloc ShapeHandle[12];
+        int hn = SelectionHandles.ShapeHandlesOf(s, hs);
+        Check("正态分布·10 颗手柄：μ / σ / 切线 / 四轴端 / 区间两端 / 格距",
+              hn == 10 && hs[0] == ShapeHandle.NormalDistMu && hs[1] == ShapeHandle.NormalDistSigma
+              && hs[2] == ShapeHandle.FuncTangent && hs[3] == ShapeHandle.AxisRight
+              && hs[7] == ShapeHandle.FuncIntervalA && hs[8] == ShapeHandle.FuncIntervalB
+              && hs[9] == ShapeHandle.Vertex3,
+              $"n={hn}");
+        Check("正态分布·SelHandle 互译（FuncParam=σ / FuncParam2=μ）",
+              SelectionHandles.HandleOf(s, SelHandle.FuncParam2) == ShapeHandle.NormalDistMu
+              && SelectionHandles.HandleOf(s, SelHandle.FuncParam) == ShapeHandle.NormalDistSigma,
+              $"mu={SelectionHandles.HandleOf(s, SelHandle.FuncParam2)} sig={SelectionHandles.HandleOf(s, SelHandle.FuncParam)}");
+
+        // 拖 μ 手柄 → 吸附 0.5，胶囊 μ = 1.5，一步撤销。
+        ElemFuncGeometry.LocalFrame4(s, out var o, out float unit, out _, out _, out _, out _);
+        var muH = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.NormalDistMu);
+        int undoBeforeMu = Doc.UndoDepth;
+        bool muDrag = DragPlaneHandle(muH, new Vector2(o.X + 1.26f * unit, o.Y),
+            out string muReadout, out VertexReadoutKind muKind);
+        Check("正态分布·拖 μ 手柄：吸附 0.5（→1.5）、胶囊读数、一步撤销",
+              muDrag && NearF(ElemFuncNormal.EffectiveMu(s), 1.5f) && muReadout.Contains("μ = 1.5")
+              && muKind == VertexReadoutKind.PlaneGeomText && Doc.UndoDepth == undoBeforeMu + 1,
+              $"μ={ElemFuncNormal.EffectiveMu(s):F2} readout={muReadout} undo={Doc.UndoDepth}");
+        Check("正态分布·撤销拖 μ 回 0",
+              Doc.Undo() && NearF(ElemFuncNormal.EffectiveMu(s), 0f), $"μ={ElemFuncNormal.EffectiveMu(s):F2}");
+        SettleFrames(40);
+
+        // 拖 σ 手柄 → 吸附 0.1（→1.1），胶囊 σ = 1.1，一步撤销。
+        var sigH = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.NormalDistSigma);
+        int undoBeforeSig = Doc.UndoDepth;
+        bool sigDrag = DragPlaneHandle(sigH, new Vector2(o.X + 1.06f * unit, o.Y),
+            out string sigReadout, out VertexReadoutKind sigKind);
+        Check("正态分布·拖 σ 手柄：吸附 0.1（→1.1）、胶囊读数、一步撤销",
+              sigDrag && NearF(ElemFuncNormal.EffectiveSigma(s), 1.1f) && sigReadout.Contains("σ = 1.1")
+              && sigKind == VertexReadoutKind.PlaneGeomText && Doc.UndoDepth == undoBeforeSig + 1,
+              $"σ={ElemFuncNormal.EffectiveSigma(s):F2} readout={sigReadout} undo={Doc.UndoDepth}");
+        Check("正态分布·撤销拖 σ 回 1",
+              Doc.Undo() && NearF(ElemFuncNormal.EffectiveSigma(s), 1f), $"σ={ElemFuncNormal.EffectiveSigma(s):F2}");
+        SettleFrames(40);
+
+        // 拖区间左端点 → 吸附 0.1，胶囊实时给 P(a ≤ X ≤ b) = 0.5328，一步撤销。
+        var ah = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.FuncIntervalA);
+        int undoBeforeA = Doc.UndoDepth;
+        bool aDrag = DragPlaneHandle(ah, new Vector2(o.X - 0.5f * unit, o.Y),
+            out string aReadout, out VertexReadoutKind aKind);
+        string wantProb = ElemFuncNormal.FormatIntervalProbability(-0.5f, 1f, 0f, 1f);
+        Check("正态分布·拖区间端点：实时概率胶囊更新 + 一步撤销",
+              aDrag && NearF(s.FuncIntervalA, -0.5f, 0.02f) && aReadout.Contains("P(")
+              && aReadout.Contains("0.5328") && aKind == VertexReadoutKind.PlaneGeomText
+              && Doc.UndoDepth == undoBeforeA + 1 && wantProb.Contains("0.5328"),
+              $"x1={s.FuncIntervalA:F2} readout={aReadout} undo={Doc.UndoDepth}");
+        SettleFrames(50);
+        Doc.Undo(); SettleFrames(35);
+        return (pass, fail);
+    }
+
+    // =====================================================================
+    //  收官增强 2：高三导数「自定义函数表达式」统一面板 E2E（默认态 / 主行与溢出 / 开关撤销 / 手柄 / 几何）
+    // =====================================================================
+
+    private (int pass, int fail) PanelCustomFuncTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        static bool NearF(float a, float b, float tol = 1e-3f) => MathF.Abs(a - b) <= tol;
+        float cx = _virtualX + 700f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.CustomFunc, Kind = StrokeKind.CustomFunc,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f, ShowAxes = true,
+        };
+        s.AddPoint(cx, cy, 1f, 0);
+        s.SetEnd(cx + 300f, cy - 160f);
+        ElemFuncCustom.ApplyCreationView(s, keepUnit: false);
+        PanelSelect(s);
+        Check("自定义函数·选中激活统一面板且默认干净（仅坐标系开）",
+              UnifiedPanelActive && s.ShowAxes && s.CustomFuncExpr == "x*exp(x)"
+              && !s.FuncShowFormula && !s.FuncShowInterval && !s.FuncShowTangent && !s.Grid
+              && NearF(s.FuncUnitLocal, 300f / ElemFuncCustom.DefaultHalfXUnits, 0.05f),
+              $"active={UnifiedPanelActive} unit={s.FuncUnitLocal:F1} expr={s.CustomFuncExpr}");
+        Check("自定义函数·PilotKind 与解析式格式化",
+              UnifiedShapePanel.KindOf(s) == PilotKind.CustomFunc
+              && ElemFuncGeometry.FormatFormula(s) == "y = x·eˣ"
+              && ElemFuncGeometry.MainPolylines(s).Count == 1,
+              ElemFuncGeometry.FormatFormula(s));
+
+        var L = UnifiedPanelLayoutNow();
+        Check("自定义函数·主行 [收起][坐标系][编辑公式][更多⌄] + 通用区",
+              L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+              && L.Ids[1] == ContextItemId.Axes && L.Ids[2] == ContextItemId.FuncEditExpr
+              && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator
+              && L.Ids[5] == ContextItemId.GenericColor && L.Ids[8] == ContextItemId.GenericMore,
+              L == null ? "layout null" : $"items={L.ItemCount}");
+        Check("自定义函数·条目语义与悬停提示（编辑公式 = Action）",
+              UnifiedShapePanel.KindOf(ContextItemId.FuncEditExpr) == ContextItemKind.Action
+              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncEditExpr) == "编辑公式"
+              && UnifiedShapePanel.TooltipTitle(ContextItemId.FuncEditExpr) == "编辑公式"
+              && UnifiedShapePanel.TooltipNote(ContextItemId.FuncEditExpr).Length > 0
+              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncTangent) == "切线"
+              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncFormula) == "解析式"
+              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncInterval) == "区间最值",
+              $"action={UnifiedShapePanel.KindOf(ContextItemId.FuncEditExpr)}");
+
+        bool tookAxesOff = PanelClickCardItem(ContextItemId.Axes);
+        Check("自定义函数·点「坐标系」关轴、一步撤销", tookAxesOff && !s.ShowAxes && Doc.UndoDepth == 1,
+              $"took={tookAxesOff} axes={s.ShowAxes} undo={Doc.UndoDepth}");
+        Check("自定义函数·撤销回坐标系开", Doc.Undo() && s.ShowAxes, $"axes={s.ShowAxes}");
+        SettleFrames(40);
+
+        bool moreOpen = PanelOpenMore();
+        var Lm = UnifiedPanelLayoutNow();
+        Check("自定义函数·「更多」溢出 4 行：切线 / 解析式 / 网格 / 区间最值 + 设为默认样式",
+              moreOpen && Lm.MoreCount == 4
+              && Lm.MoreIds[0] == ContextItemId.FuncTangent
+              && Lm.MoreIds[1] == ContextItemId.FuncFormula
+              && Lm.MoreIds[2] == ContextItemId.AxesGrid
+              && Lm.MoreIds[3] == ContextItemId.FuncInterval
+              && Lm.MoreFooterId == ContextItemId.SaveAsDefault && !Lm.MoreFooterRect.IsEmpty,
+              $"open={moreOpen} rows={Lm.MoreCount}");
+        int undoBeforeMore = Doc.UndoDepth;
+        bool tookTan = PanelClickMoreRow(ContextItemId.FuncTangent);
+        bool tookFor = PanelClickMoreRow(ContextItemId.FuncFormula);
+        bool tookGrid = PanelClickMoreRow(ContextItemId.AxesGrid);
+        bool tookInt = PanelClickMoreRow(ContextItemId.FuncInterval);
+        Check("自定义函数·溢出四项依次置开、各一步撤销、弹层保持",
+              tookTan && tookFor && tookGrid && tookInt
+              && s.FuncShowTangent && s.FuncShowFormula && s.Grid && s.FuncShowInterval
+              && Doc.UndoDepth == undoBeforeMore + 4 && ConicPanel.MoreOpen,
+              $"tan={s.FuncShowTangent} formula={s.FuncShowFormula} grid={s.Grid} int={s.FuncShowInterval} undo={Doc.UndoDepth}");
+        SettleFrames(100);
+        Check("自定义函数·全部辅助开可正常出帧（无异常）",
+              !PassThrough && UnifiedPanelActive && ElemFuncGeometry.MainPolylines(s).Count >= 1,
+              $"v={Doc.Version}");
+
+        Span<ShapeHandle> hs = stackalloc ShapeHandle[12];
+        int hn = SelectionHandles.ShapeHandlesOf(s, hs);
+        Check("自定义函数·8 颗手柄：切线 / 四轴端 / 区间两端 / 格距（无函数参数手柄）",
+              hn == 8 && hs[0] == ShapeHandle.FuncTangent
+              && hs[1] == ShapeHandle.AxisRight && hs[4] == ShapeHandle.AxisBottom
+              && hs[5] == ShapeHandle.FuncIntervalA && hs[6] == ShapeHandle.FuncIntervalB
+              && hs[7] == ShapeHandle.Vertex3,
+              $"n={hn}");
+        Check("自定义函数·切线几何有效（默认切点 x=0，k=1）",
+              ElemFuncTangent.TryGetGeometry(s, out var tg) && tg.Valid && NearF(tg.Slope, 1f, 0.01f),
+              $"slope={tg.Slope:F3}");
+        Check("自定义函数·无函数参数手柄互译",
+              SelectionHandles.HandleOf(s, SelHandle.FuncParam) == ShapeHandle.None
+              && SelectionHandles.HandleOf(s, SelHandle.FuncTangent) == ShapeHandle.FuncTangent,
+              $"p={SelectionHandles.HandleOf(s, SelHandle.FuncParam)} tan={SelectionHandles.HandleOf(s, SelHandle.FuncTangent)}");
+
+        // 改公式动作：一步撤销回旧公式（弹窗确认后的同一条动作）。
+        var act = new SetCustomFuncExprAction(s, "abs(x^2-2*x)");
+        int undoBeforeEdit = Doc.UndoDepth;
+        act.Redo(Doc);
+        Doc.CommitInteractive(act);
+        Check("自定义函数·改公式动作：几何 / 解析式即时更新、一步撤销",
+              s.CustomFuncExpr == "abs(x^2-2*x)" && ElemFuncGeometry.FormatFormula(s) == "y = |x² - 2x|"
+              && Doc.UndoDepth == undoBeforeEdit + 1
+              && ElemFuncGeometry.MainPolylines(s).Count >= 1,
+              $"expr={s.CustomFuncExpr} undo={Doc.UndoDepth}");
+        bool undoneEdit = Doc.Undo();
+        Check("自定义函数·撤销改公式回旧表达式", undoneEdit && s.CustomFuncExpr == "x*exp(x)"
+              && ElemFuncGeometry.FormatFormula(s) == "y = x·eˣ",
+              $"expr={s.CustomFuncExpr}");
+
+        // 公式对话框（原生 Win32）：取消 / 自动填入表达式并确认。
+        CustomFuncExprDialog.AutoCancelForTest = true;
+        bool cancelled = !CustomFuncExprDialog.Ask(IntPtr.Zero, "x*exp(x)", out _);
+        bool cancelOpened = CustomFuncExprDialog.LastOpenedForTest;
+        CustomFuncExprDialog.AutoCancelForTest = false;
+        Check("自定义函数·公式对话框 Esc/取消", cancelled && cancelOpened,
+              $"cancelled={cancelled} opened={cancelOpened}");
+        CustomFuncExprDialog.AutoConfirmTextForTest = "ln(x)/x";
+        bool confirmed = CustomFuncExprDialog.Ask(IntPtr.Zero, "x*exp(x)", out string dlgExpr);
+        CustomFuncExprDialog.AutoConfirmTextForTest = null;
+        Check("自定义函数·公式对话框确认返回输入表达式",
+              confirmed && CustomFuncExprDialog.LastOpenedForTest && dlgExpr == "ln(x)/x",
+              $"confirmed={confirmed} expr={dlgExpr}");
+        SettleFrames(50);
+        return (pass, fail);
+    }
+
+    // =====================================================================
+    //  收官增强 1：统一面板「更多」最底部「设为默认样式」E2E（保存偏好 / 全关恢复极简 / 关闭弹层 / Toast）
+    // =====================================================================
+
+    private (int pass, int fail) PanelSaveDefaultPrefsTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.Triangle, Kind = StrokeKind.Triangle,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f,
+        };
+        s.AddPoint(cx, cy - 170f, 1f, 0);
+        s.AddPoint(cx - 220f, cy + 160f, 1f, 0);
+        s.AddPoint(cx + 220f, cy + 160f, 1f, 0);
+        s.PreparePlaneGeom2Edit();
+        PanelSelect(s);
+        ClearToast();
+        bool open = PanelOpenMore();
+        bool tookLabels = PanelClickMoreRow(ContextItemId.VertexLabels);
+        var L = UnifiedPanelLayoutNow();
+        bool footerOk = L != null && L.MoreFooterId == ContextItemId.SaveAsDefault && !L.MoreFooterRect.IsEmpty;
+        int undoBefore = Doc.UndoDepth;
+        bool tookSave = PanelClickMoreFooter();
+        Check("设为默认样式·底部动作行存在且点击后关闭弹层、不改撤销栈",
+              open && tookLabels && footerOk && tookSave && !ConicPanel.MoreOpen && Doc.UndoDepth == undoBefore,
+              $"open={open} labels={tookLabels} footer={footerOk} took={tookSave} more={ConicPanel.MoreOpen}");
+        Check("设为默认样式·Toast 提示已记住「三角形」的默认显示开关",
+              ToastText == "已记住「三角形」的默认显示开关", ToastText);
+        Check("设为默认样式·按 StrokeKind 写入偏好（含顶点字母位）",
+              ShapeDefaultPrefs.TryGet(StrokeKind.Triangle, out uint savedMask) && (savedMask & (1u << 14)) != 0,
+              $"mask={savedMask}");
+
+        ClearToast();
+        bool open2 = PanelOpenMore();
+        bool tookOff = PanelClickMoreRow(ContextItemId.VertexLabels);
+        bool tookRestore = PanelClickMoreFooter();
+        Check("全关再点设为默认样式·关闭弹层并提示恢复「三角形」极简默认",
+              open2 && tookOff && !s.ShowVertexLabels && tookRestore && !ConicPanel.MoreOpen
+              && ToastText == "已恢复「三角形」极简默认",
+              $"open={open2} off={tookOff} took={tookRestore} toast={ToastText}");
+        Check("全关再点设为默认样式·清除该种类偏好",
+              !ShapeDefaultPrefs.TryGet(StrokeKind.Triangle, out _), "cleared");
+        ClearToast();
+        return (pass, fail);
+    }
+
+    /// <summary>P2 平面几何 E2E 拖动小工具：按下 → 更新 → 读胶囊 → 抬笔（走正式定义元素手柄快路）。</summary>
+    private bool DragPlaneHandle(Vector2 from, Vector2 to, out string readout, out VertexReadoutKind readoutKind)
+    {
+        readout = null;
+        readoutKind = VertexReadoutKind.None;
+        if (!SelectionGestureForTest(from.X, from.Y)) return false;
+        UpdateSelectionGestureForTest(to.X, to.Y);
+        SettleFrames(50);
+        readout = VertexReadoutText ?? "";
+        readoutKind = VertexReadout;
+        EndSelectionGestureForTest();
+        SettleFrames(60);
+        return true;
+    }
+
     private void ShapeConicShow(string dir)
     {
         Directory.CreateDirectory(dir);
@@ -840,6 +2469,56 @@ internal sealed partial class App
             () => { var s = Doc.Selected[0]; s.SetFocusTriangle(true); s.SetShowAxes(true); ConicPanel.LayoutRevision++; });
         Shot("conic-ellipse-vertical-demo", PanelVerticalEllipse(),
             () => { var s = Doc.Selected[0]; EnterConicDemo(s); s.ConicDemoPlaying = false; s.SetShowAxes(true); ConicPanel.LayoutRevision++; });
+        // 2026-12-26 精修：焦点弦 + 焦点三角形 P + 坐标系同开（核对 A/B/M 白底胶囊标签与手柄避让）。
+        Shot("conic-focalchord-ellipse-p", PanelNewPilot(PilotKind.FocusEllipse), () => { var s = Doc.Selected[0]; s.SetFocusTriangle(true); s.SetConicFocalChord(true); s.SetConicFocalChordAngleDeg(60f); s.SetShowAxes(true); ConicPanel.LayoutRevision++; });
+        // 2026-12-26 P2 阶段 2：单位圆（三角函数线）与正态分布曲线出图。
+        float ucx = _virtualX + 760f, ucy = _virtualY + 520f;
+        Stroke MakeUc()
+        {
+            var u = new Stroke
+            {
+                Tool = Tool.UnitCircle, Kind = StrokeKind.UnitCircle,
+                Color = new Color4(0.1f, 0.12f, 0.16f, 1f), Width = 4f,
+            };
+            u.AddPoint(ucx, ucy, 1f, 0);
+            u.AddPoint(ucx + 170f, ucy, 1f, 0);
+            u.MarkUnitCircleDefaults();
+            return u;
+        }
+        Stroke MakeNd()
+        {
+            var n = new Stroke
+            {
+                Tool = Tool.NormalDist, Kind = StrokeKind.NormalDist,
+                Color = new Color4(0.1f, 0.12f, 0.16f, 1f), Width = 4f, ShowAxes = true,
+            };
+            n.AddPoint(ucx, ucy, 1f, 0);
+            n.SetEnd(ucx + 300f, ucy + 120f);
+            ElemFuncNormal.ApplyCreationView(n, keepUnit: false);
+            return n;
+        }
+        Shot("unitcircle-default", MakeUc());
+        Shot("unitcircle-allon", MakeUc(), () =>
+        {
+            var s = Doc.Selected[0];
+            s.UnitUseRadian = true; s.UnitShowSpecialAnglesOn = true;
+            s.UnitShowQuadrantSignsOn = true; s.UnitShowCoordLabelOn = true;
+            s.SetUnitCircleAngle(MathF.PI / 4f);
+            ConicPanel.LayoutRevision++;
+        });
+        Shot("normal-default", MakeNd());
+        Shot("normal-allon", MakeNd(), () =>
+        {
+            var s = Doc.Selected[0];
+            s.FocusTriangle = true;            // 3σ 区间
+            s.FuncShowAreaRect = true;         // 对称轴
+            s.FuncShowInterval = true;         // 区间概率
+            s.FuncShowFormula = true;          // 解析式
+            s.FuncShowTangent = true;          // 切线
+            s.SetFuncParam(1f); s.SetFuncParamB(0f);
+            s.SetFuncInterval(0f, 2f);
+            ConicPanel.LayoutRevision++;
+        });
         // 2026-12-23 第三轮：局部坐标系同笔宽 + 网格（存 s.Grid，细淡实线）＋「更多」里勾网格。
         Shot("conic-focusellipse-grid", PanelNewPilot(PilotKind.FocusEllipse),
             () => { var s = Doc.Selected[0]; s.SetShowAxes(true); s.Grid = true; s.InvalidateMetrics(); s.SetFocusTriangle(true); ConicPanel.LayoutRevision++; }, withAux: true);

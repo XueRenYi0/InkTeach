@@ -27,15 +27,18 @@ internal sealed class ShapePreset
 }
 
 /// <summary>
-/// 图形面板的固定目录（42 张卡）。
-/// 顺序：常用（基础 + 梯形 + 五角星 + 扇形 + 坐标系 2 档）→ 曲线（7）→ 立体（17，空间坐标系开头）。
+/// 图形面板的固定目录（45 张卡）。
+/// 顺序：常用（基础 + 梯形 + 五角星 + 扇形 + 坐标系 + 数轴 18）→ 曲线（18）→ 立体（9，空间坐标系开头）。
+/// 立体 2026-12-25 收口为 9 张核心卡：长方体恢复入口，棱柱/棱锥/棱台各一张卡（默认三棱，选中后统一面板切 3/4/5/6 棱）。
+/// 2026-12-26 P2 阶段 2：曲线组正切之后新增「单位圆」卡、曲线组末尾新增「正态分布」卡。
+/// 2026-12-26 收官增强 2：曲线组末尾再新增「自定义函数」卡。
 /// “全部”只是把这三组按顺序拼起来，不另维护一张表。
 /// </summary>
 internal static class ShapeCatalog
 {
     public static readonly ShapePreset[] All =
     {
-        // ---- 常用 14 ----
+        // ---- 常用 18 ----
         // 直线 3 张：实线 / 虚线 / 点线（2026-11-12 用户定）。
         // 面板自己决定线型，不受工具栏那边“上一次切到哪档”影响；
         // 反过来点卡会同步 LineDash，工具栏图标也跟着变。
@@ -55,10 +58,12 @@ internal static class ShapeCatalog
         new(Tool.RegularHexagon, "正六边形", ShapeGroup.Common, 0),
         new(Tool.RegularOctagon, "正八边形", ShapeGroup.Common, 0),
         new(Tool.Polyline, "折线", ShapeGroup.Common, 0),
-        new(Tool.Coordinate, "网格坐标系", ShapeGroup.Common, 0),
-        new(Tool.Coordinate, "无网格坐标系", ShapeGroup.Common, 1),
+        // 独立平面坐标系 2.0：网格 / 刻度 / 刻度数字 / y=x / 象限 / 复平面都在选中后的统一上下文面板里开关；
+        // Variant = 1 表示默认无网格（与旧「无网格坐标系」档位兼容，旧存档 Grid 位照旧生效）。
+        new(Tool.Coordinate, "坐标系", ShapeGroup.Common, 1),
+        new(Tool.NumberLine, "数轴", ShapeGroup.Common, 0),
 
-        // ---- 曲线 7 ----
+        // ---- 曲线 18 ----
         // 焦点椭圆 / 双曲线 / 抛物线各只留一张；显示开关与方向在画完选中后改。
         new(Tool.ConicEllipse, "焦点椭圆", ShapeGroup.Curve, 0),
         new(Tool.Hyperbola, "双曲线", ShapeGroup.Curve, 0),
@@ -69,30 +74,30 @@ internal static class ShapeCatalog
         new(Tool.PowerFunc, "幂函数", ShapeGroup.Curve, 0),
         new(Tool.Linear, "一次函数", ShapeGroup.Curve, 0),
         new(Tool.Quadratic, "二次函数", ShapeGroup.Curve, 0),
+        new(Tool.CubicFunc, "三次函数", ShapeGroup.Curve, 0),
         new(Tool.CheckFunc, "对勾函数", ShapeGroup.Curve, 0),
         new(Tool.Sine, "正弦", ShapeGroup.Curve, 0),
         new(Tool.Cosine, "余弦", ShapeGroup.Curve, 0),
         new(Tool.Wave, "正弦型", ShapeGroup.Curve, 0),
         new(Tool.Tangent, "正切", ShapeGroup.Curve, 0),
+        // 2026-12-26 P2 阶段 2：高中单位圆（三角函数线）紧跟正切；正态分布曲线放曲线组末尾。
+        new(Tool.UnitCircle, "单位圆", ShapeGroup.Curve, 0),
+        new(Tool.NormalDist, "正态分布", ShapeGroup.Curve, 0),
+        // 2026-12-26 收官增强 2：高三导数自定义函数表达式（曲线组末尾）。
+        new(Tool.CustomFunc, "自定义函数", ShapeGroup.Curve, 0),
 
-        // ---- 立体 17 ----
+        // ---- 立体 9 ----
         new(Tool.SpaceCoordinate, "空间坐标系", ShapeGroup.Solid, 0),
+        // 2026-12-25 恢复长方体入口（标准斜二测两笔：正面矩形 → 深度；老存档与画法都在）。
+        new(Tool.Cuboid, "长方体", ShapeGroup.Solid, 0),
         new(Tool.Cylinder, "圆柱", ShapeGroup.Solid, 0),
         new(Tool.Cone, "圆锥", ShapeGroup.Solid, 0),
         new(Tool.ConeFrustum, "圆台", ShapeGroup.Solid, 0),
         new(Tool.Sphere, "球", ShapeGroup.Solid, 0),
-        new(Tool.Prism, "三棱柱", ShapeGroup.Solid, 3),
-        new(Tool.Prism, "四棱柱", ShapeGroup.Solid, 4),
-        new(Tool.Prism, "五棱柱", ShapeGroup.Solid, 5),
-        new(Tool.Prism, "六棱柱", ShapeGroup.Solid, 6),
-        new(Tool.Pyramid, "三棱锥", ShapeGroup.Solid, 3),
-        new(Tool.Pyramid, "四棱锥", ShapeGroup.Solid, 4),
-        new(Tool.Pyramid, "五棱锥", ShapeGroup.Solid, 5),
-        new(Tool.Pyramid, "六棱锥", ShapeGroup.Solid, 6),
-        new(Tool.Frustum, "三棱台", ShapeGroup.Solid, 3),
-        new(Tool.Frustum, "四棱台", ShapeGroup.Solid, 4),
-        new(Tool.Frustum, "五棱台", ShapeGroup.Solid, 5),
-        new(Tool.Frustum, "六棱台", ShapeGroup.Solid, 6),
+        // 棱柱/棱锥/棱台合并为一张卡、默认三棱；3/4/5/6 棱在选中后的统一面板一键切换。
+        new(Tool.Prism, "棱柱", ShapeGroup.Solid, 3),
+        new(Tool.Pyramid, "棱锥", ShapeGroup.Solid, 3),
+        new(Tool.Frustum, "棱台", ShapeGroup.Solid, 3),
     };
 
     public static int Count => All.Length;

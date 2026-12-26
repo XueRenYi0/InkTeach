@@ -323,8 +323,8 @@ internal static class UnitTestsElemFunc
                    && !back3.FuncShowFormula && !back3.FuncShowInverse && !back3.FuncShowAreaRect,
             "v41 默认 NaN / false 应往返", file: "InkSerializer");
 
-        // v40 回退：v41(9)+v42(4)+v43(8)+v44(9)+v45(6)+v46(12)=48 字节；截掉并改版本号 40，模拟 v40 文件。
-        byte[] v40 = blob.AsSpan(0, blob.Length - 48).ToArray();
+        // v40 回退：v41(9)+v42(4)+v43(8)+v44(9)+v45(6)+v46(12)+v47(5)=53 字节；截掉并改版本号 40，模拟 v40 文件。
+        byte[] v40 = blob.AsSpan(0, blob.Length - 53).ToArray();
         BitConverter.GetBytes(40).CopyTo(v40, 4);
         var old = InkSerializer.LoadStrokes(v40, out _)[0];
         Check.True(old.Tool == Tool.Exponential && old.Kind == StrokeKind.Exponential
@@ -350,7 +350,7 @@ internal static class UnitTestsElemFunc
 
         byte[] blob = InkSerializer.SaveStrokes(new[] { s });
         int version = BitConverter.ToInt32(blob, 4);
-        Check.Equal(46, version, file: "InkSerializer");
+        Check.Equal(InkSerializer.FormatVersion, version, file: "InkSerializer");
         var back = InkSerializer.LoadStrokes(blob, out _)[0];
         Check.Near(37.5f, back.FuncUnitLocal, 0.0001f, file: "InkSerializer");
         Check.Near(2f, back.FuncParam, 0.0001f, file: "InkSerializer");
@@ -361,8 +361,8 @@ internal static class UnitTestsElemFunc
         var back2 = InkSerializer.LoadStrokes(InkSerializer.SaveStrokes(new[] { s2 }), out _)[0];
         Check.True(float.IsNaN(back2.FuncUnitLocal), "v42 未锁定 NaN 应保持 NaN", file: "InkSerializer");
 
-        // v41 回退：v42(4)+v43(8)+v44(9)+v45(6)+v46(12)=39 字节；截掉并改版本号 41，模拟 v41 文件。
-        byte[] v41 = blob.AsSpan(0, blob.Length - 39).ToArray();
+        // v41 回退：v42(4)+v43(8)+v44(9)+v45(6)+v46(12)+v47(5)=44 字节；截掉并改版本号 41，模拟 v41 文件。
+        byte[] v41 = blob.AsSpan(0, blob.Length - 44).ToArray();
         BitConverter.GetBytes(41).CopyTo(v41, 4);
         var old = InkSerializer.LoadStrokes(v41, out _)[0];
         Check.True(old.Kind == StrokeKind.Reciprocal && old.FuncShowFormula

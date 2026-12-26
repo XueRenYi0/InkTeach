@@ -29,7 +29,8 @@ internal static partial class ElemFuncGeometry
     public static bool IsElemFuncKind(StrokeKind kind)
         => kind is StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc
+                or StrokeKind.CheckFunc or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.Wave
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent;
 
@@ -66,6 +67,10 @@ internal static partial class ElemFuncGeometry
             case StrokeKind.Quadratic:
             case StrokeKind.CheckFunc:
                 return ElemFuncBatch2.EffectiveParam(kind, raw);
+            case StrokeKind.CubicFunc:
+                return ElemFuncCubic.EffectiveParam(kind, raw);
+            case StrokeKind.NormalDist:
+                return ElemFuncNormal.EffectiveSigma(kind, raw);
             case StrokeKind.Wave:
                 return ElemFuncWave.EffectiveA(kind, raw);
             case StrokeKind.Sine:
@@ -83,12 +88,18 @@ internal static partial class ElemFuncGeometry
             return ElemFuncWave.EffectiveOmega(kind, raw);
         if (ElemFuncTrig.IsKind(kind))
             return ElemFuncTrig.EffectiveOmega(kind, raw);
+        if (kind == StrokeKind.CubicFunc)
+            return ElemFuncCubic.EffectiveParamB(kind, raw);
+        if (kind == StrokeKind.NormalDist)
+            return ElemFuncNormal.EffectiveMu(kind, raw);
         return ElemFuncBatch2.EffectiveParamB(kind, raw);
     }
 
     public static float EffectiveParamB(Stroke s)
     {
         if (s == null) return 0f;
+        if (s.Kind == StrokeKind.NormalDist)
+            return ElemFuncNormal.EffectiveMu(s.Kind, s.FuncParamB);
         if (ElemFuncTrig.TryLegacyFrame(s, out _, out _, out _, out _, out _, out _,
                 out _, out float legacyOmega))
             return legacyOmega;
@@ -102,6 +113,7 @@ internal static partial class ElemFuncGeometry
         if (kind == StrokeKind.Wave)
             return ElemFuncWave.EffectivePhi(kind, raw);
         if (ElemFuncTrig.IsKind(kind)) return 0f;
+        if (kind == StrokeKind.CubicFunc) return ElemFuncCubic.EffectiveParamC(kind, raw);
         return ElemFuncBatch2.EffectiveParamC(kind, raw);
     }
 
@@ -109,6 +121,7 @@ internal static partial class ElemFuncGeometry
     {
         if (s == null) return 0f;
         if (ElemFuncTrig.IsKind(s.Kind)) return 0f;
+        if (s.Kind == StrokeKind.CubicFunc) return ElemFuncCubic.EffectiveParamC(s);
         return s.Kind == StrokeKind.Wave
             ? ElemFuncWave.EffectivePhi(s.Kind, s.FuncParamC)
             : ElemFuncBatch2.EffectiveParamC(s.Kind, s.FuncParamC);
@@ -119,6 +132,7 @@ internal static partial class ElemFuncGeometry
         if (kind == StrokeKind.Wave)
             return ElemFuncWave.EffectiveB(kind, raw);
         if (ElemFuncTrig.IsKind(kind)) return 0f;
+        if (kind == StrokeKind.CubicFunc) return ElemFuncCubic.EffectiveParamD(kind, raw);
         return float.IsFinite(raw) ? raw : 0f;
     }
 
@@ -128,6 +142,8 @@ internal static partial class ElemFuncGeometry
     public static float EffectiveParam(Stroke s)
     {
         if (s == null) return DefaultParam;
+        if (s.Kind == StrokeKind.NormalDist)
+            return ElemFuncNormal.EffectiveSigma(s.Kind, s.FuncParam);
         if (ElemFuncTrig.TryLegacyFrame(s, out _, out _, out _, out _, out _, out _,
                 out float legacyA, out _))
             return EffectiveParam(s.Kind, legacyA);
@@ -193,7 +209,7 @@ internal static partial class ElemFuncGeometry
         float rpc = EffectiveParamC(s);
         float rpd = EffectiveParamD(s);
         return SampleWindow(s.Kind, o, unit, minU, maxU, minV, maxV,
-            rp, 0, rpb, rpc, rpd);
+            rp, 0, rpb, rpc, rpd, s.CustomFuncExpr);
     }
 
     public static List<List<Vector2>> Sample(StrokeKind kind, Vector2 origin, Vector2 corner,
@@ -203,7 +219,8 @@ internal static partial class ElemFuncGeometry
                                              float rawParamC = float.NaN,
                                              float funcNegHalfX = float.NaN,
                                              float funcNegHalfY = float.NaN,
-                                             float rawParamD = float.NaN)
+                                             float rawParamD = float.NaN,
+                                             string customExpr = null)
     {
         var result = new List<List<Vector2>>();
         if (!IsElemFuncKind(kind)) return result;
@@ -217,7 +234,7 @@ internal static partial class ElemFuncGeometry
         float negY = float.IsFinite(funcNegHalfY) && funcNegHalfY >= MinHalfLocal
             ? funcNegHalfY : halfY;
         return SampleWindow(kind, o, unit, -negX / unit, halfX / unit, -negY / unit, halfY / unit,
-            rawParam, segments, rawParamB, rawParamC, rawParamD);
+            rawParam, segments, rawParamB, rawParamC, rawParamD, customExpr);
     }
 
     /// <summary>同底反函数采样（指数 ↔ 对数），局部框与底数与原对象一致（四向窗口）。</summary>
@@ -386,6 +403,14 @@ internal static partial class ElemFuncGeometry
     {
         var list = new List<Vector2>();
         if (s == null || s.Points.Count < 2) return list;
+        if (s.Kind is StrokeKind.NormalDist or StrokeKind.CustomFunc) return list;
+        if (s.Kind == StrokeKind.CubicFunc)
+        {
+            if (!s.FocusTriangle) return list;
+            LocalFrame4(s, out var o, out float unit, out float minU, out float maxU,
+                out float minV, out float maxV);
+            return ElemFuncCubic.KeyPoints(s, o, unit, minU, maxU, minV, maxV);
+        }
         if (ElemFuncBatch2.IsKind(s.Kind))
         {
             LocalFrame4(s, out var o, out float unit, out float minU, out float maxU,
@@ -423,6 +448,14 @@ internal static partial class ElemFuncGeometry
             case StrokeKind.CheckFunc:
             {
                 var pts = ElemFuncBatch2.KeyPoints(s, o, unit, minU, maxU, minV, maxV);
+                if (pts.Count == 0) return false;
+                local = pts[0];
+                return true;
+            }
+            case StrokeKind.CubicFunc:
+            {
+                if (!s.FocusTriangle) return false;
+                var pts = ElemFuncCubic.KeyPoints(s, o, unit, minU, maxU, minV, maxV);
                 if (pts.Count == 0) return false;
                 local = pts[0];
                 return true;
@@ -496,18 +529,27 @@ internal static partial class ElemFuncGeometry
     public static string FormatFormula(StrokeKind kind, float rawParam, float rawB, float rawC,
         float rawD = float.NaN)
     {
+        if (kind == StrokeKind.NormalDist)
+            return ElemFuncNormal.FormatFormula(kind, rawParam, rawB);
+        if (kind == StrokeKind.CustomFunc)
+            return ElemFuncCustom.FormatFormula((string)null);
         if (kind == StrokeKind.Wave)
             return ElemFuncWave.FormatFormula(kind, rawParam, rawB, rawC, rawD);
         if (ElemFuncTrig.IsKind(kind))
             return ElemFuncTrig.FormatFormula(kind, rawParam, rawB);
+        if (kind == StrokeKind.CubicFunc)
+            return ElemFuncCubic.FormatFormula(kind, rawParam, rawB, rawC, rawD);
         return ElemFuncBatch2.FormatFormula(kind, rawParam, rawB, rawC);
     }
 
     public static string FormatFormula(Stroke s)
     {
         if (s == null) return "";
+        if (s.Kind == StrokeKind.NormalDist) return ElemFuncNormal.FormatFormula(s);
+        if (s.Kind == StrokeKind.CustomFunc) return ElemFuncCustom.FormatFormula(s);
         if (s.Kind == StrokeKind.Wave) return ElemFuncWave.FormatFormula(s);
         if (ElemFuncTrig.IsKind(s.Kind)) return ElemFuncTrig.FormatFormula(s);
+        if (s.Kind == StrokeKind.CubicFunc) return ElemFuncCubic.FormatFormula(s);
         return s.Kind is StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
             ? ElemFuncBatch2.FormatFormula(s.Kind, s.FuncParam, s.FuncParamB, s.FuncParamC)
             : FormatFormula(s.Kind, s.FuncParam);
@@ -515,10 +557,16 @@ internal static partial class ElemFuncGeometry
 
     public static string FormatFormula(StrokeKind kind, float rawParam)
     {
+        if (kind == StrokeKind.NormalDist)
+            return ElemFuncNormal.FormatFormula(kind, rawParam, float.NaN);
+        if (kind == StrokeKind.CustomFunc)
+            return ElemFuncCustom.FormatFormula(ElemFuncCustom.DefaultExpression);
         if (kind == StrokeKind.Wave)
             return ElemFuncWave.FormatFormula(kind, rawParam, float.NaN, float.NaN, float.NaN);
         if (ElemFuncTrig.IsKind(kind))
             return ElemFuncTrig.FormatFormula(kind, rawParam, float.NaN);
+        if (kind == StrokeKind.CubicFunc)
+            return ElemFuncCubic.FormatFormula(kind, rawParam, float.NaN, float.NaN, float.NaN);
         if (ElemFuncBatch2.IsKind(kind))
             return ElemFuncBatch2.FormatFormula(kind, rawParam, float.NaN, float.NaN);
         float p = EffectiveParam(kind, rawParam);

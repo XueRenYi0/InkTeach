@@ -59,6 +59,10 @@ public static class ToolNames
         Tool.Linear => "一次函数",
         Tool.Quadratic => "二次函数",
         Tool.CheckFunc => "对勾函数",
+        Tool.CubicFunc => "三次函数",
+        Tool.UnitCircle => "单位圆",
+        Tool.NormalDist => "正态分布",
+        Tool.CustomFunc => "自定义函数",
         _ => "?",
     });
 }

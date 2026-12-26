@@ -1086,8 +1086,8 @@ internal sealed partial class App
             OpenLibraryMenu();
             var keys = LibraryMenuItems().Select(x => x.Key).ToList();
             LibraryMenu = 0;
-            Check("J：☰ 有导入图片 / 没有关闭 / 备份导入 / 导出 / 删分类 / 帮助",
-                  keys.Contains("importimg") && !keys.Contains("close")
+            Check("J：☰ 有导入图片 / 导入数学常用模板 / 没有关闭 / 备份导入 / 导出 / 删分类 / 帮助",
+                  keys.Contains("importimg") && keys.Contains("importmath") && !keys.Contains("close")
                   && !keys.Contains("import") && !keys.Contains("export")
                   && !keys.Contains("deletecat") && !keys.Contains("help"),
                   $"菜单 {string.Join(",", keys)}");
@@ -1170,6 +1170,37 @@ internal sealed partial class App
                 ShapeLibrary.DeleteCategory(catImport.Id);
                 ReloadLibrary();
                 SettleFrames(100);
+            }
+
+            // ---- M. 收藏面板 ⋯「导入数学常用模板」：6 组入「数学模板」分类、切分类 + Toast、重复去重 ----
+            {
+                ClearToast();
+                ImportMathTemplatesFromUi();
+                SettleFrames(160);
+                var mathCat = ShapeLibrary.ListCategories().Find(c => c.Name == "数学模板");
+                var mathEntries = mathCat == null ? new List<ShapeLibrary.Entry>()
+                    : ShapeLibrary.List().FindAll(e => e.CategoryId == mathCat.Id);
+                Check("M：导入数学模板 → 6 组入「数学模板」分类并自动切过去 + Toast",
+                      mathCat != null && mathEntries.Count == 6 && LibraryCategoryId == mathCat.Id
+                      && ToastText == "已导入 6 组初高中数学常用模板",
+                      $"cat={mathCat?.Name ?? "（空）"} n={mathEntries.Count} catId={LibraryCategoryId} toast={ToastText}");
+                int beforeAgain = ShapeLibrary.List(includeTrash: true).Count;
+                ClearToast();
+                ImportMathTemplatesFromUi();
+                SettleFrames(120);
+                Check("M：重复导入 → 指纹去重零重复、提示已在收藏库中",
+                      ShapeLibrary.List(includeTrash: true).Count == beforeAgain
+                      && ShapeLibrary.List().FindAll(e => e.CategoryId == mathCat?.Id).Count == 6
+                      && ToastText == "数学常用模板已在收藏库中",
+                      $"entries={ShapeLibrary.List(includeTrash: true).Count} toast={ToastText}");
+                if (mathCat != null)
+                {
+                    foreach (var e in ShapeLibrary.List().FindAll(e => e.CategoryId == mathCat.Id))
+                        ShapeLibrary.Delete(e.Path);
+                    ShapeLibrary.DeleteCategory(mathCat.Id);
+                    ReloadLibrary();
+                    SettleFrames(80);
+                }
             }
 
             foreach (var e in ShapeLibrary.List(includeTrash: true)) ShapeLibrary.Delete(e.Path);
@@ -2512,14 +2543,16 @@ internal sealed partial class App
                 ar.Transform = SelectionHandles.RotateMatrix(45f, new Vector2(lx + 450f, ly));
                 var ea = SelectionHandles.EndpointCanvasPosition(ar, 0);
                 var eb = SelectionHandles.EndpointCanvasPosition(ar, 1);
-                // 头部几何按"渲染那一份的公式"独立复算：head = clamp(len*0.28,10,48)、spread = head*0.45
+                // 头部几何按"渲染那一份的公式"独立复算（2026-12-26 精修）：
+                // 翼长 = min(clamp(宽×3.2,10,18), len×0.28)，半张角 25°（head=翼长·cos25°，spread=翼长·sin25°）。
                 float dx = eb.X - ea.X, dy = eb.Y - ea.Y;
                 float len = MathF.Sqrt(dx * dx + dy * dy);
                 dx /= len; dy /= len;
-                float head = Math.Clamp(len * 0.28f, 10f, 48f);
+                float wing = MathF.Min(Math.Clamp(ar.Width * 3.2f, 10f, 18f), len * 0.28f);
+                float head = wing * 0.9063078f;
                 var root = new Vector2(eb.X - dx * head, eb.Y - dy * head);
                 var nrm = new Vector2(-dy, dx);
-                float spread = head * 0.45f;
+                float spread = wing * 0.4226183f;
                 var want = RectF.Empty;
                 foreach (var p in new[] { ea, eb, root + nrm * spread, root - nrm * spread })
                     want.Add(p.X, p.Y);
@@ -4254,9 +4287,9 @@ internal sealed partial class App
                 DragReleaseCase("平行四边形·拖顶点", q, from, new Vector2(from.X + 420f, from.Y - 90f), from);
             }
 
-            {   // 箭头：拖端点。箭头的翅膀尖伸到轴外 ~22 像素（比端点外接宽），
+            {   // 箭头：拖端点。箭头翅膀尖伸到轴外约 8 像素（2026-12-26 头部收紧后比旧版 ~22 更小），
                 // 所以它是最像"脏区算窄"的那一个——验下来**没有**这条毛病：
-                // 那 22 像素远小于块边长 256，漏掉的那一小条永远和端点带同处一块，
+                // 那几像素远小于块边长 256，漏掉的那一小条永远和端点带同处一块，
                 // 块照样被标脏、照样重画（下面这条判据绿着就是证据）。
                 var ar = new Stroke
                 {
@@ -4264,7 +4297,7 @@ internal sealed partial class App
                     Color = new Color4(1f, 0f, 1f, 1f), Width = 8f * DpiScale,
                 };
                 ar.AddPoint(lx + 600f, ly - 700f, 1f, 0);       // 尾
-                ar.AddPoint(lx + 1250f, ly - 700f, 1f, 0);      // 头（水平 → 翅膀在轴上下各 ~22 像素）
+                ar.AddPoint(lx + 1250f, ly - 700f, 1f, 0);      // 头（水平 → 翅膀在轴上下各约 8 像素）
                 var from = SelectionHandles.ShapeHandleCanvasPosition(ar, ShapeHandle.Rim);
                 DragReleaseCase("箭头·拖端点", ar, from, new Vector2(from.X + 320f, from.Y - 300f), from);
             }

@@ -181,6 +181,18 @@ internal sealed partial class OverlayWindow
                         Brush(new Color4(1f, 1f, 1f, 1f)));
                     break;
                 }
+                case SelBarButton.VectorSum:
+                    DrawVectorSumIcon(cx, cy, glyphBox, iconBrush);
+                    break;
+                case SelBarButton.VectorDiff:
+                    DrawVectorDiffIcon(cx, cy, glyphBox, iconBrush);
+                    break;
+                case SelBarButton.VectorProjection:
+                    DrawVectorProjectionIcon(cx, cy, glyphBox, iconBrush);
+                    break;
+                case SelBarButton.VectorTriangleSum:
+                    DrawVectorTriangleSumIcon(cx, cy, glyphBox, iconBrush);
+                    break;
                 default:
                     DrawIcon(IconForBar(kind), cx - glyphBox * 0.5f, cy - glyphBox * 0.5f,
                              glyphBox, iconBrush);
@@ -360,6 +372,79 @@ internal sealed partial class OverlayWindow
                               new Vector2(cx + MathF.Cos(t1) * r, cy + MathF.Sin(t1) * r), _scratch, w);
             }
         }
+    }
+
+    /// <summary>向量「合成 a+b」极简图标：两条邻边 + 合成对角线箭头（平行四边形示意）。</summary>
+    private void DrawVectorSumIcon(float cx, float cy, float box, ID2D1SolidColorBrush brush)
+    {
+        float s = box * 0.36f;
+        float w = MathF.Max(1.4f, box * 0.068f);
+        var o = new Vector2(cx - s, cy + s * 0.88f);
+        var a = o + new Vector2(s * 1.45f, 0f);
+        var b = o + new Vector2(s * 0.45f, -s * 1.62f);
+        var c = a + b - o;
+        _ctx.DrawLine(a, c, brush, w * 0.75f);
+        _ctx.DrawLine(b, c, brush, w * 0.75f);
+        _ctx.DrawLine(o, a, brush, w * 0.8f);
+        _ctx.DrawLine(o, b, brush, w * 0.8f);
+        DrawMiniArrowHead(o, c, w, brush);
+    }
+
+    /// <summary>向量「差 a-b」极简图标：共起点 OA / OB + 从 B 指向 A 的差向量 BA。</summary>
+    private void DrawVectorDiffIcon(float cx, float cy, float box, ID2D1SolidColorBrush brush)
+    {
+        float s = box * 0.36f;
+        float w = MathF.Max(1.4f, box * 0.068f);
+        var o = new Vector2(cx - s * 0.85f, cy + s * 0.88f);
+        var a = o + new Vector2(s * 1.95f, -s * 0.42f);
+        var b = o + new Vector2(s * 0.72f, -s * 1.75f);
+        _ctx.DrawLine(o, a, brush, w * 0.78f);
+        _ctx.DrawLine(o, b, brush, w * 0.78f);
+        DrawMiniArrowHead(b, a, w * 0.95f, brush);
+    }
+
+    /// <summary>向量「三角形合成 a+b」极简图标：首尾相连 AB / BC + 合成对角线 AC 箭头。</summary>
+    private void DrawVectorTriangleSumIcon(float cx, float cy, float box, ID2D1SolidColorBrush brush)
+    {
+        float s = box * 0.36f;
+        float w = MathF.Max(1.4f, box * 0.068f);
+        var a = new Vector2(cx - s * 1.12f, cy + s * 0.86f);
+        var b = a + new Vector2(s * 1.95f, -s * 0.12f);
+        var c = b + new Vector2(s * 0.42f, -s * 1.68f);
+        DrawMiniArrowHead(a, b, w * 0.76f, brush);
+        DrawMiniArrowHead(b, c, w * 0.76f, brush);
+        DrawMiniArrowHead(a, c, w * 0.98f, brush);
+    }
+
+    /// <summary>向量「投影向量」极简图标：底边 OB + 斜边 OA + 垂线 AH + 投影 OH 箭头。</summary>
+    private void DrawVectorProjectionIcon(float cx, float cy, float box, ID2D1SolidColorBrush brush)
+    {
+        float s = box * 0.36f;
+        float w = MathF.Max(1.4f, box * 0.068f);
+        var o = new Vector2(cx - s, cy + s * 0.88f);
+        var b = o + new Vector2(s * 2.05f, 0f);
+        var a = o + new Vector2(s * 0.55f, -s * 1.58f);
+        var h = new Vector2(a.X, o.Y);
+        _ctx.DrawLine(o, a, brush, w * 0.82f);
+        _ctx.DrawLine(o, b, brush, w * 0.65f);
+        _ctx.DrawLine(a, h, brush, w * 0.72f);
+        _ctx.DrawLine(o, h, brush, w * 0.9f);
+        DrawMiniArrowHead(o, h, w * 0.95f, brush);
+    }
+
+    private void DrawMiniArrowHead(Vector2 from, Vector2 tip, float w, ID2D1SolidColorBrush brush)
+    {
+        _ctx.DrawLine(from, tip, brush, w);
+        var d = tip - from;
+        float len = d.Length();
+        if (len < 1e-4f) return;
+        var dir = d / len;
+        var perp = new Vector2(-dir.Y, dir.X);
+        float head = MathF.Max(w * 2.6f, 3.4f);
+        var root = tip - dir * head;
+        float spread = head * 0.58f;
+        _ctx.DrawLine(tip, root + perp * spread, brush, w);
+        _ctx.DrawLine(tip, root - perp * spread, brush, w);
     }
 
     private static bool SameRgb(in Color4 a, in Color4 b)
@@ -1111,6 +1196,9 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
                 case ContextItemKind.Toggle:
                     DrawUnifiedMathIcon(app, s, id, r, dpi, hot);
                     break;
+                case ContextItemKind.Action:
+                    DrawUnifiedMathIcon(app, s, id, r, dpi, hot);
+                    break;
                 case ContextItemKind.Demo:
                     DrawUnifiedDemoIcon(app, s, r, dpi, hot);
                     break;
@@ -1289,7 +1377,8 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
         bool on = UnifiedShapePanel.DisplayOn(s, id);
         bool forced = UnifiedShapePanel.IsForcedOn(s, id) && !UnifiedShapePanel.IsToggleOn(s, id);
         var rr = UnifiedIconBtnShape(r, dpi);
-        UnifiedIconBtnBack(app, rr, dpi, hot, on, forced, ringWhenOff: false);
+        bool actionBtn = UnifiedShapePanel.KindOf(id) == ContextItemKind.Action;
+        UnifiedIconBtnBack(app, rr, dpi, hot, on, forced, ringWhenOff: actionBtn);
         float cx = (r.MinX + r.MaxX) * 0.5f, cy = (r.MinY + r.MaxY) * 0.5f;
         ConicGlyphs.DrawToggle(_ctx, id, cx, cy, 19f * dpi, 1.6f * dpi,
             Brush(forced ? th.TextMuted : (on ? th.ActiveBg : th.Text)));
@@ -1330,7 +1419,7 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
         var rr = UnifiedIconBtnShape(r, dpi);
         UnifiedIconBtnBack(app, rr, dpi, hot, open, false, ringWhenOff: true);
         float cx = (r.MinX + r.MaxX) * 0.5f - (id is ContextItemId.FuncBasePreset or ContextItemId.FuncPowerPreset
-            or ContextItemId.TrigPeriods ? 5f * dpi : 4f * dpi);
+            or ContextItemId.TrigPeriods or ContextItemId.SolidPrismSides ? 5f * dpi : 4f * dpi);
         float cy = (r.MinY + r.MaxY) * 0.5f;
         float arr = 9f * dpi;
         if (id is ContextItemId.FuncBasePreset or ContextItemId.FuncPowerPreset)
@@ -1344,6 +1433,15 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
         if (id == ContextItemId.TrigPeriods)
         {
             ConicGlyphs.DrawTrigPeriodsGlyph(_ctx, cx, cy, 14f * dpi, 1.6f * dpi,
+                Brush(open ? th.ActiveBg : th.Text));
+            DrawIcon(IconPaths.chevronDown, r.MaxX - arr - 7f * dpi, cy - arr * 0.5f + 3f * dpi,
+                arr, Brush(th.TextMuted));
+            return;
+        }
+        if (id == ContextItemId.SolidPrismSides)
+        {
+            int sides = app.Doc.Selected.Count == 1 ? app.Doc.Selected[0].PrismSidesClamped : Stroke.MinPrismSides;
+            ConicGlyphs.DrawSidesGlyph(_ctx, sides, cx, cy, 15f * dpi, 1.6f * dpi,
                 Brush(open ? th.ActiveBg : th.Text));
             DrawIcon(IconPaths.chevronDown, r.MaxX - arr - 7f * dpi, cy - arr * 0.5f + 3f * dpi,
                 arr, Brush(th.TextMuted));
@@ -1371,8 +1469,10 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
             var r = L.MoreRows[i];
             var id = L.MoreIds[i];
             bool hot = app.ConicPanel.HoverMoreRow == i;
-            bool on = UnifiedShapePanel.DisplayOn(s, id);
-            bool forced = UnifiedShapePanel.IsForcedOn(s, id) && !UnifiedShapePanel.IsToggleOn(s, id);
+            bool isAction = UnifiedShapePanel.KindOf(id) == ContextItemKind.Action;
+            bool on = !isAction && UnifiedShapePanel.DisplayOn(s, id);
+            bool forced = !isAction && UnifiedShapePanel.IsForcedOn(s, id)
+                          && !UnifiedShapePanel.IsToggleOn(s, id);
             if (hot)
             {
                 _scratch.Color = th.Hover;
@@ -1383,27 +1483,64 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
             float cb = UnifiedShapePanel.CheckBoxLogical * dpi;
             float cbx = r.MinX + UnifiedShapePanel.MoreCheckInsetLogical * dpi;
             float cby = (r.MinY + r.MaxY - cb) * 0.5f;
-            var cbRect = new RoundedRectangle(new Vortice.RawRectF(cbx, cby, cbx + cb, cby + cb), 4f * dpi, 4f * dpi);
-            if (on)
+            if (isAction)
             {
-                _scratch.Color = forced ? th.TextMuted : th.ActiveBg;
-                _ctx.FillRoundedRectangle(cbRect, _scratch);
-                var white = Brush(new Color4(1f, 1f, 1f, 1f));
-                float mx = cbx + cb * 0.5f, my = cby + cb * 0.5f, a = cb * 0.22f;
-                _ctx.DrawLine(new Vector2(mx - a, my), new Vector2(mx - a * 0.15f, my + a * 0.75f), white, 1.8f * dpi);
-                _ctx.DrawLine(new Vector2(mx - a * 0.15f, my + a * 0.75f), new Vector2(mx + a, my - a * 0.7f), white, 1.8f * dpi);
+                // 动作行：不画勾选框，画与主行同一套自绘动作图标。
+                float acx = cbx + cb * 0.5f, acy = cby + cb * 0.5f;
+                ConicGlyphs.DrawToggle(_ctx, id, acx, acy, cb * 1.15f, 1.4f * dpi,
+                    Brush(hot ? th.ActiveBg : th.Text));
             }
             else
             {
-                _scratch.Color = th.PanelBorder;
-                _ctx.DrawRoundedRectangle(cbRect, _scratch, 1.2f * dpi);
+                var cbRect = new RoundedRectangle(new Vortice.RawRectF(cbx, cby, cbx + cb, cby + cb), 4f * dpi, 4f * dpi);
+                if (on)
+                {
+                    _scratch.Color = forced ? th.TextMuted : th.ActiveBg;
+                    _ctx.FillRoundedRectangle(cbRect, _scratch);
+                    var white = Brush(new Color4(1f, 1f, 1f, 1f));
+                    float mx = cbx + cb * 0.5f, my = cby + cb * 0.5f, a = cb * 0.22f;
+                    _ctx.DrawLine(new Vector2(mx - a, my), new Vector2(mx - a * 0.15f, my + a * 0.75f), white, 1.8f * dpi);
+                    _ctx.DrawLine(new Vector2(mx - a * 0.15f, my + a * 0.75f), new Vector2(mx + a, my - a * 0.7f), white, 1.8f * dpi);
+                }
+                else
+                {
+                    _scratch.Color = th.PanelBorder;
+                    _ctx.DrawRoundedRectangle(cbRect, _scratch, 1.2f * dpi);
+                }
             }
             string label = UnifiedShapePanel.ToggleLabel(s, id) + UnifiedShapePanel.ForcedSuffix(s, id);
             float tx = cbx + cb + (UnifiedShapePanel.LabelGapLogical + 6f) * dpi;
-            var textBrush = Brush(forced ? th.TextMuted : (on ? th.ActiveBg : th.Text));
+            var textBrush = isAction ? Brush(hot ? th.ActiveBg : th.Text)
+                : Brush(forced ? th.TextMuted : (on ? th.ActiveBg : th.Text));
             _ctx.DrawText(label, fmt,
                 new Rect(tx, r.MinY, MathF.Max(0f, r.MaxX - tx - 8f * dpi), r.MaxY - r.MinY), textBrush);
         }
+
+        // 最底部「设为默认样式」轻动作行：细分隔线 + 动作图标 + 文字；点后保存并关闭弹层。
+        if (L.MoreFooterId == ContextItemId.None || L.MoreFooterRect.IsEmpty) return;
+        var fr = L.MoreFooterRect;
+        bool footerHot = app.ConicPanel.HoverMoreRow == UnifiedShapePanel.MoreFooterHoverRow;
+        float lineY = fr.MinY - UnifiedShapePanel.MoreFooterGapLogical * dpi * 0.5f;
+        _scratch.Color = th.PanelBorder;
+        _ctx.DrawLine(new Vector2(fr.MinX + 4f * dpi, lineY), new Vector2(fr.MaxX - 4f * dpi, lineY),
+            _scratch, 1f * dpi);
+        if (footerHot)
+        {
+            _scratch.Color = th.Hover;
+            _ctx.FillRoundedRectangle(new RoundedRectangle(
+                new Vortice.RawRectF(fr.MinX + 2f * dpi, fr.MinY + 2f * dpi, fr.MaxX - 2f * dpi, fr.MaxY - 2f * dpi),
+                7f * dpi, 7f * dpi), _scratch);
+        }
+        float fcb = UnifiedShapePanel.CheckBoxLogical * dpi;
+        float fcx = fr.MinX + UnifiedShapePanel.MoreCheckInsetLogical * dpi + fcb * 0.5f;
+        float fcy = (fr.MinY + fr.MaxY) * 0.5f;
+        ConicGlyphs.DrawToggle(_ctx, L.MoreFooterId, fcx, fcy, fcb * 1.15f, 1.4f * dpi,
+            Brush(footerHot ? th.ActiveBg : th.Text));
+        float ftx = fcx + fcb * 0.5f + (UnifiedShapePanel.LabelGapLogical + 6f) * dpi;
+        string footerLabel = UnifiedShapePanel.ToggleLabel(s, L.MoreFooterId);
+        _ctx.DrawText(footerLabel, fmt,
+            new Rect(ftx, fr.MinY, MathF.Max(0f, fr.MaxX - ftx - 8f * dpi), fr.MaxY - fr.MinY),
+            Brush(footerHot ? th.ActiveBg : th.Text));
     }
 
     private void DrawUnifiedDropdownPopup(InkEngine app, ContextPanelLayout L, Stroke s, PilotKind kind, float dpi)

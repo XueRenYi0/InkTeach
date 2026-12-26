@@ -1,4 +1,4 @@
-// [职责] 立体图形（圆柱/圆锥/球/棱柱等）的几何构建。
+// [职责] 立体图形（圆柱/圆锥/球/棱柱等）的几何构建；三棱锥自由四顶点与凸包实虚棱消隐。
 // [测试] --shapetest
 
 using System;
@@ -100,8 +100,8 @@ internal sealed partial class Stroke
     /// **圆台的上底**那个椭圆（圆心 ＋ 两个半轴，局部坐标）——它和 <see cref="Cylinder"/> /
     /// <see cref="Cone"/> 唯一的差别就在这一处。
     ///
-    /// 上底 = 下底**同形缩一个固定比例**（<see cref="ShapeSpec.FrustumTopScale"/>，
-    /// 和「棱台」用的是**同一个数**——两个台体在面板上挨着，看着该是同一个收法）：
+    /// 上底 = 下底**同形缩一个比例** `k = SolidFrustumTopScale`（默认 <see cref="ShapeSpec.FrustumTopScale"/>，
+    /// 可用圆台专属上底半径手柄调节并复用 FuncParam 持久化，范围 [0.18, 0.92]）：
     ///   · 两个半轴**都乘那个比例**（圆还是圆，只是小了）；
     ///   · 圆心**从上边往里缩 `ry × 比例`**（不是缩 `ry`）——这样上底椭圆正好与矩形上边
     ///     **相切**，画出来的东西刚好占满拖出来的那个矩形（和圆柱 / 圆锥同一条老规矩：
@@ -111,7 +111,7 @@ internal sealed partial class Stroke
     {
         var (cx, _, _, rx, ry) = SolidEllipsesLocal();
         var (_, y0, _, _) = SolidRectLocal();
-        float k = ShapeSpec.FrustumTopScale;
+        float k = SolidFrustumTopScale;
         return (new Vector2(cx, y0 + ry * k), rx * k, ry * k);
     }
 
@@ -159,6 +159,87 @@ internal sealed partial class Stroke
         if (Points.Count < 3) return 0f;
         var (_, _, _, y1) = CuboidFrontLocal();
         return MathF.Max(0f, y1 - CurvePointLocal(2).Y);
+    }
+
+    /// <summary>正面高度（局部坐标，归一非负）。第 1 笔底面预览时高度为 0。</summary>
+    public float CuboidHeightLocal()
+    {
+        var (_, y0, _, y1) = CuboidFrontLocal();
+        return MathF.Max(0f, y1 - y0);
+    }
+
+    /// <summary>
+    /// 第 1 笔的底面高度基准（局部坐标；只用于本次两笔绘制，不持久化）。
+    /// 第 2 笔无论往上拉还是往下延展，都绕它算高，避免拖动中来回过底边时基准漂移。
+    /// </summary>
+    private float _cuboidBaseBottomY = float.NaN;
+
+    /// <summary>
+    /// **第 1 笔**：拖出斜二测底面平行四边形。`前底边`落在 `bottomY = max(y0, y1)`，
+    /// 横宽 `w = max(CuboidMinDepth, |x1 − x0|)`、斜二测纵深 `d = max(CuboidMinDepth, |y1 − y0|)`；
+    /// 三个控制点按最终长方体口径填好（此时高度为 0）：
+    /// `Points[0] = 正面左上（= 左下）`、`Points[1] = 正面右下（= 底右）`、`Points[2] = 背面右下`。
+    /// 渲染层看 `CuboidHeightLocal() < 1` 只画底面 4 条实线，不画零高竖棱或重叠虚线。
+    /// </summary>
+    public void SetCuboidBase(float x0, float y0, float x1, float y1)
+    {
+        float minX = MathF.Min(x0, x1);
+        float bottomY = MathF.Max(y0, y1);
+        float w = MathF.Max(CuboidMinDepth, MathF.Abs(x1 - x0));
+        float d = MathF.Max(CuboidMinDepth, MathF.Abs(y1 - y0));
+        while (Points.Count < 3) AddPoint(minX, bottomY, 1f, 0);
+        _cuboidBaseBottomY = bottomY;
+        SetPoint(0, new Vector2(minX, bottomY));
+        SetPoint(1, new Vector2(minX + w, bottomY));
+        SetPoint(2, new Vector2(minX + w + d, bottomY - d));
+    }
+
+    /// <summary>
+    /// **第 2 笔**：按指针纵坐标拉起（或向下延伸）高度。绕第 1 笔记下的底面基准 `baseBottomY`：
+    /// 指针在基准上方 → 正面顶边上移、底边不动；指针在基准下方 → 原底边当顶边、底边向下延伸。
+    /// 高至少 `max(minHeight, CuboidMinDepth)`；宽度与 45° 深度（背面右下角）保持不变。
+    /// </summary>
+    public void SetCuboidHeight(float pointerY, float minHeight)
+    {
+        var (x0, _, x1, _) = CuboidFrontLocal();
+        float baseBottomY = float.IsFinite(_cuboidBaseBottomY)
+            ? _cuboidBaseBottomY
+            : CuboidFrontLocal().Y1;
+        float d = Points.Count >= 3
+            ? MathF.Max(CuboidMinDepth, CurvePointLocal(2).X - x1)
+            : CuboidMinDepth;
+        float h = MathF.Max(MathF.Max(minHeight, CuboidMinDepth),
+                            MathF.Abs(baseBottomY - pointerY));
+        float topY, bottomY;
+        if (pointerY <= baseBottomY)
+        {
+            topY = baseBottomY - h;
+            bottomY = baseBottomY;
+        }
+        else
+        {
+            topY = baseBottomY;
+            bottomY = baseBottomY + h;
+        }
+        while (Points.Count < 3) AddPoint(x0, bottomY, 1f, 0);
+        SetPoint(0, new Vector2(x0, topY));
+        SetPoint(1, new Vector2(x1, bottomY));
+        SetPoint(2, new Vector2(x1 + d, bottomY - d));
+    }
+
+    /// <summary>
+    /// 第 2 笔「等高」吸附：高度贴到正面宽 `width`（保持当前上拉 / 向下延伸方向，底边基准不变）。
+    /// 由引擎在容差（约 8 逻辑像素）内调用；模型层只做几何，不涉及 UI。
+    /// </summary>
+    public void SnapCuboidHeightToWidth(float width)
+    {
+        if (Kind != StrokeKind.Cuboid || Points.Count < 2) return;
+        float baseBottomY = float.IsFinite(_cuboidBaseBottomY)
+            ? _cuboidBaseBottomY
+            : CuboidFrontLocal().Y1;
+        var (_, y0, _, y1) = CuboidFrontLocal();
+        bool extendsDown = y0 >= baseBottomY - 0.01f && y1 > baseBottomY + 0.01f;
+        SetCuboidHeight(extendsDown ? baseBottomY + width : baseBottomY - width, 0f);
     }
 
     // ---- 四面体（两笔：底面三角形 → 顶点）-------------------------------
@@ -221,15 +302,29 @@ internal sealed partial class Stroke
     /// <summary>底面外接框（局部坐标，已归一成 左上 / 右下）——`Points[0]` 与 `Points[1]`。</summary>
     public (float X0, float Y0, float X1, float Y1) PrismBaseBoxLocal()
     {
+        if (IsFreeTriPyramid)
+        {
+            var v = TriPyramidVerticesLocal();
+            float minX = MathF.Min(v[0].X, MathF.Min(v[1].X, v[2].X));
+            float minY = MathF.Min(v[0].Y, MathF.Min(v[1].Y, v[2].Y));
+            float maxX = MathF.Max(v[0].X, MathF.Max(v[1].X, v[2].X));
+            float maxY = MathF.Max(v[0].Y, MathF.Max(v[1].Y, v[2].Y));
+            return (minX, minY, maxX, maxY);
+        }
         var a = CurvePointLocal(0);
         var b = Points.Count >= 2 ? CurvePointLocal(1) : a;
         return (MathF.Min(a.X, b.X), MathF.Min(a.Y, b.Y),
                 MathF.Max(a.X, b.X), MathF.Max(a.Y, b.Y));
     }
 
-    /// <summary>底面中心（局部坐标）= 外接框的中心。也是**侧棱向量的起点**。</summary>
+    /// <summary>底面中心（局部坐标）= 外接框的中心；自由四顶点三棱锥取三顶点重心。也是**侧棱向量的起点**。</summary>
     public Vector2 PrismBaseCenterLocal()
     {
+        if (IsFreeTriPyramid)
+        {
+            var v = TriPyramidVerticesLocal();
+            return (v[0] + v[1] + v[2]) / 3f;
+        }
         var (x0, y0, x1, y1) = PrismBaseBoxLocal();
         return new Vector2((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
     }
@@ -237,9 +332,11 @@ internal sealed partial class Stroke
     /// <summary>
     /// 顶面中心（局部坐标）= **第 2 笔拖到的地方**；还没拖过时退化成底心
     ///（这时侧棱向量是零，画出来是一条扁的底边，不会崩）。
+    /// 自由四顶点三棱锥：`Points[3]` 即锥顶 P。
     /// </summary>
     public Vector2 PrismApexLocal()
-        => Points.Count >= 3 ? CurvePointLocal(2) : PrismBaseCenterLocal();
+        => IsFreeTriPyramid ? (Points.Count >= 4 ? new Vector2(Points[3].X, Points[3].Y) : PrismBaseCenterLocal())
+                            : (Points.Count >= 3 ? CurvePointLocal(2) : PrismBaseCenterLocal());
 
     /// <summary>
     /// **侧棱向量**（顶心 − 底心）。零向量 = 还没拖第二笔。
@@ -262,18 +359,25 @@ internal sealed partial class Stroke
     /// </summary>
     public Vector2[] PrismBaseLocal()
     {
+        if (IsFreeTriPyramid)
+        {
+            var fv = TriPyramidVerticesLocal();
+            return new[] { fv[0], fv[1], fv[2] };
+        }
         var (x0, y0, x1, y1) = PrismBaseBoxLocal();
         float rx = MathF.Max(0.5f, (x1 - x0) * 0.5f);
         float ry = MathF.Max(0.5f, (y1 - y0) * 0.5f);
         var c = PrismBaseCenterLocal();
         int n = PrismSidesClamped;
         float offset = ShapeSpec.PrismBaseOffsetDegrees(n) * MathF.PI / 180f;
+        float skewFactor = SolidPrismSkewFactor();
         var pts = new Vector2[n];
         for (int k = 0; k < n; k++)
         {
             // 屏幕 y 向下，所以参数角 90° 落在**下方**（= "正前方"）。
+            // 2026-12-25：错切系数跟随立体视角三档（标准 / 偏左 / 偏右），默认档与老画法逐点一致。
             float a = offset + k * MathF.Tau / n;
-            pts[k] = c + ShapeSpec.PrismBasePointOffset(MathF.Cos(a), MathF.Sin(a), rx, ry);
+            pts[k] = c + ShapeSpec.PrismBasePointOffset(MathF.Cos(a), MathF.Sin(a), rx, ry, skewFactor);
         }
         return pts;
     }
@@ -376,6 +480,8 @@ internal sealed partial class Stroke
     {
         var list = new List<InkPiece>();
         if (Points.Count < 2) return list;
+        if (IsFreeTriPyramid)
+            return FreeTriPyramidEdges(hidden);
 
         var b = PrismBaseLocal();
         var lat = PrismLateralLocal();
@@ -406,6 +512,7 @@ internal sealed partial class Stroke
         float rx = MathF.Max(0.5f, (bx1 - bx0) * 0.5f);
         float ry = MathF.Max(0.5f, (by1 - by0) * 0.5f);
         float offset = ShapeSpec.PrismBaseOffsetDegrees(n) * MathF.PI / 180f;
+        float skewFactor = SolidPrismSkewFactor();
         var faceVisible = new bool[n];
         for (int k = 0; k < n; k++)
         {
@@ -413,7 +520,7 @@ internal sealed partial class Stroke
             float a0 = offset + k * MathF.Tau / n, a1 = offset + nx * MathF.Tau / n;
             faceVisible[k] = ShapeSpec.PrismFaceVisible(
                 (MathF.Cos(a0) + MathF.Cos(a1)) * 0.5f,
-                (MathF.Sin(a0) + MathF.Sin(a1)) * 0.5f, rx, ry);
+                (MathF.Sin(a0) + MathF.Sin(a1)) * 0.5f, rx, ry, skewFactor);
         }
 
         void Add(Vector2 p, Vector2 q, bool hid)
@@ -560,6 +667,18 @@ internal sealed partial class Stroke
         void Edge(Vector2 a, Vector2 b) => list.Add(new InkPiece(new List<Vector2> { a, b }, false));
         void Hidden(Vector2 a, Vector2 b) => list.Add(new InkPiece(new List<Vector2> { a, b }, true));
 
+        // 第 1 笔（底面预览）高度为 0：只画底面平行四边形 4 条实线；
+        // 不画零高竖棱，也不画与实线重叠的虚线（否则左上斜棱、背面下横等叠成一团）。
+        if (y1 - y0 < 1f)
+        {
+            if (hidden) return list;
+            Edge(new(x0, y1), new(x1, y1));                 // 前底边
+            Edge(new(x0 + d, y1 - d), new(x1 + d, y1 - d)); // 后底边
+            Edge(new(x0, y1), new(x0 + d, y1 - d));         // 左深棱
+            Edge(new(x1, y1), new(x1 + d, y1 - d));         // 右深棱
+            return list;
+        }
+
         if (!hidden)
         {
             // 正面矩形（第 1 笔画的四条边）
@@ -588,7 +707,8 @@ internal sealed partial class Stroke
     private ID2D1PathGeometry BuildCuboid(ID2D1Factory1 factory, bool hidden)
     {
         if (Points.Count < 2) return BuildLine(factory);
-        return FromPieces(factory, CuboidEdges(hidden));
+        var pieces = CuboidEdges(hidden);
+        return pieces.Count == 0 ? null : FromPieces(factory, pieces);
     }
 
     /// <summary>
@@ -656,10 +776,16 @@ internal sealed partial class Stroke
         float len = MathF.Sqrt(dx * dx + dy * dy);
         if (len < 1e-3f) { dx = 1; dy = 0; len = 1; }
         dx /= len; dy /= len;
-        float head = Math.Clamp(len * 0.28f, 10f, 48f);
+        // 2026-12-26 精修：普通箭头（StrokeKind.Arrow）头部改为教材插图的精致比例——
+        // 翼长 = clamp(笔宽 × 3.2, 10, 18) 且 ≤ 线段总长 × 0.28；半张角 25°。
+        // 旧公式 head=clamp(len×0.28,10,48) 在向量长线上会涨满 48px（V 字宽 43px），大而笨重。
+        float wing = MathF.Min(Math.Clamp(Width * 3.2f, 10f, 18f), len * 0.28f);
+        const float HalfAngleCos = 0.9063078f;   // cos 25°
+        const float HalfAngleSin = 0.4226183f;   // sin 25°
+        float head = wing * HalfAngleCos;
+        float spread = wing * HalfAngleSin;
         var root = new Vector2(b.X - dx * head, b.Y - dy * head);
         float nx = -dy, ny = dx;
-        float spread = head * 0.45f;
         return (root,
                 new Vector2(root.X + nx * spread, root.Y + ny * spread),
                 new Vector2(root.X - nx * spread, root.Y - ny * spread));

@@ -307,6 +307,31 @@ public enum Tool
 
     /// <summary>**对勾函数 y = ax + b/x**（初等函数第二批）：两支独立采样，斜渐近线 + 纵渐近线。</summary>
     CheckFunc = 47,
+
+    /// <summary>
+    /// **三次函数 y = a(x − h)³ + p(x − h) + k**（高中导数压轴，拐点中心对称参数化）：
+    /// 默认 y = x³ − 3x（极值 (−1, 2) / (1, −2)，对称中心 (0, 0)）。
+    /// </summary>
+    CubicFunc = 48,
+
+    /// <summary>
+    /// **单位圆（三角函数线）**（2026-12-26 P2 阶段 2）：按下 = 圆心、拖出 = 半径（正圆）。
+    /// 默认终边角 α = π/4；正弦线 MP / 余弦线 OM / 正切线 AT 默认开启。
+    /// </summary>
+    UnitCircle = 49,
+
+    /// <summary>
+    /// **正态分布曲线** N(μ, σ²)（2026-12-26 P2 阶段 2）：按下 = 原点 O，拖出 = 局部窗口外角；
+    /// `FuncParam` 存 σ（默认 1）、`FuncParamB` 存 μ（默认 0），接入 11.1.0 初等函数体系。
+    /// </summary>
+    NormalDist = 50,
+
+    /// <summary>
+    /// **自定义函数 y = f(x)**（2026-12-26 收官增强 2 · 高三导数）：按下 = 原点 O，拖出 = 局部窗口外角，
+    /// 表达式存 <see cref="Stroke.CustomFuncExpr"/>（默认高三导数第一母图 y = x·eˣ），
+    /// 接入初等函数体系（采样 / 切线 / 区间最值 / 坐标系）。
+    /// </summary>
+    CustomFunc = 51,
 }
 
 /// <summary>An axis-aligned rectangle in virtual-desktop pixels.</summary>
@@ -786,6 +811,39 @@ internal enum StrokeKind
 
     /// <summary>**对勾函数 y = ax + b/x**（初等函数第二批）：`FuncParam` = a、`FuncParamB` = b。</summary>
     CheckFunc = 43,
+
+    /// <summary>
+    /// **三次函数 y = a(x − h)³ + p(x − h) + k**（初等函数第三批 / 高中导数）：
+    /// `FuncParam` = a（默认 1）、`FuncParamB` = h（0）、`FuncParamC` = k（0）、`FuncParamD` = p（默认 −3）。
+    /// 值只能追加在末尾。
+    /// </summary>
+    CubicFunc = 44,
+
+    /// <summary>
+    /// **单位圆（三角函数线）**（2026-12-26 P2 阶段 2）：
+    /// `Points[0]` = 圆心 O、`Points[1]` = 圆周点（半径）；`FuncParam` = 终边角 α（弧度，NaN = π/4）。
+    /// 辅助开关复用既有持久位：ShowAsymptotes = 三角函数线（默认开）、ParabolaShowDefinition = 弧度模式、
+    /// FuncShowFormula = 特殊角刻点、FuncShowInverse = 象限符号、FocusTriangle = 点 P 坐标；
+    /// FuncShowAreaRect = 单位圆 schema 标记。值只能追加在末尾。
+    /// </summary>
+    UnitCircle = 45,
+
+    /// <summary>
+    /// **正态分布曲线 N(μ, σ²)**（2026-12-26 P2 阶段 2，接入初等函数体系）：
+    /// `FuncParam` = σ（标准差，默认 1，范围 [0.4, 3]）、`FuncParamB` = μ（均值，默认 0，范围 [-8, 8]）；
+    /// 纵轴视觉放大 `ElemFuncNormal.VisualYScale` 只用于绘制，数学读数 / 导数 / 概率按标准密度计算。
+    /// FocusTriangle 复用为 3σ 区间开关、FuncShowAreaRect 复用为对称轴开关、FuncShowInterval 复用为区间概率。
+    /// 值只能追加在末尾。
+    /// </summary>
+    NormalDist = 46,
+
+    /// <summary>
+    /// **自定义函数 y = f(x)**（2026-12-26 收官增强 2 · 高三导数）：
+    /// `Points[0]` = 原点 O、`Points[1]` = 四向视野外角；表达式存
+    /// <see cref="Stroke.CustomFuncExpr"/>（默认 `"x*exp(x)"`，v48 仅本 Kind 追加表达式字符串）。
+    /// 切线 / 区间最值 / 解析式 / 网格复用既有初等函数持久位。值只能追加在末尾。
+    /// </summary>
+    CustomFunc = 47,
 }
 
 /// <summary>

@@ -2444,6 +2444,10 @@ public partial class InkEngine
     internal float VertexPreviewFuncIntervalB => _vertexPreviewFuncIntervalB;
     private float _vertexPreviewFuncIntervalB = float.NaN;
 
+    /// <summary>拖通用动切线切点 P 时的预览横坐标 FuncTangentX；NaN = 这一拖不是拖切点。</summary>
+    internal float VertexPreviewFuncTangentX => _vertexPreviewFuncTangentX;
+    private float _vertexPreviewFuncTangentX = float.NaN;
+
     /// <summary>
     /// 拖初等函数 X/Y 视野范围手柄时预览中的锁定单位格距；NaN = 这一拖不是拖范围柄。
     /// 起手若原对象未锁定（NaN）则锁定为当时自动格距，拖动期间单位格距不变、只改 halfX/halfY。
@@ -2476,6 +2480,10 @@ public partial class InkEngine
 
     /// <summary>读数的次要值（只有圆用：直径 d = 2r）；其它情况是 0。</summary>
     internal float VertexReadoutSecondary => _vertexReadoutSecondary;
+
+    /// <summary>文本型读数（目前只有数轴区间端点拖动：规范区间胶囊文案）。</summary>
+    internal string VertexReadoutText => _vertexReadoutText;
+    private string _vertexReadoutText;
 
     /// <summary>读数是不是"吸"出来的（软吸附 / Shift 网格）——标签按它变色。</summary>
     internal bool VertexInclinationSnapped => _vertexSnapped;
@@ -2634,6 +2642,32 @@ public partial class InkEngine
         FuncWavePhase,
         /// <summary>正弦型波峰点：value = A，secondary = ω。</summary>
         FuncWavePeak,
+        /// <summary>数轴区间端点拖动：胶囊直接显示 <see cref="InkEngine.InkEngine.VertexReadoutText"/> 的规范区间。</summary>
+        NumberLineInterval,
+        /// <summary>通用动切线切点 P：胶囊显示 P(x, y) k = …（k = 0 附水平切线提示）。</summary>
+        FuncTangent,
+        /// <summary>三次函数形态手柄：value = a，secondary = p。</summary>
+        FuncCubicShape,
+        /// <summary>三次函数拐点手柄：value = h，secondary = k。</summary>
+        FuncCubicInflection,
+        /// <summary>立体几何：长方体正面宽 w。</summary>
+        SolidWidth,
+        /// <summary>立体几何：长方体 / 旋转体高度 h。</summary>
+        SolidHeight,
+        /// <summary>立体几何：长方体斜二测深度 d。</summary>
+        SolidDepth,
+        /// <summary>立体几何：旋转体底面半径 rx。</summary>
+        SolidRadius,
+        /// <summary>立体几何：圆台上底 / 下底半径比例 r/R。</summary>
+        SolidTopScale,
+        /// <summary>立体几何：球截面高度 d（value = d，secondary = 截面半径 r）。</summary>
+        SolidSectionD,
+        /// <summary>立体几何：圆锥 / 圆台侧面展开图圆心角 θ（度）。</summary>
+        SolidNetTheta,
+        /// <summary>平面几何 2.0：圆切点 / 弦心距 / 圆周角手柄，胶囊直接显示 VertexReadoutText。</summary>
+        PlaneGeomText,
+        /// <summary>三件圆锥曲线「焦点弦」倾角手柄：value = 倾角（度），胶囊显示 倾角 xx°（90° 附「(通径)」）。</summary>
+        ConicFocalChordAngle,
     }
 
     /// <summary>正在拖旋转手柄——度数标签靠它决定显不显示。</summary>

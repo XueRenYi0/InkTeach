@@ -401,16 +401,24 @@ internal sealed partial class Stroke
         {
             Span<Vector2> pts = stackalloc Vector2[4];
             for (int i = 0; i < 4; i++) pts[i] = local[i];
-            return SpaceAxisInkBoundsOf(pts, transform, Matrix3x2.Identity, width).Inflate(2f);
+            // 轴标在箭头外侧、负半轴与 xOy 面可能扩出轴端；静态口径保守留出装饰余量。
+            return SpaceAxisInkBoundsOf(pts, transform, Matrix3x2.Identity, width).Inflate(30f);
         }
 
-        // 坐标系 / 数轴：定义点的外接 + 半笔宽。
-        if (kind is StrokeKind.Coordinate or StrokeKind.NumberLine && local.Count >= 2)
+        // 坐标系：定义点的外接 + 半笔宽（标签与刻度都收在框内，紧框口径不变）。
+        if (kind == StrokeKind.Coordinate && local.Count >= 2)
         {
             int n = Math.Min(local.Count, 3);
             Span<Vector2> pts = stackalloc Vector2[3];
             for (int i = 0; i < n; i++) pts[i] = local[i];
             return AxisInkBoundsOf(pts[..n], transform, Matrix3x2.Identity, width).Inflate(2f);
+        }
+        // 数轴：刻度数字在下方、区间图形在上方，静态动作脏区保守包住它们。
+        if (kind == StrokeKind.NumberLine && local.Count >= 2)
+        {
+            Span<Vector2> pts = stackalloc Vector2[2];
+            pts[0] = local[0]; pts[1] = local[1];
+            return NumberLineInkBoundsOf(pts, transform, Matrix3x2.Identity, width).Inflate(2f);
         }
 
         var b = RectF.Empty;
@@ -641,6 +649,9 @@ internal sealed partial class Stroke
             FuncShowInterval = FuncShowInterval,
             FuncIntervalA = FuncIntervalA,
             FuncIntervalB = FuncIntervalB,
+            FuncShowTangent = FuncShowTangent,
+            FuncTangentX = FuncTangentX,
+            CustomFuncExpr = CustomFuncExpr,
             TrigPeriods = TrigPeriods,
             TrigAxesExtendX = TrigAxesExtendX,
             FuncShowFourCompare = FuncShowFourCompare,
@@ -838,6 +849,16 @@ internal sealed partial class Stroke
             return;
         }
 
+        // 单位圆：包围盒取圆心 ± 半径（和圆同一个坑：两个控制点的外接只是一条细条）。
+        if (Kind == StrokeKind.UnitCircle && Points.Count >= 2)
+        {
+            var c0 = ShapeCenterLocal;
+            float r0 = CircleRadiusLocal;
+            Bounds.Add(c0.X - r0, c0.Y - r0);
+            Bounds.Add(c0.X + r0, c0.Y + r0);
+            return;
+        }
+
         // **球**：包围盒是**那个圆的外接方形**（圆心 ± 半径），不是拖出来的矩形——
         // 拖长了（400×200）的时候圆是内切的，照矩形算框会左右各空出一截。
         if (Kind == StrokeKind.Sphere && Points.Count >= 2)
@@ -913,10 +934,12 @@ internal sealed partial class Stroke
             if (IsParametricShape)
             {
                 var body = WorldInkBounds;
-                if (ConicAuxGeometry.IsPilotOrFunc(this))
+                if (ConicAuxGeometry.IsPilotOrFunc(this) || IsSolid2Kind(Kind)
+                    || Kind == StrokeKind.SpaceCoordinate || IsPlaneGeom2Kind(Kind)
+                    || Kind == StrokeKind.UnitCircle)
                 {
                     // 三件试点：已开启的辅助元素（坐标系 / 准线 / 渐近线 / 焦点三角）也进脏区、擦除、导出范围；
-                    // 选中框仍走 WorldInkBounds（不因这些开关跳）。
+                    // 立体辅助几何与空间坐标系装饰、平面几何 2.0 三角形 / 圆的辅助同理；选中框仍走 WorldInkBounds（不因这些开关跳）。
                     var aux = AuxLocalBounds();
                     if (!aux.IsEmpty)
                     {
@@ -1113,6 +1136,7 @@ internal sealed partial class Stroke
     /// </summary>
     public static bool IsShapeKind(StrokeKind kind)
         => kind is StrokeKind.Line or StrokeKind.Arrow or StrokeKind.Circle or StrokeKind.Ellipse
+                or StrokeKind.UnitCircle or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.ConicEllipse
                 or StrokeKind.Triangle or StrokeKind.Parallelogram
                 or StrokeKind.Coordinate or StrokeKind.NumberLine
@@ -1126,7 +1150,8 @@ internal sealed partial class Stroke
                 or StrokeKind.RegularOctagon
                 or StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc
+                or StrokeKind.CheckFunc
            || IsCurveKind(kind);
 
     /// <summary>
@@ -1239,7 +1264,7 @@ internal sealed partial class Stroke
             // 从圆心伸出去的细条（2026-09-19 出图核对时踩到：紧框算成 256×16）。
             // 这三条都是 O(1)，短路省不了什么。
             if (IsLineLike) return LineLikeInkBounds(Matrix3x2.Identity);
-            if (Kind == StrokeKind.Circle || IsSemiAxisEllipse(Kind))
+            if (Kind == StrokeKind.Circle || Kind == StrokeKind.UnitCircle || IsSemiAxisEllipse(Kind))
                 return ParametricInkBounds(ShapeCenterLocal, RimLocalPoint(), Matrix3x2.Identity);
             if (ElemFuncGeometry.IsElemFuncKind(Kind) && Points.Count >= 2)
                 return TransformRect(ElemFuncGeometry.BoxLocal(this), Transform).Inflate(Width * 0.5f);
@@ -1251,9 +1276,12 @@ internal sealed partial class Stroke
                                         new Vector2(Points[1].X, Points[1].Y),
                                         new Vector2(Points[2].X, Points[2].Y),
                                         Matrix3x2.Identity);
-            // 坐标系 / 数轴：四个定义元素的外接 + **刻度半长**（刻度是唯一伸出外框的东西）。
-            if (Kind is StrokeKind.Coordinate or StrokeKind.NumberLine && Points.Count >= 4)
+            // 坐标系：定义元素的外接 + 半笔宽（标签/刻度收在框内，口径不变）。
+            if (Kind == StrokeKind.Coordinate && Points.Count >= 2)
                 return AxisInkBounds(Matrix3x2.Identity);
+            // 数轴：真实装饰范围（刻度数字 / 区间图形都在框外，选中框与脏区要吃进去）。
+            if (Kind == StrokeKind.NumberLine && Points.Count >= 2)
+                return TransformRect(NumberLineDecorationLocalBounds(), Transform);
 
             // 四种曲线：**曲线自己的那个矩形** ＋ 半笔宽。
             // 这一条**不能省**（省了就落到最后那条"点的外接过变换"上）：
@@ -1344,10 +1372,10 @@ internal sealed partial class Stroke
     {
         var m = transform * extra;
         float dx = rimLocal.X - centerLocal.X, dy = rimLocal.Y - centerLocal.Y;
-        float a = kind == StrokeKind.Circle
-            ? MathF.Sqrt(dx * dx + dy * dy)      // 圆：a = b = 半径
+        float a = kind == StrokeKind.Circle || kind == StrokeKind.UnitCircle
+            ? MathF.Sqrt(dx * dx + dy * dy)      // 圆 / 单位圆：a = b = 半径
             : MathF.Abs(dx);
-        float b = kind == StrokeKind.Circle
+        float b = kind == StrokeKind.Circle || kind == StrokeKind.UnitCircle
             ? a
             : MathF.Abs(dy);
 
@@ -1429,7 +1457,7 @@ internal sealed partial class Stroke
     {
         if (local == null || local.Count < 2) return RectF.Empty;
         if (IsLineLike) return LineLikeInkBounds(local[0], local[^1], extra);
-        if (Kind == StrokeKind.Circle || IsSemiAxisEllipse(Kind))
+        if (Kind == StrokeKind.Circle || Kind == StrokeKind.UnitCircle || IsSemiAxisEllipse(Kind))
             return ParametricInkBounds(local[0], local[1], extra);
         if (ElemFuncGeometry.IsElemFuncKind(Kind) && local.Count >= 2)
         {
@@ -1449,13 +1477,19 @@ internal sealed partial class Stroke
         // 扇形：和静态那份同一个口径，圆弧也要算进来（见 SectorBoxOf）。
         if (Kind == StrokeKind.Sector && local.Count >= 3)
             return TransformRect(SectorBoxOf(local), Transform * extra).Inflate(Width * 0.5f);
-        // 坐标系 / 数轴 / 空间坐标系：和静止态同一条式子（定义点的外接 + 半笔宽），口径不能差一分。
-        if (Kind is StrokeKind.Coordinate or StrokeKind.NumberLine && local.Count >= 2)
+        // 坐标系：和静止态同一条式子（定义点的外接 + 半笔宽）；数轴：保守包住刻度与区间。
+        if (Kind == StrokeKind.Coordinate && local.Count >= 2)
         {
             int n = Math.Min(local.Count, 3);
             Span<Vector2> pts = stackalloc Vector2[3];
             for (int i = 0; i < n; i++) pts[i] = local[i];
             return AxisInkBoundsOf(pts[..n], Transform, extra, Width);
+        }
+        if (Kind == StrokeKind.NumberLine && local.Count >= 2)
+        {
+            Span<Vector2> pts = stackalloc Vector2[2];
+            pts[0] = local[0]; pts[1] = local[1];
+            return NumberLineInkBoundsOf(pts, Transform, extra, Width);
         }
         if (Kind == StrokeKind.SpaceCoordinate && local.Count >= 4)
         {
@@ -1909,6 +1943,34 @@ internal sealed partial class Stroke
                 break;
             }
 
+            case StrokeKind.UnitCircle:
+            {
+                var c = ShapeCenterLocal;
+                float r = MathF.Max(0.5f, CircleRadiusLocal);
+                int n = EllipseSegments(r);
+                if (exact) n = Math.Max(n, AdaptiveArcSegments(r * scale, MathF.Tau));
+                for (int i = 0; i <= n; i++)
+                {
+                    float t = i / (float)n * MathF.Tau;
+                    list.Add(new Vector2(c.X + MathF.Cos(t) * r, c.Y + MathF.Sin(t) * r));
+                }
+                float ext = r * UnitCircleGeom.AxisExtentFactor;
+                list.Add(OutlineBreak);
+                list.Add(new Vector2(c.X - ext, c.Y));
+                list.Add(new Vector2(c.X + ext, c.Y));
+                list.Add(OutlineBreak);
+                list.Add(new Vector2(c.X, c.Y + ext));
+                list.Add(new Vector2(c.X, c.Y - ext));
+                var g = UnitCircleGeom.Of(this);
+                if (g.Valid)
+                {
+                    list.Add(OutlineBreak);
+                    list.Add(c);
+                    list.Add(g.P);
+                }
+                break;
+            }
+
             case StrokeKind.Arrow:
             {
                 var (_, wingA, wingB) = ArrowHeadPoints();
@@ -2020,7 +2082,10 @@ internal sealed partial class Stroke
             case StrokeKind.PowerFunc:
             case StrokeKind.Linear:
             case StrokeKind.Quadratic:
+            case StrokeKind.CubicFunc:
             case StrokeKind.CheckFunc:
+            case StrokeKind.NormalDist:
+            case StrokeKind.CustomFunc:
             case StrokeKind.Wave:
             case StrokeKind.Sine:
             case StrokeKind.Cosine:
@@ -2551,6 +2616,7 @@ internal sealed partial class Stroke
             // 椭圆（带焦点）：椭圆 ＋ 两焦点 ＋（有档时）焦点三角形，见 BuildConicEllipse
             StrokeKind.ConicEllipse => BuildConicEllipse(factory),
             StrokeKind.Circle => BuildCircle(factory),
+            StrokeKind.UnitCircle => BuildUnitCircle(factory),
             StrokeKind.Arrow => BuildArrow(factory),
             StrokeKind.Line => BuildLine(factory),
             StrokeKind.Triangle => BuildPolygon(factory),
@@ -2576,7 +2642,10 @@ internal sealed partial class Stroke
             StrokeKind.PowerFunc => BuildElemFunc(factory),
             StrokeKind.Linear => BuildElemFunc(factory),
             StrokeKind.Quadratic => BuildElemFunc(factory),
+            StrokeKind.CubicFunc => BuildElemFunc(factory),
             StrokeKind.CheckFunc => BuildElemFunc(factory),
+            StrokeKind.NormalDist => BuildElemFunc(factory),
+            StrokeKind.CustomFunc => BuildElemFunc(factory),
             StrokeKind.Cylinder => BuildSolid(factory),
             StrokeKind.Cone => BuildSolid(factory),
             StrokeKind.ConeFrustum => BuildSolid(factory),
@@ -3039,8 +3108,9 @@ internal sealed partial class Stroke
     /// 一个箭头（坐标轴 / 数轴末端那种）：从尖端往回画一个 **V**
     ///（<c>翅膀根 → 尖端 → 另一侧翅膀根</c>）。
     ///
-    /// 比例照抄 <see cref="ArrowHeadPoints"/>（翅膀尖在尖端后方 `head` 处、左右各张 `0.45 × head`），
-    /// 这样坐标系上的箭头和"箭头工具"画出来的那支看着是一家人。
+    /// 坐标系 / 数轴独立沿用旧口径（头长按笔宽、半张角 0.45，见 <see cref="AxisArrowHeadLen"/>），
+    /// 不复用普通箭头工具 2026-12-26 收紧后的教材比例——那边只优化 StrokeKind.Arrow，
+    /// 不能改掉坐标系小箭头与既有坐标系几何断言。
     /// </summary>
     private static List<Vector2> AxisArrowPoints(Vector2 tip, Vector2 dir, float head)
     {

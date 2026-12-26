@@ -844,6 +844,9 @@ internal sealed class SetStrokeGeometryAction : EditAction
     private readonly float? _newFuncNegHalfX;
     private readonly float? _oldFuncNegHalfY;
     private readonly float? _newFuncNegHalfY;
+    /// <summary>通用动切线切点横坐标 FuncTangentX（旧 / 新）。`null` = 这次不改它。</summary>
+    private readonly float? _oldFuncTangentX;
+    private readonly float? _newFuncTangentX;
     private readonly RectF _before;
     private readonly RectF _after;
     private readonly bool _pilot;
@@ -875,7 +878,7 @@ internal sealed class SetStrokeGeometryAction : EditAction
                                    float? newFuncIntervalA = null, float? newFuncIntervalB = null,
                                    float? newTrigAxesExtendX = null,
                                    float? newFuncNegHalfX = null, float? newFuncNegHalfY = null,
-                                   float? newFuncParamD = null)
+                                   float? newFuncParamD = null, float? newFuncTangentX = null)
     {
         _target = target;
         _newPoints = new Vector2[newPoints.Count];
@@ -915,6 +918,8 @@ internal sealed class SetStrokeGeometryAction : EditAction
         _oldFuncNegHalfX = newFuncNegHalfX.HasValue ? target.FuncNegHalfX : null;
         _newFuncNegHalfY = newFuncNegHalfY;
         _oldFuncNegHalfY = newFuncNegHalfY.HasValue ? target.FuncNegHalfY : null;
+        _newFuncTangentX = newFuncTangentX;
+        _oldFuncTangentX = newFuncTangentX.HasValue ? target.FuncTangentX : null;
         // **两个包围盒都在动手之前算**：改完之后旧位置就再也问不出来了。
         // 平行四边形的第四个顶点不在点表里，靠 kind 让它现推（脏区不能漏它）；
         // 曲线还要多传一个**朝向**（抛物线开哪个口 / 双曲线哪条是实轴）——
@@ -922,9 +927,11 @@ internal sealed class SetStrokeGeometryAction : EditAction
         // 试点圆锥曲线（焦点椭圆 / 双曲线 / 抛物线）：辅助几何（坐标系、焦点三角形、渐近线…
         // 会伸到主体框外面，坐标系轴长到 1.495a）也要进脏区，否则拖 a 手柄后轴只在新框内重画一截、
         // 外面残留旧轴的像——"轴不刷新、开关一次坐标轴才对"就是这么来的（2026-12-23 实机实测）。
-        // 所以这一类：旧位用对象自己的 PaddedBounds（含 AuxLocalBounds），新位在 Apply 里
-        // 应用几何之后再取一次 PaddedBounds（那时才拿得到新尺寸的辅助范围）。
-        _pilot = ConicAuxGeometry.IsPilotOrFunc(target);
+        // 试点曲线 / 立体几何：对象自己的 PaddedBounds（含已开启的辅助几何）会随几何参数伸缩，
+        // 旧位用对象的 PaddedBounds（含 AuxLocalBounds），新位在 Apply 里应用几何之后再取一次
+        // PaddedBounds（那时才拿得到新尺寸下的辅助范围；立体拖半径 / 高度 / 截面高度同理）。
+        _pilot = ConicAuxGeometry.IsPilotOrFunc(target) || Stroke.IsSolid2Kind(target.Kind)
+                 || Stroke.IsPlaneGeom2Kind(target.Kind) || Stroke.IsUnitCircleKind(target.Kind);
         _before = _pilot ? target.PaddedBounds
                          : Stroke.PaddedBoundsOf(_oldPoints, target.Transform, target.Width, target.Kind, target.CurveAxis,
                                                  target.TrigPeriodsLocal);
@@ -939,20 +946,26 @@ internal sealed class SetStrokeGeometryAction : EditAction
                                                         _oldFuncParam, _oldFuncPointU, _oldFuncUnit,
                                                         _oldFuncParamB, _oldFuncParamC,
                                                         _oldFuncIntervalA, _oldFuncIntervalB, _oldTrigAxesExtendX,
-                                                        _oldFuncNegHalfX, _oldFuncNegHalfY, _oldFuncParamD);
+                                                        _oldFuncNegHalfX, _oldFuncNegHalfY, _oldFuncParamD,
+                                                        _oldFuncTangentX);
     public override void Redo(InkDocument doc) => Apply(doc, _newPoints, _newFocusU, _newGridStep, _newFocusBranch,
                                                         _newFuncParam, _newFuncPointU, _newFuncUnit,
                                                         _newFuncParamB, _newFuncParamC,
                                                         _newFuncIntervalA, _newFuncIntervalB, _newTrigAxesExtendX,
-                                                        _newFuncNegHalfX, _newFuncNegHalfY, _newFuncParamD);
+                                                        _newFuncNegHalfX, _newFuncNegHalfY, _newFuncParamD,
+                                                        _newFuncTangentX);
 
     private void Apply(InkDocument doc, Vector2[] pts, float? focusU, float? gridStep, int? focusBranch,
                        float? funcParam, float? funcPointU, float? funcUnit,
                        float? funcParamB, float? funcParamC,
                        float? funcIntervalA, float? funcIntervalB, float? trigAxesExtendX,
-                       float? funcNegHalfX, float? funcNegHalfY, float? funcParamD)
+                       float? funcNegHalfX, float? funcNegHalfY, float? funcParamD, float? funcTangentX)
     {
         doc.ApplyGeometryCore(_target, pts);
+        // 立体对象：首次改动前把旧 .inkb 的历史噪音位归零并打上 schema 标记（复用 FuncShowAreaRect 位），
+        // 与面板动作同一条口径；新对象 / 已打标对象是幂等 no-op。
+        if (Stroke.IsSolid2Kind(_target.Kind)) _target.PrepareSolid2Edit();
+        if (Stroke.IsPlaneGeom2Kind(_target.Kind)) _target.PreparePlaneGeom2Edit();
         // P 的位置：这一拖带了它就写它（**该是 NaN 就写 NaN**，见构造函数的注释）；没带就一个字不动。
         // **框不用重算**：P 在椭圆上、两个焦点在椭圆里，所以"P 动"不会把紧框撑出去
         // （`_before` / `_after` 那份已然覆盖了整条椭圆）。
@@ -987,6 +1000,7 @@ internal sealed class SetStrokeGeometryAction : EditAction
             float ny = funcNegHalfY ?? _target.FuncNegHalfY;
             _target.SetFuncNegHalf(nx, ny);
         }
+        if (funcTangentX.HasValue) _target.SetFuncTangentX(funcTangentX.Value);
         // 辅助范围 / 负半宽可能扩大 PaddedBounds，空间索引必须按最终范围重摆，
         // 否则延伸后的 x 轴 / 曲线在分块查询里查不到（表现为右半截被裁断）。
         doc.RefreshStrokeGrid(_target);
@@ -1043,6 +1057,51 @@ internal sealed class SetFigureParamsAction : EditAction
 // ---------------------------------------------------------------------------
 
 /// <summary>
+/// 自定义函数「编辑公式」动作：替换 <see cref="Stroke.CustomFuncExpr"/> 并抬 Revision（几何缓存失效），
+/// 一步撤销 / 重做（Ctrl+Z 回旧公式）。
+/// </summary>
+internal sealed class SetCustomFuncExprAction : EditAction
+{
+    private readonly Stroke _target;
+    private readonly string _oldExpr, _newExpr;
+    private readonly RectF _before;
+
+    public override bool SelfManagesDirty => true;
+
+    public bool HasChange => !string.Equals(_oldExpr, _newExpr, StringComparison.Ordinal);
+
+    public SetCustomFuncExprAction(Stroke target, string newExpr)
+    {
+        _target = target;
+        _oldExpr = Clean(target?.CustomFuncExpr);
+        _newExpr = Clean(newExpr);
+        _before = target != null ? target.PaddedBounds : RectF.Empty;
+    }
+
+    private static string Clean(string expr)
+        => string.IsNullOrWhiteSpace(expr) ? ElemFuncCustom.DefaultExpression : expr.Trim();
+
+    public override RectF AffectedBefore => _before;
+    public override RectF AffectedAfter => _target != null ? _target.PaddedBounds : RectF.Empty;
+
+    public override void Undo(InkDocument doc) => Apply(doc, _oldExpr);
+    public override void Redo(InkDocument doc) => Apply(doc, _newExpr);
+
+    private void Apply(InkDocument doc, string expr)
+    {
+        if (_target == null) return;
+        doc.Dirty.Add(_target.PaddedBounds);
+        _target.SetCustomFuncExpr(expr);
+        doc.RefreshStrokeGrid(_target);
+        doc.Dirty.Add(_target.PaddedBounds);
+        doc.StructureChangedSinceRender = true;
+        doc.Version++;
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// <summary>
 /// 三件圆锥曲线试点的**属性开关**（渐近线 / 焦点三角形 / 坐标系 / 抛物线焦点 / 准线 / 双曲线 P 参数）
 /// 一步撤销。旧/新各自标脏；几何缓存靠 `Stroke.Set*` 抬 `Revision` 失效。
 /// </summary>
@@ -1057,10 +1116,28 @@ internal sealed class SetConicPropAction : EditAction
         ParabolaShowFocus, ParabolaShowDirectrix,
         /// <summary>抛物线的静态定义图示（PF / PD / 垂足 / PF = PD；2026-12-23 加）。</summary>
         ParabolaShowDefinition,
-        /// <summary>初等函数：反比例面积矩形 / 指数对数反函数镜像 / 解析式标签 / 通用定义域区间最值 / 四线对比。</summary>
-        FuncShowAreaRect, FuncShowInverse, FuncShowFormula, FuncShowInterval, FuncShowFourCompare,
+        /// <summary>初等函数：反比例面积矩形 / 指数对数反函数镜像 / 解析式标签 / 通用定义域区间最值 / 四线对比 / 通用动切线。</summary>
+        FuncShowAreaRect, FuncShowInverse, FuncShowFormula, FuncShowInterval, FuncShowFourCompare, FuncShowTangent,
         /// <summary>正弦 / 余弦：续画周期数（1..3）。</summary>
         TrigPeriods,
+        /// <summary>坐标系 / 数轴：短刻度线开关（复用 ShowAsymptotes 位）。</summary>
+        AxisTicks,
+        /// <summary>坐标系 / 数轴：刻度数字开关（复用 ParabolaShowDefinition 位；数轴取反相位）。</summary>
+        AxisTickLabels,
+        /// <summary>数轴：刻度数字显示开关（反相映射到 ParabolaShowDefinition）。</summary>
+        NumberTickLabels,
+        /// <summary>坐标系 2.0：y=x 参照线 / 象限标识 / 复平面 Re/Im。</summary>
+        CoordRefYX, CoordQuadrants, CoordComplex,
+        /// <summary>智能数轴：区间开关 / 左右端开闭 / 区间形态。</summary>
+        NumberInterval, NumberLeftClosed, NumberRightClosed, NumberIntervalMode,
+        /// <summary>立体几何：棱柱 / 棱锥 / 棱台底面边数（3..6，存 PrismSides）。</summary>
+        PrismSides,
+        /// <summary>立体几何：棱柱一族 3 档视角（1 标准 / 2 偏左 / 3 偏右，存 TrigPeriods）。</summary>
+        SolidView,
+        /// <summary>空间坐标系：轴标 x/y/z/O / xOy 坐标面 / 负半轴虚线 / 单位刻度（复用既有持久位）。</summary>
+        SpaceLabels, SpaceXoyPlane, SpaceNegAxes, SpaceUnitTicks,
+        /// <summary>顶点字母开关（三角形 / 长方体 / 棱锥 / 棱柱 / 棱台 / 圆 / 球；沿用 FuncShowFourCompare 持久位）。</summary>
+        ShowVertexLabels,
     }
 
     private readonly Stroke _target;
@@ -1091,8 +1168,62 @@ internal sealed class SetConicPropAction : EditAction
         _before = target.PaddedBounds;
     }
 
-    private static bool OldBool(Stroke s, Prop prop) => prop switch
+    /// <summary>自由四顶点三棱锥切到 4/5/6 棱 / 标准 3 点切换时，记录两侧点表以保证一步撤销无损。</summary>
+    private Vector2[] _oldPrismPoints;
+    private Vector2[] _newPrismPoints;
+
+    /// <summary>数轴区间形态 0/1/2（有界 / 左射线 / 右射线）、棱柱边数 3..6、立体视角 1..3 一步撤销。</summary>
+    public SetConicPropAction(Stroke target, Prop prop, int value)
     {
+        _target = target; _prop = prop;
+        _newInt = prop switch
+        {
+            Prop.PrismSides => Math.Clamp(value, Stroke.MinPrismSides, Stroke.MaxPrismSides),
+            Prop.SolidView => Math.Clamp(value, 1, 3),
+            _ => Math.Clamp(value, 0, 2),
+        };
+        _oldInt = prop switch
+        {
+            Prop.NumberIntervalMode => target.NumberIntervalMode,
+            Prop.PrismSides => target.PrismSidesClamped,
+            // 旧 .inkb 立体 raw TrigPeriods 可能是历史噪音；无 schema 标记时有效视角默认「标准」。
+            Prop.SolidView => target.Solid2Schema ? Math.Clamp(target.TrigPeriods, 1, 3) : 1,
+            _ => Math.Clamp(target.TrigPeriods, 1, 3),
+        };
+        // 自由四顶点三棱锥（4 点）→ 4/5/6 棱会折回 3 点标准模式：把旧 4 点 / 新 3 点都留住，
+        // 撤销时恢复 4 点原样，重做时恢复折叠后的 3 点，做到一步撤销无损。
+        if (prop == Prop.PrismSides && target.Kind == StrokeKind.Pyramid
+            && target.Points.Count >= 4 && _newInt != Stroke.MinPrismSides)
+        {
+            _oldPrismPoints = CopyLocalPoints(target);
+            _newPrismPoints = target.CollapseFreeTriPyramidPointsLocal();
+        }
+        _before = target.PaddedBounds;
+    }
+
+    private static Vector2[] CopyLocalPoints(Stroke s)
+    {
+        var a = new Vector2[s.Points.Count];
+        for (int i = 0; i < a.Length; i++) a[i] = new Vector2(s.Points[i].X, s.Points[i].Y);
+        return a;
+    }
+
+    private static bool OldBool(Stroke s, Prop prop)
+    {
+        // 旧 .inkb 立体（无 schema 标记）：这些复用位在新语义里一律视为关闭，
+        // 避免历史 ShowAsymptotes=true 等噪音让首次点击被误判成「没变化」。
+        if (Stroke.IsSolid2Kind(s.Kind) && !s.Solid2Schema
+            && prop is Prop.ShowAsymptotes or Prop.ParabolaShowDefinition
+                     or Prop.FuncShowFormula or Prop.FuncShowInverse or Prop.ShowVertexLabels)
+            return false;
+        // 旧 .inkb 三角形 / 圆（无平面几何 2.0 schema 标记）：复用位一律按关闭处理。
+        if (Stroke.IsPlaneGeom2Kind(s.Kind) && !s.PlaneGeom2Schema
+            && prop is Prop.ShowAsymptotes or Prop.ParabolaShowDefinition
+                     or Prop.FuncShowFormula or Prop.FuncShowInverse
+                     or Prop.FuncShowInterval or Prop.FocusTriangle or Prop.ShowVertexLabels)
+            return false;
+        return prop switch
+        {
         Prop.ShowAsymptotes => s.ShowAsymptotes,
         Prop.FocusTriangle => s.FocusTriangle,
         Prop.ShowAxes => s.ShowAxes,
@@ -1106,14 +1237,30 @@ internal sealed class SetConicPropAction : EditAction
         Prop.FuncShowFormula => s.FuncShowFormula,
         Prop.FuncShowInterval => s.FuncShowInterval,
         Prop.FuncShowFourCompare => s.FuncShowFourCompare,
+        Prop.FuncShowTangent => s.FuncShowTangent,
+        Prop.AxisTicks => s.ShowAsymptotes,
+        Prop.AxisTickLabels => s.ParabolaShowDefinition,
+        Prop.NumberTickLabels => s.NumberShowTickLabels,
+        Prop.CoordRefYX => s.FuncShowFormula,
+        Prop.CoordQuadrants => s.FuncShowInverse,
+        Prop.CoordComplex => s.FuncShowAreaRect,
+        Prop.NumberInterval => s.FuncShowInterval,
+        Prop.NumberLeftClosed => s.NumberIntervalLeftClosed,
+        Prop.NumberRightClosed => s.NumberIntervalRightClosed,
+        Prop.SpaceLabels => s.SpaceCoordShowLabels,
+        Prop.SpaceXoyPlane => s.SpaceCoordShowXoyPlane,
+        Prop.SpaceNegAxes => s.SpaceCoordShowNegAxes,
+        Prop.SpaceUnitTicks => s.SpaceCoordShowUnitTicks,
+        Prop.ShowVertexLabels => s.ShowVertexLabels,
         _ => false,
-    };
+        };
+    }
 
     /// <summary>值真的变了吗（没变就不进撤销栈）。</summary>
     public bool HasChange => _prop switch
     {
         Prop.HyperbolaFocusPointU => !(_oldFloat.Equals(_newFloat) || (float.IsNaN(_oldFloat) && float.IsNaN(_newFloat))),
-        Prop.TrigPeriods => _oldInt != _newInt,
+        Prop.TrigPeriods or Prop.NumberIntervalMode or Prop.PrismSides or Prop.SolidView => _oldInt != _newInt,
         _ => _oldBool != _newBool,
     };
 
@@ -1126,6 +1273,11 @@ internal sealed class SetConicPropAction : EditAction
     private void Apply(InkDocument doc, bool old)
     {
         doc.Dirty.Add(_target.PaddedBounds);
+        // 立体对象：首次改动前把旧 .inkb 的历史噪音位归零并打上新 schema 标记（复用 FuncShowAreaRect 位），
+        // 之后存盘重开能按立体辅助字段原样恢复；新对象本身已有标记，这里是幂等 no-op。
+        if (Stroke.IsSolid2Kind(_target.Kind)) _target.PrepareSolid2Edit();
+        if (Stroke.IsPlaneGeom2Kind(_target.Kind)) _target.PreparePlaneGeom2Edit();
+        if (_target.Kind == StrokeKind.SpaceCoordinate) _target.PrepareSpaceCoordEdit();
         switch (_prop)
         {
             case Prop.ShowAsymptotes: _target.SetShowAsymptotes(old ? _oldBool : _newBool); break;
@@ -1145,7 +1297,29 @@ internal sealed class SetConicPropAction : EditAction
             case Prop.FuncShowFormula: _target.SetFuncShowFormula(old ? _oldBool : _newBool); break;
             case Prop.FuncShowInterval: _target.SetFuncShowInterval(old ? _oldBool : _newBool); break;
             case Prop.FuncShowFourCompare: _target.SetFuncShowFourCompare(old ? _oldBool : _newBool); break;
+            case Prop.FuncShowTangent: _target.SetFuncShowTangent(old ? _oldBool : _newBool); break;
             case Prop.TrigPeriods: _target.SetTrigPeriods(old ? _oldInt : _newInt); break;
+            case Prop.AxisTicks: _target.SetShowAsymptotes(old ? _oldBool : _newBool); break;
+            case Prop.AxisTickLabels: _target.SetParabolaShowDefinition(old ? _oldBool : _newBool); break;
+            case Prop.NumberTickLabels: _target.NumberShowTickLabels = old ? _oldBool : _newBool; break;
+            case Prop.CoordRefYX: _target.SetFuncShowFormula(old ? _oldBool : _newBool); break;
+            case Prop.CoordQuadrants: _target.SetFuncShowInverse(old ? _oldBool : _newBool); break;
+            case Prop.CoordComplex: _target.SetFuncShowAreaRect(old ? _oldBool : _newBool); break;
+            case Prop.NumberInterval: _target.SetFuncShowInterval(old ? _oldBool : _newBool); break;
+            case Prop.NumberLeftClosed: _target.NumberIntervalLeftClosed = old ? _oldBool : _newBool; break;
+            case Prop.NumberRightClosed: _target.NumberIntervalRightClosed = old ? _oldBool : _newBool; break;
+            case Prop.NumberIntervalMode: _target.NumberIntervalMode = old ? _oldInt : _newInt; break;
+            case Prop.PrismSides:
+                _target.SetPrismSides(old ? _oldInt : _newInt);
+                if (_oldPrismPoints != null && _newPrismPoints != null)
+                    doc.ApplyGeometryCore(_target, old ? _oldPrismPoints : _newPrismPoints);
+                break;
+            case Prop.SolidView: _target.SetSolidViewIndex((old ? _oldInt : _newInt) - 1); break;
+            case Prop.SpaceLabels: _target.SetSpaceCoordShowLabels(old ? _oldBool : _newBool); break;
+            case Prop.SpaceXoyPlane: _target.SetSpaceCoordShowXoyPlane(old ? _oldBool : _newBool); break;
+            case Prop.SpaceNegAxes: _target.SetSpaceCoordShowNegAxes(old ? _oldBool : _newBool); break;
+            case Prop.SpaceUnitTicks: _target.SetSpaceCoordShowUnitTicks(old ? _oldBool : _newBool); break;
+            case Prop.ShowVertexLabels: _target.SetShowVertexLabels(old ? _oldBool : _newBool); break;
         }
         // 开关 / 周期 / 辅助元素会改 PaddedBounds，分块查询依赖的空间索引必须同步。
         doc.RefreshStrokeGrid(_target);
@@ -1154,6 +1328,121 @@ internal sealed class SetConicPropAction : EditAction
         doc.Version++;
     }
 }
+
+/// <summary>
+/// 长方体「正方体规整」动作：宽 = 高、深度 = 宽 × 0.35（标准斜二测），一步撤销 / 重做。
+/// </summary>
+internal sealed class SetCuboidRegularizeAction : EditAction
+{
+    private readonly Stroke _target;
+    private readonly Vector2[] _oldPoints, _newPoints;
+    private readonly RectF _before;
+
+    public override bool SelfManagesDirty => true;
+
+    public bool HasChange
+    {
+        get
+        {
+            if (_oldPoints.Length != _newPoints.Length) return true;
+            for (int i = 0; i < _oldPoints.Length; i++)
+                if (Vector2.Distance(_oldPoints[i], _newPoints[i]) > 1e-3f) return true;
+            return false;
+        }
+    }
+
+    public SetCuboidRegularizeAction(Stroke target)
+    {
+        _target = target;
+        _oldPoints = CopyPoints(target);
+        _target.PrepareSolid2Edit();
+        _newPoints = target.Kind == StrokeKind.Cuboid && target.Points.Count >= 2
+            ? target.CuboidRegularizePointsLocal()
+            : CopyPoints(target);
+        _before = target.PaddedBounds;
+    }
+
+    public override RectF AffectedBefore => _before;
+    public override RectF AffectedAfter => _target.PaddedBounds;
+
+    public override void Undo(InkDocument doc) => Apply(doc, _oldPoints);
+    public override void Redo(InkDocument doc) => Apply(doc, _newPoints);
+
+    private void Apply(InkDocument doc, Vector2[] pts)
+    {
+        doc.Dirty.Add(_target.PaddedBounds);
+        _target.PrepareSolid2Edit();
+        doc.ApplyGeometryCore(_target, pts);
+        doc.Dirty.Add(_target.PaddedBounds);
+    }
+
+    private static Vector2[] CopyPoints(Stroke s)
+    {
+        var a = new Vector2[s.Points.Count];
+        for (int i = 0; i < a.Length; i++) a[i] = new Vector2(s.Points[i].X, s.Points[i].Y);
+        return a;
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// <summary>
+/// 空间坐标系「标准斜二测 135°」动作：y 水平向右、z 竖直向上、x 朝左下方 135° 且约 0.65×，
+/// 原点不动，一步撤销 / 重做。
+/// </summary>
+internal sealed class SetSpaceCoordStandard135Action : EditAction
+{
+    private readonly Stroke _target;
+    private readonly Vector2[] _oldPoints, _newPoints;
+    private readonly RectF _before;
+
+    public override bool SelfManagesDirty => true;
+
+    public bool HasChange
+    {
+        get
+        {
+            if (_oldPoints.Length != _newPoints.Length) return true;
+            for (int i = 0; i < _oldPoints.Length; i++)
+                if (Vector2.Distance(_oldPoints[i], _newPoints[i]) > 1e-3f) return true;
+            return false;
+        }
+    }
+
+    public SetSpaceCoordStandard135Action(Stroke target)
+    {
+        _target = target;
+        _oldPoints = CopyPoints(target);
+        _target.PrepareSpaceCoordEdit();
+        _newPoints = target.Kind == StrokeKind.SpaceCoordinate && target.Points.Count >= 4
+            ? target.SpaceCoordStandard135PointsLocal()
+            : CopyPoints(target);
+        _before = target.PaddedBounds;
+    }
+
+    public override RectF AffectedBefore => _before;
+    public override RectF AffectedAfter => _target.PaddedBounds;
+
+    public override void Undo(InkDocument doc) => Apply(doc, _oldPoints);
+    public override void Redo(InkDocument doc) => Apply(doc, _newPoints);
+
+    private void Apply(InkDocument doc, Vector2[] pts)
+    {
+        doc.Dirty.Add(_target.PaddedBounds);
+        _target.PrepareSpaceCoordEdit();
+        doc.ApplyGeometryCore(_target, pts);
+        doc.Dirty.Add(_target.PaddedBounds);
+    }
+
+    private static Vector2[] CopyPoints(Stroke s)
+    {
+        var a = new Vector2[s.Points.Count];
+        for (int i = 0; i < a.Length; i++) a[i] = new Vector2(s.Points[i].X, s.Points[i].Y);
+        return a;
+    }
+}
+
+// ---------------------------------------------------------------------------
 
 /// <summary>
 /// 三件圆锥曲线的**改几何**动作（实轴换向 / 开口换向 / 后续手柄拖动）：

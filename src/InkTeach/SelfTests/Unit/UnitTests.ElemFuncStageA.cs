@@ -257,7 +257,7 @@ internal static class UnitTestsElemFuncStageA
             "Clone 应复制 FuncNegHalfX/Y 与 FuncParamD", file: "ElemFuncStageA");
 
         byte[] blob = InkSerializer.SaveStrokes(new[] { s });
-        Check.Equal(46, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
+        Check.Equal(InkSerializer.FormatVersion, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
         var back = InkSerializer.LoadStrokes(blob, out _)[0];
         Check.True(Near(back.FuncNegHalfX, 180f, 1e-4f) && Near(back.FuncNegHalfY, 120f, 1e-4f)
                    && Near(back.FuncParamD, 3.5f, 1e-4f) && Near(back.FuncParam, 2f, 1e-4f)
@@ -270,8 +270,8 @@ internal static class UnitTestsElemFuncStageA
                    && float.IsNaN(blankBack.FuncParamD),
             "v46 默认 NaN 应保持往返", file: "ElemFuncStageA");
 
-        // v45 回退：截掉末尾 v46 追加的 12 字节（3 个 float）并改版本号 45。
-        byte[] v45 = blob.AsSpan(0, blob.Length - 12).ToArray();
+        // v45 回退：截掉末尾 v46 追加的 12 字节 + v47 追加的 5 字节 = 17 字节，并改版本号 45。
+        byte[] v45 = blob.AsSpan(0, blob.Length - 17).ToArray();
         BitConverter.GetBytes(45).CopyTo(v45, 4);
         var old = InkSerializer.LoadStrokes(v45, out _)[0];
         Check.True(float.IsNaN(old.FuncNegHalfX) && float.IsNaN(old.FuncNegHalfY)

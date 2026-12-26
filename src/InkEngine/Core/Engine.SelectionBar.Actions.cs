@@ -160,6 +160,26 @@ public partial class InkEngine
                     : $"删除 {n} 个对象");
                 break;
             }
+
+            case SelBarButton.VectorSum:
+                if (VectorCompose.ApplyToDocument(Doc, DpiScale, VectorComposeAction.ParallelogramSum))
+                    Console.WriteLine("向量合成：已生成平行四边形辅助边与合成向量（一步撤销）");
+                break;
+
+            case SelBarButton.VectorDiff:
+                if (VectorCompose.ApplyToDocument(Doc, DpiScale, VectorComposeAction.Difference))
+                    Console.WriteLine("向量减法：已生成从 B 指向 A 的差向量 BA = a - b（一步撤销）");
+                break;
+
+            case SelBarButton.VectorProjection:
+                if (VectorCompose.ApplyToDocument(Doc, DpiScale, VectorComposeAction.Projection))
+                    Console.WriteLine("投影向量：已生成垂线 AH 与投影向量 OH（一步撤销）");
+                break;
+
+            case SelBarButton.VectorTriangleSum:
+                if (VectorCompose.ApplyToDocument(Doc, DpiScale, VectorComposeAction.TriangleSum))
+                    Console.WriteLine("三角形法则：已生成从 A 指向 C 的合成向量 AC（一步撤销）");
+                break;
         }
         Laser.Clear();
         _dirty = true;

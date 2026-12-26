@@ -168,7 +168,7 @@ internal sealed partial class App
         int asymRow = -1;
         if (Lm != null) for (int i = 0; i < Lm.MoreCount; i++) if (Lm.MoreIds[i] == ContextItemId.Asymptote) asymRow = i;
         c.Ok("二次函数·演示中「更多」行首为对称轴",
-            more && Lm != null && Lm.MoreCount == 4 && asymRow == 0
+            more && Lm != null && Lm.MoreCount == 5 && asymRow == 0
             && UnifiedShapePanel.ToggleLabel(s, ContextItemId.Asymptote) == "对称轴",
             Lm == null ? "layout null" : $"more={more} rows={Lm.MoreCount} row={asymRow} label={UnifiedShapePanel.ToggleLabel(s, ContextItemId.Asymptote)}");
         bool pin = ElemClickMoreRow(ContextItemId.Asymptote); SettleFrames(10);
@@ -303,7 +303,7 @@ internal sealed partial class App
             n0 == 6 && more && row == 3 && took && s.FuncShowInterval
             && UnifiedShapePanel.IsToggleOn(s, ContextItemId.FuncInterval)
             && n1 == 8 && hs[6] == ShapeHandle.FuncIntervalA && hs[7] == ShapeHandle.FuncIntervalB
-            && ConicPanel.MoreOpen && L1 != null && L1.MoreCount == 4 && Doc.UndoDepth == 1,
+            && ConicPanel.MoreOpen && L1 != null && L1.MoreCount == 5 && Doc.UndoDepth == 1,
             $"n0={n0} more={more} row={row} took={took} interval={s.FuncShowInterval} n1={n1} moreOpen={ConicPanel.MoreOpen} undo={Doc.UndoDepth}");
         bool closed = ElemClickItem(ContextItemId.MoreMath); SettleFrames(6);
         ElemFuncInterval.EffectiveInterval(s, out float x1, out float x2);
@@ -404,12 +404,13 @@ internal sealed partial class App
             L0 == null ? "layout null" : $"active={UnifiedPanelActive} kind={L0.Kind} items={L0.ItemCount}");
         bool more = ElemClickItem(ContextItemId.MoreMath); SettleFrames(8);
         var Lm = UnifiedPanelLayoutNow();
-        c.Ok("正弦·「更多」= 五点标注 / 解析式 / 网格 / 区间最值 4 行",
-            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 4
+        c.Ok("正弦·「更多」= 五点标注 / 解析式 / 网格 / 区间最值 / 切线 5 行",
+            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 5
             && Lm.MoreIds[0] == ContextItemId.TrigKeyPoints
             && Lm.MoreIds[1] == ContextItemId.FuncFormula
             && Lm.MoreIds[2] == ContextItemId.AxesGrid
-            && Lm.MoreIds[3] == ContextItemId.FuncInterval,
+            && Lm.MoreIds[3] == ContextItemId.FuncInterval
+            && Lm.MoreIds[4] == ContextItemId.FuncTangent,
             Lm == null ? "layout null" : $"more={more} open={ConicPanel.MoreOpen} rows={Lm.MoreCount}");
         bool key = ElemClickMoreRow(ContextItemId.TrigKeyPoints); SettleFrames(10);
         var dots = true;
@@ -469,12 +470,13 @@ internal sealed partial class App
             L0 == null ? "layout null" : $"active={UnifiedPanelActive} kind={L0.Kind} items={L0.ItemCount}");
         bool more = ElemClickItem(ContextItemId.MoreMath); SettleFrames(8);
         var Lm = UnifiedPanelLayoutNow();
-        c.Ok("正切·「更多」= 渐近线 / 解析式 / 网格 / 区间最值 4 行",
-            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 4
+        c.Ok("正切·「更多」= 渐近线 / 解析式 / 网格 / 区间最值 / 切线 5 行",
+            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 5
             && Lm.MoreIds[0] == ContextItemId.Asymptote
             && Lm.MoreIds[1] == ContextItemId.FuncFormula
             && Lm.MoreIds[2] == ContextItemId.AxesGrid
-            && Lm.MoreIds[3] == ContextItemId.FuncInterval,
+            && Lm.MoreIds[3] == ContextItemId.FuncInterval
+            && Lm.MoreIds[4] == ContextItemId.FuncTangent,
             Lm == null ? "layout null" : $"more={more} rows={Lm.MoreCount}");
         var asym = ElemFuncGeometry.AsymptoteLines(tan);
         var aux0 = tan.AuxLocalBounds().Inflate(0.5f);

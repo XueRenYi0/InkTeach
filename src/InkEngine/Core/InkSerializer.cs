@@ -212,11 +212,26 @@ internal static class InkSerializer
     /// <see cref="Stroke.TrigAxesExtendX"/>（float，非有限或 &lt; 0 归 0）、
     /// 阶段 2 预留 <see cref="Stroke.FuncShowFourCompare"/>（1 字节开关），
     /// 追加在每条笔画末尾；≤ v44 旧文件读进来默认 1 / 0f / false。
+    /// v46 内扩展（2026-12-26 收官增强 1）：<see cref="Stroke.ShowVertexLabels"/>（三角形 / 长方体 / 棱锥 / 棱柱 / 棱台 / 圆 / 球）
+    /// **复用 FuncShowFourCompare 这一位**（这些图形不使用四线对比位）：不追加字节、不升版本，
+    /// 旧 .inkb 读入默认 false，Golden Master 字节不变；新文件写入 true 时老程序只会忽略该位。
     /// v46（2026-12-24）：初等函数四向独立视野与阶段 C 预留——<see cref="Stroke.FuncNegHalfX"/>、
     /// <see cref="Stroke.FuncNegHalfY"/>、<see cref="Stroke.FuncParamD"/>（3 个 float，NaN = 对称 / 默认），
     /// 追加在每条笔画末尾；≤ v45 旧文件读进来默认 NaN / NaN / NaN。
+    ///
+    /// v46 内新增（2026-12-25，独立坐标系 2.0 / 智能数轴）：**不追加字节、不升版本**——
+    /// 新功能全部复用上面已无条件读写的字段（映射表见 <see cref="Stroke"/> 的 Model.Stroke.Axis2.cs：
+    /// ShowAsymptotes=刻度线、ParabolaShowDefinition=刻度数字（数轴取反相，默认显示）、FuncShowFormula/Inverse/AreaRect=
+    /// y=x/象限/复平面或区间端点开闭、FuncShowInterval+FuncIntervalA/B=数轴区间、FuncUnitLocal=数轴单位格距、
+    /// TrigPeriods=区间形态）。旧 .inkb 原样可读、Golden Master 字节不变。
+    /// v47（2026-12-25）：初等 / 三角函数通用「动切线」——<see cref="Stroke.FuncShowTangent"/>（1 字节开关）＋
+    /// <see cref="Stroke.FuncTangentX"/>（float，NaN = 默认切点），追加在每条笔画末尾；
+    /// ≤ v46 旧文件读进来默认 false / NaN。三次函数复用已有 FuncParam~FuncParamD，不另加字段。
+    /// v48（2026-12-26 收官增强 2）：新增 <see cref="StrokeKind.CustomFunc"/>（47）与
+    /// <see cref="Stroke.CustomFuncExpr"/> 表达式字符串；**仅当 Kind == CustomFunc 时**在末尾追加该字符串，
+    /// 其它笔画零额外字节（体积不变）；≤ v47 旧文件读入保持默认表达式 `"x*exp(x)"`。
     /// </summary>
-    public const int FormatVersion = 46;
+    public const int FormatVersion = 48;
 
     /// <summary>注册到系统的剪贴板格式名（RegisterClipboardFormat）。</summary>
     public const string ClipboardFormatName = "InkTeach.InkObjects";
@@ -324,6 +339,8 @@ internal static class InkSerializer
                     }
                 }
                 if (s.Figure != null) n += 2048;   // 一行 JSON 的余量
+                if (s.Kind == StrokeKind.CustomFunc)
+                    n += (long)(s.CustomFuncExpr?.Length ?? 0) * 3 + 32;
             }
         }
         return (int)Math.Clamp(n, 64 * 1024, 256L * 1024 * 1024);
@@ -539,6 +556,7 @@ internal static class InkSerializer
         w.Write(s.FuncIntervalB);
 
         // ---- v45：三角函数周期数 + 坐标系 X 轴延展 + 阶段 2 四线对比预留开关 ----
+        // 收官增强 1 起：三角形 / 圆 / 立体族把该位复用为 ShowVertexLabels（见 Stroke.ShowVertexLabels）。
         w.Write((byte)Math.Clamp(s.TrigPeriods, 1, 3));
         w.Write(float.IsFinite(s.TrigAxesExtendX) && s.TrigAxesExtendX > 0f ? s.TrigAxesExtendX : 0f);
         w.Write((byte)(s.FuncShowFourCompare ? 1 : 0));
@@ -547,6 +565,19 @@ internal static class InkSerializer
         w.Write(s.FuncNegHalfX);
         w.Write(s.FuncNegHalfY);
         w.Write(s.FuncParamD);
+
+        // ---- v47：通用动切线开关 + 切点横坐标 FuncTangentX（NaN 原样写） ----
+        w.Write((byte)(s.FuncShowTangent ? 1 : 0));
+        w.Write(s.FuncTangentX);
+
+        // ---- v48：自定义函数表达式字符串（只有 CustomFunc 写，其它笔画零额外字节） ----
+        if (s.Kind == StrokeKind.CustomFunc)
+        {
+            string expr = s.CustomFuncExpr ?? ElemFuncCustom.DefaultExpression;
+            if (expr.Length > ElemFuncCustom.ExpressionMaxLength)
+                expr = expr[..ElemFuncCustom.ExpressionMaxLength];
+            w.Write(expr);
+        }
     }
 
     // =====================================================================
@@ -999,6 +1030,22 @@ internal static class InkSerializer
             s.FuncParamD = float.IsInfinity(pd) ? float.NaN : pd;
         }
 
+        // ---- v47：通用动切线开关 + 切点横坐标（老文件保持 false / NaN 默认） ----
+        if (version >= 47)
+        {
+            s.FuncShowTangent = r.ReadByte() != 0;
+            float tx = r.ReadSingle();
+            s.FuncTangentX = float.IsInfinity(tx) ? float.NaN : tx;
+        }
+
+        // ---- v48：仅 CustomFunc 读写表达式字符串；旧文件保持默认 x*exp(x) ----
+        if (version >= 48 && s.Kind == StrokeKind.CustomFunc)
+        {
+            string expr = ReadString(r, 4096);
+            s.CustomFuncExpr = string.IsNullOrWhiteSpace(expr)
+                ? ElemFuncCustom.DefaultExpression : expr.Trim();
+        }
+
         // ---- v13：抛物线的第二个点**换了含义**，老文件要迁移一次 ----
         //
         //   · v12 及以前：`Points[1]` 是"**张口点**"——它**落在对称轴上**，
@@ -1050,6 +1097,10 @@ internal static class InkSerializer
             }
             s.SetPoint(1, new Vector2(o.X + 2f * a, o.Y + 2f * b));
         }
+
+        // ---- 立体辅助字段复用（2026-12-25，不追加字节、不升版本）----
+        // 读盘不改写旧字段：旧 .inkb 的立体 raw 位原样保留，但无 schema 标记时不进入新辅助语义
+        // （渲染 / 面板 / 外接范围均按 Solid2Schema 门控）；首次编辑时由 Stroke.PrepareSolid2Edit 归零。
 
         // 2026-12-03：读回来的 `Bounds` 不能只靠逐点累加——曲线 / 棱柱 / 长方体 /
         // 坐标系的真实几何会伸出控制点外接框（见 RecomputeBounds）。不重算，

@@ -39,17 +39,23 @@ internal static class ShapePreview
         //（Overlay 对 PreviewNoAux 小样只画极轻轴）；正切小样保留两条竖直虚线渐近线。
         bool trigPreview = p.Tool is Tool.Sine or Tool.Cosine or Tool.Tangent;
         bool elemFuncPreview = (p.Tool is Tool.Reciprocal or Tool.Exponential or Tool.Logarithmic
-            or Tool.PowerFunc or Tool.Linear or Tool.Quadratic or Tool.CheckFunc or Tool.Wave)
+            or Tool.PowerFunc or Tool.Linear or Tool.Quadratic or Tool.CubicFunc
+            or Tool.CheckFunc or Tool.Wave or Tool.NormalDist or Tool.CustomFunc)
             || trigPreview;
         s.ShowAxes = elemFuncPreview;
         if (elemFuncPreview) s.PreviewArrowHeadLen = 6f;
         // 2026-12-23：三件圆锥曲线卡片只留「曲线本体 + 焦点小点」；焦点三角形 / 渐近线 / 准线 /
         // 定义线段 / P 点全部不进小样，图标才干净（焦点小点在 Overlay 里统一画成 1.3px 实心点）。
         s.PreviewFocusDots = p.Tool is Tool.ConicEllipse or Tool.Hyperbola or Tool.Parabola;
+        // 2026-12-25：坐标系卡片只画极简十字带箭头轴（不画刻度 / x y O 轴标）；
+        // 数轴卡片只画水平带右箭头直线 + 3 根轻巧短刻度（不标数字）——
+        // 两者都由 Overlay 的 PreviewNoAux 小样分支接管，不套用正式画布上的辅助刻度 / 标签。
         s.PreviewNoAux = p.Tool is Tool.Hyperbola or Tool.Parabola
+            or Tool.Coordinate or Tool.NumberLine or Tool.SpaceCoordinate
             or Tool.Reciprocal or Tool.Exponential or Tool.Logarithmic or Tool.PowerFunc
-            or Tool.Linear or Tool.Quadratic or Tool.CheckFunc or Tool.Wave
-            or Tool.Sine or Tool.Cosine;
+            or Tool.Linear or Tool.Quadratic or Tool.CubicFunc or Tool.CheckFunc or Tool.Wave
+            or Tool.Sine or Tool.Cosine
+            or Tool.UnitCircle or Tool.NormalDist or Tool.CustomFunc;
 
         const float pad = 12f;
         const float lo = pad, hi = Size - pad, mid = Size * 0.5f;
@@ -78,6 +84,27 @@ internal static class ShapePreview
             case Tool.Circle:
                 s.AddPoint(mid, mid, 1f, 0);
                 s.SetEnd(hi, mid);
+                break;
+            case Tool.UnitCircle:
+                // 极简小样：主几何 = 十字轴 + 正圆 + 第一象限 45° 终边小射线（不画文字 / 三角函数线）。
+                s.AddPoint(mid, mid, 1f, 0);
+                s.SetEnd(hi, mid);
+                break;
+            case Tool.NormalDist:
+                // 饱满钟形小样：x ±2.27 格、视觉 y ∈ [-0.2, 1.47] 格，N(0,1) 峰值 ≈ 1.2 视觉格（无文字无阴影）。
+                s.AddPoint(mid, mid, 1f, 0);
+                s.SetEnd(mid + 34f, mid - 22f);
+                s.SetFuncUnitLocal(15f);
+                s.SetFuncNegHalf(34f, 3f);
+                s.InvalidateMetrics();
+                break;
+            case Tool.CustomFunc:
+                // 极简小样：淡十字轴 + 经典 y = x·eˣ 轮廓（x ±3.5 格，y 上 4 格 / 下 0.95 格），无文字无定点。
+                s.AddPoint(40f, 70f, 1f, 0);
+                s.SetEnd(84f, 20f);
+                s.SetFuncUnitLocal(44f / ElemFuncCustom.DefaultHalfXUnits);
+                s.SetFuncNegHalf(44f, 12f);
+                s.InvalidateMetrics();
                 break;
             case Tool.Triangle:
             case Tool.Parallelogram:
@@ -116,6 +143,11 @@ internal static class ShapePreview
                 // 小样里的箭头不能按画布线宽 5 倍算：卡片缩到 44px 后会变成大三角。
                 s.PreviewArrowHeadLen = 8.5f;
                 break;
+            case Tool.NumberLine:
+                s.AddPoint(lo, mid, 1f, 0);
+                s.SetAxisBox(lo, mid, hi, mid);
+                s.PreviewArrowHeadLen = 8.5f;   // 卡片小样：水平线 + 右箭头 + 3 根极简短刻度
+                break;
             case Tool.Parabola:
                 // 合并成一张卡后，卡样固定开口向上；实际画的时候方向跟拖动主方向走。
                 s.AddPoint(mid, hi, 1f, 0);
@@ -128,6 +160,7 @@ internal static class ShapePreview
             case Tool.PowerFunc:
             case Tool.Linear:
             case Tool.Quadratic:
+            case Tool.CubicFunc:
             case Tool.CheckFunc:
                 // 初等函数小样：按下点 = 局部原点（卡片中心），外角点定默认视野 ±3.5 格。
                 s.AddPoint(mid, mid, 1f, 0);
@@ -180,6 +213,13 @@ internal static class ShapePreview
                 s.AddPoint(16f, 86f, 1f, 0);
                 s.SetSpaceAxisBox(16f, 86f, 86f, 16f);
                 s.PreviewArrowHeadLen = 8.5f;
+                s.PreviewNoAux = true;      // 44×44 小图标只留干净三轴，不画轴标/刻度/面
+                break;
+            case Tool.Cuboid:
+                // 标准斜二测长方体小样：宽=高=48、深度=0.35×48=16.8（干净课本比例、无任何辅助）。
+                s.AddPoint(24f, 30f, 1f, 0);
+                s.SetCuboidFront(24f, 30f, 72f, 78f);
+                s.SetCuboidDepth(72f, 13.2f);
                 break;
             case Tool.Cylinder:
             case Tool.Cone:
@@ -192,8 +232,9 @@ internal static class ShapePreview
             case Tool.Pyramid:
             case Tool.Frustum:
                 // 三兄弟是两笔定义：底面框 → 顶点；只给外框会变成一张平的多边形。
-                s.AddPoint(20f, 86f, 1f, 0);
-                s.SetPrismBase(20f, 70f, 80f, 86f);
+                // 2026-12-25 起面板收口为单卡默认 3 棱，小样也只画干净的三棱（不再堆档位文字）。
+                s.AddPoint(20f, 74f, 1f, 0);
+                s.SetPrismBase(20f, 62f, 80f, 82f);
                 s.SetPrismApex(50f, 12f);
                 break;
             default:

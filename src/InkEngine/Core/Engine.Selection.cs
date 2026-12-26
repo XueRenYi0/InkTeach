@@ -1,3 +1,6 @@
+// [职责] 选择手势 / 统一上下文面板交互（开关、下拉、更多溢出、立体面板动作与撤销）。
+// [测试] --conicpaneltest / --unittest Axis2 / --unittest Solid2
+
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -95,7 +98,17 @@ internal bool UnifiedPanelActive
     {
         // 2026-12-23：试点曲线的让位框用 PanelKeepOutLocal——坐标系的范围恒计入（不管 ShowAxes），
         // 这样点「坐标系」开关时面板不会被往上顶 / 往下挤。
+        // 2026-12-25：立体辅助几何（外接球 / 高线 / 对角线等）打开后也纳入让位框。
         var aux = ConicAuxGeometry.PanelKeepOutLocal(s);
+        if (Stroke.IsSolid2Kind(s.Kind))
+        {
+            var solidAux = s.AuxLocalBounds();
+            if (!solidAux.IsEmpty)
+            {
+                if (aux.IsEmpty) aux = solidAux;
+                else aux.Add(solidAux);
+            }
+        }
         if (aux.IsEmpty) return frame;
         var r = frame;
         var m = s.Transform;
@@ -224,8 +237,13 @@ internal bool UnifiedPanelActive
         int mrow = -1;
         if (!L.MorePopup.IsEmpty && L.MorePopup.Contains(x, y))
         {
-            mrow = UnifiedShapePanel.MoreRowAt(L, x, y);
-            if (mrow < 0) mrow = -2;
+            if (UnifiedShapePanel.MoreFooterAt(L, x, y))
+                mrow = UnifiedShapePanel.MoreFooterHoverRow;
+            else
+            {
+                mrow = UnifiedShapePanel.MoreRowAt(L, x, y);
+                if (mrow < 0) mrow = -2;
+            }
         }
         else if (!L.DropdownPopup.IsEmpty && L.DropdownPopup.Contains(x, y))
         {
@@ -264,10 +282,16 @@ internal bool UnifiedPanelActive
         }
 
         // 1.2) 数学区「更多」溢出弹层：命中哪一行就切哪个辅助显示项（弹层保持打开，可连点）。
+        //      最底部「设为默认样式」：保存后关闭弹层并提示。
         if (!L.MorePopup.IsEmpty && L.MorePopup.Contains(x, y))
         {
-            int mrow = UnifiedShapePanel.MoreRowAt(L, x, y);
-            if (mrow >= 0) ApplyUnifiedMoreRow(s, L, mrow);
+            if (UnifiedShapePanel.MoreFooterAt(L, x, y))
+                ApplyUnifiedMoreRow(s, L, UnifiedShapePanel.MoreFooterHoverRow);
+            else
+            {
+                int mrow = UnifiedShapePanel.MoreRowAt(L, x, y);
+                if (mrow >= 0) ApplyUnifiedMoreRow(s, L, mrow);
+            }
             return true;
         }
 
@@ -411,9 +435,91 @@ internal bool UnifiedPanelActive
             case ContextItemKind.Toggle:
                 ApplyToggleProp(s, id);
                 return true;
+            case ContextItemKind.Action:
+                ApplySolidAction(s, id);
+                return true;
             default:
                 return true;
         }
+    }
+
+    /// <summary>统一面板的动作按钮（长方体「正方体」/ 空间坐标系「标准斜二测 135°」）：一步撤销 / 重做。</summary>
+    private void ApplySolidAction(Stroke s, ContextItemId id)
+    {
+        if (s == null) return;
+        if (id == ContextItemId.SaveAsDefault)
+        {
+            ApplySaveAsDefault(s);
+            return;
+        }
+        if (id == ContextItemId.FuncEditExpr)
+        {
+            EditCustomFuncExpr(s);
+            return;
+        }
+        if (id == ContextItemId.SpaceStandard135 && s.Kind == StrokeKind.SpaceCoordinate)
+        {
+            var spaceAct = new SetSpaceCoordStandard135Action(s);
+            if (!spaceAct.HasChange) return;
+            spaceAct.Redo(Doc);
+            Doc.CommitInteractive(spaceAct);
+            _dirty = true;
+            return;
+        }
+        if (id is ContextItemId.SolidTriPresetRegular or ContextItemId.SolidTriPresetLateralPerp
+                or ContextItemId.SolidTriPresetWallCorner or ContextItemId.SolidTriPresetSidePerp)
+        {
+            if (s.Kind != StrokeKind.Pyramid || s.PrismSidesClamped != 3) return;
+            var preset = id switch
+            {
+                ContextItemId.SolidTriPresetLateralPerp => Stroke.TriPyramidPreset.LateralPerpendicular,
+                ContextItemId.SolidTriPresetWallCorner => Stroke.TriPyramidPreset.WallCorner,
+                ContextItemId.SolidTriPresetSidePerp => Stroke.TriPyramidPreset.SideFacePerpendicular,
+                _ => Stroke.TriPyramidPreset.Regular,
+            };
+            var next = s.TriPyramidPresetPointsLocal(preset);
+            if (next.Length < 3 || SameLocalPoints(s, next)) return;
+            var presetAct = new SetStrokeGeometryAction(s, next);
+            presetAct.Redo(Doc);
+            Doc.CommitInteractive(presetAct);
+            _dirty = true;
+            return;
+        }
+        if (id is ContextItemId.TriangleRegRight or ContextItemId.TriangleRegIsosceles
+                or ContextItemId.TriangleRegEquilateral)
+        {
+            if (s.Kind != StrokeKind.Triangle) return;
+            var regKind = id switch
+            {
+                ContextItemId.TriangleRegIsosceles => TriangleRegularizeKind.Isosceles,
+                ContextItemId.TriangleRegEquilateral => TriangleRegularizeKind.Equilateral,
+                _ => TriangleRegularizeKind.Right,
+            };
+            var next = s.TriangleRegularizePointsLocal(regKind);
+            if (next == null || next.Length < 3 || SameLocalPoints(s, next)) return;
+            var regAct = new SetStrokeGeometryAction(s, next);
+            regAct.Redo(Doc);
+            Doc.CommitInteractive(regAct);
+            _dirty = true;
+            return;
+        }
+        if (id != ContextItemId.SolidCuboidRegularize || s.Kind != StrokeKind.Cuboid) return;
+        var act = new SetCuboidRegularizeAction(s);
+        if (!act.HasChange) return;
+        act.Redo(Doc);
+        Doc.CommitInteractive(act);
+        _dirty = true;
+    }
+
+    private static bool SameLocalPoints(Stroke s, IReadOnlyList<Vector2> pts)
+    {
+        if (s.Points.Count != pts.Count) return false;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var p = s.Points[i];
+            if (Vector2.Distance(new Vector2(p.X, p.Y), pts[i]) > 1e-3f) return false;
+        }
+        return true;
     }
 
     /// <summary>
@@ -424,6 +530,22 @@ internal bool UnifiedPanelActive
     /// </summary>
     private void ApplyToggleProp(Stroke s, ContextItemId id)
     {
+        // 数轴区间形态：三个互斥选项（有界 / 左射线 / 右射线）直接切到目标档，不做布尔取反。
+        if (id is ContextItemId.NumberModeBounded or ContextItemId.NumberModeLeftRay
+                or ContextItemId.NumberModeRightRay)
+        {
+            int want = id == ContextItemId.NumberModeLeftRay ? 1
+                     : id == ContextItemId.NumberModeRightRay ? 2 : 0;
+            if (s.NumberIntervalMode == want) return;
+            var modeAct = new SetConicPropAction(s, SetConicPropAction.Prop.NumberIntervalMode, want);
+            if (modeAct.HasChange)
+            {
+                modeAct.Redo(Doc);
+                Doc.CommitInteractive(modeAct);
+                _dirty = true;
+            }
+            return;
+        }
         if (id == ContextItemId.AxesGrid)
         {
             // 2026-12-23：网格在「更多」里；想开网格但坐标系没开时，先把坐标系打开（多一步撤销），
@@ -443,6 +565,21 @@ internal bool UnifiedPanelActive
             }
             return;
         }
+        // 立体视角 3 档：互斥单选（标准 / 偏左 / 偏右），一步撤销。
+        if (id is ContextItemId.SolidViewStandard or ContextItemId.SolidViewLeft or ContextItemId.SolidViewRight)
+        {
+            int want = id == ContextItemId.SolidViewLeft ? 1 : id == ContextItemId.SolidViewRight ? 2 : 0;
+            int currentView = s.Solid2Schema ? s.SolidViewIndex : 0;
+            if (currentView == want) return;
+            var viewAct = new SetConicPropAction(s, SetConicPropAction.Prop.SolidView, want + 1);
+            if (viewAct.HasChange)
+            {
+                viewAct.Redo(Doc);
+                Doc.CommitInteractive(viewAct);
+                _dirty = true;
+            }
+            return;
+        }
         var prop = TogglePropOf(s, id);
         if (prop == null) return;
         bool next = !UnifiedShapePanel.IsToggleOn(s, id);
@@ -455,17 +592,80 @@ internal bool UnifiedPanelActive
         }
     }
 
-    /// <summary>点了「更多」溢出弹层的第 <paramref name="row"/> 行：按该行条目切开关（弹层保持打开，可连点）。</summary>
+    /// <summary>「更多」底部「设为默认样式」：保存当前开关组合到同 StrokeKind，关闭弹层并轻提示；全关 = 清除恢复极简默认。</summary>
+    private void ApplySaveAsDefault(Stroke s)
+    {
+        if (s == null) return;
+        bool remembered = ShapeDefaultPrefs.SaveFrom(s);
+        string name = ShapeDefaultPrefs.NameOf(s.Kind);
+        CloseUnifiedDropdown();
+        ShowToast(remembered ? $"已记住「{name}」的默认显示开关" : $"已恢复「{name}」极简默认");
+        _dirty = true;
+    }
+
+    /// <summary>自定义函数主行「编辑公式」：弹原生轻量 Win32 模态框，确认后走可撤销动作（一步撤销回旧公式）。</summary>
+    internal void EditCustomFuncExpr(Stroke s)
+    {
+        if (s == null || s.Kind != StrokeKind.CustomFunc) return;
+        if (!ExportDialogEnabled)
+        {
+            SetInkStatus("自检模式不弹对话框");
+            return;
+        }
+        string next = null;
+        BorrowFocusForDialog();
+        ExportDialogOpen = true;
+        try
+        {
+            if (!CustomFuncExprDialog.Ask(OwnerHwnd(), s.CustomFuncExpr, out next))
+            {
+                SetInkStatus("已取消编辑公式");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            SetInkStatus("编辑公式失败：" + ex.Message);
+            return;
+        }
+        finally
+        {
+            ExportDialogOpen = false;
+            ReturnFocusAfterDialog();
+        }
+        if (string.IsNullOrWhiteSpace(next)) return;
+        var act = new SetCustomFuncExprAction(s, next);
+        if (!act.HasChange) return;
+        act.Redo(Doc);
+        Doc.CommitInteractive(act);
+        CloseUnifiedDropdown();
+        SetInkStatus("已更新函数表达式：" + ElemFuncCustom.FormatFormula(s.CustomFuncExpr));
+        _dirty = true;
+    }
+
+    /// <summary>点了「更多」溢出弹层的第 <paramref name="row"/> 行：开关项切开关、动作项执行动作（弹层保持打开，可连点）。</summary>
     private void ApplyUnifiedMoreRow(Stroke s, ContextPanelLayout L, int row)
     {
+        if (row == UnifiedShapePanel.MoreFooterHoverRow)
+        {
+            ApplySolidAction(s, ContextItemId.SaveAsDefault);
+            return;
+        }
         if (row < 0 || row >= L.MoreCount) return;
         var id = L.MoreIds[row];
-        if (UnifiedShapePanel.KindOf(id) != ContextItemKind.Toggle) return;
+        var kind = UnifiedShapePanel.KindOf(id);
+        if (kind == ContextItemKind.Action)
+        {
+            ApplySolidAction(s, id);
+            return;
+        }
+        if (kind != ContextItemKind.Toggle) return;
         ApplyToggleProp(s, id);
     }
 
     private static SetConicPropAction.Prop? TogglePropOf(Stroke s, ContextItemId id) => id switch
     {
+        ContextItemId.ConicFocalChord => SetConicPropAction.Prop.FuncShowInterval,
         ContextItemId.Asymptote => SetConicPropAction.Prop.ShowAsymptotes,
         ContextItemId.FocusTriangle => s.Kind == StrokeKind.Hyperbola
             ? SetConicPropAction.Prop.HyperbolaFocusTriangle : SetConicPropAction.Prop.FocusTriangle,
@@ -479,7 +679,51 @@ internal bool UnifiedPanelActive
         ContextItemId.FuncFourCompare => SetConicPropAction.Prop.FuncShowFourCompare,
         ContextItemId.FuncFormula => SetConicPropAction.Prop.FuncShowFormula,
         ContextItemId.FuncInterval => SetConicPropAction.Prop.FuncShowInterval,
+        ContextItemId.FuncTangent => SetConicPropAction.Prop.FuncShowTangent,
         ContextItemId.TrigKeyPoints => SetConicPropAction.Prop.FocusTriangle,
+        ContextItemId.CoordGrid => SetConicPropAction.Prop.AxesGrid,
+        ContextItemId.CoordTicks or ContextItemId.NumberTicks => SetConicPropAction.Prop.AxisTicks,
+        ContextItemId.CoordTickLabels => SetConicPropAction.Prop.AxisTickLabels,
+        ContextItemId.NumberTickLabels => SetConicPropAction.Prop.NumberTickLabels,
+        ContextItemId.CoordRefYX => SetConicPropAction.Prop.CoordRefYX,
+        ContextItemId.CoordQuadrants => SetConicPropAction.Prop.CoordQuadrants,
+        ContextItemId.CoordComplex => SetConicPropAction.Prop.CoordComplex,
+        ContextItemId.NumberInterval => SetConicPropAction.Prop.NumberInterval,
+        ContextItemId.NumberLeftClosed => SetConicPropAction.Prop.NumberLeftClosed,
+        ContextItemId.NumberRightClosed => SetConicPropAction.Prop.NumberRightClosed,
+        // 空间坐标系开关（复用 SpaceCoordinate 未用持久位，见 Model.Stroke.Curves.cs 映射表）。
+        ContextItemId.SpaceLabels => SetConicPropAction.Prop.SpaceLabels,
+        ContextItemId.SpaceXoyPlane => SetConicPropAction.Prop.SpaceXoyPlane,
+        ContextItemId.SpaceNegAxes => SetConicPropAction.Prop.SpaceNegAxes,
+        ContextItemId.SpaceUnitTicks => SetConicPropAction.Prop.SpaceUnitTicks,
+        // 立体辅助开关：复用立体未使用持久位（见 Model.Stroke.Solid2.cs 映射表）。
+        ContextItemId.SolidHeight or ContextItemId.SolidBodyDiagonal or ContextItemId.SolidSectionCircle
+            => SetConicPropAction.Prop.ShowAsymptotes,
+        ContextItemId.SolidBaseDiag or ContextItemId.SolidFaceDiagonal or ContextItemId.SolidAxialSection
+            => SetConicPropAction.Prop.ParabolaShowDefinition,
+        ContextItemId.SolidCircumsphere => SetConicPropAction.Prop.FuncShowFormula,
+        ContextItemId.SolidEdgeMidpoints or ContextItemId.SolidLateralNet
+            => SetConicPropAction.Prop.FuncShowInverse,
+        // 平面几何 2.0（三角形 / 圆）辅助开关：复用既有持久位（见 Model.Stroke.PlaneGeom2.cs 映射表）。
+        ContextItemId.TriangleAltitude or ContextItemId.CircleCenterDiameter
+            => SetConicPropAction.Prop.ShowAsymptotes,
+        ContextItemId.TriangleCircumcircle or ContextItemId.CircleTangent
+            => SetConicPropAction.Prop.FuncShowFormula,
+        ContextItemId.TriangleMedian or ContextItemId.CircleChord
+            => SetConicPropAction.Prop.ParabolaShowDefinition,
+        ContextItemId.TriangleBisector or ContextItemId.CircleInscribedAngle
+            => SetConicPropAction.Prop.FuncShowInverse,
+        ContextItemId.TriangleIncircle => SetConicPropAction.Prop.FuncShowInterval,
+        ContextItemId.TriangleAnnotate => SetConicPropAction.Prop.FocusTriangle,
+        // P2 阶段 2：单位圆 / 正态分布辅助开关（复用既有持久位，见 Model.Stroke.UnitCircle.cs 映射表）。
+        ContextItemId.UnitTrigLines => SetConicPropAction.Prop.ShowAsymptotes,
+        ContextItemId.UnitUseRadian => SetConicPropAction.Prop.ParabolaShowDefinition,
+        ContextItemId.UnitSpecialAngles => SetConicPropAction.Prop.FuncShowFormula,
+        ContextItemId.UnitQuadrantSigns => SetConicPropAction.Prop.FuncShowInverse,
+        ContextItemId.UnitCoordLabel or ContextItemId.NormalSigma3 => SetConicPropAction.Prop.FocusTriangle,
+        ContextItemId.NormalAxis => SetConicPropAction.Prop.FuncShowAreaRect,
+        ContextItemId.NormalInterval => SetConicPropAction.Prop.FuncShowInterval,
+        ContextItemId.VertexLabels => SetConicPropAction.Prop.ShowVertexLabels,
         _ => null,
     };
 
@@ -487,6 +731,23 @@ internal bool UnifiedPanelActive
     {
         if (kind == PilotKind.None) return;
         if (UnifiedShapePanel.DropdownOptionCount(kind) <= 0) return;
+        if (kind == PilotKind.SolidPrism)
+        {
+            int sides = Math.Clamp(row + Stroke.MinPrismSides, Stroke.MinPrismSides, Stroke.MaxPrismSides);
+            if (s.PrismSidesClamped != sides)
+            {
+                var sideAct = new SetConicPropAction(s, SetConicPropAction.Prop.PrismSides, sides);
+                if (sideAct.HasChange)
+                {
+                    sideAct.Redo(Doc);
+                    Doc.CommitInteractive(sideAct);
+                    _dirty = true;
+                }
+            }
+            ConicPanel.DropdownOpen = true;
+            _dirty = true;
+            return;
+        }
         if (UnifiedShapePanel.IsElemFuncPilot(kind))
         {
             int count = UnifiedShapePanel.DropdownOptionCount(kind);

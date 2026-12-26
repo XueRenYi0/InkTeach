@@ -306,6 +306,7 @@ internal sealed partial class OverlayWindow
             DrawSelectionCenterCross(app);
             DrawAlignSnapPulse(app);
             DrawShapeAnchorSnap(app);
+            DrawShapeRelationSnap(app);
             // 图库面板：它从工具条上沿往上长，压在内容之上（不压界面——界面比它更靠下）
             DrawLibraryGhost(app);
             DrawLibraryPanel(app);
@@ -954,6 +955,29 @@ internal sealed partial class OverlayWindow
                     ui.Add(hp.X - hr, hp.Y - hr);
                     ui.Add(hp.X + hr, hp.Y + hr);
                 }
+                // 立体几何四角等比缩放柄：撞到几何控制点时会被外扩到框外（见 SolidCornerGripPosition），
+                // 脏区必须把外扩后的新旧位置都收进来，否则平移 / 缩放后框角外侧会留下残影。
+                if (Stroke.UsesCornerGrips(shapeSel.Kind))
+                {
+                    float cr = 3.8f * dpi + 2.5f * dpi;
+                    Span<SelHandle> solidCorners = stackalloc SelHandle[]
+                    {
+                        SelHandle.TopLeft, SelHandle.TopRight,
+                        SelHandle.BottomLeft, SelHandle.BottomRight,
+                    };
+                    var oldFrame = SelectionHandles.FrameOf(app.Doc.Selected);
+                    for (int i = 0; i < solidCorners.Length; i++)
+                    {
+                        var curGrip = SelectionHandles.SolidCornerGripPosition(
+                            shapeSel, solidCorners[i], frame, dpi, hPrev);
+                        ui.Add(curGrip.X - cr, curGrip.Y - cr);
+                        ui.Add(curGrip.X + cr, curGrip.Y + cr);
+                        var prevGrip = SelectionHandles.SolidCornerGripPosition(
+                            shapeSel, solidCorners[i], oldFrame, dpi);
+                        ui.Add(prevGrip.X - cr, prevGrip.Y - cr);
+                        ui.Add(prevGrip.X + cr, prevGrip.Y + cr);
+                    }
+                }
             }
 
             var rot = SelectionHandles.CanvasPosition(SelHandle.Rotate, frame, dpi);
@@ -1101,7 +1125,9 @@ internal sealed partial class OverlayWindow
         // 抛物线）开着坐标系 / 焦点三角形时，辅助几何伸到主体框外面（坐标系轴到 1.495a）。
         // 上面的 `ui` 只按选区框（主体）算——不补这一块，拖 a 手柄的过程中轴会被脏区裁掉一截、
         // 外面留着旧轴（2026-12-23 实机："拖完轴不刷新、开关一次坐标系才对"）。
-        if (app.VertexDragging && app.VertexPreviewStroke is { } vps && ConicAuxGeometry.IsPilotOrFunc(vps))
+        if (app.VertexDragging && app.VertexPreviewStroke is { } vps
+            && (ConicAuxGeometry.IsPilotOrFunc(vps) || Stroke.IsSolid2Kind(vps.Kind)
+                || Stroke.IsPlaneGeom2Kind(vps.Kind) || Stroke.IsUnitCircleKind(vps.Kind)))
         {
             var g = ConfigureVertexGhost(app);
             if (g != null)
@@ -1156,6 +1182,14 @@ internal sealed partial class OverlayWindow
         if (ShapeAnchorSnap.Active)
         {
             var box = ShapeAnchorSnapBoxCanvas(app.FurnitureDpi);
+            if (!box.IsEmpty) r.Add(CanvasRectToWindow(box));
+        }
+
+        // 几何关系吸附的轻量反馈（2026-12-25）：直角方框 / 相切双环与半径虚线 / 双斜杠 / 延长虚线
+        // 同样只在绘制或拖端点时出现，走同一份 transient 历史兜底，抬笔那一帧自动擦干净。
+        if (ShapeRelationSnap.Active && ShapeRelationSnap.Kind != ShapeRelationKind.None)
+        {
+            var box = ShapeRelationSnap.BoundsCanvas(app.FurnitureDpi);
             if (!box.IsEmpty) r.Add(CanvasRectToWindow(box));
         }
 
@@ -1451,6 +1485,7 @@ internal sealed partial class OverlayWindow
         g.ShowAsymptotes = src.ShowAsymptotes;
         g.FocusTriangle = src.FocusTriangle;
         g.ShowAxes = src.ShowAxes;
+        g.PrismSides = src.PrismSides;
         g.TrigPeriods = src.TrigPeriods;
         g.TrigAxesExtendX = float.IsNaN(app.VertexPreviewTrigAxesExtendX)
             ? src.TrigAxesExtendX : app.VertexPreviewTrigAxesExtendX;
@@ -1474,6 +1509,10 @@ internal sealed partial class OverlayWindow
             ? src.FuncIntervalA : app.VertexPreviewFuncIntervalA;
         g.FuncIntervalB = float.IsNaN(app.VertexPreviewFuncIntervalB)
             ? src.FuncIntervalB : app.VertexPreviewFuncIntervalB;
+        g.FuncShowTangent = src.FuncShowTangent;
+        g.FuncTangentX = float.IsNaN(app.VertexPreviewFuncTangentX)
+            ? src.FuncTangentX : app.VertexPreviewFuncTangentX;
+        g.CustomFuncExpr = src.CustomFuncExpr;
         g.HyperbolaFocusTriangle = src.HyperbolaFocusTriangle;
         g.HyperbolaFocusPointU = float.IsNaN(app.VertexPreviewFocusU)
             ? src.HyperbolaFocusPointU : app.VertexPreviewFocusU;
@@ -1658,6 +1697,9 @@ internal sealed partial class OverlayWindow
         _scratch.Color = accent;
         _ctx.DrawEllipse(new Ellipse(p, r, r), _scratch, w);
 
+        // 吸附语义小字胶囊（顶点 / 中点 / 圆心 / 原点）：确认精准吸到棱中点或顶点。
+        DrawShapeAnchorSnapPill(p, dpi, ShapeAnchorSnap.LabelOf(ShapeAnchorSnap.Kind), accent);
+
         if (ShapeAnchorSnap.Kind is ShapeAnchorKind.Vertex or ShapeAnchorKind.Midpoint) return;
 
         // 圆心 / 原点：再套一环 ＋ 正中心一个小点（"这个位置是中心"）。
@@ -1666,10 +1708,32 @@ internal sealed partial class OverlayWindow
     }
 
     /// <summary>
+    /// 几何锚点语义提示（顶点 / 中点 / 圆心 / 原点）：吸附高光环旁的小字胶囊，
+    /// 极轻巧白底细橙边；抬笔即随 <see cref="ShapeAnchorSnap.Clear"/> 消失。
+    /// </summary>
+    private void DrawShapeAnchorSnapPill(Vector2 at, float dpi, string text, Color4 accent)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var r = ReadoutPillRect(at, dpi, text, 20f, 34f, ReadoutFormatSmall(dpi), PillPlace.RightOf);
+        if (r.IsEmpty) return;
+        var rr = new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY);
+        float rad = (r.MaxY - r.MinY) * 0.5f;
+        var shape = new RoundedRectangle(rr, rad, rad);
+        _scratch.Color = new Color4(1f, 1f, 1f, 0.92f);
+        _ctx.FillRoundedRectangle(shape, _scratch);
+        _scratch.Color = new Color4(accent.R, accent.G, accent.B, 0.72f);
+        _ctx.DrawRoundedRectangle(shape, _scratch, 1.2f * dpi);
+        _scratch.Color = new Color4(accent.R, accent.G, accent.B, 0.96f);
+        _ctx.DrawText(text, ReadoutFormatSmall(dpi),
+            new Rect(r.MinX, r.MinY, r.MaxX - r.MinX, r.MaxY - r.MinY), _scratch);
+    }
+
+    /// <summary>
     /// 关键点吸附那颗圆环占的**画布矩形**（空 = 这一帧没有环）。
     /// **绘制与脏区共用这一个函数**：两边各算一份就会差一帧、留残影。
+    /// 同一份盒子并入语义胶囊（右侧小字），保证抬笔后胶囊也擦得干净。
     /// </summary>
-    private static RectF ShapeAnchorSnapBoxCanvas(float dpi)
+    private RectF ShapeAnchorSnapBoxCanvas(float dpi)
     {
         if (!ShapeAnchorSnap.Active || ShapeAnchorSnap.Kind == ShapeAnchorKind.None) return RectF.Empty;
         float d = 8.5f * dpi;      // 5.5 半径 + 0.7 白边 + 半个线宽 + 抗锯齿余量
@@ -1677,7 +1741,157 @@ internal sealed partial class OverlayWindow
         var box = RectF.Empty;
         box.Add(p.X - d, p.Y - d);
         box.Add(p.X + d, p.Y + d);
+        string label = ShapeAnchorSnap.LabelOf(ShapeAnchorSnap.Kind);
+        if (label.Length > 0)
+        {
+            var pill = ReadoutPillRect(p, dpi, label, 20f, 34f, ReadoutFormatSmall(dpi), PillPlace.RightOf);
+            if (!pill.IsEmpty) box.Add(pill.Inflate(4f * dpi));
+        }
         return box;
+    }
+
+    // =====================================================================
+    //  几何关系吸附反馈（2026-12-25，阶段 2）
+    //  垂直：直角小方框 + ⊥；相切：双环高光 + 极淡半径虚线 + 相切；
+    //  平行：两段中点各一枚双斜杠；共线延长：极淡延长虚线 + 共线。
+    //  全部画在浮动层（画布坐标、屏幕恒定大小），不在内容层留痕。
+    // =====================================================================
+
+    /// <summary>关系提示的轻量胶囊：白底、细主色边、小号文字（屏幕恒定大小）。</summary>
+    private void DrawRelationPill(Vector2 at, float dpi, string text, Color4 accent)
+    {
+        var r = RelationPillRect(at, dpi, text);
+        var rr = new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY);
+        float rad = (r.MaxY - r.MinY) * 0.5f;
+        var shape = new RoundedRectangle(rr, rad, rad);
+        _scratch.Color = new Color4(1f, 1f, 1f, 0.9f);
+        _ctx.FillRoundedRectangle(shape, _scratch);
+        _scratch.Color = new Color4(accent.R, accent.G, accent.B, 0.7f);
+        _ctx.DrawRoundedRectangle(shape, _scratch, 1.2f * dpi);
+        _scratch.Color = new Color4(accent.R, accent.G, accent.B, 0.95f);
+        _ctx.DrawText(text, ReadoutFormatSmall(dpi),
+            new Rect(r.MinX, r.MinY, r.MaxX - r.MinX, r.MaxY - r.MinY), _scratch);
+    }
+
+    /// <summary>关系提示胶囊的盒子：和 <see cref="DrawRelationPill"/> 共用（画与脏区同源）。</summary>
+    private RectF RelationPillRect(Vector2 at, float dpi, string text)
+        => ReadoutPillRect(at, dpi, text, 20f, 34f, ReadoutFormatSmall(dpi), PillPlace.Above);
+
+    /// <summary>直角小方框（数学 `┐`）：在角点沿两条单位方向各取边长，画内角那两边。</summary>
+    private void DrawRelationRightAngle(Vector2 corner, Vector2 u1, Vector2 u2, float side,
+                                        float dpi, Color4 accent, Color4 halo)
+    {
+        if (u1.LengthSquared() < 1e-6f || u2.LengthSquared() < 1e-6f) return;
+        var n1 = Vector2.Normalize(u1);
+        var n2 = Vector2.Normalize(u2);
+        var a = corner + n1 * side;
+        var b = a + n2 * side;
+        var c = corner + n2 * side;
+        _scratch.Color = halo;
+        _ctx.DrawLine(a, b, _scratch, 3.8f * dpi);
+        _ctx.DrawLine(b, c, _scratch, 3.8f * dpi);
+        _scratch.Color = accent;
+        _ctx.DrawLine(a, b, _scratch, 1.9f * dpi);
+        _ctx.DrawLine(b, c, _scratch, 1.9f * dpi);
+    }
+
+    /// <summary>相切：双环高光 + 极淡虚线半径 + 胶囊；圆上一点作切线时再叠直角方框。</summary>
+    private void DrawRelationTangent(float dpi, Color4 accent, Color4 faint, Color4 halo,
+                                     bool withRightAngle)
+    {
+        var c = ShapeRelationSnap.CircleCenter;
+        var t = ShapeRelationSnap.TangentPoint;
+        DrawDashedCanvasLine(c, t, faint, 1.2f * dpi, 5f * dpi, 4f * dpi);
+
+        float outer = 7.5f * dpi, inner = 4.8f * dpi;
+        _scratch.Color = new Color4(accent.R, accent.G, accent.B, 0.14f);
+        _ctx.FillEllipse(new Ellipse(t, 3.6f * dpi, 3.6f * dpi), _scratch);
+        _scratch.Color = halo;
+        _ctx.DrawEllipse(new Ellipse(t, outer, outer), _scratch, 4.2f * dpi);
+        _ctx.DrawEllipse(new Ellipse(t, inner, inner), _scratch, 3.2f * dpi);
+        _scratch.Color = accent;
+        _ctx.DrawEllipse(new Ellipse(t, outer, outer), _scratch, 1.8f * dpi);
+        _ctx.DrawEllipse(new Ellipse(t, inner, inner), _scratch, 1.4f * dpi);
+
+        if (withRightAngle)
+            DrawRelationRightAngle(ShapeRelationSnap.Marker, ShapeRelationSnap.MarkerDir1,
+                ShapeRelationSnap.MarkerDir2, 10f * dpi, dpi, accent, halo);
+        DrawRelationPill(t, dpi, "相切", accent);
+    }
+
+    /// <summary>双斜杠平行标记：垂直画线方向的两道短划，并排跨在两线中点处。</summary>
+    private void DrawParallelTicks(Vector2 mid, Vector2 dir, float dpi, Color4 col, Color4 halo)
+    {
+        if (dir.LengthSquared() < 1e-6f) return;
+        var u = Vector2.Normalize(dir);
+        var n = new Vector2(-u.Y, u.X);
+        float half = 5.5f * dpi;
+        float gap = 2.4f * dpi;
+        for (int k = -1; k <= 1; k += 2)
+        {
+            var c = mid + u * (gap * k);
+            var a = c - n * half;
+            var b = c + n * half;
+            _scratch.Color = halo;
+            _ctx.DrawLine(a, b, _scratch, 3.2f * dpi);
+            _scratch.Color = col;
+            _ctx.DrawLine(a, b, _scratch, 1.6f * dpi);
+        }
+    }
+
+    /// <summary>几何关系吸附的浮动层反馈（仅拖动 / 画线期显示，抬笔即清空）。</summary>
+    private void DrawShapeRelationSnap(InkEngine app)
+    {
+        if (app.PassThrough || app.TextBoxEditing) return;
+        if (!ShapeRelationSnap.Active || ShapeRelationSnap.Kind == ShapeRelationKind.None) return;
+
+        float dpi = app.FurnitureDpi;
+        var accent = new Color4(0f, 0.47f, 0.83f, 0.96f);       // #0078D4
+        var faint = new Color4(0f, 0.47f, 0.83f, 0.42f);
+        var veryFaint = new Color4(0f, 0.47f, 0.83f, 0.32f);
+        var halo = new Color4(1f, 1f, 1f, 0.82f);
+        var haloSoft = new Color4(1f, 1f, 1f, 0.5f);
+
+        switch (ShapeRelationSnap.Kind)
+        {
+            case ShapeRelationKind.PerpendicularFoot:
+            case ShapeRelationKind.PerpendicularNormal:
+                DrawRelationRightAngle(ShapeRelationSnap.Marker, ShapeRelationSnap.MarkerDir1,
+                    ShapeRelationSnap.MarkerDir2, 10f * dpi, dpi, accent, halo);
+                DrawRelationPill(ShapeRelationSnap.Marker, dpi, "⊥", accent);
+                break;
+
+            case ShapeRelationKind.TangentExternal:
+                DrawRelationTangent(dpi, accent, faint, halo, withRightAngle: false);
+                break;
+
+            case ShapeRelationKind.TangentOnCircle:
+                DrawRelationTangent(dpi, accent, faint, halo, withRightAngle: true);
+                break;
+
+            case ShapeRelationKind.Collinear:
+                {
+                    var a = ShapeRelationSnap.LineStart;
+                    float dp = Vector2.Distance(a, ShapeRelationSnap.RefA);
+                    float dq = Vector2.Distance(a, ShapeRelationSnap.RefB);
+                    var end = dp <= dq ? ShapeRelationSnap.RefA : ShapeRelationSnap.RefB;
+                    DrawDashedCanvasLine(end, ShapeRelationSnap.Point, veryFaint,
+                                         1.3f * dpi, 5f * dpi, 5f * dpi);
+                    DrawRelationPill(ShapeRelationSnap.Point, dpi, "共线", accent);
+                }
+                break;
+
+            case ShapeRelationKind.Parallel:
+                {
+                    var a = ShapeRelationSnap.LineStart;
+                    var b = ShapeRelationSnap.Point;
+                    var mid = (a + b) * 0.5f;
+                    DrawParallelTicks(mid, b - a, dpi, faint, haloSoft);
+                    DrawParallelTicks(ShapeRelationSnap.RefMid,
+                        ShapeRelationSnap.RefB - ShapeRelationSnap.RefA, dpi, faint, haloSoft);
+                }
+                break;
+        }
     }
 
     /// <summary>
@@ -1844,6 +2058,7 @@ internal sealed partial class OverlayWindow
             // 播放描点 / 五点作图演示期间：隐藏静态数学编辑手柄（含四角缩放圆点），
             // 避免参数方框压在样本点上、挡住"描出来"的曲线；暂停 / 退出演示即恢复。
             bool demoPlaying = shapeStroke != null && shapeStroke.ConicDemoOn && shapeStroke.ConicDemoPlaying;
+            bool solidLike = shapeStroke != null && Stroke.UsesCornerGrips(shapeStroke.Kind);
             Matrix3x2? hPrev = app.DragPreviewActive ? app.DragPreviewMatrix : null;
             if (nh > 0 && !demoPlaying)
             {
@@ -1866,6 +2081,23 @@ internal sealed partial class OverlayWindow
                         _ctx.FillEllipse(new Ellipse(cp, cr, cr), white);
                         _ctx.DrawEllipse(new Ellipse(cp, cr, cr), _scratch, 1.5f * dpi);
                     }
+                }
+            }
+            // **全系立体几何（8 类）**：隐藏上下左右四边矩阵拉伸，只保留四角等比缩放角柄
+            //（空心小圆点，与曲线组同一套语言）+ 旋转柄 + 几何专属方框手柄。
+            if (solidLike)
+            {
+                float cr = 3.8f * dpi;
+                Span<SelHandle> solidCorners = stackalloc SelHandle[]
+                {
+                    SelHandle.TopLeft, SelHandle.TopRight,
+                    SelHandle.BottomLeft, SelHandle.BottomRight,
+                };
+                foreach (var ch in solidCorners)
+                {
+                    var cp = SelectionHandles.SolidCornerGripPosition(shapeStroke, ch, frame, dpi, hPrev);
+                    _ctx.FillEllipse(new Ellipse(cp, cr, cr), white);
+                    _ctx.DrawEllipse(new Ellipse(cp, cr, cr), _scratch, 1.5f * dpi);
                 }
             }
             if (plainTextBox)
@@ -1891,7 +2123,7 @@ internal sealed partial class OverlayWindow
                     _ctx.DrawRoundedRectangle(rr, _scratch, 1.6f * dpi);
                 }
             }
-            else if (nh == 0)
+            else if (nh == 0 && !solidLike)
             {
                 Span<SelHandle> all = stackalloc SelHandle[]
                 {
@@ -2141,6 +2373,7 @@ internal sealed partial class OverlayWindow
         => hasShapeHandles && s != null
            && !ConicAuxGeometry.IsTrig(s)
            && !ElemFuncGeometry.IsElemFunc(s)
+           && !Stroke.IsSolid2Kind(s.Kind)
             ? RotationGripAnchor(s)
             : SelectionHandles.CanvasPosition(SelHandle.Top, frame, dpi);
 
@@ -2168,7 +2401,7 @@ internal sealed partial class OverlayWindow
         {
             string snap = app.ShapeSnapKind is ShapeSnapKind.FrameAnchor or ShapeSnapKind.CanvasCenter
                                                    or ShapeSnapKind.CanvasEdge or ShapeSnapKind.GridStep
-                                                   or ShapeSnapKind.AxisAngle
+                                                   or ShapeSnapKind.AxisAngle or ShapeSnapKind.TriApexVertical
                           && !string.IsNullOrEmpty(app.ShapeSnapText)
                 ? app.ShapeSnapText
                 : SelectionHandles.ShapeSnapLabel(app.ShapeSnapKind);
@@ -2229,11 +2462,33 @@ internal sealed partial class OverlayWindow
                 ElemFuncInterval.FormatReadout(true, app.VertexReadoutValue),
             InkEngine.VertexReadoutKind.FuncIntervalB =>
                 ElemFuncInterval.FormatReadout(false, app.VertexReadoutValue),
+            InkEngine.VertexReadoutKind.FuncTangent => app.VertexReadoutText ?? "",
+            InkEngine.VertexReadoutKind.FuncCubicShape =>
+                "a = " + ElemFuncBatch2.FormatShort(app.VertexReadoutValue)
+                + ", p = " + ElemFuncBatch2.FormatShort(app.VertexReadoutSecondary),
+            InkEngine.VertexReadoutKind.FuncCubicInflection =>
+                "拐点 (" + ElemFuncBatch2.FormatShort(app.VertexReadoutValue)
+                + ", " + ElemFuncBatch2.FormatShort(app.VertexReadoutSecondary) + ")",
             InkEngine.VertexReadoutKind.FuncWavePhase =>
                 ElemFuncWave.FormatPhaseReadout(app.VertexReadoutValue, app.VertexReadoutSecondary),
             InkEngine.VertexReadoutKind.FuncWavePeak =>
                 ElemFuncWave.FormatPeakReadout(app.VertexReadoutValue, app.VertexReadoutSecondary),
             InkEngine.VertexReadoutKind.SpaceAngle => $"x–y 夹角 = {app.VertexReadoutValue:F0}°",
+            InkEngine.VertexReadoutKind.NumberLineInterval => app.VertexReadoutText ?? "",
+            // ---- 全系立体几何专属手柄读数 ----
+            InkEngine.VertexReadoutKind.SolidWidth => $"宽 = {app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.SolidHeight => $"高 = {app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.SolidDepth => $"深 = {app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.SolidRadius => $"r = {app.VertexReadoutValue:F1}",
+            InkEngine.VertexReadoutKind.SolidTopScale => $"r/R = {app.VertexReadoutValue:F2}",
+            InkEngine.VertexReadoutKind.SolidSectionD =>
+                $"d = {app.VertexReadoutValue:F1}  r = {app.VertexReadoutSecondary:F1}",
+            InkEngine.VertexReadoutKind.SolidNetTheta => $"θ = {app.VertexReadoutValue:F0}°",
+            // 平面几何 2.0：圆辅助手柄（切点角 / 弦心距 / 圆周角）直接读预格式化文本。
+            InkEngine.VertexReadoutKind.PlaneGeomText => app.VertexReadoutText ?? "",
+            // P2 阶段 3：圆锥曲线焦点弦倾角手柄（如 `倾角 90° (通径)` / `倾角 60°`）。
+            InkEngine.VertexReadoutKind.ConicFocalChordAngle =>
+                ConicFocalChord.FormatReadout(app.VertexReadoutValue),
             // 直线/箭头：倾斜角 α（[0°,180°)），和旋转读数 Δ 是两个数；
             // 长度是 2026-10-05 加的第二个数（同 α 一颗胶囊）。
             InkEngine.VertexReadoutKind.Inclination =>

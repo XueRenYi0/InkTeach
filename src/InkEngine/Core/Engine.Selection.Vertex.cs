@@ -36,7 +36,11 @@ public partial class InkEngine
         // （刚起手、或迁移前的老对象就只有两个），而"拖曲线上的那个点"这个手柄照样要能按下——
         // 按下就得往第三格写，格数不够就是**数组越界**（自检里当场崩过一次）。
         // 提交时会把这第三格写进模型（ApplyGeometry），对象也就从两个点补成三个。
-        _vertexPreviewLocal = new Vector2[Math.Max(s.Points.Count, Stroke.MinCurvePoints(s.Kind))];
+        int previewLen = Math.Max(s.Points.Count, Stroke.MinCurvePoints(s.Kind));
+        if (s.Kind == StrokeKind.Pyramid && s.PrismSidesClamped == 3
+            && (h is ShapeHandle.SolidTriA or ShapeHandle.SolidTriB or ShapeHandle.SolidTriC))
+            previewLen = Math.Max(previewLen, 4);      // 首次拖底面顶点 → 预览直接按 4 点自由模式
+        _vertexPreviewLocal = new Vector2[previewLen];
         _vertexPrevBounds = RectF.Empty;
         _vertexPreviewFocusU = float.NaN;
         _vertexPreviewFuncParam = float.NaN;
@@ -46,6 +50,7 @@ public partial class InkEngine
         _vertexPreviewFuncPointU = float.NaN;
         _vertexPreviewFuncIntervalA = float.NaN;
         _vertexPreviewFuncIntervalB = float.NaN;
+        _vertexPreviewFuncTangentX = float.NaN;
         _vertexPreviewTrigAxesExtendX = float.NaN;
         _vertexPreviewFuncNegHalfX = s.FuncNegHalfX;
         _vertexPreviewFuncNegHalfY = s.FuncNegHalfY;
@@ -63,8 +68,19 @@ public partial class InkEngine
         for (int i = 0; i < _vertexPreviewLocal.Length; i++)
             _vertexPreviewLocal[i] = i < s.Points.Count
                 ? new Vector2(s.Points[i].X, s.Points[i].Y) : Vector2.Zero;
-        // "这一拖不是拖格距"（0 = 没在拖；格距自己不许是 0，见那个字段的注释）。
-        _vertexPreviewGridStep = 0f;
+        // 标准 3 点三棱锥拖底面顶点：预览从派生出的四个顶点 A/B/C/P 起步（松手自动进入自由模式）。
+        if (s.Kind == StrokeKind.Pyramid && s.PrismSidesClamped == 3 && !s.IsFreeTriPyramid
+            && h is ShapeHandle.SolidTriA or ShapeHandle.SolidTriB or ShapeHandle.SolidTriC
+            && _vertexPreviewLocal.Length >= 4)
+        {
+            var tv = s.TriPyramidVerticesLocal();
+            for (int i = 0; i < 4 && i < tv.Length; i++) _vertexPreviewLocal[i] = tv[i];
+        }
+        // 四向拉轴且开网格时锁定起手格距：拖动只改那一侧边界，格距不跟着框短边乱缩放；
+        // 拖动格距手柄（Vertex3）时才由 WriteVertexLocalPoints 改 _vertexPreviewGridStep。
+        bool coordAxisDrag = s.Kind == StrokeKind.Coordinate && s.Grid
+            && h is ShapeHandle.AxisRight or ShapeHandle.AxisLeft or ShapeHandle.AxisTop or ShapeHandle.AxisBottom;
+        _vertexPreviewGridStep = coordAxisDrag ? s.AxisGridStepLocal() : 0f;
         // 演示态里拖 P：三件试点改运行态演示参数（不写文档、不进撤销、拖动期间先暂停动画，松手恢复）。
         // 初等函数统一走描点作图演示、反比例面积矩形 P 只在静态常驻态可拖。
         _vertexDemoDrag = s.ConicDemoOn && h == ShapeHandle.FocusPoint
@@ -95,6 +111,7 @@ public partial class InkEngine
         _vertexAxisGridStep = s.Kind == StrokeKind.Coordinate && s.Grid
             ? s.AxisGridStepLocal() : 0f;
         _vertexPinGridStep = 0f;
+        _vertexReadoutText = null;
 
         _dragHandle = SelectionHandles.SelHandleOf(h);
         _dragIsMove = false;
@@ -144,7 +161,20 @@ public partial class InkEngine
             // "对面那个端点"：拖哪一头就绕另一头转，才符合"我刚拖的这头动、那头不动"。
             var fixedHandle = _vertexHandle == ShapeHandle.Anchor ? ShapeHandle.Rim : ShapeHandle.Anchor;
             var fixedPoint = SelectionHandles.ShapeHandleCanvasPosition(s, fixedHandle);
-            canvasPoint = SelectionHandles.SnapEndPoint(fixedPoint, canvasPoint, shift, alt, out snapped);
+            // 优先级同绘制期：点锚点 > 几何关系（垂直 / 相切 / 共线 / 平行）> 角度吸附；
+            // `Alt` 全关、`Shift` 让位角度锁、自检默认关。
+            if (ShapeRelationSnap.TrySnapLineEnd(Doc, s, fixedPoint, canvasPoint,
+                    ShapeAnchorSnapRadiusCanvas, alt, shift, SelfCheckMode,
+                    ShapeAnchorSnap.AllowInSelfCheck,
+                    out var snappedPoint, out bool anchorHit, out bool relationHit))
+            {
+                canvasPoint = snappedPoint;
+                snapped = anchorHit || relationHit;
+            }
+            else
+            {
+                canvasPoint = SelectionHandles.SnapEndPoint(fixedPoint, canvasPoint, shift, alt, out snapped);
+            }
         }
 
         // 演示态拖 P（见 _vertexDemoDrag）：只改运行态演示参数，不写预览点、不碰文档。
@@ -237,6 +267,9 @@ public partial class InkEngine
         bool funcIntervalADrag = moved && s != null && !float.IsNaN(funcIntervalA);
         float funcIntervalB = _vertexPreviewFuncIntervalB;
         bool funcIntervalBDrag = moved && s != null && !float.IsNaN(funcIntervalB);
+        // 通用动切线：拖切点手柄只改切点横坐标 FuncTangentX（点表不变，一步撤销）。
+        float funcTangentX = _vertexPreviewFuncTangentX;
+        bool funcTangentDrag = moved && s != null && !float.IsNaN(funcTangentX);
         // 三角函数：拖坐标系正 x 轴右端手柄只改 TrigAxesExtendX（不拉伸波形点）。
         float trigAxesExtend = _vertexPreviewTrigAxesExtendX;
         bool trigAxesExtendDrag = moved && s != null && !float.IsNaN(trigAxesExtend);
@@ -277,6 +310,9 @@ public partial class InkEngine
             Doc.ApplyGeometry(s, pts, null, null, null, null, null, null, null, null,
                 funcIntervalADrag ? funcIntervalA : null,
                 funcIntervalBDrag ? funcIntervalB : null);
+        else if (funcTangentDrag)
+            Doc.ApplyGeometry(s, pts, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, funcTangentX);
         else if (trigAxesExtendDrag)
             Doc.ApplyGeometry(s, pts, newTrigAxesExtendX: trigAxesExtend);
         else if (moved && s != null && pts != null) Doc.ApplyGeometry(s, pts);
@@ -293,6 +329,36 @@ public partial class InkEngine
         _dirty = true;
     }
 
+    /// <summary>
+    /// 拖三棱锥顶点 P 时的轻微竖直吸附：X 靠近底心 / 某底顶点 / 某底边中点正上方（±8 逻辑像素）时对齐并给出提示。
+    /// </summary>
+    private bool SnapTriApexVerticalX(Stroke s, Vector2 a, Vector2 b, Vector2 c, ref Vector2 local)
+    {
+        float tol = 8f * DpiScale;
+        float localX = local.X;
+        float bestD = tol + 1f;
+        float bestX = localX;
+        string snapText = null;
+        void Consider(float x, string text)
+        {
+            float d = MathF.Abs(localX - x);
+            if (d <= tol && d < bestD) { bestD = d; bestX = x; snapText = text; }
+        }
+        Consider((a + b + c).X / 3f, "底心正上方");
+        Consider(a.X, "A 正上方");
+        Consider(b.X, "B 正上方");
+        Consider(c.X, "C 正上方");
+        Consider((a + b).X * 0.5f, "AB 中点正上方");
+        Consider((b + c).X * 0.5f, "BC 中点正上方");
+        Consider((c + a).X * 0.5f, "CA 中点正上方");
+        if (snapText == null) return false;
+        local = new Vector2(bestX, local.Y);
+        _shapeSnap = ShapeSnapKind.TriApexVertical;
+        _shapeSnapText = snapText;
+        _shapeSnapAnchor = Vector2.Transform(local, s.Transform);
+        return true;
+    }
+
     /// <summary>手势结束：把拖动期的预览字段 / 抓取状态一次性归位。</summary>
     private void ResetVertexDragState()
     {
@@ -307,6 +373,7 @@ public partial class InkEngine
         _vertexPreviewFuncPointU = float.NaN;
         _vertexPreviewFuncIntervalA = float.NaN;
         _vertexPreviewFuncIntervalB = float.NaN;
+        _vertexPreviewFuncTangentX = float.NaN;
         _vertexPreviewTrigAxesExtendX = float.NaN;
         _vertexPreviewFuncUnit = float.NaN;
         _vertexPreviewFuncNegHalfX = float.NaN;
@@ -324,6 +391,8 @@ public partial class InkEngine
         _shapeSnapText = "";
         _vertexAxisGridStep = 0f;
         _vertexPinGridStep = 0f;
+        _vertexReadoutText = null;
+        ShapeRelationSnap.Clear();
     }
 
     /// <summary>
@@ -346,8 +415,21 @@ public partial class InkEngine
         var pts = _vertexPreviewLocal;
         // 拷的是"模型里**现在有的**点"，而 `pts` 可能**比它长**（双曲线那个可缺的第三个点，
         // 见 BeginVertexDrag）——长出来的那几格先留零向量，由下面的分支按需填。
-        for (int i = 0; i < pts.Length; i++)
-            pts[i] = i < s.Points.Count ? new Vector2(s.Points[i].X, s.Points[i].Y) : Vector2.Zero;
+        bool triPyramidHan = s.Kind == StrokeKind.Pyramid && s.PrismSidesClamped == 3
+            && (_vertexHandle is ShapeHandle.SolidTriA or ShapeHandle.SolidTriB
+                or ShapeHandle.SolidTriC or ShapeHandle.SolidTriP);
+        if (triPyramidHan && !( _vertexHandle == ShapeHandle.SolidTriP && !s.IsFreeTriPyramid))
+        {
+            // 三棱锥四顶点预览：模型是自由 4 点或标准 3 点，统一先填派生 A/B/C/P。
+            var tv = s.TriPyramidVerticesLocal();
+            for (int i = 0; i < pts.Length; i++)
+                pts[i] = i < tv.Length ? tv[i] : Vector2.Zero;
+        }
+        else
+        {
+            for (int i = 0; i < pts.Length; i++)
+                pts[i] = i < s.Points.Count ? new Vector2(s.Points[i].X, s.Points[i].Y) : Vector2.Zero;
+        }
 
         bool alt = (Native.GetAsyncKeyState(0x12 /* VK_MENU */) & 0x8000) != 0;
         bool shift = (Native.GetAsyncKeyState(0x10 /* VK_SHIFT */) & 0x8000) != 0;
@@ -690,16 +772,187 @@ public partial class InkEngine
 
             case StrokeKind.NumberLine:
             {
+                // 区间端点手柄（FuncIntervalA/B）：沿数轴拖动，只改本地 x；
+                // 自动吸附 0.5 半整数刻度（Alt 可自由），夹在数轴范围内。
+                if (_vertexHandle is ShapeHandle.FuncIntervalA or ShapeHandle.FuncIntervalB && pts.Length >= 2)
+                {
+                    bool isA = _vertexHandle == ShapeHandle.FuncIntervalA;
+                    float x = local.X;
+                    float origin = (pts[0].X + pts[1].X) * 0.5f;
+                    float unit = s.NumberLineUnitLocal();
+                    if (!alt && unit > 1e-4f)
+                    {
+                        float math = (x - origin) / unit;
+                        math = Stroke.SnapNumberLineHalf(math);
+                        x = origin + math * unit;
+                    }
+                    float minX = MathF.Min(pts[0].X, pts[1].X);
+                    float maxX = MathF.Max(pts[0].X, pts[1].X);
+                    x = Math.Clamp(x, minX, maxX);
+                    // 有界区间：拖动的一端不许越过另一端，也保留最少半格宽。
+                    if (s.NumberIntervalMode == 0)
+                    {
+                        float curA = float.IsNaN(_vertexPreviewFuncIntervalA)
+                            ? s.NumberLineIntervalXLocal(true) : _vertexPreviewFuncIntervalA;
+                        float curB = float.IsNaN(_vertexPreviewFuncIntervalB)
+                            ? s.NumberLineIntervalXLocal(false) : _vertexPreviewFuncIntervalB;
+                        float minGap = MathF.Min(MathF.Max(1f, unit * 0.5f), MathF.Max(0f, maxX - minX));
+                        if (isA) x = MathF.Min(x, MathF.Max(minX, curB - minGap));
+                        else x = MathF.Max(x, MathF.Min(maxX, curA + minGap));
+                        x = Math.Clamp(x, minX, maxX);
+                    }
+                    if (isA) _vertexPreviewFuncIntervalA = x;
+                    else _vertexPreviewFuncIntervalB = x;
+                    break;
+                }
+
                 // **数轴的两个端点**：只改 x，y 一律保持 —— 往斜上方拖也还是水平线
                 // （数轴歪了就不是数轴了）。同时不许互相越过：越过去"左端/右端"
                 // 这两个名字就撒谎了，手柄也会互换位置。
                 int idx = SelectionHandles.VertexIndex(_vertexHandle);
                 if (idx < 0 || idx >= pts.Length) break;
                 float minLen = ShapeMinAxisLogical * DpiScale;
-                float x = local.X;
-                if (idx == 0) x = MathF.Min(x, pts[1].X - minLen);
-                else x = MathF.Max(x, pts[0].X + minLen);
-                pts[idx] = new Vector2(x, pts[0].Y);
+                float xEnd = local.X;
+                if (idx == 0) xEnd = MathF.Min(xEnd, pts[1].X - minLen);
+                else xEnd = MathF.Max(xEnd, pts[0].X + minLen);
+                pts[idx] = new Vector2(xEnd, pts[0].Y);
+                break;
+            }
+
+            // ---- 全系立体几何专属手柄（2026-12-25）：纯算式在模型层，这里只把结果拷进预览点表 ----
+            case StrokeKind.Cuboid:
+            {
+                if (pts.Length < 3) break;
+                _vertexPreviewFuncParam = float.NaN;
+                float minDim = MathF.Max(Stroke.CuboidMinDepth, minAxis);
+                switch (_vertexHandle)
+                {
+                    case ShapeHandle.SolidWidth:
+                        s.FillCuboidWidthHandlePoints(local.X, minDim, pts);
+                        break;
+                    case ShapeHandle.SolidHeight:
+                        s.FillCuboidHeightHandlePoints(local.Y, minDim, pts);
+                        break;
+                    case ShapeHandle.SolidDepth:
+                        s.FillCuboidDepthHandlePoints(local, minDim, pts);
+                        break;
+                }
+                break;
+            }
+
+            case StrokeKind.Cylinder:
+            case StrokeKind.Cone:
+            case StrokeKind.ConeFrustum:
+            {
+                if (pts.Length < 2) break;
+                _vertexPreviewFuncParam = float.NaN;
+                float minDim = MathF.Max(minAxis, 0.5f);
+                switch (_vertexHandle)
+                {
+                    case ShapeHandle.SolidRadius:
+                        s.FillRevolutionRadiusHandlePoints(local.X, minDim, pts);
+                        break;
+                    case ShapeHandle.SolidHeight:
+                        s.FillRevolutionHeightHandlePoints(local.Y, minDim, pts);
+                        break;
+                    case ShapeHandle.SolidTopRadius:
+                        if (s.Kind == StrokeKind.ConeFrustum)
+                            _vertexPreviewFuncParam = s.ConeFrustumTopScaleFromPointerX(local.X);
+                        break;
+                    case ShapeHandle.SolidNetTheta:
+                        _vertexPreviewFuncParamB = s.SolidLateralNetThetaFromPointer(local, !alt);
+                        break;
+                }
+                break;
+            }
+
+            // 球：只有「截面圆」开启时才有 1 颗高度 d 手柄；点表不动，预览改 FuncParam（d/R）。
+            case StrokeKind.Sphere when _vertexHandle == ShapeHandle.SolidSectionD:
+            {
+                _vertexPreviewFuncParam = s.SphereSectionRatioFromPointerY(local.Y);
+                break;
+            }
+
+            case StrokeKind.Pyramid when s.PrismSidesClamped == 3
+                && (_vertexHandle is ShapeHandle.SolidTriA or ShapeHandle.SolidTriB
+                    or ShapeHandle.SolidTriC or ShapeHandle.SolidTriP):
+            {
+                _vertexPreviewFuncParam = float.NaN;
+                if (_vertexHandle == ShapeHandle.SolidTriP && !s.IsFreeTriPyramid)
+                {
+                    // 标准 3 点三棱锥：仍保持 3 点标准模式（Points[2] = 顶点），并同样支持竖直吸附提示。
+                    var b3 = s.PrismBaseLocal();
+                    if (snapping && !alt) SnapTriApexVerticalX(s, b3[0], b3[1], b3[2], ref local);
+                    if (pts.Length >= 3) pts[2] = local;
+                    break;
+                }
+                if (pts.Length < 4) break;
+                int idx = _vertexHandle == ShapeHandle.SolidTriA ? 0
+                        : _vertexHandle == ShapeHandle.SolidTriB ? 1
+                        : _vertexHandle == ShapeHandle.SolidTriC ? 2 : 3;
+                if (idx == 3 && snapping && !alt)
+                    SnapTriApexVerticalX(s, pts[0], pts[1], pts[2], ref local);
+                pts[idx] = local;
+                break;
+            }
+
+            case StrokeKind.Prism:
+            case StrokeKind.Pyramid:
+            case StrokeKind.Frustum:
+            {
+                if (pts.Length < 3) break;
+                _vertexPreviewFuncParam = float.NaN;
+                switch (_vertexHandle)
+                {
+                    case ShapeHandle.SolidBaseCorner0:
+                        s.FillPrismBaseCornerHandlePoints(0, local, minAxis, pts);
+                        break;
+                    case ShapeHandle.SolidBaseCorner1:
+                        s.FillPrismBaseCornerHandlePoints(1, local, minAxis, pts);
+                        break;
+                    case ShapeHandle.SolidApex:
+                        s.FillPrismApexHandlePoints(local, pts);
+                        break;
+                }
+                break;
+            }
+
+            // 平面几何 2.0 圆辅助手柄：只改参数（预览字段），点表一个字不动；松手一步撤销。
+            case StrokeKind.Circle when _vertexHandle == ShapeHandle.CircleTangentPoint:
+            {
+                _vertexPreviewFuncParam = PlaneGeom2.TangentAngleFromLocal(s, local, !alt);
+                break;
+            }
+
+            case StrokeKind.Circle when _vertexHandle == ShapeHandle.CircleChordMid:
+            {
+                _vertexPreviewFuncParamB = PlaneGeom2.ChordRatioFromLocal(s, local);
+                break;
+            }
+
+            case StrokeKind.Circle when _vertexHandle == ShapeHandle.CircleInscribedP:
+            {
+                _vertexPreviewFuncParamC = PlaneGeom2.InscribedAngleFromLocal(s, local);
+                break;
+            }
+
+            // 单位圆动点 P：沿圆周 360° 旋转，自动吸附 16 个人教版特殊角（Alt 关闭吸附）。
+            case StrokeKind.UnitCircle when _vertexHandle == ShapeHandle.UnitCircleP:
+            {
+                _vertexPreviewFuncParam = UnitCircleGeom.FromLocal(s, local, !alt);
+                break;
+            }
+
+            // 正态分布：均值 μ（峰值顶点水平拖动）与标准差 σ（右侧拐点水平拖动）。
+            case StrokeKind.NormalDist when _vertexHandle == ShapeHandle.NormalDistMu:
+            {
+                _vertexPreviewFuncParamB = ElemFuncNormal.MuFromLocal(s, local, !alt);
+                break;
+            }
+
+            case StrokeKind.NormalDist when _vertexHandle == ShapeHandle.NormalDistSigma:
+            {
+                _vertexPreviewFuncParam = ElemFuncNormal.SigmaFromLocal(s, local, !alt);
                 break;
             }
 
@@ -757,17 +1010,38 @@ public partial class InkEngine
                 break;
             }
 
+            // 三件圆锥曲线「焦点弦」倾角手柄：绕焦点旋转弦；只改预览倾角（FuncParam），点表一个字不动。
+            case StrokeKind.ConicEllipse or StrokeKind.Hyperbola or StrokeKind.Parabola
+                when _vertexHandle == ShapeHandle.ConicFocalChord:
+            {
+                _vertexPreviewFuncParam = ConicFocalChord.PreviewAngleFromLocal(s, local, alt || !snapping, out bool chordSnap);
+                _vertexSnapped = chordSnap;
+                break;
+            }
+
             // 初等函数：参数手柄（k / a / α / 一次 k / 二次 a / 正弦型波峰 A,ω / 对勾拐点）与第二参数手柄（一次 b / 二次顶点 / 正弦型平衡 φ,B）。
             case StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc
+                or StrokeKind.CheckFunc
                 or StrokeKind.Wave
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
                 when _vertexHandle == ShapeHandle.FuncParam:
             {
                 _vertexPreviewFuncParam = ElemFuncHandles.FuncParamFromLocal(
-                    s, local, !alt, out float newB, out bool hasB);
+                    s, local, !alt, out float newB, out bool hasB,
+                    out float newD, out bool hasD);
                 if (hasB) _vertexPreviewFuncParamB = newB;
+                if (hasD) _vertexPreviewFuncParamD = newD;
+                break;
+            }
+
+            case StrokeKind.CubicFunc when _vertexHandle == ShapeHandle.FuncParam2:
+            {
+                ElemFuncCubic.InflectionFromLocal(s, local, !alt,
+                    out float newH, out float newK);
+                _vertexPreviewFuncParamB = newH;
+                _vertexPreviewFuncParamC = newK;
                 break;
             }
 
@@ -782,10 +1056,24 @@ public partial class InkEngine
                 break;
             }
 
+            // 通用动切线：切点 P 沿曲线滑动（吸附极值 / 三角函数 π/2 整数倍 / 0.5 半整数）。
+            case StrokeKind.Reciprocal or StrokeKind.Exponential
+                or StrokeKind.Logarithmic or StrokeKind.PowerFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc
+                or StrokeKind.CheckFunc or StrokeKind.NormalDist or StrokeKind.CustomFunc
+                or StrokeKind.Wave
+                or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
+                when _vertexHandle == ShapeHandle.FuncTangent:
+            {
+                _vertexPreviewFuncTangentX = ElemFuncTangent.XFromLocal(s, local, !alt);
+                break;
+            }
+
             // 初等函数：通用定义域区间左右端点手柄（只改对应端点，保持 x₁ < x₂ − 0.15）。
             case StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc
+                or StrokeKind.CheckFunc or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.Wave
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
                 when _vertexHandle is ShapeHandle.FuncIntervalA or ShapeHandle.FuncIntervalB:
@@ -806,7 +1094,8 @@ public partial class InkEngine
             // 初等函数：四端独立视野手柄（+x/-x/+y/-y），只改对应一侧，单位格距锁定在 _vertexPreviewFuncUnit。
             case StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc or StrokeKind.CheckFunc
+                or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.Wave
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
                 when _vertexHandle == ShapeHandle.AxisRight:
@@ -825,7 +1114,8 @@ public partial class InkEngine
 
             case StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc or StrokeKind.CheckFunc
+                or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.Wave
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
                 when _vertexHandle == ShapeHandle.AxisLeft:
@@ -838,7 +1128,8 @@ public partial class InkEngine
 
             case StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc or StrokeKind.CheckFunc
+                or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.Wave
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
                 when _vertexHandle == ShapeHandle.AxisTop:
@@ -857,7 +1148,8 @@ public partial class InkEngine
 
             case StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc or StrokeKind.CheckFunc
+                or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.Wave
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
                 when _vertexHandle == ShapeHandle.AxisBottom:
@@ -870,7 +1162,8 @@ public partial class InkEngine
 
             case StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc or StrokeKind.CheckFunc
+                or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.Wave
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
                 when _vertexHandle == ShapeHandle.Vertex3:
@@ -1268,6 +1561,7 @@ public partial class InkEngine
         if (s == null || pts == null || pts.Length < 2)
         {
             _vertexReadout = VertexReadoutKind.None;
+            _vertexReadoutText = null;
             return;
         }
         if (_vertexDemoDrag)
@@ -1277,17 +1571,28 @@ public partial class InkEngine
             _vertexReadout = VertexReadoutKind.None;
             return;
         }
+        _vertexReadoutText = null;
         if (ElemFuncGeometry.IsElemFunc(s))
         {
             _vertexReadout = VertexReadoutKind.None;
             _vertexReadoutValue = 0f;
             _vertexReadoutSecondary = 0f;
+            if (TryUpdateNormalDistReadout(s)) return;
             if (_vertexHandle == ShapeHandle.FuncParam)
             {
                 float param = float.IsNaN(_vertexPreviewFuncParam)
                     ? ElemFuncGeometry.EffectiveParam(s)
                     : ElemFuncGeometry.EffectiveParam(s.Kind, _vertexPreviewFuncParam);
-                if (s.Kind == StrokeKind.Wave || ElemFuncTrig.IsKind(s.Kind))
+                if (s.Kind == StrokeKind.CubicFunc)
+                {
+                    float pVal = float.IsNaN(_vertexPreviewFuncParamD)
+                        ? ElemFuncGeometry.EffectiveParamD(s)
+                        : ElemFuncCubic.EffectiveParamD(StrokeKind.CubicFunc, _vertexPreviewFuncParamD);
+                    _vertexReadout = VertexReadoutKind.FuncCubicShape;
+                    _vertexReadoutValue = param;
+                    _vertexReadoutSecondary = pVal;
+                }
+                else if (s.Kind == StrokeKind.Wave || ElemFuncTrig.IsKind(s.Kind))
                 {
                     float omegaVal = float.IsNaN(_vertexPreviewFuncParamB)
                         ? ElemFuncGeometry.EffectiveParamB(s)
@@ -1321,7 +1626,19 @@ public partial class InkEngine
             }
             else if (_vertexHandle == ShapeHandle.FuncParam2)
             {
-                if (s.Kind == StrokeKind.Wave)
+                if (s.Kind == StrokeKind.CubicFunc)
+                {
+                    float hVal = float.IsNaN(_vertexPreviewFuncParamB)
+                        ? ElemFuncGeometry.EffectiveParamB(s)
+                        : ElemFuncCubic.EffectiveParamB(StrokeKind.CubicFunc, _vertexPreviewFuncParamB);
+                    float kVal = float.IsNaN(_vertexPreviewFuncParamC)
+                        ? ElemFuncGeometry.EffectiveParamC(s)
+                        : ElemFuncCubic.EffectiveParamC(StrokeKind.CubicFunc, _vertexPreviewFuncParamC);
+                    _vertexReadout = VertexReadoutKind.FuncCubicInflection;
+                    _vertexReadoutValue = hVal;
+                    _vertexReadoutSecondary = kVal;
+                }
+                else if (s.Kind == StrokeKind.Wave)
                 {
                     float phiVal = float.IsNaN(_vertexPreviewFuncParamC)
                         ? ElemFuncWave.EffectivePhi(s)
@@ -1359,6 +1676,15 @@ public partial class InkEngine
                 _vertexReadout = VertexReadoutKind.GridStep;
                 _vertexReadoutValue = _vertexPreviewGridStep > 0f
                     ? _vertexPreviewGridStep : ConicAuxGeometry.GridStepLocal(s);
+            }
+            else if (_vertexHandle == ShapeHandle.FuncTangent)
+            {
+                float x0 = float.IsNaN(_vertexPreviewFuncTangentX)
+                    ? ElemFuncTangent.EffectiveX0(s)
+                    : _vertexPreviewFuncTangentX;
+                _vertexReadout = VertexReadoutKind.FuncTangent;
+                _vertexReadoutValue = x0;
+                _vertexReadoutText = ElemFuncTangent.FormatReadout(s, x0);
             }
             else if (_vertexHandle is ShapeHandle.FuncIntervalA or ShapeHandle.FuncIntervalB)
             {
@@ -1413,8 +1739,64 @@ public partial class InkEngine
         var e = Vector2.Transform(pts[^1], s.Transform);
         switch (s.Kind)
         {
+            case StrokeKind.UnitCircle:
+            {
+                if (_vertexHandle == ShapeHandle.UnitCircleP)
+                {
+                    float rad = float.IsNaN(_vertexPreviewFuncParam)
+                        ? s.UnitCircleAngleRad : _vertexPreviewFuncParam;
+                    _vertexReadout = VertexReadoutKind.PlaneGeomText;
+                    _vertexReadoutText = UnitCircleGeom.FormatCapsule(rad);
+                    _vertexReadoutValue = 0f;
+                    _vertexReadoutSecondary = 0f;
+                    break;
+                }
+                float r = Vector2.Distance(c, e);
+                _vertexReadout = VertexReadoutKind.Radius;
+                _vertexReadoutValue = r;
+                _vertexReadoutSecondary = r * 2f;
+                break;
+            }
+
             case StrokeKind.Circle:
             {
+                if (_vertexHandle == ShapeHandle.CircleTangentPoint)
+                {
+                    float rad = float.IsNaN(_vertexPreviewFuncParam)
+                        ? s.CircleTangentAngleRad : _vertexPreviewFuncParam;
+                    _vertexReadout = VertexReadoutKind.PlaneGeomText;
+                    _vertexReadoutText = "切点 P · θ = " + PlaneGeom2.FormatTangentAngle(rad);
+                    _vertexReadoutValue = 0f;
+                    _vertexReadoutSecondary = 0f;
+                    break;
+                }
+                if (_vertexHandle == ShapeHandle.CircleChordMid)
+                {
+                    float k = float.IsNaN(_vertexPreviewFuncParamB)
+                        ? s.CircleChordRatio : _vertexPreviewFuncParamB;
+                    if (PlaneGeom2.CircleGeometryOf(s, out _, out float rr))
+                    {
+                        float d = MathF.Abs(k) * rr;
+                        float half = MathF.Sqrt(MathF.Max(0f, rr * rr - d * d));
+                        _vertexReadout = VertexReadoutKind.PlaneGeomText;
+                        _vertexReadoutText = $"d = {d:F1} · L/2 = {half:F1}";
+                        _vertexReadoutValue = 0f;
+                        _vertexReadoutSecondary = 0f;
+                        break;
+                    }
+                }
+                if (_vertexHandle == ShapeHandle.CircleInscribedP)
+                {
+                    float rad = float.IsNaN(_vertexPreviewFuncParamC)
+                        ? s.CircleInscribedAngleRad : _vertexPreviewFuncParamC;
+                    float central = PlaneGeom2.CircleInscribedBaseADeg - PlaneGeom2.CircleInscribedBaseBDeg;
+                    float inscribed = central * 0.5f;
+                    _vertexReadout = VertexReadoutKind.PlaneGeomText;
+                    _vertexReadoutText = $"∠AOB = {central:F0}° · ∠APB = {inscribed:F0}°";
+                    _vertexReadoutValue = 0f;
+                    _vertexReadoutSecondary = 0f;
+                    break;
+                }
                 float r = Vector2.Distance(c, e);
                 _vertexReadout = VertexReadoutKind.Radius;
                 _vertexReadoutValue = r;
@@ -1431,6 +1813,17 @@ public partial class InkEngine
                 _vertexReadout = VertexReadoutKind.Radius;
                 _vertexReadoutValue = r;
                 _vertexReadoutSecondary = r * 2f;
+                break;
+            }
+
+            case StrokeKind.ConicEllipse or StrokeKind.Hyperbola or StrokeKind.Parabola
+                when _vertexHandle == ShapeHandle.ConicFocalChord:
+            {
+                float deg = float.IsNaN(_vertexPreviewFuncParam)
+                    ? ConicFocalChord.AngleDegOf(s) : _vertexPreviewFuncParam;
+                _vertexReadout = VertexReadoutKind.ConicFocalChordAngle;
+                _vertexReadoutValue = deg;
+                _vertexReadoutSecondary = 0f;
                 break;
             }
 
@@ -1639,9 +2032,127 @@ public partial class InkEngine
             }
 
             case StrokeKind.NumberLine:
-                // 数轴同样**没有角度读数**：两个定义元素之间没有"倾斜角"可言
+                if (_vertexHandle is ShapeHandle.FuncIntervalA or ShapeHandle.FuncIntervalB)
+                {
+                    // 区间端点拖动：实时显示规范区间胶囊读数（(-1, 2.5] / [1, +∞) / (-∞, 2)）。
+                    _vertexReadout = VertexReadoutKind.NumberLineInterval;
+                    _vertexReadoutText = s.FormatNumberLineIntervalLocal(
+                        _vertexPreviewFuncIntervalA, _vertexPreviewFuncIntervalB);
+                    _vertexReadoutValue = 0f;
+                    _vertexReadoutSecondary = 0f;
+                    break;
+                }
+                // 数轴端点没有角度读数：两个定义元素之间没有"倾斜角"可言
                 // （轴永远是水平的，刻度间距也只是个长度）。
-                // 落到 default 去报 α 的话，拖端点会给出一个毫无意义的度数。
+                _vertexReadout = VertexReadoutKind.None;
+                _vertexReadoutValue = 0f;
+                _vertexReadoutSecondary = 0f;
+                break;
+
+            // ---- 全系立体几何专属手柄的实时胶囊读数 ----
+            case StrokeKind.Cuboid:
+            {
+                float x0 = MathF.Min(pts[0].X, pts[1].X);
+                float x1 = MathF.Max(pts[0].X, pts[1].X);
+                float y0 = MathF.Min(pts[0].Y, pts[1].Y);
+                float y1 = MathF.Max(pts[0].Y, pts[1].Y);
+                _vertexReadout = VertexReadoutKind.None;
+                _vertexReadoutValue = 0f;
+                _vertexReadoutSecondary = 0f;
+                if (_vertexHandle == ShapeHandle.SolidWidth)
+                {
+                    _vertexReadout = VertexReadoutKind.SolidWidth;
+                    _vertexReadoutValue = x1 - x0;
+                }
+                else if (_vertexHandle == ShapeHandle.SolidHeight)
+                {
+                    _vertexReadout = VertexReadoutKind.SolidHeight;
+                    _vertexReadoutValue = y1 - y0;
+                }
+                else if (_vertexHandle == ShapeHandle.SolidDepth)
+                {
+                    float py = pts.Length >= 3 ? pts[2].Y : y1;
+                    _vertexReadout = VertexReadoutKind.SolidDepth;
+                    _vertexReadoutValue = MathF.Max(0f, y1 - py);
+                }
+                break;
+            }
+
+            case StrokeKind.Cylinder:
+            case StrokeKind.Cone:
+            case StrokeKind.ConeFrustum:
+            {
+                float x0 = MathF.Min(pts[0].X, pts[1].X);
+                float x1 = MathF.Max(pts[0].X, pts[1].X);
+                float y0 = MathF.Min(pts[0].Y, pts[1].Y);
+                float y1 = MathF.Max(pts[0].Y, pts[1].Y);
+                float rx = MathF.Max(0.5f, (x1 - x0) * 0.5f);
+                float ry = MathF.Max(0.5f, rx * Stroke.SolidEllipseRatio);
+                float bottomCy = y1 - ry;
+                float k = s.Kind == StrokeKind.ConeFrustum
+                    ? (float.IsFinite(_vertexPreviewFuncParam)
+                        ? Math.Clamp(_vertexPreviewFuncParam,
+                            Stroke.SolidFrustumMinTopScale, Stroke.SolidFrustumMaxTopScale)
+                        : s.SolidFrustumTopScale)
+                    : 1f;
+                _vertexReadout = VertexReadoutKind.None;
+                _vertexReadoutValue = 0f;
+                _vertexReadoutSecondary = 0f;
+                if (_vertexHandle == ShapeHandle.SolidRadius)
+                {
+                    _vertexReadout = VertexReadoutKind.SolidRadius;
+                    _vertexReadoutValue = rx;
+                }
+                else if (_vertexHandle == ShapeHandle.SolidHeight)
+                {
+                    float topY = s.Kind switch
+                    {
+                        StrokeKind.Cone => y0,
+                        StrokeKind.ConeFrustum => y0 + ry * k,
+                        _ => y0 + ry,
+                    };
+                    _vertexReadout = VertexReadoutKind.SolidHeight;
+                    _vertexReadoutValue = MathF.Max(0f, bottomCy - topY);
+                }
+                else if (_vertexHandle == ShapeHandle.SolidTopRadius)
+                {
+                    _vertexReadout = VertexReadoutKind.SolidTopScale;
+                    _vertexReadoutValue = k;
+                }
+                else if (_vertexHandle == ShapeHandle.SolidNetTheta)
+                {
+                    float theta = float.IsFinite(_vertexPreviewFuncParamB)
+                        ? Math.Clamp(_vertexPreviewFuncParamB,
+                            Stroke.SolidLateralNetMinTheta, Stroke.SolidLateralNetMaxTheta)
+                        : s.SolidLateralNetLocal().Theta;
+                    _vertexReadout = VertexReadoutKind.SolidNetTheta;
+                    _vertexReadoutValue = theta * 180f / MathF.PI;
+                }
+                break;
+            }
+
+            case StrokeKind.Sphere when _vertexHandle == ShapeHandle.SolidSectionD:
+            {
+                float x0 = MathF.Min(pts[0].X, pts[1].X);
+                float x1 = MathF.Max(pts[0].X, pts[1].X);
+                float y0 = MathF.Min(pts[0].Y, pts[1].Y);
+                float y1 = MathF.Max(pts[0].Y, pts[1].Y);
+                float R = MathF.Max(0.5f, MathF.Min(x1 - x0, y1 - y0) * 0.5f);
+                float ratio = float.IsFinite(_vertexPreviewFuncParam)
+                    ? Math.Clamp(_vertexPreviewFuncParam,
+                        Stroke.SolidSphereSectionMinRatio, Stroke.SolidSphereSectionMaxRatio)
+                    : s.SolidSphereSectionRatio;
+                float d = R * ratio;
+                float r = MathF.Sqrt(MathF.Max(0f, R * R - d * d));
+                _vertexReadout = VertexReadoutKind.SolidSectionD;
+                _vertexReadoutValue = d;
+                _vertexReadoutSecondary = r;
+                break;
+            }
+
+            case StrokeKind.Prism:
+            case StrokeKind.Pyramid:
+            case StrokeKind.Frustum:
                 _vertexReadout = VertexReadoutKind.None;
                 _vertexReadoutValue = 0f;
                 _vertexReadoutSecondary = 0f;
@@ -1654,6 +2165,47 @@ public partial class InkEngine
                 _vertexReadoutSecondary = Vector2.Distance(c, e);
                 break;
         }
+    }
+
+    /// <summary>正态分布专属手柄读数（μ / σ / 区间概率）；命中专属手柄返回 true。</summary>
+    private bool TryUpdateNormalDistReadout(Stroke s)
+    {
+        if (s == null || s.Kind != StrokeKind.NormalDist) return false;
+        if (_vertexHandle == ShapeHandle.NormalDistMu)
+        {
+            float mu = float.IsNaN(_vertexPreviewFuncParamB)
+                ? ElemFuncNormal.EffectiveMu(s)
+                : ElemFuncNormal.EffectiveMu(StrokeKind.NormalDist, _vertexPreviewFuncParamB);
+            _vertexReadout = VertexReadoutKind.PlaneGeomText;
+            _vertexReadoutText = ElemFuncNormal.FormatMuReadout(mu);
+            _vertexReadoutValue = 0f;
+            _vertexReadoutSecondary = 0f;
+            return true;
+        }
+        if (_vertexHandle == ShapeHandle.NormalDistSigma)
+        {
+            float sigma = float.IsNaN(_vertexPreviewFuncParam)
+                ? ElemFuncNormal.EffectiveSigma(s)
+                : ElemFuncNormal.EffectiveSigma(StrokeKind.NormalDist, _vertexPreviewFuncParam);
+            _vertexReadout = VertexReadoutKind.PlaneGeomText;
+            _vertexReadoutText = ElemFuncNormal.FormatSigmaReadout(sigma);
+            _vertexReadoutValue = 0f;
+            _vertexReadoutSecondary = 0f;
+            return true;
+        }
+        if (_vertexHandle is ShapeHandle.FuncIntervalA or ShapeHandle.FuncIntervalB)
+        {
+            ElemFuncInterval.PreviewInterval(s, _vertexPreviewFuncIntervalA,
+                _vertexPreviewFuncIntervalB, out float x1, out float x2);
+            float mu = ElemFuncNormal.EffectiveMu(s);
+            float sigma = ElemFuncNormal.EffectiveSigma(s);
+            _vertexReadout = VertexReadoutKind.PlaneGeomText;
+            _vertexReadoutText = ElemFuncNormal.FormatIntervalProbability(x1, x2, mu, sigma);
+            _vertexReadoutValue = 0f;
+            _vertexReadoutSecondary = 0f;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

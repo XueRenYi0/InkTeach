@@ -73,6 +73,10 @@ internal enum SelHandle
     FuncIntervalA,
     /// <summary>初等函数通用定义域区间右端点手柄（仅 FuncShowInterval 开启时出现）。</summary>
     FuncIntervalB,
+    /// <summary>初等 / 三角函数通用动切线切点手柄（仅 FuncShowTangent 开启时出现）。</summary>
+    FuncTangent,
+    /// <summary>三件圆锥曲线「焦点弦」倾角手柄（仅开焦点弦时出现；绕焦点旋转，吸附 30°/45°/60°/90°/120°/135°/150°）。</summary>
+    ConicFocalChord,
 }
 
 /// <summary>
@@ -162,6 +166,43 @@ internal enum ShapeHandle
     FuncIntervalA,
     /// <summary>初等函数通用定义域区间右端点手柄（仅 FuncShowInterval 开启时出现）。</summary>
     FuncIntervalB,
+    /// <summary>初等 / 三角函数通用动切线切点手柄（仅 FuncShowTangent 开启时出现）。</summary>
+    FuncTangent,
+    /// <summary>立体几何：长方体宽手柄（正面右边中点，只改正面宽 w）。</summary>
+    SolidWidth,
+    /// <summary>立体几何：高手柄（长方体正面顶边中点 / 圆柱顶心 / 圆锥顶点 / 圆台上底中心）。</summary>
+    SolidHeight,
+    /// <summary>立体几何：长方体深手柄（背面右下角，沿 45° 深度线）。</summary>
+    SolidDepth,
+    /// <summary>立体几何：旋转体底面半径手柄（下底椭圆右端点）。</summary>
+    SolidRadius,
+    /// <summary>立体几何：圆台上底半径手柄（上底椭圆右端点，改 k = r/R）。</summary>
+    SolidTopRadius,
+    /// <summary>立体几何：球截面高度 d 手柄（仅开截面圆时发）。</summary>
+    SolidSectionD,
+    /// <summary>立体几何：棱柱一族底面框角点手柄（0 = 左上、1 = 右下）。</summary>
+    SolidBaseCorner0,
+    SolidBaseCorner1,
+    /// <summary>立体几何：棱柱一族顶面中心 / 顶点手柄（Points[2]）。</summary>
+    SolidApex,
+    /// <summary>立体几何：圆锥 / 圆台侧面展开扇形（扇环）外弧终止端点的圆心角手柄（FuncParamB）。</summary>
+    SolidNetTheta,
+    /// <summary>自由四顶点三棱锥：底面三顶点 A/B/C 与锥顶 P 手柄。</summary>
+    SolidTriA, SolidTriB, SolidTriC, SolidTriP,
+    /// <summary>圆（平面几何 2.0）：切线切点 P 手柄（开切线时出现，角度存 FuncParam）。</summary>
+    CircleTangentPoint,
+    /// <summary>圆：弦中点 M 手柄（开弦与垂径时出现，上下拖改弦心距比 FuncParamB）。</summary>
+    CircleChordMid,
+    /// <summary>圆：圆周角演示动点 P 手柄（开圆周角时出现，角度存 FuncParamC，限优弧）。</summary>
+    CircleInscribedP,
+    /// <summary>单位圆：动点 P 手柄（沿圆周 360° 旋转，角度存 FuncParam，自动吸附 16 个特殊角）。</summary>
+    UnitCircleP,
+    /// <summary>正态分布：均值 μ 手柄（峰值顶点，水平拖动改 FuncParamB = μ）。</summary>
+    NormalDistMu,
+    /// <summary>正态分布：标准差 σ 手柄（右侧拐点 μ+σ，水平拖动改 FuncParam = σ）。</summary>
+    NormalDistSigma,
+    /// <summary>三件圆锥曲线「焦点弦」倾角手柄（开焦点弦时出现，位置在交点 A；倾角存 FuncParam）。</summary>
+    ConicFocalChord,
 }
 
 /// <summary>
@@ -219,6 +260,14 @@ internal enum SelBarButton
     /// 图标-only，放在 AI 左边；只作用于图片像素，不改方向/内容。
     /// </summary>
     Beautify = 15,
+    /// <summary>P2 阶段 3：选中恰好两条共起点箭头时的「合成 a+b」（平行四边形法则）。</summary>
+    VectorSum = 16,
+    /// <summary>P2 阶段 3：选中恰好两条共起点箭头时的「投影向量」（a 在 b 方向上的投影）。</summary>
+    VectorProjection = 17,
+    /// <summary>共起点两条箭头：三角形减法法则「差 a-b」（从 B 指向 A 的差向量 BA = a − b）。</summary>
+    VectorDiff = 18,
+    /// <summary>首尾相连两条箭头：三角形法则「三角形合成 a+b」（从首起点 A 指向尾终点 C）。</summary>
+    VectorTriangleSum = 19,
 }
 
 /// <summary>
@@ -232,6 +281,10 @@ public enum SelBarSurface
     Text,
     Image,
     Shape,
+    /// <summary>恰好两条共起点箭头（Shape 条 + 合成 / 差 / 投影三个向量动作按钮，只在满足条件时出现）。</summary>
+    VectorPair,
+    /// <summary>恰好两条首尾相连箭头（不共起点；Shape 条 + 三角形合成 a+b 按钮）。</summary>
+    VectorTriangle,
 }
 
 /// <summary>
@@ -287,6 +340,10 @@ internal enum ShapeSnapKind
     GridStep,
     /// <summary>空间坐标系：轴端吸到特殊角 / 两轴夹角吸到特殊角。</summary>
     AxisAngle,
+    /// <summary>长方体第 2 笔：拉起的高度贴近正面宽（高 = 宽，正方形正面）。</summary>
+    EqualHeight,
+    /// <summary>三棱锥：拖动锥顶 P 吸到底心 / 底面顶点 / 底边中点的正上方（竖直）。</summary>
+    TriApexVertical,
 }
 
 /// <summary>
@@ -556,6 +613,148 @@ internal static class SelectionHandles
         => f.ToCanvasPoint(Position(h, f.Local, dpiScale));
 
     // =====================================================================
+    //  立体几何四角等比缩放柄：与几何控制点（顶点 / 棱角）错开
+    //
+    //  自由三棱锥右下角顶点、棱柱底面框角点、长方体深手柄等恰好落在选区框四角上时，
+    //  几何控制点（蓝方框）与四角等比缩放柄（蓝小圆圈）会重合，学校大屏触摸不好拖。
+    //  规则（绘制 / 命中 / 拖动换算 / 脏区共用这一份口径）：
+    //    · 角柄与任意可见几何控制点距离 < 24*dpi → 沿外框对角方向向外挪 18*dpi；
+    //    · 再沿同一方向继续外移，直到与所有几何控制点中心都至少相距
+    //      (2×命中半径 + 2)*dpi —— 保证视觉与触控热区都完全错开、绝不重叠
+    //     （距离落在 24..30*dpi 的“刚贴边”情形也会按需轻推一点，不留热区重叠）；
+    //    · 命中时几何控制点优先于角柄（见 HitTest 的 solid 分支）。
+    // 没有立体几何手柄（如球未开截面圆）时原样返回框角，不影响普通对象。
+    // =====================================================================
+
+    /// <summary>立体几何角柄与几何控制点“过近”的判定距离（逻辑像素）。</summary>
+    public const float SolidCornerGripAvoidLogical = 24f;
+
+    /// <summary>立体几何角柄撞到几何控制点时的第一步外移量（逻辑像素）。</summary>
+    public const float SolidCornerGripOffsetLogical = 18f;
+
+    /// <summary>角柄与几何控制点的最小安全距离（逻辑像素）：大于两个命中半径之和（2×14），热区绝不重叠。</summary>
+    public const float SolidCornerGripSeparationLogical = HitRadiusLogical * 2f + 2f;
+
+    /// <summary>单位圆四角等比缩放柄统一轻度外扩（逻辑像素）：沿选框对角方向向外推，避开正切线顶点 T 与圆周。</summary>
+    public const float UnitCircleCornerGripOffsetLogical = 14f;
+
+    /// <summary>单位圆角柄与正切线顶点 T / 动点 P 的过近判定距离（逻辑像素）。</summary>
+    public const float UnitCircleCornerGripAvoidLogical = 28f;
+
+    /// <summary>单位圆角柄与 T / P 的最小安全距离（逻辑像素，≥ 28）：视觉与触控热区都完全分离。</summary>
+    public const float UnitCircleCornerGripSeparationLogical = 28f;
+
+    /// <summary>是不是选区框的四个等比缩放角柄之一（TL / TR / BL / BR）。</summary>
+    private static bool IsCornerHandle(SelHandle h)
+        => h is SelHandle.TopLeft or SelHandle.TopRight or SelHandle.BottomLeft or SelHandle.BottomRight;
+
+    /// <summary>
+    /// 单选图形的四角等比缩放柄的**画布坐标**（普通对象 = <see cref="CanvasPosition"/> 原值）。
+    /// 立体几何 / 平面几何 2.0 / 单位圆共用这一份：
+    ///   · 立体几何 / 平面几何 2.0：角柄撞到几何控制点时沿外框对角方向外扩避让；
+    ///   · 单位圆：四角先统一外扩 <see cref="UnitCircleCornerGripOffsetLogical"/>（14*ui），
+    ///     并把正切线顶点 T 纳入避让点（α=45° 时 T=(1,1) 恰在原右上框角，不能绿点挂蓝圈），
+    ///     保证角柄与动点 P / T 都至少相距 <see cref="UnitCircleCornerGripSeparationLogical"/>（≥28*ui）。
+    /// 绘制（Overlay）、命中（HitTest）、拖动换算（DragMatrix）、脏区（ComputeTransientBounds）
+    /// 必须全部走这一份，禁止各算一份。
+    /// </summary>
+    /// <param name="s">单选的图形对象（普通对象/多选传 null）。</param>
+    /// <param name="corner">TopLeft / TopRight / BottomLeft / BottomRight。</param>
+    /// <param name="f">当前选区坐标系（拖动预览期间传 LiveSelectionFrame）。</param>
+    /// <param name="dpiScale">家具尺度（UiUnit / FurnitureDpi）。</param>
+    /// <param name="preview">拖动预览矩阵（几何控制点也随预览走时传入，和 ShapeHandleDrawPosition 同一口径）。</param>
+    public static Vector2 SolidCornerGripPosition(Stroke s, SelHandle corner, in SelectionFrame f,
+                                                  float dpiScale, Matrix3x2? preview = null)
+    {
+        var basePos = CanvasPosition(corner, f, dpiScale);
+        if (s == null || !Stroke.UsesCornerGrips(s.Kind) || !IsCornerHandle(corner)) return basePos;
+
+        Span<ShapeHandle> handles = stackalloc ShapeHandle[12];
+        int n = ShapeHandlesOf(s, handles);
+        if (n == 0) return basePos;
+
+        // 沿外框对角方向向外：从框中心指向当前框角；退化时按框角象限给方向。
+        var box = f.CanvasAabb;
+        var center = new Vector2((box.MinX + box.MaxX) * 0.5f, (box.MinY + box.MaxY) * 0.5f);
+        var dir = basePos - center;
+        if (dir.LengthSquared() < 1e-6f)
+        {
+            dir = corner switch
+            {
+                SelHandle.TopLeft => new Vector2(-1f, -1f),
+                SelHandle.TopRight => new Vector2(1f, -1f),
+                SelHandle.BottomLeft => new Vector2(-1f, 1f),
+                _ => new Vector2(1f, 1f),
+            };
+        }
+        dir = Vector2.Normalize(dir);
+
+        // 单位圆：四角统一外扩 14*ui，并把正切线顶点 T 纳入避让点集合。
+        bool unitCircle = s.Kind == StrokeKind.UnitCircle;
+        var pos = basePos;
+        float avoidLogic = SolidCornerGripAvoidLogical;
+        float sepLogic = SolidCornerGripSeparationLogical;
+        bool hasExtraPoint = false;
+        Vector2 extraPoint = default;
+        if (unitCircle)
+        {
+            pos += dir * (UnitCircleCornerGripOffsetLogical * dpiScale);
+            avoidLogic = MathF.Max(SolidCornerGripAvoidLogical, UnitCircleCornerGripAvoidLogical);
+            sepLogic = MathF.Max(SolidCornerGripSeparationLogical, UnitCircleCornerGripSeparationLogical);
+            var g = UnitCircleGeom.Of(s);
+            if (g.Valid && g.TanDefined)
+            {
+                extraPoint = Vector2.Transform(g.T, s.Transform);
+                if (preview.HasValue) extraPoint = Vector2.Transform(extraPoint, preview.Value);
+                hasExtraPoint = true;
+            }
+        }
+
+        float avoid = avoidLogic * dpiScale;
+        float avoidSq = avoid * avoid;
+        float sep = sepLogic * dpiScale;
+        float sepSq = sep * sep;
+
+        float minD2 = float.MaxValue;
+        for (int i = 0; i < n; i++)
+        {
+            var hp = ShapeHandleCanvasPosition(s, handles[i]);
+            if (preview.HasValue) hp = Vector2.Transform(hp, preview.Value);
+            float d2 = Vector2.DistanceSquared(pos, hp);
+            if (d2 < minD2) minD2 = d2;
+        }
+        if (hasExtraPoint)
+            minD2 = MathF.Min(minD2, Vector2.DistanceSquared(pos, extraPoint));
+        // 控制点够远：普通图形留在框角原位；单位圆保留统一外扩后的位置。
+        if (minD2 >= sepSq) return unitCircle ? pos : basePos;
+
+        if (minD2 < avoidSq)
+            pos += dir * (SolidCornerGripOffsetLogical * dpiScale);
+
+        // 触控热区绝不重叠：沿同一射线继续外移，直到与每个可见几何控制点（及 T）中心都至少相距 sep。
+        float extra = 0f;
+        void PushAway(Vector2 hp)
+        {
+            var rel = hp - pos;
+            float d2 = rel.LengthSquared();
+            if (d2 >= sepSq) return;
+            float along = Vector2.Dot(rel, dir);
+            float perp2 = MathF.Max(0f, d2 - along * along);
+            float t = along + MathF.Sqrt(MathF.Max(0f, sepSq - perp2));
+            if (t > extra) extra = t;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            var hp = ShapeHandleCanvasPosition(s, handles[i]);
+            if (preview.HasValue) hp = Vector2.Transform(hp, preview.Value);
+            PushAway(hp);
+        }
+        if (hasExtraPoint) PushAway(extraPoint);
+        if (extra > 0f) pos += dir * extra;
+        return pos;
+    }
+
+    // =====================================================================
     //  直线 / 箭头：两个端点手柄
     //
     //  依据是"手柄 = 图形的定义元素"（见 调研-图形工具.md 2.4）：直线由**两个点**
@@ -637,9 +836,27 @@ internal static class SelectionHandles
             case StrokeKind.Circle:
                 // **只留圆周点**（2026-10-18 用户定）：圆心不再是手柄——拖整条就是平移，
                 // 和椭圆 2026-09-20 精简掉中心手柄同一个口径。圆心点是墨迹本身。
+                // 平面几何 2.0：按需追加切点 / 弦中点 / 圆周角动点手柄（全部默认关）。
                 if (dst.Length < 1) return 0;
                 dst[0] = ShapeHandle.Rim;
-                return 1;
+                int cn = 1;
+                if (s.PlaneGeom2Schema)
+                {
+                    if (s.CircleTangentOn && cn < dst.Length)
+                        dst[cn++] = ShapeHandle.CircleTangentPoint;
+                    if (s.CircleChordOn && cn < dst.Length)
+                        dst[cn++] = ShapeHandle.CircleChordMid;
+                    if (s.CircleInscribedAngleOn && cn < dst.Length)
+                        dst[cn++] = ShapeHandle.CircleInscribedP;
+                }
+                return cn;
+
+            case StrokeKind.UnitCircle:
+                // 单位圆：圆周点（改半径）＋ 动点 P（沿圆周旋转改终边角 α，默认始终可拖）。
+                if (dst.Length < 2) return 0;
+                dst[0] = ShapeHandle.Rim;
+                dst[1] = ShapeHandle.UnitCircleP;
+                return 2;
 
             case StrokeKind.RegularPentagon:
             case StrokeKind.RegularHexagon:
@@ -672,8 +889,15 @@ internal static class SelectionHandles
             case StrokeKind.PowerFunc:
             case StrokeKind.Linear:
             case StrokeKind.Quadratic:
+            case StrokeKind.CubicFunc:
             case StrokeKind.CheckFunc:
                 return ShapeHandlesOfElemFunc(s, dst);
+
+            case StrokeKind.NormalDist:
+                return ShapeHandlesOfNormalDist(s, dst);
+
+            case StrokeKind.CustomFunc:
+                return ShapeHandlesOfCustomFunc(s, dst);
 
             case StrokeKind.Wave:
                 return ShapeHandlesOfWave(s, dst);
@@ -716,16 +940,83 @@ internal static class SelectionHandles
                 dst[3] = ShapeHandle.SpaceZ;
                 return 4;
 
+            // ---- 全系立体几何专属手柄（2026-12-25）：只发"改形体"的几何柄，四边拉伸改走 Selection.HitTest 隐藏 ----
+            case StrokeKind.Cuboid:
+                if (dst.Length < 3 || s.Points.Count < 2) return 0;
+                dst[0] = ShapeHandle.SolidWidth;    // 正面右边中点
+                dst[1] = ShapeHandle.SolidHeight;   // 正面顶边中点
+                dst[2] = ShapeHandle.SolidDepth;    // 背面右下角（45°）
+                return 3;
+
+            case StrokeKind.Cylinder:
+            case StrokeKind.Cone:
+                if (dst.Length < 2 || s.Points.Count < 2) return 0;
+                dst[0] = ShapeHandle.SolidRadius;   // 下底椭圆右端点
+                dst[1] = ShapeHandle.SolidHeight;   // 顶心 / 顶点
+                if (s.Kind == StrokeKind.Cone && s.Solid2Schema && s.SolidLateralNetOn && dst.Length >= 3)
+                {
+                    dst[2] = ShapeHandle.SolidNetTheta;
+                    return 3;
+                }
+                return 2;
+
+            case StrokeKind.ConeFrustum:
+                if (dst.Length < 3 || s.Points.Count < 2) return 0;
+                dst[0] = ShapeHandle.SolidRadius;    // 下底椭圆右端点
+                dst[1] = ShapeHandle.SolidHeight;    // 上底中心
+                dst[2] = ShapeHandle.SolidTopRadius; // 上底椭圆右端点（r/R）
+                if (s.Solid2Schema && s.SolidLateralNetOn && dst.Length >= 4)
+                {
+                    dst[3] = ShapeHandle.SolidNetTheta;
+                    return 4;
+                }
+                return 3;
+
+            case StrokeKind.Sphere:
+                // 球永远是正圆（只走四角等比缩放）；仅在「截面圆」开启时发 1 颗截面高度 d 手柄。
+                if (dst.Length < 1 || s.Points.Count < 2 || !s.Solid2Schema || !s.SolidSectionCircleOn)
+                    return 0;
+                dst[0] = ShapeHandle.SolidSectionD;
+                return 1;
+
+            case StrokeKind.Prism:
+            case StrokeKind.Pyramid:
+            case StrokeKind.Frustum:
+                // 三棱锥（sides==3）：4 个自由顶点 A/B/C/P；其余保持底面框两角 + 顶面中心 / 顶点。
+                if (s.Kind == StrokeKind.Pyramid && s.PrismSidesClamped == 3 && s.Points.Count >= 2)
+                {
+                    dst[0] = ShapeHandle.SolidTriA;
+                    dst[1] = ShapeHandle.SolidTriB;
+                    if (dst.Length < 3) return 2;
+                    dst[2] = ShapeHandle.SolidTriC;
+                    if (dst.Length < 4) return 3;
+                    dst[3] = ShapeHandle.SolidTriP;
+                    return 4;
+                }
+                if (dst.Length < 2 || s.Points.Count < 2) return 0;
+                dst[0] = ShapeHandle.SolidBaseCorner0;
+                dst[1] = ShapeHandle.SolidBaseCorner1;
+                if (s.Points.Count < 3 || dst.Length < 3) return 2;
+                dst[2] = ShapeHandle.SolidApex;
+                return 3;
+
             case StrokeKind.Coordinate:
                 return ShapeHandlesOfCoordinate(s, dst);
 
             case StrokeKind.NumberLine:
-                // **两个**（左端 / 右端）。没有刻度之后，"零点"和"单位长度点"退场了
-                // （见 StrokeKind.NumberLine），所以这里是两个手柄而不是四个。
+                // 左端 / 右端两个顶点柄；开启区间后按形态追加有限端点手柄
+                // （有界 = 左 A + 右 B；向左射线 = A；向右射线 = B）。
                 if (dst.Length < 2 || s.Points.Count < 2) return 0;
                 dst[0] = ShapeHandle.Vertex0;
                 dst[1] = ShapeHandle.Vertex1;
-                return 2;
+                int nln = 2;
+                if (s.NumberShowInterval)
+                {
+                    int mode = s.NumberIntervalMode;
+                    if (mode is 0 or 1 && dst.Length > nln) dst[nln++] = ShapeHandle.FuncIntervalA;
+                    if (mode is 0 or 2 && dst.Length > nln) dst[nln++] = ShapeHandle.FuncIntervalB;
+                }
+                return nln;
 
             // **四种曲线（抛物线 / 双曲线 / 正弦 / 余弦）不给任何特殊点手柄**
             //（用户 2026-09-20 定："抛物线、双曲线、正弦、余弦，把特殊点砍掉，
@@ -769,6 +1060,8 @@ internal static class SelectionHandles
             int n = 3;
             if ((s.FocusTriangle || s.ConicDemoOn) && dst.Length >= n + 1)
                 dst[n++] = ShapeHandle.FocusPoint;
+            if (s.ConicFocalChordOn && dst.Length >= n + 1)
+                dst[n++] = ShapeHandle.ConicFocalChord;
             if (s.ShowAxes && s.Grid && dst.Length >= n + 1)
                 dst[n++] = ShapeHandle.Vertex3;
             return n;
@@ -784,6 +1077,8 @@ internal static class SelectionHandles
                 dst[n++] = ShapeHandle.ConicAsymptote;
             if ((s.HyperbolaFocusTriangle || s.ConicDemoOn) && dst.Length >= n + 1)
                 dst[n++] = ShapeHandle.FocusPoint;
+            if (s.ConicFocalChordOn && dst.Length >= n + 1)
+                dst[n++] = ShapeHandle.ConicFocalChord;
             if (s.ShowAxes && s.Grid && dst.Length >= n + 1)
                 dst[n++] = ShapeHandle.Vertex3;
             return n;
@@ -793,6 +1088,8 @@ internal static class SelectionHandles
         dst[1] = ShapeHandle.ConicFocus;
         dst[2] = ShapeHandle.FocusPoint;
         int pn = 3;
+        if (s.ConicFocalChordOn && dst.Length >= pn + 1)
+            dst[pn++] = ShapeHandle.ConicFocalChord;
         if (s.ShowAxes && s.Grid && dst.Length >= pn + 1)
             dst[pn++] = ShapeHandle.Vertex3;
         return pn;
@@ -804,12 +1101,19 @@ internal static class SelectionHandles
             ? ShapeHandlesOfScalarFunc(s, dst)
             : ShapeHandlesOfBatch2Func(s, dst);
 
+    private static int AddTangentHandle(Stroke s, Span<ShapeHandle> dst, ref int n)
+    {
+        if (s.FuncShowTangent && dst.Length > n) dst[n++] = ShapeHandle.FuncTangent;
+        return n;
+    }
+
     private static int ShapeHandlesOfWave(Stroke s, Span<ShapeHandle> dst)
     {
         if (dst.Length < 2 || s.Points.Count < 2) return 0;
         int n = 0;
         dst[n++] = ShapeHandle.FuncParam2;     // 平衡/初相点 (x₀, B)
         dst[n++] = ShapeHandle.FuncParam;      // 波峰点 (x₀ + π/(2ω), B + A)
+        AddTangentHandle(s, dst, ref n);
         if (s.ShowAxes)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
@@ -832,6 +1136,7 @@ internal static class SelectionHandles
         if (dst.Length < 1 || s.Points.Count < 2) return 0;
         int n = 0;
         dst[n++] = ShapeHandle.FuncParam;
+        AddTangentHandle(s, dst, ref n);
         if (s.Kind == StrokeKind.Reciprocal
             && s.FuncShowAreaRect && !s.ConicDemoOn && dst.Length > n)
             dst[n++] = ShapeHandle.FocusPoint;
@@ -856,7 +1161,7 @@ internal static class SelectionHandles
     {
         if (dst.Length < 1 || s.Points.Count < 2) return 0;
         int n = 0;
-        if (s.Kind == StrokeKind.Quadratic)
+        if (s.Kind is StrokeKind.Quadratic or StrokeKind.CubicFunc)
         {
             if (dst.Length < 2) return 0;
             dst[n++] = ShapeHandle.FuncParam2;
@@ -871,6 +1176,54 @@ internal static class SelectionHandles
                 dst[n++] = ShapeHandle.FuncParam2;
             }
         }
+        AddTangentHandle(s, dst, ref n);
+        if (s.ShowAxes)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
+        }
+        if (s.FuncShowInterval)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalB;
+        }
+        if (s.ShowAxes && s.Grid && dst.Length > n)
+            dst[n++] = ShapeHandle.Vertex3;
+        return n;
+    }
+
+    private static int ShapeHandlesOfNormalDist(Stroke s, Span<ShapeHandle> dst)
+    {
+        if (dst.Length < 2 || s.Points.Count < 2) return 0;
+        int n = 0;
+        dst[n++] = ShapeHandle.NormalDistMu;
+        dst[n++] = ShapeHandle.NormalDistSigma;
+        AddTangentHandle(s, dst, ref n);
+        if (s.ShowAxes)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
+        }
+        if (s.FuncShowInterval)
+        {
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
+            if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalB;
+        }
+        if (s.ShowAxes && s.Grid && dst.Length > n)
+            dst[n++] = ShapeHandle.Vertex3;
+        return n;
+    }
+
+    /// <summary>自定义函数手柄：无函数参数手柄；切线 / 四向视野 / 区间端点 / 格距与初等函数共用同一套。</summary>
+    private static int ShapeHandlesOfCustomFunc(Stroke s, Span<ShapeHandle> dst)
+    {
+        if (s.Points.Count < 2) return 0;
+        int n = 0;
+        AddTangentHandle(s, dst, ref n);
         if (s.ShowAxes)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
@@ -893,6 +1246,7 @@ internal static class SelectionHandles
         if (s.Points.Count < 2 || dst.Length < 1) return 0;
         int n = 0;
         dst[n++] = ShapeHandle.FuncParam;
+        AddTangentHandle(s, dst, ref n);
         if (s.ShowAxes)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
@@ -936,6 +1290,12 @@ internal static class SelectionHandles
         // 初等函数：参数手柄（k / a / α / 一次 k / 二次 a / 对勾拐点）与 X/Y 视野范围柄。
         if (h == ShapeHandle.FuncParam) return ElemFuncHandles.ParamHandleLocal(s);
         if (h == ShapeHandle.FuncParam2) return ElemFuncHandles.FuncParam2HandleLocal(s);
+        if (h == ShapeHandle.FuncTangent) return ElemFuncTangent.HandleLocal(s);
+        if (s.Kind == StrokeKind.NumberLine)
+        {
+            if (h == ShapeHandle.FuncIntervalA) return s.NumberLineIntervalHandleLocal(true);
+            if (h == ShapeHandle.FuncIntervalB) return s.NumberLineIntervalHandleLocal(false);
+        }
         if (h == ShapeHandle.FuncIntervalA) return ElemFuncInterval.HandleLocal(s, isA: true);
         if (h == ShapeHandle.FuncIntervalB) return ElemFuncInterval.HandleLocal(s, isA: false);
         if (h == ShapeHandle.FocusPoint && ElemFuncGeometry.IsElemFunc(s))
@@ -948,6 +1308,8 @@ internal static class SelectionHandles
             return ElemFuncHandles.RangeYHandleLocal(s);
         if (h == ShapeHandle.AxisBottom && ElemFuncGeometry.IsElemFunc(s))
             return ElemFuncHandles.RangeBottomHandleLocal(s);
+        if (h == ShapeHandle.ConicFocalChord && ConicFocalChord.IsConicKind(s))
+            return ConicFocalChord.AngleHandleLocal(s);
         // 2026-12-23：带焦点椭圆的焦点手柄 = 长轴正方向那一颗焦点（F2）。
         if (h == ShapeHandle.ConicFocus && s.Kind == StrokeKind.ConicEllipse && s.Points.Count >= 2)
             return s.ConicEllipseFociLocal().F2;
@@ -980,6 +1342,66 @@ internal static class SelectionHandles
                 return ConicAuxGeometry.ParabolaFocusHandleLocal(s);
             if (h == ShapeHandle.FocusPoint)
                 return s.ParabolaPointLocal();
+        }
+
+        // 单位圆：动点 P（位置由终边角 α 现算）。
+        if (s.Kind == StrokeKind.UnitCircle && h == ShapeHandle.UnitCircleP)
+            return s.UnitCirclePointLocal;
+
+        // 正态分布：均值 μ / 标准差 σ 手柄（位置由曲线的峰顶与右侧拐点现算）。
+        if (s.Kind == StrokeKind.NormalDist)
+        {
+            if (h == ShapeHandle.NormalDistMu) return ElemFuncNormal.MuHandleLocal(s);
+            if (h == ShapeHandle.NormalDistSigma) return ElemFuncNormal.SigmaHandleLocal(s);
+        }
+
+        // 平面几何 2.0 圆辅助手柄（切点 / 弦中点 / 圆周角动点）：位置由模型当前参数现算。
+        if (s.Kind == StrokeKind.Circle)
+        {
+            switch (h)
+            {
+                case ShapeHandle.CircleTangentPoint: return s.CircleTangentPointLocal;
+                case ShapeHandle.CircleChordMid: return s.CircleChordMidHandleLocal;
+                case ShapeHandle.CircleInscribedP: return s.CircleInscribedPointLocal;
+            }
+        }
+
+        // ---- 全系立体几何专属手柄（2026-12-25）：位置由模型当前几何现算 ----
+        if (Stroke.IsSolid2Kind(s.Kind))
+        {
+            switch (h)
+            {
+                case ShapeHandle.SolidWidth:
+                    return s.CuboidWidthHandleLocal();
+                case ShapeHandle.SolidHeight:
+                    return s.Kind == StrokeKind.Cuboid
+                        ? s.CuboidHeightHandleLocal()
+                        : s.SolidHeightHandleLocal();
+                case ShapeHandle.SolidDepth:
+                    return s.CuboidDepthHandleLocal();
+                case ShapeHandle.SolidRadius:
+                    return s.SolidBaseRadiusHandleLocal();
+                case ShapeHandle.SolidTopRadius:
+                    return s.ConeFrustumTopRadiusHandleLocal();
+                case ShapeHandle.SolidSectionD:
+                    return s.SphereSectionHandleLocal();
+                case ShapeHandle.SolidBaseCorner0:
+                    return s.PrismBaseCornerLocal(0);
+                case ShapeHandle.SolidBaseCorner1:
+                    return s.PrismBaseCornerLocal(1);
+                case ShapeHandle.SolidApex:
+                    return s.PrismApexLocal();
+                case ShapeHandle.SolidNetTheta:
+                    return s.SolidLateralNetThetaHandleLocal();
+                case ShapeHandle.SolidTriA:
+                    return s.TriPyramidVertexLocal(0);
+                case ShapeHandle.SolidTriB:
+                    return s.TriPyramidVertexLocal(1);
+                case ShapeHandle.SolidTriC:
+                    return s.TriPyramidVertexLocal(2);
+                case ShapeHandle.SolidTriP:
+                    return s.TriPyramidVertexLocal(3);
+            }
         }
 
         // 顶点手柄直接就是控制点本身（三角形 / 平行四边形：定义元素 = 顶点）。
@@ -1087,7 +1509,7 @@ internal static class SelectionHandles
     /// z 仍保持向上。这样投影夹角可以是任意值，而不用转整张坐标系。
     /// </summary>
     public static bool RotateHandleVisible(Stroke s)
-        => !(s.Kind is StrokeKind.Circle or StrokeKind.Coordinate
+        => !(s.Kind is StrokeKind.Circle or StrokeKind.UnitCircle or StrokeKind.Coordinate
              or StrokeKind.SpaceCoordinate or StrokeKind.NumberLine
              or StrokeKind.TextBox);
 
@@ -1138,16 +1560,40 @@ internal static class SelectionHandles
         ShapeHandle.FocusPoint => SelHandle.FocusPoint,
         ShapeHandle.ConicFocus => SelHandle.ConicFocus,
         ShapeHandle.ConicAsymptote => SelHandle.ConicAsymptote,
+        ShapeHandle.ConicFocalChord => SelHandle.ConicFocalChord,
         ShapeHandle.FuncParam => SelHandle.FuncParam,
         ShapeHandle.FuncParam2 => SelHandle.FuncParam2,
         ShapeHandle.FuncIntervalA => SelHandle.FuncIntervalA,
         ShapeHandle.FuncIntervalB => SelHandle.FuncIntervalB,
+        ShapeHandle.FuncTangent => SelHandle.FuncTangent,
         ShapeHandle.EdgeTop => SelHandle.Top,
         ShapeHandle.EdgeBottom => SelHandle.Bottom,
         ShapeHandle.SpaceOrigin => SelHandle.VertexA,
         ShapeHandle.SpaceX => SelHandle.Right,
         ShapeHandle.SpaceY => SelHandle.FocusPoint,
         ShapeHandle.SpaceZ => SelHandle.Top,
+        // 立体几何专属手柄借用通用命中位：Right=宽/半径、Top=高/截面 d、Left=圆台上底半径、
+        // FocusPoint=长方体深、VertexA/B=棱柱底面框两角、VertexC=棱柱顶心/顶点。
+        ShapeHandle.SolidWidth => SelHandle.Right,
+        ShapeHandle.SolidRadius => SelHandle.Right,
+        ShapeHandle.SolidHeight => SelHandle.Top,
+        ShapeHandle.SolidSectionD => SelHandle.Top,
+        ShapeHandle.SolidDepth => SelHandle.FocusPoint,
+        ShapeHandle.SolidTopRadius => SelHandle.Left,
+        ShapeHandle.SolidBaseCorner0 => SelHandle.VertexA,
+        ShapeHandle.SolidBaseCorner1 => SelHandle.VertexB,
+        ShapeHandle.SolidApex => SelHandle.VertexC,
+        ShapeHandle.SolidNetTheta => SelHandle.FocusPoint,
+        ShapeHandle.SolidTriA => SelHandle.VertexA,
+        ShapeHandle.SolidTriB => SelHandle.VertexB,
+        ShapeHandle.SolidTriC => SelHandle.VertexC,
+        ShapeHandle.SolidTriP => SelHandle.VertexD,
+        ShapeHandle.CircleTangentPoint => SelHandle.FuncParam,
+        ShapeHandle.CircleChordMid => SelHandle.FuncParam2,
+        ShapeHandle.CircleInscribedP => SelHandle.FuncTangent,
+        ShapeHandle.UnitCircleP => SelHandle.FuncParam,
+        ShapeHandle.NormalDistMu => SelHandle.FuncParam2,
+        ShapeHandle.NormalDistSigma => SelHandle.FuncParam,
         _ => SelHandle.None,
     };
 
@@ -1159,6 +1605,93 @@ internal static class SelectionHandles
     /// </summary>
     public static ShapeHandle HandleOf(Stroke s, SelHandle h)
     {
+        // 平面几何 2.0 圆辅助手柄借通用命中位：FuncParam=切点 / FuncParam2=弦中点 / FuncTangent=圆周角动点。
+        if (s.Kind == StrokeKind.Circle)
+        {
+            if (h == SelHandle.FuncParam)
+                return HasHandle(s, ShapeHandle.CircleTangentPoint) ? ShapeHandle.CircleTangentPoint : ShapeHandle.None;
+            if (h == SelHandle.FuncParam2)
+                return HasHandle(s, ShapeHandle.CircleChordMid) ? ShapeHandle.CircleChordMid : ShapeHandle.None;
+            if (h == SelHandle.FuncTangent)
+                return HasHandle(s, ShapeHandle.CircleInscribedP) ? ShapeHandle.CircleInscribedP : ShapeHandle.None;
+        }
+
+        // 单位圆 / 正态分布的专属手柄借通用命中位：语义按种类翻译（只有 ShapeHandlesOf 真发出来的才返回非 None）。
+        if (s.Kind == StrokeKind.UnitCircle)
+            return h switch
+            {
+                SelHandle.EndpointB => HasHandle(s, ShapeHandle.Rim) ? ShapeHandle.Rim : ShapeHandle.None,
+                SelHandle.FuncParam => HasHandle(s, ShapeHandle.UnitCircleP) ? ShapeHandle.UnitCircleP : ShapeHandle.None,
+                _ => ShapeHandle.None,
+            };
+        if (s.Kind == StrokeKind.NormalDist)
+            return h switch
+            {
+                SelHandle.FuncParam2 => HasHandle(s, ShapeHandle.NormalDistMu) ? ShapeHandle.NormalDistMu : ShapeHandle.None,
+                SelHandle.FuncParam => HasHandle(s, ShapeHandle.NormalDistSigma) ? ShapeHandle.NormalDistSigma : ShapeHandle.None,
+                SelHandle.FuncTangent => HasHandle(s, ShapeHandle.FuncTangent) ? ShapeHandle.FuncTangent : ShapeHandle.None,
+                SelHandle.Right => HasHandle(s, ShapeHandle.AxisRight) ? ShapeHandle.AxisRight : ShapeHandle.None,
+                SelHandle.Left => HasHandle(s, ShapeHandle.AxisLeft) ? ShapeHandle.AxisLeft : ShapeHandle.None,
+                SelHandle.Top => HasHandle(s, ShapeHandle.AxisTop) ? ShapeHandle.AxisTop : ShapeHandle.None,
+                SelHandle.Bottom => HasHandle(s, ShapeHandle.AxisBottom) ? ShapeHandle.AxisBottom : ShapeHandle.None,
+                SelHandle.FuncIntervalA => HasHandle(s, ShapeHandle.FuncIntervalA) ? ShapeHandle.FuncIntervalA : ShapeHandle.None,
+                SelHandle.FuncIntervalB => HasHandle(s, ShapeHandle.FuncIntervalB) ? ShapeHandle.FuncIntervalB : ShapeHandle.None,
+                SelHandle.VertexD => HasHandle(s, ShapeHandle.Vertex3) ? ShapeHandle.Vertex3 : ShapeHandle.None,
+                _ => ShapeHandle.None,
+            };
+
+        // **全系立体几何**（2026-12-25）：几何手柄借用现成的 SelHandle 命中位，
+        // 语义按种类翻译；只有 ShapeHandlesOf 真发出来的那几格才返回非 None。
+        if (Stroke.IsSolid2Kind(s.Kind))
+        {
+            ShapeHandle want = s.Kind switch
+            {
+                StrokeKind.Cuboid => h switch
+                {
+                    SelHandle.Right => ShapeHandle.SolidWidth,
+                    SelHandle.Top => ShapeHandle.SolidHeight,
+                    SelHandle.FocusPoint => ShapeHandle.SolidDepth,
+                    _ => ShapeHandle.None,
+                },
+                StrokeKind.Cylinder or StrokeKind.Cone => h switch
+                {
+                    SelHandle.Right => ShapeHandle.SolidRadius,
+                    SelHandle.Top => ShapeHandle.SolidHeight,
+                    SelHandle.FocusPoint => HasHandle(s, ShapeHandle.SolidNetTheta)
+                        ? ShapeHandle.SolidNetTheta : ShapeHandle.None,
+                    _ => ShapeHandle.None,
+                },
+                StrokeKind.ConeFrustum => h switch
+                {
+                    SelHandle.Right => ShapeHandle.SolidRadius,
+                    SelHandle.Top => ShapeHandle.SolidHeight,
+                    SelHandle.Left => ShapeHandle.SolidTopRadius,
+                    SelHandle.FocusPoint => HasHandle(s, ShapeHandle.SolidNetTheta)
+                        ? ShapeHandle.SolidNetTheta : ShapeHandle.None,
+                    _ => ShapeHandle.None,
+                },
+                StrokeKind.Sphere => h switch
+                {
+                    SelHandle.Top => ShapeHandle.SolidSectionD,
+                    _ => ShapeHandle.None,
+                },
+                StrokeKind.Prism or StrokeKind.Pyramid or StrokeKind.Frustum => h switch
+                {
+                    SelHandle.VertexA => s.Kind == StrokeKind.Pyramid && s.PrismSidesClamped == 3
+                        ? ShapeHandle.SolidTriA : ShapeHandle.SolidBaseCorner0,
+                    SelHandle.VertexB => s.Kind == StrokeKind.Pyramid && s.PrismSidesClamped == 3
+                        ? ShapeHandle.SolidTriB : ShapeHandle.SolidBaseCorner1,
+                    SelHandle.VertexC => s.Kind == StrokeKind.Pyramid && s.PrismSidesClamped == 3
+                        ? ShapeHandle.SolidTriC : ShapeHandle.SolidApex,
+                    SelHandle.VertexD => s.Kind == StrokeKind.Pyramid && s.PrismSidesClamped == 3
+                        ? ShapeHandle.SolidTriP : ShapeHandle.None,
+                    _ => ShapeHandle.None,
+                },
+                _ => ShapeHandle.None,
+            };
+            return want != ShapeHandle.None && HasHandle(s, want) ? want : ShapeHandle.None;
+        }
+
         // **空间坐标系**（2026-11-03）：四个手柄借通用命中位，语义由这一支翻译。
         // O=VertexA、X=Right、Y=FocusPoint、Z=Top；别的 SelHandle 一律没有。
         if (s.Kind == StrokeKind.SpaceCoordinate)
@@ -1184,6 +1717,18 @@ internal static class SelectionHandles
                 SelHandle.VertexC => ShapeHandle.Vertex2,
                 SelHandle.VertexD => HasHandle(s, ShapeHandle.Vertex3)
                     ? ShapeHandle.Vertex3 : ShapeHandle.None,
+                _ => ShapeHandle.None,
+            };
+
+        if (s.Kind == StrokeKind.NumberLine)
+            return h switch
+            {
+                SelHandle.VertexA => ShapeHandle.Vertex0,
+                SelHandle.VertexB => ShapeHandle.Vertex1,
+                SelHandle.FuncIntervalA => HasHandle(s, ShapeHandle.FuncIntervalA)
+                    ? ShapeHandle.FuncIntervalA : ShapeHandle.None,
+                SelHandle.FuncIntervalB => HasHandle(s, ShapeHandle.FuncIntervalB)
+                    ? ShapeHandle.FuncIntervalB : ShapeHandle.None,
                 _ => ShapeHandle.None,
             };
 
@@ -1231,6 +1776,8 @@ internal static class SelectionHandles
             SelHandle.ConicFocus => HasHandle(s, ShapeHandle.ConicFocus) ? ShapeHandle.ConicFocus : ShapeHandle.None,
             // 双曲线的渐近线旋转手柄（2026-12-23，a 钉住改 b/θ）——同一条判据。
             SelHandle.ConicAsymptote => HasHandle(s, ShapeHandle.ConicAsymptote) ? ShapeHandle.ConicAsymptote : ShapeHandle.None,
+            // 三件圆锥曲线「焦点弦」倾角手柄（仅开焦点弦时发）——同一条判据。
+            SelHandle.ConicFocalChord => HasHandle(s, ShapeHandle.ConicFocalChord) ? ShapeHandle.ConicFocalChord : ShapeHandle.None,
             // 三件试点的格距手柄（2026-12-23，借用 VertexD）：只有开了坐标系+网格才发。
             SelHandle.VertexD => HasHandle(s, ShapeHandle.Vertex3) ? ShapeHandle.Vertex3 : ShapeHandle.None,
             // 初等函数参数手柄（k / a / α / 一次 k / 二次 a / 对勾拐点）——同一条判据，问 ShapeHandlesOf 自己。
@@ -1238,6 +1785,7 @@ internal static class SelectionHandles
             SelHandle.FuncParam2 => HasHandle(s, ShapeHandle.FuncParam2) ? ShapeHandle.FuncParam2 : ShapeHandle.None,
             SelHandle.FuncIntervalA => HasHandle(s, ShapeHandle.FuncIntervalA) ? ShapeHandle.FuncIntervalA : ShapeHandle.None,
             SelHandle.FuncIntervalB => HasHandle(s, ShapeHandle.FuncIntervalB) ? ShapeHandle.FuncIntervalB : ShapeHandle.None,
+            SelHandle.FuncTangent => HasHandle(s, ShapeHandle.FuncTangent) ? ShapeHandle.FuncTangent : ShapeHandle.None,
             _ => ShapeHandle.None,
         };
     }
@@ -1329,6 +1877,7 @@ internal static class SelectionHandles
 
         if (ShapeEditable(sel, out var s))
         {
+            bool cornerGrip = Stroke.UsesCornerGrips(s.Kind);   // 立体几何 + 平面几何 2.0（三角形 / 圆）
             float rad = HitRadiusLogical * dpiScale;            var p = new Vector2(canvasX, canvasY);
             Span<ShapeHandle> handles = stackalloc ShapeHandle[12];
             int n = ShapeHandlesOf(s, handles);
@@ -1341,13 +1890,18 @@ internal static class SelectionHandles
             // **椭圆（带焦点）也按最近**（2026-12-23）：加了焦点手柄后，焦点在"很扁"时会贴到顶点上，
             // 倒序会让顶点永远压住焦点；按最近挑，四颗挨得近也不串（P 在椭圆上，通常离得最远）。
             // **三件试点也按最近**（2026-12-23 加格距手柄）：网格点可能贴着曲线/焦点，按距离挑不会串。
-            if (s.Kind is StrokeKind.Coordinate or StrokeKind.SpaceCoordinate
+            // **全系立体几何同样按最近**：宽/高/深、上下底半径等手柄靠近时按距离挑，不靠枚举顺序。
+            int solidBest = -1;
+            float solidBestD = float.MaxValue;
+            if ((s.Kind is StrokeKind.Coordinate or StrokeKind.SpaceCoordinate
+                or StrokeKind.NumberLine
                 or StrokeKind.ConicEllipse or StrokeKind.Hyperbola or StrokeKind.Parabola
                 or StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
-                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+                or StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CubicFunc or StrokeKind.CheckFunc
+                or StrokeKind.NormalDist or StrokeKind.CustomFunc
                 or StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Tangent
-                or StrokeKind.Wave)
+                or StrokeKind.Wave) || cornerGrip)
             {
                 int best = -1;
                 float bestD = rad * rad;
@@ -1356,7 +1910,12 @@ internal static class SelectionHandles
                     float d = Vector2.DistanceSquared(p, ShapeHandleCanvasPosition(s, handles[i]));
                     if (d <= bestD) { bestD = d; best = i; }
                 }
-                if (best >= 0) return SelHandleOf(handles[best]);
+                if (best >= 0)
+                {
+                    if (!cornerGrip) return SelHandleOf(handles[best]);
+                    solidBest = best;
+                    solidBestD = bestD;
+                }
             }
             else
             {
@@ -1370,6 +1929,32 @@ internal static class SelectionHandles
             if (RotateHandleVisible(s)
                 && Vector2.DistanceSquared(p, CanvasPosition(SelHandle.Rotate, f, dpiScale)) <= rad * rad)
                 return SelHandle.Rotate;
+            // **立体几何（全系 8 类）**：四边中点矩阵拉伸一律隐藏，只保留四角**等比缩放**角柄 +
+            // 旋转柄 + 几何专属手柄。几何手柄与四角命中圈可能重叠（棱柱底面框角点常贴着选区框角），
+            // 因此这里把两者的距离放一起比：离指针更近的那颗赢；同距时几何手柄优先。
+            // 四边中点位置不再命中任何东西。球永远正圆（0/1 颗截面手柄 + 四角等比缩放）。
+            if (cornerGrip)
+            {
+                int bestCorner = -1;
+                float bestCornerD = rad * rad;
+                Span<SelHandle> solidCorners = stackalloc SelHandle[]
+                {
+                    SelHandle.TopLeft, SelHandle.TopRight,
+                    SelHandle.BottomLeft, SelHandle.BottomRight,
+                };
+                foreach (var corner in solidCorners)
+                {
+                    // 与绘制 / 拖动换算共用同一份外扩后的角柄坐标（见 SolidCornerGripPosition）。
+                    float d = Vector2.DistanceSquared(p,
+                        SolidCornerGripPosition(s, corner, f, dpiScale));
+                    if (d <= bestCornerD) { bestCornerD = d; bestCorner = (int)corner; }
+                }
+                // 同距 / 重合边缘时几何控制点优先（strict '<' 才允许角柄抢赢）。
+                if (bestCorner >= 0 && (solidBest < 0 || bestCornerD < solidBestD))
+                    return (SelHandle)bestCorner;
+                if (solidBest >= 0) return SelHandleOf(handles[solidBest]);
+                return SelHandle.None;
+            }
             // **有**特殊手柄 → 到此为止（绝不给通用八手柄留后门，理由见上面那句）；
             // **没有** → 落到下面通用框那一关。
             // 「曲线」组（圆锥曲线 + 7 类初等函数 + 三角函数）在自定义手柄模式下额外补回
@@ -1709,6 +2294,8 @@ internal static class SelectionHandles
         ShapeSnapKind.CanvasEdge => "画布边",
         ShapeSnapKind.GridStep => "网格",
         ShapeSnapKind.AxisAngle => "特殊角",
+        ShapeSnapKind.EqualHeight => "等高",
+        ShapeSnapKind.TriApexVertical => "竖直",
         _ => "",
     };
 
@@ -2269,9 +2856,9 @@ internal static class SelectionHandles
     public static Matrix3x2 DragMatrix(SelHandle handle, in SelectionFrame f,
                                        Vector2 startPoint, Vector2 currentPoint,
                                        float dpiScale, bool uniform, bool snapAngle,
-                                       bool noSnap = false)
+                                       bool noSnap = false, Stroke solid = null)
         => DragMatrix(handle, f.Local, f.ToLocalPoint(startPoint), f.ToLocalPoint(currentPoint),
-                      dpiScale, uniform, snapAngle, noSnap);
+                      dpiScale, uniform, snapAngle, noSnap, solid);
 
     /// <summary>
     /// 点到哪个手柄上了。返回 <see cref="SelHandle.None"/> 表示没点中手柄
@@ -2438,7 +3025,7 @@ internal static class SelectionHandles
     public static Matrix3x2 DragMatrix(SelHandle handle, in RectF startBounds,
                                        Vector2 startPoint, Vector2 currentPoint,
                                        float dpiScale, bool uniform, bool snapAngle,
-                                       bool noSnap = false)
+                                       bool noSnap = false, Stroke solid = null)
     {
         if (handle == SelHandle.None) return Matrix3x2.Identity;
 
@@ -2464,7 +3051,18 @@ internal static class SelectionHandles
         var box = UiBox(startBounds, dpiScale);
         var anchorUi = PositionRaw(Opposite(handle), box, dpiScale);
         var anchorReal = PositionRaw(Opposite(handle), startBounds, dpiScale);
-        var handleUi = PositionRaw(handle, box, dpiScale);
+        // 立体几何单选：角柄与命中共用 SolidCornerGripPosition（可能与真实框角错开）。
+        // 不把 handleUi 换成外扩后的位置的话，按在外扩角柄上第一帧就会按偏移量跳一下。
+        Vector2 handleUi;
+        if (solid != null && Stroke.UsesCornerGrips(solid.Kind))
+        {
+            var startFrame = new SelectionFrame { Local = startBounds, ToCanvas = Matrix3x2.Identity };
+            handleUi = SolidCornerGripPosition(solid, handle, startFrame, dpiScale);
+        }
+        else
+        {
+            handleUi = PositionRaw(handle, box, dpiScale);
+        }
         var (u, v) = Uv(handle);
 
         // 拖动方向上的"起始臂长"。边中点手柄只在单轴上有效。
@@ -2692,6 +3290,33 @@ internal static class SelectionHandles
     };
 
     /// <summary>
+    /// 恰好两条共起点箭头：在图形条基础上多三个极简向量动作
+    /// （合成 a+b / 差 a-b / 投影向量）。
+    /// </summary>
+    private static readonly SelBarButton[] ShapeVectorBarOrder =
+    {
+        SelBarButton.Collapse,
+        SelBarButton.Color,
+        SelBarButton.Copy,
+        SelBarButton.Delete,
+        SelBarButton.VectorSum,
+        SelBarButton.VectorDiff,
+        SelBarButton.VectorProjection,
+        SelBarButton.More,
+    };
+
+    /// <summary>恰好两条首尾相连箭头：图形条基础上多一个「三角形合成 a+b」。</summary>
+    private static readonly SelBarButton[] ShapeVectorTriangleBarOrder =
+    {
+        SelBarButton.Collapse,
+        SelBarButton.Color,
+        SelBarButton.Copy,
+        SelBarButton.Delete,
+        SelBarButton.VectorTriangleSum,
+        SelBarButton.More,
+    };
+
+    /// <summary>
     /// `⋯` 里的动作（顺序 = 菜单行序）。
     /// **层级不再开二级弹窗**：置顶/置底直接两行（用户 2026-11-08 指出）。
     /// 普通对象：置顶 → 置底 → 保存 → 翻转 → 锁定 → 图库。
@@ -2754,6 +3379,8 @@ internal static class SelectionHandles
             SelBarSurface.Text => ai ? TextBarOrder : TextBarOrderNoAi,
             SelBarSurface.Image => ai ? ImageBarOrder : ImageBarOrderNoAi,
             SelBarSurface.Shape => ShapeBarOrder,
+            SelBarSurface.VectorPair => ShapeVectorBarOrder,
+            SelBarSurface.VectorTriangle => ShapeVectorTriangleBarOrder,
             _ => ai ? NormalBarOrder : NormalBarOrderNoAi,
         };
     }
@@ -2789,6 +3416,8 @@ internal static class SelectionHandles
         SelBarSurface.Text => MoreOrderText,
         SelBarSurface.Image => MoreOrderImage,
         SelBarSurface.Shape => MoreOrderShape,
+        SelBarSurface.VectorPair => MoreOrderShape,
+        SelBarSurface.VectorTriangle => MoreOrderShape,
         _ => MoreOrderNormal,
     };
 
@@ -2811,6 +3440,10 @@ internal static class SelectionHandles
         SelBarButton.Ai => "AI",
         SelBarButton.Beautify => "美化",
         SelBarButton.More => "更多",
+        SelBarButton.VectorSum => "合成 a+b",
+        SelBarButton.VectorDiff => "差 a-b",
+        SelBarButton.VectorProjection => "投影向量",
+        SelBarButton.VectorTriangleSum => "三角形合成 a+b",
         _ => "",
     });
 

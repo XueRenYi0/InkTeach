@@ -131,10 +131,10 @@ internal sealed partial class App
         var c = new ElemCheck();
         var specs = new (Tool Tool, StrokeKind Kind, PilotKind Pk, int Items, int More, int Dd, float MathW)[]
         {
-            (Tool.Reciprocal, StrokeKind.Reciprocal, PilotKind.Reciprocal, 9, 5, 0, 120f),
-            (Tool.Exponential, StrokeKind.Exponential, PilotKind.Exponential, 10, 6, 5, 164f),
-            (Tool.Logarithmic, StrokeKind.Logarithmic, PilotKind.Logarithmic, 10, 6, 5, 164f),
-            (Tool.PowerFunc, StrokeKind.PowerFunc, PilotKind.PowerFunc, 10, 5, 8, 164f),
+            (Tool.Reciprocal, StrokeKind.Reciprocal, PilotKind.Reciprocal, 9, 6, 0, 120f),
+            (Tool.Exponential, StrokeKind.Exponential, PilotKind.Exponential, 10, 7, 5, 164f),
+            (Tool.Logarithmic, StrokeKind.Logarithmic, PilotKind.Logarithmic, 10, 7, 5, 164f),
+            (Tool.PowerFunc, StrokeKind.PowerFunc, PilotKind.PowerFunc, 10, 6, 8, 164f),
         };
         foreach (var sp in specs)
         {
@@ -625,7 +625,7 @@ internal sealed partial class App
         var Lm = UnifiedPanelLayoutNow();
         c.Ok("弹层互斥·点「更多」：下拉关、数学更多开、⋯关",
             more && ConicPanel.MoreOpen && !ConicPanel.DropdownOpen && !SelMoreMenuOpen
-            && Lm != null && Lm.MoreCount == 6,
+            && Lm != null && Lm.MoreCount == 7,
             $"dd={ConicPanel.DropdownOpen} more={ConicPanel.MoreOpen} menu={SelMoreMenuOpen}");
         bool gm = ElemClickItem(ContextItemId.GenericMore); SettleFrames(8);
         var menu = SelectionMenuRectNow();

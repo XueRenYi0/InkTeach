@@ -159,6 +159,8 @@ public partial class InkEngine
         // 触摸手势的兜底中断（8.4.0）：正常收笔时 `_touchMode` 已经是 None（触摸那条自己收过），
         // 只有"丢捕获 / 意外路径"会带着没结束的模式走到这里——把开了头的（擦除批次、选中拖动）收干净。
         TouchAbort();
+        // 抬笔即收几何关系提示：无论这一笔走的是图形、多笔还是异常路径，都不留在屏幕上。
+        ShapeRelationSnap.Clear();
 
         // 激光笔抬手：这条**开始计时**（停留 2 秒后再整体淡出，见 `LaserTrail.HoldMs`）。
         // 放在最前面：下面那几条分支（截屏 / 图形 / 多笔）都和激光笔无关，不必等它们；
@@ -224,8 +226,9 @@ public partial class InkEngine
             // 松手就把"**这一笔吸到了什么**"收回去（「直棱柱」那颗胶囊只在拖动中出现，
             // 和拖顶点吸附那边同一个口径：松手就没有了）。不清的话它会一直挂在屏幕上。
             _stepSnap = ShapeSnapKind.None;
-            // 关键点吸附的小圆环同理：抬笔即收（渲染与脏区都读这一个开关）。
+            // 关键点吸附的小圆环与几何关系提示同理：抬笔即收（渲染与脏区都读这一个开关）。
             ShapeAnchorSnap.Clear();
+            ShapeRelationSnap.Clear();
 
             // 还有下一笔 → 这一下松手**不算完**：半成品停在 ActiveStroke 里
             //（**不进文档、也不写撤销记录**），等最后一笔松手再统一提交。
@@ -366,6 +369,13 @@ public partial class InkEngine
                         && StrokeSimplifier.SimplifyInPlace(ActiveStroke.Points,
                                ActiveStroke.HasPressure, ActiveStroke.Width) > 0)
                         ActiveStroke.InvalidateMetrics();     // 点数变了：包围盒/几何/命中全部作废
+                    // 数轴：提交时把单位格距锁成按线长选的 1/2/5 档，之后拖端点不会让刻度间距跟着变。
+                    if (ActiveStroke.Kind == StrokeKind.NumberLine
+                        && !(float.IsFinite(ActiveStroke.FuncUnitLocal) && ActiveStroke.FuncUnitLocal > 0f))
+                    {
+                        ActiveStroke.SetFuncUnitLocal(Stroke.NumberLineAutoUnit(
+                            MathF.Abs(ActiveStroke.Points[1].X - ActiveStroke.Points[0].X)));
+                    }
                     Doc.AddStroke(ActiveStroke);
                     // 真提交进文档了才算"成型"——下面那一步要拿它做自动选中。
                     if (IsShapeTool(ActiveStroke.Tool)) committedShape = ActiveStroke;

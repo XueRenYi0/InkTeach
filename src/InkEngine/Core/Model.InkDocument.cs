@@ -643,14 +643,15 @@ internal sealed class InkDocument
                               float? newFuncIntervalA = null, float? newFuncIntervalB = null,
                               float? newTrigAxesExtendX = null,
                               float? newFuncNegHalfX = null, float? newFuncNegHalfY = null,
-                              float? newFuncParamD = null)
+                              float? newFuncParamD = null, float? newFuncTangentX = null)
     {
         if (s == null || newLocalPoints == null || newLocalPoints.Count == 0) return false;
         var act = new SetStrokeGeometryAction(s, newLocalPoints, newFocusU, newGridStep, newFocusBranch,
                                              newFuncParam, newFuncPointU, newFuncUnit,
                                              newFuncParamB, newFuncParamC,
                                              newFuncIntervalA, newFuncIntervalB, newTrigAxesExtendX,
-                                             newFuncNegHalfX, newFuncNegHalfY, newFuncParamD);
+                                             newFuncNegHalfX, newFuncNegHalfY, newFuncParamD,
+                                             newFuncTangentX);
         act.Redo(this);
         Commit(act);
         return true;

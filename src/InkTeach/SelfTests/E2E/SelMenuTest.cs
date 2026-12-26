@@ -1,3 +1,4 @@
+using System.Numerics;
 using InkEngine;
 using Vortice.Mathematics;
 
@@ -200,6 +201,131 @@ internal sealed partial class App
                   && pic.Image != null && !pic.Image.Beautified,
                   $"marked={marked} 美化后B/R={b0}/{r0} 恢复={reverted} 再美化={marked2} 撤销后={pic.Image?.Bgra[0]}/{pic.Image?.Bgra[2]}");
         }
+
+        // P2 阶段 3：恰好两条共起点箭头 → 图形条多两个向量动作（合成 / 投影），普通单选条与普通多选条不受污染。
+        Doc.Clear();
+        Doc.ClearHistory();
+        Stroke MakeVec(Vector2 p0, Vector2 p1)
+        {
+            var v = new Stroke
+            {
+                Tool = Tool.Arrow, Kind = StrokeKind.Arrow,
+                Color = new Color4(0.12f, 0.22f, 0.70f, 1f), Width = 4f,
+                Dash = StrokeDash.Solid, Transform = Matrix3x2.Identity,
+            };
+            v.SetPoints(new[] { p0, p1 });
+            return v;
+        }
+        var va = MakeVec(new Vector2(300f, 400f), new Vector2(430f, 460f));
+        var vb = MakeVec(new Vector2(300f, 400f), new Vector2(360f, 520f));
+        var vc = MakeVec(new Vector2(650f, 400f), new Vector2(720f, 460f));
+        Doc.AppendStroke(va); Doc.AppendStroke(vb); Doc.AppendStroke(vc);
+        Doc.Selected.Clear(); Doc.Selected.Add(va); Doc.Selected.Add(vb);
+        SettleFrames(140);
+        Check("向量条：两条共起点箭头 → 8 格（合成 / 差 / 投影 / ⋯）",
+              BarSurfaceNow == SelBarSurface.VectorPair
+              && SelectionHandles.BarButtonCountFor(SelBarSurface.VectorPair) == 8
+              && SelectionHandles.BarButtonOf(4, SelBarSurface.VectorPair) == SelBarButton.VectorSum
+              && SelectionHandles.BarButtonOf(5, SelBarSurface.VectorPair) == SelBarButton.VectorDiff
+              && SelectionHandles.BarButtonOf(6, SelBarSurface.VectorPair) == SelBarButton.VectorProjection
+              && SelectionHandles.BarButtonOf(7, SelBarSurface.VectorPair) == SelBarButton.More
+              && SelectionHandles.MoreBarOrder(SelBarSurface.VectorPair).Length == 7,
+              $"surface={BarSurfaceNow} count={SelectionHandles.BarButtonCountFor(SelBarSurface.VectorPair)}");
+        RunBarButtonForTest(SelBarButton.VectorSum);
+        SettleFrames(100);
+        Check("向量条·点「合成 a+b」：生成 3 个对象、自动选中合成箭头、一步撤销",
+              Doc.Strokes.Count == 6 && Doc.Selected.Count == 1
+              && Doc.Selected[0].Kind == StrokeKind.Arrow && Doc.UndoDepth == 1,
+              $"strokes={Doc.Strokes.Count} sel={Doc.Selected.Count} undo={Doc.UndoDepth}");
+        Doc.Undo();
+        SettleFrames(80);
+        Doc.Selected.Clear(); Doc.Selected.Add(va); Doc.Selected.Add(vb);
+        SettleFrames(80);
+        RunBarButtonForTest(SelBarButton.VectorDiff);
+        SettleFrames(100);
+        Check("向量条·点「差 a-b」：生成 1 个对象、自动选中 B→A 差向量、一步撤销",
+              Doc.Strokes.Count == 4 && Doc.Selected.Count == 1
+              && Doc.Selected[0].Kind == StrokeKind.Arrow && Doc.UndoDepth == 1
+              && MathF.Abs(Doc.Selected[0].Points[0].X - 360f) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[0].Y - 520f) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[^1].X - 430f) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[^1].Y - 460f) < 0.5f,
+              $"strokes={Doc.Strokes.Count} sel={Doc.Selected.Count} undo={Doc.UndoDepth}");
+        Doc.Undo();
+        SettleFrames(80);
+        Doc.Selected.Clear(); Doc.Selected.Add(va); Doc.Selected.Add(vb);
+        SettleFrames(80);
+        RunBarButtonForTest(SelBarButton.VectorProjection);
+        SettleFrames(100);
+        Check("向量条·点「投影向量」：生成 2 个对象、自动选中投影向量、一步撤销",
+              Doc.Strokes.Count == 5 && Doc.Selected.Count == 1
+              && Doc.Selected[0].Kind == StrokeKind.Arrow && Doc.UndoDepth == 1,
+              $"strokes={Doc.Strokes.Count} sel={Doc.Selected.Count} undo={Doc.UndoDepth}");
+        Doc.Undo();
+        SettleFrames(80);
+        Doc.Selected.Clear(); Doc.Selected.Add(va);
+        SettleFrames(100);
+        Check("向量条：单选箭头仍为普通图形条 5 格",
+              BarSurfaceNow == SelBarSurface.Shape
+              && SelectionHandles.BarButtonCountFor(BarSurfaceNow) == 5,
+              $"surface={BarSurfaceNow} count={SelectionHandles.BarButtonCountFor(BarSurfaceNow)}");
+        Doc.Selected.Clear(); Doc.Selected.Add(va); Doc.Selected.Add(vc);
+        SettleFrames(100);
+        Check("向量条：两条不共起点箭头仍为普通图形多选条 5 格",
+              BarSurfaceNow == SelBarSurface.Shape
+              && SelectionHandles.BarButtonCountFor(BarSurfaceNow) == 5,
+              $"surface={BarSurfaceNow} count={SelectionHandles.BarButtonCountFor(BarSurfaceNow)}");
+
+        // 首尾相连两条箭头（正序 / 反序）：三角形法则条 6 格（三角形合成 / ⋯）。
+        Doc.Clear();
+        Doc.ClearHistory();
+        var ptA = new Vector2(300f, 360f);
+        var ptB = new Vector2(430f, 420f);
+        var ptC = new Vector2(500f, 300f);
+        var vab = MakeVec(ptA, ptB);
+        var vbc = MakeVec(ptB, ptC);
+        Doc.AppendStroke(vab); Doc.AppendStroke(vbc);
+        Doc.Selected.Clear(); Doc.Selected.Add(vab); Doc.Selected.Add(vbc);
+        SettleFrames(140);
+        Check("向量条：首尾相连箭头（正序）→ 6 格（三角形合成 / ⋯）",
+              BarSurfaceNow == SelBarSurface.VectorTriangle
+              && SelectionHandles.BarButtonCountFor(SelBarSurface.VectorTriangle) == 6
+              && SelectionHandles.BarButtonOf(4, SelBarSurface.VectorTriangle) == SelBarButton.VectorTriangleSum
+              && SelectionHandles.BarButtonOf(5, SelBarSurface.VectorTriangle) == SelBarButton.More
+              && SelectionHandles.MoreBarOrder(SelBarSurface.VectorTriangle).Length == 7,
+              $"surface={BarSurfaceNow} count={SelectionHandles.BarButtonCountFor(SelBarSurface.VectorTriangle)}");
+        RunBarButtonForTest(SelBarButton.VectorTriangleSum);
+        SettleFrames(100);
+        Check("向量条·点「三角形合成 a+b」：生成 1 个对象、自动选中 A→C 箭头、一步撤销",
+              Doc.Strokes.Count == 3 && Doc.Selected.Count == 1
+              && Doc.Selected[0].Kind == StrokeKind.Arrow && Doc.UndoDepth == 1
+              && MathF.Abs(Doc.Selected[0].Points[0].X - ptA.X) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[0].Y - ptA.Y) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[^1].X - ptC.X) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[^1].Y - ptC.Y) < 0.5f,
+              $"strokes={Doc.Strokes.Count} sel={Doc.Selected.Count} undo={Doc.UndoDepth}");
+        Doc.Undo();
+        SettleFrames(80);
+
+        // 反序框选：仍自动判定 AB 为首向量、BC 为尾向量，合成 A → C。
+        Doc.Selected.Clear(); Doc.Selected.Add(vbc); Doc.Selected.Add(vab);
+        SettleFrames(100);
+        Check("向量条：首尾相连箭头（反序）仍为三角形条 6 格",
+              BarSurfaceNow == SelBarSurface.VectorTriangle
+              && SelectionHandles.BarButtonCountFor(BarSurfaceNow) == 6,
+              $"surface={BarSurfaceNow}");
+        RunBarButtonForTest(SelBarButton.VectorTriangleSum);
+        SettleFrames(100);
+        Check("向量条·反序点「三角形合成 a+b」：仍生成 A→C、自动选中、一步撤销",
+              Doc.Strokes.Count == 3 && Doc.Selected.Count == 1
+              && Doc.Selected[0].Kind == StrokeKind.Arrow && Doc.UndoDepth == 1
+              && MathF.Abs(Doc.Selected[0].Points[0].X - ptA.X) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[0].Y - ptA.Y) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[^1].X - ptC.X) < 0.5f
+              && MathF.Abs(Doc.Selected[0].Points[^1].Y - ptC.Y) < 0.5f,
+              $"strokes={Doc.Strokes.Count} sel={Doc.Selected.Count} undo={Doc.UndoDepth}");
+        Doc.Undo();
+        SettleFrames(80);
 
         OpenSelectionMenuForTest(ai: false);
         SettleFrames(60);
