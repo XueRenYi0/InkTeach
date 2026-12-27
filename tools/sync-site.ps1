@@ -66,18 +66,36 @@ foreach ($mfPath in @((Join-Path $root 'dist\update.json'), (Join-Path $root 'up
 $sameVersion = ($stableVersion -eq $latestVersion)
 $dateNow = (Get-Date -Format 'yyyy-MM-dd')
 
-$setupGhStable = "$ghRelBase/v$stableVersion/InkTeach-Setup.exe"
-$zipGhStable   = "$ghRelBase/v$stableVersion/InkTeach-win-x64.zip"
-$setupCnStable = "$cnRelBase/v$stableVersion/InkTeach-Setup.exe"
-$zipCnStable   = "$cnRelBase/v$stableVersion/InkTeach-win-x64.zip"
+$setupGhStable = "$ghRelBase/v$stableVersion/InkTeach-Setup-$stableVersion.exe"
+$zipGhStable   = "$ghRelBase/v$stableVersion/InkTeach-$stableVersion-win-x64.zip"
+$setupCnStable = "$cnRelBase/v$stableVersion/InkTeach-Setup-$stableVersion.exe"
+$zipCnStable   = "$cnRelBase/v$stableVersion/InkTeach-$stableVersion-win-x64.zip"
 
-# 大小：优先用 dist 里这次真打出来的文件（当前最新版 N）；没有就留空（网页会隐藏"多大"那一句）。
+# 大小：优先用 dist 里这次真打出来的文件（当前最新版 N）；没有就沿用旧 release.json 同版本记录，
+# 旧文件也没有才留空（网页会隐藏"多大"那一句）。
 function Size-Mb([string]$path) {
     if (-not (Test-Path $path)) { return $null }
     return [math]::Round((Get-Item $path).Length / 1e6, 1)
 }
-$latestSetupMb = Size-Mb (Join-Path $root "dist\InkTeach-Setup.exe")
-$latestZipMb   = Size-Mb (Join-Path $root "dist\InkTeach-win-x64.zip")
+$latestSetupMb = Size-Mb (Join-Path $root "dist\InkTeach-Setup-$latestVersion.exe")
+$latestZipMb   = Size-Mb (Join-Path $root "dist\InkTeach-$latestVersion-win-x64.zip")
+
+# 旧 docs\release.json：dist 里没有这一版产物 / 同版本重跑时，保留已发布的体积、日期和亮点，
+# 避免把已发布版本的显示信息清成 null 或改掉。
+$oldRelease = Join-Path $docs 'release.json'
+$prevRelease = $null
+if (Test-Path $oldRelease) {
+    try { $prevRelease = Get-Content $oldRelease -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+}
+if (($null -eq $latestSetupMb -or $null -eq $latestZipMb) -and $prevRelease) {
+    if ($prevRelease.latest -and ([string]$prevRelease.latest.version -eq $latestVersion)) {
+        if ($null -eq $latestSetupMb -and $prevRelease.latest.setup) { $latestSetupMb = $prevRelease.latest.setup.mb }
+        if ($null -eq $latestZipMb -and $prevRelease.latest.zip) { $latestZipMb = $prevRelease.latest.zip.mb }
+    } elseif ($prevRelease.version -and ([string]$prevRelease.version -eq $latestVersion)) {
+        if ($null -eq $latestSetupMb -and $prevRelease.setup) { $latestSetupMb = $prevRelease.setup.mb }
+        if ($null -eq $latestZipMb -and $prevRelease.zip) { $latestZipMb = $prevRelease.zip.mb }
+    }
+}
 
 # 首页"最近更新"三张卡：默认沿用页面里原来那三张静态卡（历史版本说明，不用每版改）。
 $hl = @()
@@ -101,6 +119,19 @@ if ($Highlights) {
                 if ($hl.Count -eq 1 -and $hl[0] -is [array]) { $hl = @($hl[0]) }
             }
         } catch { /* 旧 JSON 坏了就当没有卡片；不能因此阻断发版 */ }
+    }
+}
+
+# 同版本重跑时，latest 的日期 / 亮点沿用旧 release.json；传了新 -Highlights 就用新的。
+$latestDate = $dateNow
+$latestHighlights = $hl
+if ($prevRelease -and $prevRelease.latest -and ([string]$prevRelease.latest.version -eq $latestVersion)) {
+    if ($prevRelease.latest.date) { $latestDate = [string]$prevRelease.latest.date }
+    if (-not $Highlights -and $prevRelease.latest.highlights) {
+        $latestHighlights = @($prevRelease.latest.highlights)
+        if ($latestHighlights.Count -eq 1 -and $latestHighlights[0] -is [array]) {
+            $latestHighlights = @($latestHighlights[0])
+        }
     }
 }
 
@@ -151,14 +182,14 @@ $json = [ordered]@{
     highlights = $stableHighlights
     latest     = [ordered]@{
         version    = $latestVersion
-        date       = $dateNow
-        setup      = [ordered]@{ gh = "$ghRelBase/v$latestVersion/InkTeach-Setup.exe";
-                                 cn = "$cnRelBase/v$latestVersion/InkTeach-Setup.exe";
+        date       = $latestDate
+        setup      = [ordered]@{ gh = "$ghRelBase/v$latestVersion/InkTeach-Setup-$latestVersion.exe";
+                                 cn = "$cnRelBase/v$latestVersion/InkTeach-Setup-$latestVersion.exe";
                                  mb = $latestSetupMb }
-        zip        = [ordered]@{ gh = "$ghRelBase/v$latestVersion/InkTeach-win-x64.zip";
-                                 cn = "$cnRelBase/v$latestVersion/InkTeach-win-x64.zip";
+        zip        = [ordered]@{ gh = "$ghRelBase/v$latestVersion/InkTeach-$latestVersion-win-x64.zip";
+                                 cn = "$cnRelBase/v$latestVersion/InkTeach-$latestVersion-win-x64.zip";
                                  mb = $latestZipMb }
-        highlights = $hl
+        highlights = $latestHighlights
     }
 }
 $jsonPath = Join-Path $docs 'release.json'

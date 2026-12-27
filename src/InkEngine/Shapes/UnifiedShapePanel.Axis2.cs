@@ -118,6 +118,7 @@ internal static partial class UnifiedShapePanel
         ContextItemId.VertexLabels => "顶点字母",
         ContextItemId.SaveAsDefault => "设为默认样式",
         ContextItemId.FuncEditExpr => "编辑公式",
+        ContextItemId.FuncTransform => "图像变换",
         ContextItemId.MoreMath => "更多",
         ContextItemId.GenericColor => "颜色",
         ContextItemId.GenericCopy => "复制",
@@ -191,6 +192,7 @@ internal static partial class UnifiedShapePanel
         ContextItemId.VertexLabels => "在顶点外侧标教材字母：三角形 A/B/C、长方体 A–D 与 A₁–D₁、棱锥 P 与底面字母、棱柱/棱台上下底、圆/球 O（随图形实时联动）",
         ContextItemId.SaveAsDefault => "把当前所有显示开关记为同种新图形的默认样式；全部关闭时点击恢复极简默认",
         ContextItemId.FuncEditExpr => "编辑函数表达式：支持 + - * / ^、sin/cos/tan/exp/ln/log/abs/sqrt/pi/e；内置 5 个高三导数母图一键填充，确认后一步撤销",
+        ContextItemId.FuncTransform => "翻折对称 / 左右上下平移 / 横纵伸缩 / |f(x)| 与 f(|x|)：带原图淡灰虚线对照，所有点击一步撤销",
         _ => "",
     };
 }

@@ -1635,6 +1635,7 @@ public partial class InkEngine
     private void ToggleCaptureMode()
     {
         CaptureHideInk = !CaptureHideInk;
+        SaveCaptureModePref();
         if (CaptureActive)
         {
             ReleaseCaptureFrozen();

@@ -48,6 +48,7 @@ internal sealed partial class App
         r = PanelUnitCircleTests(); pass += r.pass; fail += r.fail;
         r = PanelNormalDistTests(); pass += r.pass; fail += r.fail;
         r = PanelCustomFuncTests(); pass += r.pass; fail += r.fail;
+        r = PanelFuncTransformTests(); pass += r.pass; fail += r.fail;
         r = PanelFocalChordTests(); pass += r.pass; fail += r.fail;
         r = PanelSaveDefaultPrefsTests(); pass += r.pass; fail += r.fail;
 
@@ -132,6 +133,27 @@ internal sealed partial class App
         return took;
     }
 
+    /// <summary>点开「更多 → 图像变换 ▸」子面板；返回是否已打开且浮层矩形非空。</summary>
+    private bool PanelOpenFuncTransform()
+    {
+        if (!ConicPanel.MoreOpen && !PanelOpenMore()) return false;
+        bool took = PanelClickMoreRow(ContextItemId.FuncTransform);
+        var L = UnifiedPanelLayoutNow();
+        return took && ConicPanel.FuncTransformOpen && L != null && !L.FuncTransformPopup.IsEmpty;
+    }
+
+    /// <summary>点「图像变换」子面板里的槽位中心（不存在返回 false）。</summary>
+    private bool PanelClickFuncTransformSlot(FuncTransformSlot slot)
+    {
+        var L = UnifiedPanelLayoutNow();
+        if (L == null || L.FuncTransformPopup.IsEmpty) return false;
+        var r = L.FuncTransformRects[(int)slot];
+        if (r.IsEmpty) return false;
+        bool took = SelectionGestureForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+        EndSelectionGestureForTest();
+        return took;
+    }
+
     /// <summary>点统一面板主行里的 <paramref name="id"/> 图标（不存在返回 false）。</summary>
     private bool PanelClickCardItem(ContextItemId id)
     {
@@ -204,16 +226,18 @@ internal sealed partial class App
         var s = PanelNewPilot(PilotKind.Parabola);
         PanelSelect(s);
         var beforeFrame = LiveSelectionFrame.CanvasAabb;
-        // 2026-12-23：焦点常显无开关；「更多」里是 准线（默认开）/ 定义（默认关）/ 网格。
-        Check("抛物线·默认：准线关、定义关（焦点恒显无开关）",
-              !s.ParabolaShowDirectrix && !s.ParabolaShowDefinition && !UnifiedShapePanel.IsForcedByDefinition(s, ContextItemId.Directrix),
-              $"directrix={s.ParabolaShowDirectrix} def={s.ParabolaShowDefinition}");
+        // 2026-12-26：焦点默认隐藏，「焦点」开关进「更多」；溢出弹层是焦点 / 准线 / 定义 / 网格 / 焦点弦五行。
+        Check("抛物线·默认：焦点关、准线关、定义关（不再恒显焦点）",
+              !s.ParabolaShowFocus && !s.ParabolaShowDirectrix && !s.ParabolaShowDefinition
+              && !UnifiedShapePanel.IsForcedByDefinition(s, ContextItemId.Directrix),
+              $"focus={s.ParabolaShowFocus} directrix={s.ParabolaShowDirectrix} def={s.ParabolaShowDefinition}");
         bool moreOpen = PanelOpenMore();
         var L = UnifiedPanelLayoutNow();
-        Check("抛物线·点「更多」：溢出弹层展开（准线 / 定义 / 网格 / 焦点弦四行）",
-              moreOpen && L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.Directrix
-              && L.MoreIds[1] == ContextItemId.Definition && L.MoreIds[2] == ContextItemId.AxesGrid
-              && L.MoreIds[3] == ContextItemId.ConicFocalChord,
+        Check("抛物线·点「更多」：溢出弹层展开（焦点 / 准线 / 定义 / 网格 / 焦点弦五行）",
+              moreOpen && L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.Focus
+              && L.MoreIds[1] == ContextItemId.Directrix
+              && L.MoreIds[2] == ContextItemId.Definition && L.MoreIds[3] == ContextItemId.AxesGrid
+              && L.MoreIds[4] == ContextItemId.ConicFocalChord,
               $"open={moreOpen} rows={L.MoreCount}");
         bool took = PanelClickMoreRow(ContextItemId.Directrix);
         Check("抛物线·点溢出行「准线」：开关置开、一步撤销、弹层保持打开",
@@ -225,26 +249,47 @@ internal sealed partial class App
               && MathF.Abs(beforeFrame.MaxY - afterFrame.MaxY) < 0.01f,
               $"before=({beforeFrame.MinX:F2},{beforeFrame.MaxY:F2}) after=({afterFrame.MinX:F2},{afterFrame.MaxY:F2})");
         var pf = s.ParabolaFocusLocal();
-        Check("抛物线·焦点恒显：辅助范围始终包含焦点点",
-              s.AuxLocalBounds().Contains(pf.X, pf.Y),
-              $"bounds={s.AuxLocalBounds()}");
+        Check("抛物线·仅开准线：默认仍隐藏焦点黑点，辅助范围不包含焦点",
+              !s.ParabolaFocusVisible && !s.AuxLocalBounds().Contains(pf.X, pf.Y),
+              $"visible={s.ParabolaFocusVisible} bounds={s.AuxLocalBounds()}");
         Doc.Undo();
         SettleFrames(80);
         Check("抛物线·撤销：准线开关回关、撤销栈清空",
               !s.ParabolaShowDirectrix && Doc.UndoDepth == 0,
               $"directrix={s.ParabolaShowDirectrix} undo={Doc.UndoDepth}");
 
+        // 「焦点」开关：默认关；点开即出现焦点黑点与焦点手柄，一步撤销恢复默认干净。
+        L = UnifiedPanelLayoutNow();
+        bool focusTook = PanelClickMoreRow(ContextItemId.Focus);
+        var hsP = new ShapeHandle[8];
+        int nFocus = SelectionHandles.ShapeHandlesOf(s, hsP);
+        Check("抛物线·点溢出行「焦点」：焦点开关置开、焦点黑点与焦点手柄出现、一步撤销",
+              focusTook && s.ParabolaShowFocus && s.ParabolaFocusVisible
+              && s.AuxLocalBounds().Contains(pf.X, pf.Y)
+              && nFocus == 2 && hsP[0] == ShapeHandle.Rim && hsP[1] == ShapeHandle.ConicFocus
+              && Doc.UndoDepth == 1,
+              $"took={focusTook} focus={s.ParabolaShowFocus} visible={s.ParabolaFocusVisible} n={nFocus} undo={Doc.UndoDepth}");
+        Doc.Undo();
+        SettleFrames(80);
+        Check("抛物线·撤销焦点：焦点开关回关、退回默认干净（只留 Rim）",
+              !s.ParabolaShowFocus && !s.ParabolaFocusVisible
+              && SelectionHandles.ShapeHandlesOf(s, hsP) == 1 && Doc.UndoDepth == 0,
+              $"focus={s.ParabolaShowFocus} visible={s.ParabolaFocusVisible} undo={Doc.UndoDepth}");
+
         // 「定义」静态图示：勾上后强制显示焦点/准线并多出公式行；一步撤销。
         L = UnifiedPanelLayoutNow();
         bool defTook = PanelClickMoreRow(ContextItemId.Definition);
-        Check("抛物线·点溢出行「定义」：定义图示开、面板多公式行、一步撤销",
-              defTook && s.ParabolaShowDefinition && UnifiedShapePanel.HasExtraRow(s) && Doc.UndoDepth == 1,
-              $"took={defTook} def={s.ParabolaShowDefinition} extra={UnifiedShapePanel.HasExtraRow(s)} undo={Doc.UndoDepth}");
+        Check("抛物线·点溢出行「定义」：定义图示开、焦点自动显示、面板多公式行、一步撤销",
+              defTook && s.ParabolaShowDefinition && s.ParabolaFocusVisible
+              && s.AuxLocalBounds().Contains(pf.X, pf.Y)
+              && UnifiedShapePanel.HasExtraRow(s) && Doc.UndoDepth == 1,
+              $"took={defTook} def={s.ParabolaShowDefinition} visible={s.ParabolaFocusVisible} extra={UnifiedShapePanel.HasExtraRow(s)} undo={Doc.UndoDepth}");
         Doc.Undo();
         SettleFrames(80);
-        Check("抛物线·撤销定义：定义关、公式行收起、撤销栈清空",
-              !s.ParabolaShowDefinition && !UnifiedShapePanel.HasExtraRow(s) && Doc.UndoDepth == 0,
-              $"def={s.ParabolaShowDefinition} extra={UnifiedShapePanel.HasExtraRow(s)} undo={Doc.UndoDepth}");
+        Check("抛物线·撤销定义：定义关、焦点隐藏、公式行收起、撤销栈清空",
+              !s.ParabolaShowDefinition && !s.ParabolaFocusVisible
+              && !UnifiedShapePanel.HasExtraRow(s) && Doc.UndoDepth == 0,
+              $"def={s.ParabolaShowDefinition} visible={s.ParabolaFocusVisible} extra={UnifiedShapePanel.HasExtraRow(s)} undo={Doc.UndoDepth}");
 
         L = UnifiedPanelLayoutNow();
         int iAxes = UnifiedShapePanel.FindItem(L, ContextItemId.Axes);
@@ -437,10 +482,9 @@ internal sealed partial class App
         var p = PanelNewPilot(PilotKind.Parabola);
         PanelSelect(p);
         int np = SelectionHandles.ShapeHandlesOf(p, hs);
-        Check("抛物线·三颗手柄 = 曲线末端 Q + 焦点 F + 动点 P",
-              np == 3 && hs[0] == ShapeHandle.Rim && hs[1] == ShapeHandle.ConicFocus
-              && hs[2] == ShapeHandle.FocusPoint,
-              $"n={np} {hs[0]}/{hs[1]}/{hs[2]}");
+        Check("抛物线·默认只留 1 颗 Rim 手柄（焦点/动点 P 默认隐藏不发）",
+              np == 1 && hs[0] == ShapeHandle.Rim,
+              $"n={np} h0={hs[0]}");
         float p0 = p.ParabolaPLocal(), span0 = p.ParabolaSpanLocal();
         var (pdir, pperp) = p.ParabolaBasisLocal();
         float depth0 = Vector2.Dot(p.CurvePointLocal(1) - p.CurvePointLocal(0), pdir);
@@ -456,7 +500,14 @@ internal sealed partial class App
               $"took={took} p={p.ParabolaPLocal():F1}/{p0:F1} depth={depth1:F1}/{depth0:F1} undo={Doc.UndoDepth}");
         Doc.Undo(); SettleFrames(60);
         Check("抛物线·撤销 Q 手柄恢复 p", MathF.Abs(p.ParabolaPLocal() - p0) < 0.05f, $"p={p.ParabolaPLocal():F1}");
-        // 焦点也是特殊点手柄：沿对称轴外拖，p 变大、横向宽度 W 保持、一步撤销。
+        // 焦点也是特殊点手柄（需开焦点 / 定义 / 演示）：沿对称轴外拖，p 变大、横向宽度 W 保持、一步撤销。
+        p.SetParabolaShowFocus(true);
+        p.InvalidateMetrics();
+        SettleFrames(20);
+        int npF = SelectionHandles.ShapeHandlesOf(p, hs);
+        Check("抛物线·开焦点后手柄 = Rim + 焦点 F",
+              npF == 2 && hs[0] == ShapeHandle.Rim && hs[1] == ShapeHandle.ConicFocus,
+              $"n={npF}");
         var fh = SelectionHandles.ShapeHandleCanvasPosition(p, ShapeHandle.ConicFocus);
         var ft = Vector2.Transform(SelectionHandles.ShapeHandleLocal(p, ShapeHandle.ConicFocus) + pdir * 40f, p.Transform);
         float w0 = MathF.Abs(Vector2.Dot(p.CurvePointLocal(1) - p.CurvePointLocal(0), pperp));
@@ -503,10 +554,12 @@ internal sealed partial class App
         // 演示中打开「更多」：准线/定义两行灰显为"演示自带"（静态字段仍关）；点它则勾成常驻（1 步撤销），演示不退出。
         bool moreOpen = PanelOpenMore();
         L = UnifiedPanelLayoutNow();
-        Check("演示中·溢出弹层：准线/定义灰显为开（强制），网格与焦点弦不受影响",
-              moreOpen && L.MoreCount == 4
+        Check("演示中·溢出弹层：焦点/准线/定义灰显为开（强制），网格与焦点弦不受影响",
+              moreOpen && L.MoreCount == 5
+              && UnifiedShapePanel.DisplayOn(p, ContextItemId.Focus)
               && UnifiedShapePanel.DisplayOn(p, ContextItemId.Directrix)
               && UnifiedShapePanel.DisplayOn(p, ContextItemId.Definition)
+              && !UnifiedShapePanel.IsToggleOn(p, ContextItemId.Focus)
               && !UnifiedShapePanel.IsToggleOn(p, ContextItemId.Directrix)
               && !UnifiedShapePanel.IsToggleOn(p, ContextItemId.Definition)
               && !UnifiedShapePanel.DisplayOn(p, ContextItemId.AxesGrid),
@@ -2268,12 +2321,13 @@ internal sealed partial class App
 
         bool moreOpen = PanelOpenMore();
         var Lm = UnifiedPanelLayoutNow();
-        Check("自定义函数·「更多」溢出 4 行：切线 / 解析式 / 网格 / 区间最值 + 设为默认样式",
-              moreOpen && Lm.MoreCount == 4
+        Check("自定义函数·「更多」溢出 5 行：切线 / 解析式 / 网格 / 区间最值 / 图像变换 + 设为默认样式",
+              moreOpen && Lm.MoreCount == 5
               && Lm.MoreIds[0] == ContextItemId.FuncTangent
               && Lm.MoreIds[1] == ContextItemId.FuncFormula
               && Lm.MoreIds[2] == ContextItemId.AxesGrid
               && Lm.MoreIds[3] == ContextItemId.FuncInterval
+              && Lm.MoreIds[4] == ContextItemId.FuncTransform
               && Lm.MoreFooterId == ContextItemId.SaveAsDefault && !Lm.MoreFooterRect.IsEmpty,
               $"open={moreOpen} rows={Lm.MoreCount}");
         int undoBeforeMore = Doc.UndoDepth;
@@ -2336,6 +2390,120 @@ internal sealed partial class App
               confirmed && CustomFuncExprDialog.LastOpenedForTest && dlgExpr == "ln(x)/x",
               $"confirmed={confirmed} expr={dlgExpr}");
         SettleFrames(50);
+        return (pass, fail);
+    }
+
+    // =====================================================================
+    //  阶段 2：全系函数「更多 → 图像变换 ▸」紧凑子面板 E2E
+    // =====================================================================
+
+    private (int pass, int fail) PanelFuncTransformTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        static bool NearF(float a, float b, float tol = 1e-3f) => MathF.Abs(a - b) <= tol;
+        float cx = _virtualX + 720f, cy = _virtualY + 520f;
+        var s = new Stroke
+        {
+            Tool = Tool.Sine, Kind = StrokeKind.Sine,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f, ShowAxes = true,
+        };
+        s.AddPoint(cx, cy, 1f, 0);
+        s.SetEnd(cx + 320f, cy - 170f);
+        ElemFuncTrig.ApplyCreationView(s, keepUnit: false);
+        PanelSelect(s);
+        Check("图像变换·默认恒等干净、原图虚线默认开",
+              !s.HasFuncTransform && s.FuncShowOrigGhost && NearF(s.FuncScaleX, 1f)
+              && NearF(s.FuncScaleY, 1f) && s.FuncFlipMask == 0,
+              $"has={s.HasFuncTransform} ghost={s.FuncShowOrigGhost}");
+        bool open = PanelOpenFuncTransform();
+        var L = UnifiedPanelLayoutNow();
+        bool sizeOk = open && L != null && NearF((L.FuncTransformPopup.MaxX - L.FuncTransformPopup.MinX) / FurnitureDpi,
+            248f, 1f) && ConicPanel.MoreOpen && !L.MorePopup.IsEmpty;
+        bool slotsOk = open;
+        if (L != null)
+            for (int i = 0; i < UnifiedShapePanel.FuncTransformSlotCount && slotsOk; i++)
+            {
+                if (!UnifiedShapePanel.IsFuncTransformClickable((FuncTransformSlot)i)) continue;
+                var r = L.FuncTransformRects[i];
+                slotsOk &= (r.MaxY - r.MinY) / FurnitureDpi >= 32f - 0.01f;
+            }
+        Check("图像变换·从「更多」打开 248 宽浮层、所有按钮高 ≥32、更多保持展开",
+              sizeOk && slotsOk, $"open={open} width={(L == null ? 0f : (L.FuncTransformPopup.MaxX - L.FuncTransformPopup.MinX) / FurnitureDpi):F1} slots={slotsOk}");
+
+        bool tookAbs = PanelClickFuncTransformSlot(FuncTransformSlot.AbsOuter);
+        bool tookInner = PanelClickFuncTransformSlot(FuncTransformSlot.AbsInner);
+        bool tookShiftX = PanelClickFuncTransformSlot(FuncTransformSlot.ShiftXPlus);
+        bool tookShiftY = PanelClickFuncTransformSlot(FuncTransformSlot.ShiftYPlus);
+        bool tookScaleX = PanelClickFuncTransformSlot(FuncTransformSlot.ScaleXTwo);
+        bool tookScaleY = PanelClickFuncTransformSlot(FuncTransformSlot.ScaleYHalf);
+        bool tookGhost = PanelClickFuncTransformSlot(FuncTransformSlot.GhostToggle);
+        Check("图像变换·|f(x)| / f(|x|) / h+π/4 / k+1 / ω=2 / A=½ / 原图虚线 逐项立即生效并各一步撤销",
+              tookAbs && tookInner && tookShiftX && tookShiftY && tookScaleX && tookScaleY && tookGhost
+              && s.FuncFlipMask == 3 && NearF(s.FuncShiftX, MathF.PI / 4f)
+              && NearF(s.FuncShiftY, 1f) && NearF(s.FuncScaleX, 2f) && NearF(s.FuncScaleY, 0.5f)
+              && !s.FuncShowOrigGhost && Doc.UndoDepth == 7 && ConicPanel.FuncTransformOpen,
+              $"mask={s.FuncFlipMask} h={s.FuncShiftX:F3} k={s.FuncShiftY} ω={s.FuncScaleX} A={s.FuncScaleY} ghost={s.FuncShowOrigGhost} undo={Doc.UndoDepth}");
+        Check("图像变换·解析式自动包装、曲线/原图虚线与动切线可采样",
+              ElemFuncGeometry.FormatFormula(s).StartsWith("y = |") && ElemFuncGeometry.MainPolylines(s).Count >= 1
+              && ElemFuncTransform.OriginalPolylines(s).Count >= 1
+              && ElemFuncTangent.TryValueAndSlope(s, MathF.PI / 4f + 0.3f, out _, out _),
+              ElemFuncGeometry.FormatFormula(s));
+        SettleFrames(80);
+
+        bool tookReset = PanelClickFuncTransformSlot(FuncTransformSlot.Reset);
+        Check("图像变换·一键复位回恒等变换 + 原图虚线默认开、一步撤销",
+              tookReset && !s.HasFuncTransform && s.FuncShowOrigGhost && NearF(s.FuncScaleX, 1f)
+              && NearF(s.FuncScaleY, 1f) && s.FuncFlipMask == 0 && Doc.UndoDepth == 8,
+              $"has={s.HasFuncTransform} mask={s.FuncFlipMask} ghost={s.FuncShowOrigGhost} undo={Doc.UndoDepth}");
+        bool undone = Doc.Undo();
+        Check("图像变换·Ctrl+Z 撤销复位回到旧变换",
+              undone && s.HasFuncTransform && s.FuncFlipMask == 3 && NearF(s.FuncShiftX, MathF.PI / 4f)
+              && NearF(s.FuncScaleY, 0.5f) && !s.FuncShowOrigGhost,
+              $"mask={s.FuncFlipMask} h={s.FuncShiftX:F3} A={s.FuncScaleY}");
+        SettleFrames(40);
+
+        // 点画布空白自动收起弹层
+        var L2 = UnifiedPanelLayoutNow();
+        bool outside = TryClickUnifiedPanel(L2.Card.MinX - 60f, L2.Card.MinY - 60f,
+            SelectionHandles.FrameOf(Doc.Selected), LiveSelectionFrame.CanvasAabb);
+        Check("图像变换·点画布空白收起子面板与更多弹层",
+              !outside && !ConicPanel.FuncTransformOpen && !ConicPanel.MoreOpen,
+              $"consumed={outside} ft={ConicPanel.FuncTransformOpen} more={ConicPanel.MoreOpen}");
+        SettleFrames(40);
+
+        // 重新打开后 Esc 自动收起
+        bool reopened = PanelOpenFuncTransform();
+        Native.PostMessage(_windows[0].Hwnd, (uint)Native.WM_KEYDOWN, new IntPtr(0x1B), IntPtr.Zero);
+        Native.PostMessage(_windows[0].Hwnd, (uint)Native.WM_KEYUP, new IntPtr(0x1B), IntPtr.Zero);
+        SettleFrames(60);
+        Check("图像变换·Esc 自动收起子面板与更多弹层",
+              reopened && !ConicPanel.FuncTransformOpen && !ConicPanel.MoreOpen,
+              $"reopened={reopened} ft={ConicPanel.FuncTransformOpen} more={ConicPanel.MoreOpen}");
+
+        // 普通函数步长 1 与翻折对称另外两位（f(-x) / -f(x)）
+        var e = new Stroke
+        {
+            Tool = Tool.Exponential, Kind = StrokeKind.Exponential,
+            Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f, ShowAxes = true,
+        };
+        e.AddPoint(cx, cy, 1f, 0);
+        e.SetEnd(cx + 300f, cy - 170f);
+        PanelSelect(e);
+        bool openE = PanelOpenFuncTransform();
+        bool plusE = PanelClickFuncTransformSlot(FuncTransformSlot.ShiftXPlus);
+        bool flipX = PanelClickFuncTransformSlot(FuncTransformSlot.FlipXAxis);
+        bool flipY = PanelClickFuncTransformSlot(FuncTransformSlot.FlipYAxis);
+        Check("图像变换·普通函数 h 步长 1、-f(x) 与 f(-x) 各占一位",
+              openE && plusE && flipX && flipY && NearF(e.FuncShiftX, 1f)
+              && e.FuncFlipMask == (ElemFuncTransform.MaskFlipXAxis | ElemFuncTransform.MaskFlipYAxis)
+              && Doc.UndoDepth == 3,
+              $"h={e.FuncShiftX} mask={e.FuncFlipMask} undo={Doc.UndoDepth}");
+        SettleFrames(60);
         return (pass, fail);
     }
 

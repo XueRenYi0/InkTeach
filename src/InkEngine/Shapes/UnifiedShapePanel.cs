@@ -120,6 +120,8 @@ internal enum ContextItemId
     SaveAsDefault,
     /// <summary>收官增强 2：自定义函数主行「编辑公式」动作（弹原生轻量 Win32 对话框）。</summary>
     FuncEditExpr,
+    /// <summary>阶段 2：初等 / 三角 / 自定义函数「更多」里的「图像变换 ▸」动作入口。</summary>
+    FuncTransform,
 }
 
 internal enum ContextItemKind { Collapse, Toggle, Dropdown, Demo, Action, Separator, Generic, More }
@@ -139,7 +141,7 @@ internal readonly struct ContextItem
     }
 }
 
-internal enum ContextHitKind { None = 0, CardItem, CardBlank, DropdownRow, DropdownBlank, MoreRow, MoreBlank, Outside }
+internal enum ContextHitKind { None = 0, CardItem, CardBlank, DropdownRow, DropdownBlank, MoreRow, MoreBlank, FuncTransformItem, FuncTransformBlank, Outside }
 
 internal readonly struct ContextHit
 {
@@ -171,10 +173,13 @@ internal sealed class ContextPanelLayout
     /// <summary>「更多」弹层最底部固定动作（设为默认样式）；None = 没有。独立于 MoreIds，不挤占原有溢出项。</summary>
     public ContextItemId MoreFooterId;
     public RectF MoreFooterRect;
+    /// <summary>阶段 2：「更多 → 图像变换 ▸」紧凑浮层卡片。空 = 没开。</summary>
+    public RectF FuncTransformPopup;
 
     public const int MaxItems = 20;
     public const int MaxDropdownRows = 8;
     public const int MaxMoreRows = 12;
+    public const int FuncTransformSlotCount = 20;
 
     public readonly ContextItemId[] Ids = new ContextItemId[MaxItems];
     public readonly RectF[] Rects = new RectF[MaxItems];
@@ -188,6 +193,8 @@ internal sealed class ContextPanelLayout
     public readonly RectF[] MoreRows = new RectF[MaxMoreRows];
     public int MoreCount;
 
+    public readonly RectF[] FuncTransformRects = new RectF[FuncTransformSlotCount];
+
     public void Reset()
     {
         Kind = PilotKind.None; TwoRows = false; Below = true; ExtraRows = 0;
@@ -196,6 +203,7 @@ internal sealed class ContextPanelLayout
         MorePopup = RectF.Empty;
         MoreFooterId = ContextItemId.None;
         MoreFooterRect = RectF.Empty;
+        FuncTransformPopup = RectF.Empty;
         ItemCount = 0; DropdownCount = 0; MoreCount = 0;
     }
 }
@@ -283,12 +291,12 @@ internal static partial class UnifiedShapePanel
     {
         ContextItemId.FocusTriangle, ContextItemId.AxesGrid, ContextItemId.ConicFocalChord,
     };
-    // 2026-12-23：抛物线的焦点和椭圆 / 双曲线一致恒显、不再给开关；
-    // 「定义」是抛物线对应椭圆/双曲线「焦点三角形」的静态定义展示位（默认关）。
+    // 2026-12-26：抛物线焦点默认隐藏，复用「焦点」开关（默认关）；
+    // 「定义」是对应椭圆 / 双曲线「焦点三角形」的静态定义展示位（默认关）。
     private static readonly ContextItemId[] ParabolaOverflow =
     {
-        ContextItemId.Directrix, ContextItemId.Definition, ContextItemId.AxesGrid,
-        ContextItemId.ConicFocalChord,
+        ContextItemId.Focus, ContextItemId.Directrix, ContextItemId.Definition,
+        ContextItemId.AxesGrid, ContextItemId.ConicFocalChord,
     };
 
     private static readonly ContextItem[] GenericItems =
@@ -441,6 +449,7 @@ internal static partial class UnifiedShapePanel
         ContextItemId.VertexLabels => "顶点字母",
         ContextItemId.SaveAsDefault => "设为默认样式",
         ContextItemId.FuncEditExpr => "编辑公式",
+        ContextItemId.FuncTransform => "图像变换 ▸",
         _ => SolidToggleLabel(id),
     };
 
@@ -642,7 +651,8 @@ internal static partial class UnifiedShapePanel
     public static void ComputeLayout(ContextPanelLayout L, PilotKind kind, in RectF frame,
                                      float dpi, in RectF viewport, int extraRows, bool dropdownOpen,
                                      bool rotateVisible = true, bool moreOpen = false,
-                                     in RectF keepOut = default, Stroke stroke = null)
+                                     in RectF keepOut = default, Stroke stroke = null,
+                                     bool funcTransformOpen = false)
     {
         L.Reset();
         L.Kind = kind; L.ExtraRows = Math.Max(0, extraRows);
@@ -731,6 +741,8 @@ internal static partial class UnifiedShapePanel
             ComputeDropdown(L, kind, dpi, viewport, margin);
         if (moreOpen)
             ComputeMorePopup(L, kind, dpi, viewport, margin, stroke);
+        if (funcTransformOpen && ElemFuncTransform.Supports(stroke?.Kind ?? StrokeKind.Freehand))
+            ComputeFuncTransform(L, stroke, dpi, viewport, margin);
     }
 
     private static void PlaceItems(ContextPanelLayout L, PilotKind kind, bool twoRows,
@@ -870,6 +882,12 @@ internal static partial class UnifiedShapePanel
             for (int i = 0; i < L.MoreCount; i++)
                 if (L.MoreRows[i].Contains(x, y)) return new ContextHit(ContextHitKind.MoreRow, ContextItemId.None, i);
             return new ContextHit(ContextHitKind.MoreBlank);
+        }
+        if (!L.FuncTransformPopup.IsEmpty && L.FuncTransformPopup.Contains(x, y))
+        {
+            int slot = FuncTransformSlotAt(L, x, y);
+            if (slot >= 0) return new ContextHit(ContextHitKind.FuncTransformItem, ContextItemId.FuncTransform, slot);
+            return new ContextHit(ContextHitKind.FuncTransformBlank);
         }
         return new ContextHit(ContextHitKind.Outside);
     }

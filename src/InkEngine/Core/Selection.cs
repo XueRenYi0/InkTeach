@@ -1083,11 +1083,14 @@ internal static class SelectionHandles
                 dst[n++] = ShapeHandle.Vertex3;
             return n;
         }
-        if (dst.Length < 3 || s.Points.Count < 2) return 0;
+        if (dst.Length < 1 || s.Points.Count < 2) return 0;
+        // 默认极致干净：只留 Rim（开口端头长度）；焦点柄与动点 P 仅在对应开关开启时发放。
         dst[0] = ShapeHandle.Rim;
-        dst[1] = ShapeHandle.ConicFocus;
-        dst[2] = ShapeHandle.FocusPoint;
-        int pn = 3;
+        int pn = 1;
+        if (s.ParabolaFocusHandleVisible && dst.Length >= pn + 1)
+            dst[pn++] = ShapeHandle.ConicFocus;
+        if (s.ParabolaPointPVisible && dst.Length >= pn + 1)
+            dst[pn++] = ShapeHandle.FocusPoint;
         if (s.ConicFocalChordOn && dst.Length >= pn + 1)
             dst[pn++] = ShapeHandle.ConicFocalChord;
         if (s.ShowAxes && s.Grid && dst.Length >= pn + 1)
@@ -1114,13 +1117,11 @@ internal static class SelectionHandles
         dst[n++] = ShapeHandle.FuncParam2;     // 平衡/初相点 (x₀, B)
         dst[n++] = ShapeHandle.FuncParam;      // 波峰点 (x₀ + π/(2ω), B + A)
         AddTangentHandle(s, dst, ref n);
-        if (s.ShowAxes)
-        {
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
-        }
+        // 四向裁剪视野手柄：无论坐标系显隐，选中后始终发放（隐藏坐标系时仍可裁切图象）。
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
         if (s.FuncShowInterval)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
@@ -1140,13 +1141,11 @@ internal static class SelectionHandles
         if (s.Kind == StrokeKind.Reciprocal
             && s.FuncShowAreaRect && !s.ConicDemoOn && dst.Length > n)
             dst[n++] = ShapeHandle.FocusPoint;
-        if (s.ShowAxes)
-        {
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
-        }
+        // 四向裁剪视野手柄：与坐标系显隐无关，始终发放。
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
         if (s.FuncShowInterval)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
@@ -1177,13 +1176,11 @@ internal static class SelectionHandles
             }
         }
         AddTangentHandle(s, dst, ref n);
-        if (s.ShowAxes)
-        {
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
-        }
+        // 四向裁剪视野手柄：与坐标系显隐无关，始终发放。
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
         if (s.FuncShowInterval)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
@@ -1201,13 +1198,11 @@ internal static class SelectionHandles
         dst[n++] = ShapeHandle.NormalDistMu;
         dst[n++] = ShapeHandle.NormalDistSigma;
         AddTangentHandle(s, dst, ref n);
-        if (s.ShowAxes)
-        {
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
-        }
+        // 四向裁剪视野手柄：与坐标系显隐无关，始终发放。
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
         if (s.FuncShowInterval)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
@@ -1224,13 +1219,11 @@ internal static class SelectionHandles
         if (s.Points.Count < 2) return 0;
         int n = 0;
         AddTangentHandle(s, dst, ref n);
-        if (s.ShowAxes)
-        {
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
-        }
+        // 四向裁剪视野手柄：与坐标系显隐无关，始终发放。
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
         if (s.FuncShowInterval)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;
@@ -1247,13 +1240,11 @@ internal static class SelectionHandles
         int n = 0;
         dst[n++] = ShapeHandle.FuncParam;
         AddTangentHandle(s, dst, ref n);
-        if (s.ShowAxes)
-        {
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
-            if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
-        }
+        // 四向裁剪视野手柄：与坐标系显隐无关，始终发放。
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisTop;
+        if (dst.Length > n) dst[n++] = ShapeHandle.AxisBottom;
         if (s.FuncShowInterval)
         {
             if (dst.Length > n) dst[n++] = ShapeHandle.FuncIntervalA;

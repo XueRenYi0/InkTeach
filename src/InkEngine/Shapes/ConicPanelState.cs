@@ -12,12 +12,18 @@ internal sealed class ConicPanelState
     public bool MoreOpen;
     /// <summary>打开溢出弹层时的选中对象。</summary>
     public Stroke MoreStroke;
+    /// <summary>阶段 2：「更多 → 图像变换 ▸」子面板是否打开。</summary>
+    public bool FuncTransformOpen;
+    /// <summary>打开图像变换子面板时的选中对象。</summary>
+    public Stroke FuncTransformStroke;
     /// <summary>面板上悬停的条目（无 = None）。</summary>
     public ContextItemId HoverItem;
     /// <summary>下拉弹层里悬停的行（-1 = 无）。</summary>
     public int HoverDropdownRow = -1;
     /// <summary>溢出弹层里悬停的行（-1 = 无）。</summary>
     public int HoverMoreRow = -1;
+    /// <summary>图像变换子面板里悬停的槽位（-1 = 无 / -2 = 空白）。</summary>
+    public int HoverFuncTransform = -1;
     /// <summary>当前面板归属的选中对象（变化时自动清下拉/悬停）。</summary>
     public Stroke Owner;
     /// <summary>布局可见状态版本（演示态等改变时递增，缓存失效）。</summary>
@@ -26,6 +32,8 @@ internal sealed class ConicPanelState
     public RectF DropdownDirtyPrev = RectF.Empty;
     /// <summary>上一帧溢出弹层矩形（脏区补擦旧位置用）。</summary>
     public RectF MoreDirtyPrev = RectF.Empty;
+    /// <summary>上一帧图像变换子面板矩形（脏区补擦旧位置用）。</summary>
+    public RectF FuncTransformDirtyPrev = RectF.Empty;
     /// <summary>上一帧演示叠加层外接（脏区补擦用）。</summary>
     public RectF DemoDirtyPrev = RectF.Empty;
 
@@ -40,14 +48,15 @@ internal sealed class ConicPanelState
     private int _layoutRev = int.MinValue;
     private bool _layoutDropdown;
     private bool _layoutMore;
+    private bool _layoutFuncTransform;
     private bool _layoutRotate;
     private RectF _layoutKeepOut = RectF.Empty;
 
     /// <summary>当前统一面板完整布局（缓存键含选区框/让位框/单位/视野/展开行，拖动时跟选区框）。</summary>
     public ContextPanelLayout LayoutNow(InkDocument doc, Stroke s, PilotKind kind, in RectF aabb,
                                         float dpi, in RectF viewport, int extraRows, int layoutRev,
-                                        bool dropdownOpen, bool moreOpen, bool rotateVisible,
-                                        in RectF keepOut)
+                                        bool dropdownOpen, bool moreOpen, bool funcTransformOpen,
+                                        bool rotateVisible, in RectF keepOut)
     {
         bool same = _layoutStroke == s && _layoutKind == kind
                     && _layoutDocVersion == doc.Version
@@ -55,15 +64,17 @@ internal sealed class ConicPanelState
                     && SameRect(_layoutAabb, aabb) && SameRect(_layoutViewport, viewport)
                     && SameRect(_layoutKeepOut, keepOut)
                     && _layoutExtra == extraRows && _layoutRev == layoutRev
-                    && _layoutDropdown == dropdownOpen && _layoutMore == moreOpen && _layoutRotate == rotateVisible;
+                    && _layoutDropdown == dropdownOpen && _layoutMore == moreOpen
+                    && _layoutFuncTransform == funcTransformOpen && _layoutRotate == rotateVisible;
         if (same) return _layout;
         UnifiedShapePanel.ComputeLayout(_layout, kind, aabb, dpi, viewport, extraRows, dropdownOpen,
-                                        rotateVisible, moreOpen, keepOut, s);
+                                        rotateVisible, moreOpen, keepOut, s, funcTransformOpen);
         _layoutStroke = s; _layoutKind = kind; _layoutDocVersion = doc.Version;
         _layoutDpi = dpi; _layoutAabb = aabb; _layoutViewport = viewport;
         _layoutKeepOut = keepOut;
         _layoutExtra = extraRows; _layoutRev = layoutRev;
-        _layoutDropdown = dropdownOpen; _layoutMore = moreOpen; _layoutRotate = rotateVisible;
+        _layoutDropdown = dropdownOpen; _layoutMore = moreOpen;
+        _layoutFuncTransform = funcTransformOpen; _layoutRotate = rotateVisible;
         return _layout;
     }
 
@@ -91,7 +102,7 @@ internal sealed class ConicPanelState
         if (!same)
         {
             UnifiedShapePanel.ComputeLayout(_cardLayout, kind, aabb, dpi, viewport, extraRows, false,
-                                            rotateVisible, false, keepOut, s);
+                                            rotateVisible, false, keepOut, s, false);
             _cachedCardRect = _cardLayout.Card;
             _cardStroke = s; _cardKind = kind; _cardDocVer = docVersion;
             _cardDpi = dpi; _cardAabb = aabb; _cardVp = viewport; _cardKeepOut = keepOut;
@@ -101,12 +112,20 @@ internal sealed class ConicPanelState
         return _cachedCardRect;
     }
 
+    public void ClearFuncTransformOpen()
+    {
+        FuncTransformOpen = false;
+        FuncTransformStroke = null;
+        HoverFuncTransform = -1;
+    }
+
     public void ClearHoverAndDropdown()
     {
         DropdownOpen = false;
         DropdownStroke = null;
         MoreOpen = false;
         MoreStroke = null;
+        ClearFuncTransformOpen();
         HoverItem = ContextItemId.None;
         HoverDropdownRow = -1;
         HoverMoreRow = -1;

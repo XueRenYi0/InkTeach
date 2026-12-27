@@ -858,6 +858,8 @@ public partial class InkEngine
             }
         // 上次用的选择方式（矩形 / 套索）
         if (GetUiPref("selMode") == "lasso") SelMode = SelectMode.Lasso;
+        // 上次用的截图模式（跨重启记忆）：自检模式不读盘、保持默认「隐窗截图（无框）」，不污染既有用例。
+        if (!SelfCheckMode) RestoreCaptureModePref();
         // **文档「深色护眼」**（2026-11-23）：跨文档记住（"1" = 开；关就不写键）。
         // 在偏好这一层读、不在"进文档"时读——开了护眼的老师下次直接打开 PDF 就该是深色。
         DocDarkEye = GetUiPref("docDarkEye") == "1";
@@ -2851,6 +2853,7 @@ public partial class InkEngine
                 return IntPtr.Zero;
             case Native.WM_POINTERCAPTURECHANGED:
                 _cntCaptureLost++;
+                CancelUiPointerCapture();
                 CancelLibraryPanelDrag();
                 CancelLibraryTouchScroll();
                 _pageEdge.Release();

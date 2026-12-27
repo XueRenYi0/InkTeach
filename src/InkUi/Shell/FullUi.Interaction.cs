@@ -2263,6 +2263,25 @@ public sealed partial class FullUi
         return true;
     }
 
+    public void PointerCancel()
+    {
+        _press = -1;
+        _pressId = 0;
+        _dragging = false;
+        _sliderDragging = false;
+        _settingsBarDrag = false;
+        _settingsScrollDrag = false;
+        _dragMoved = false;
+        _penPickerDismissUp = false;
+        _penPickDragging = false;
+        CardPointerUp();
+        ResetSettingsTouch();
+        CancelTipHold();
+        HideTip();
+        PointerLeave();
+        Invalidate();
+    }
+
     public void PointerLeave()
     {
         // 触摸长按：手指还按着的时候，"离开"多半是小窗/主窗切换的假动作——

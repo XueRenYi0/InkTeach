@@ -170,6 +170,17 @@ public partial class InkEngine
             var L = UnifiedPanelLayoutNow();
             if (L != null && sel != null)
             {
+                if (ConicPanel.HoverFuncTransform >= 0
+                    && ConicPanel.HoverFuncTransform < UnifiedShapePanel.FuncTransformSlotCount)
+                {
+                    int fslot = ConicPanel.HoverFuncTransform;
+                    string fTitle = UnifiedShapePanel.FuncTransformTooltipTitle(fslot);
+                    if (fTitle.Length > 0)
+                    {
+                        EngineTooltipHover(320 + fslot, fTitle, null, null, L.FuncTransformRects[fslot]);
+                        return;
+                    }
+                }
                 if (ConicPanel.HoverMoreRow == UnifiedShapePanel.MoreFooterHoverRow
                     && L.MoreFooterId != ContextItemId.None && !L.MoreFooterRect.IsEmpty)
                 {

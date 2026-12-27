@@ -22,7 +22,7 @@
     ② publish    打包（AOT + zip + Setup + update.json）
     ②b           官网大小回填，再传到阿里云 OSS（没配 tools\oss-site.local.json 就跳过）
     ③ 提交并推 main + tag 到 **原仓库 XueRenYi0/InkTeach**（源码公开）
-    ④ GitHub Release：建 tag 发行版，传 zip / Setup / 固定名副本 / update.json
+    ④ GitHub Release：建 tag 发行版，传 zip / Setup / update.json
     ⑤ GitCode 镜像：建发行版、传附件（国内直连，不停）
     ⑥ 旧仓库 InkTeach-Releases：只写一条**过渡清单**，指向原仓库这一版
        （给 9.7–9.9.2 的老客户端，让它们能升到新版本；不传附件）
@@ -56,11 +56,6 @@ $ghRepo = 'InkTeach'
 $tag = "v$ver"
 $zip = Join-Path $root "dist\InkTeach-$ver-win-x64.zip"
 $setup = Join-Path $root "dist\InkTeach-Setup-$ver.exe"
-$stableZip = Join-Path $root "dist\InkTeach-win-x64.zip"
-$stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
-# 10.5.3 起只有全量包；这两个是历史“全量版”直链的别名（publish.ps1 复制同一份）。
-$stableFullZip = Join-Path $root "dist\InkTeach-full-win-x64.zip"
-$stableFullSetup = Join-Path $root "dist\InkTeach-Full-Setup.exe"
 $manifest = Join-Path $root 'update.json'
 
 function Step([string]$n, [string]$what) { Write-Host "`n[$n] $what" -ForegroundColor Cyan }
@@ -127,8 +122,7 @@ try {
 finally { Pop-Location }
 
 Step 4 "GitHub Release $tag"
-$assets = @($zip, $setup, $stableZip, $stableSetup, $stableFullZip, $stableFullSetup, $manifest) |
-          Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
+$assets = @($zip, $setup, $manifest)
 # 查询发行版是否存在：`gh` 在发行版不存在时会往 stderr 写 "release not found"，
 # 在 `$ErrorActionPreference = 'Stop'` 下 PowerShell 5.1 会把 native stderr 当终止异常，
 # 结果第 97 行的 `if (-not $view) { gh release create ... }` 根本走不到。

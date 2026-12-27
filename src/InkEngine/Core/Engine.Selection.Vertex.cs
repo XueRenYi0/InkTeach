@@ -1706,7 +1706,29 @@ public partial class InkEngine
                 float unit = float.IsFinite(_vertexPreviewFuncUnit) && _vertexPreviewFuncUnit >= 4f
                     ? _vertexPreviewFuncUnit : ElemFuncGeometry.GridUnitLocal(s);
                 float u = MathF.Max(unit, 1e-4f);
-                if (_vertexHandle == ShapeHandle.AxisRight)
+                bool horizontal = _vertexHandle is ShapeHandle.AxisRight or ShapeHandle.AxisLeft;
+                if (!s.ShowAxes)
+                {
+                    // 隐藏坐标系裁剪：胶囊直接报当前裁剪区间（x ∈ [min, max] / y ∈ [min, max]）。
+                    const float minHalf = ElemFuncGeometry.MinHalfLocal;
+                    float posX = MathF.Max(minHalf, MathF.Abs(pts[1].X - pts[0].X));
+                    float posY = MathF.Max(minHalf, MathF.Abs(pts[1].Y - pts[0].Y));
+                    float negX = _vertexPreviewFuncNegHalfXDrag ? _vertexPreviewFuncNegHalfX
+                        : (float.IsFinite(s.FuncNegHalfX) && s.FuncNegHalfX >= minHalf
+                            ? s.FuncNegHalfX : posX);
+                    float negY = _vertexPreviewFuncNegHalfYDrag ? _vertexPreviewFuncNegHalfY
+                        : (float.IsFinite(s.FuncNegHalfY) && s.FuncNegHalfY >= minHalf
+                            ? s.FuncNegHalfY : posY);
+                    negX = MathF.Max(minHalf, negX);
+                    negY = MathF.Max(minHalf, negY);
+                    _vertexReadout = VertexReadoutKind.FuncClipRange;
+                    _vertexReadoutText = horizontal
+                        ? ElemFuncHandles.FormatClipRange(true, -negX / u, posX / u)
+                        : ElemFuncHandles.FormatClipRange(false, -negY / u, posY / u);
+                    _vertexReadoutValue = horizontal ? posX / u : posY / u;
+                    _vertexReadoutSecondary = 0f;
+                }
+                else if (_vertexHandle == ShapeHandle.AxisRight)
                 {
                     _vertexReadout = VertexReadoutKind.FuncRangeX;
                     _vertexReadoutValue = MathF.Abs(pts[1].X - pts[0].X) / u;

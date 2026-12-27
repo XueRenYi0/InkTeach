@@ -308,6 +308,10 @@ public partial class InkEngine
                     if (layout != null && !layout.MorePopup.IsEmpty
                         && layout.MorePopup.Contains(canvasX, canvasY))
                         return CursorKind.Default;
+                    // 阶段 2：「图像变换」子面板也是界面。
+                    if (layout != null && !layout.FuncTransformPopup.IsEmpty
+                        && layout.FuncTransformPopup.Contains(canvasX, canvasY))
+                        return CursorKind.Default;
                 }
                 // 字体下拉也是界面。
                 if (FontListOpen && FontListRectNow().Contains(canvasX, canvasY))

@@ -10,6 +10,49 @@ namespace InkEngine;
 
 internal sealed partial class Stroke
 {
+    // ---- 阶段 2：中国高中数学全系函数「通用图像变换」（默认恒等变换，零副作用） ----
+
+    /// <summary>左右平移 h（左加右减：f(x − h)；h &gt; 0 向右移，h &lt; 0 向左移）。默认 0。</summary>
+    public float FuncShiftX;
+
+    /// <summary>上下平移 k（上加下减：f(x) + k）。默认 0。</summary>
+    public float FuncShiftY;
+
+    /// <summary>横向伸缩 ω：f(ω·(x − h))。默认 1（面板档位 0.5 / 1 / 2 / 3）。</summary>
+    public float FuncScaleX = 1f;
+
+    /// <summary>纵向伸缩 A：A·f(x) + k。默认 1（面板档位 0.5 / 1 / 2 / 3）。</summary>
+    public float FuncScaleY = 1f;
+
+    /// <summary>翻折对称位标记：Bit0 |f(x)|、Bit1 f(|x|)、Bit2 关于 x 轴对称 -f(x)、Bit3 关于 y 轴对称 f(-x)。默认 0。</summary>
+    public byte FuncFlipMask;
+
+    /// <summary>存在非恒等变换时，是否绘制原图淡灰虚线残影做对照。默认 true。</summary>
+    public bool FuncShowOrigGhost = true;
+
+    /// <summary>是否存在任一非恒等变换（零开销字段读取；0.0 快照不读它）。</summary>
+    public bool HasFuncTransform
+        => FuncShiftX != 0f || FuncShiftY != 0f
+           || MathF.Abs(FuncScaleX - 1f) > 1e-4f || MathF.Abs(FuncScaleY - 1f) > 1e-4f
+           || FuncFlipMask != 0;
+
+    /// <summary>一次写入全部变换参数（非有限值回默认/恒等；抬 Revision 让几何与缓存失效）。</summary>
+    public void SetFuncTransform(float shiftX, float shiftY, float scaleX, float scaleY,
+        byte flipMask, bool showOrigGhost)
+    {
+        byte mask = (byte)(flipMask & 15);
+        float h = float.IsFinite(shiftX) ? shiftX : 0f;
+        float k = float.IsFinite(shiftY) ? shiftY : 0f;
+        float w = ElemFuncTransform.SanitizeScale(scaleX);
+        float a = ElemFuncTransform.SanitizeScale(scaleY);
+        bool ghost = showOrigGhost;
+        if (FuncShiftX == h && FuncShiftY == k && FuncScaleX == w && FuncScaleY == a
+            && FuncFlipMask == mask && FuncShowOrigGhost == ghost) return;
+        FuncShiftX = h; FuncShiftY = k; FuncScaleX = w; FuncScaleY = a;
+        FuncFlipMask = mask; FuncShowOrigGhost = ghost;
+        Revision++;
+    }
+
     public static bool IsElemFuncKind(StrokeKind kind) => ElemFuncGeometry.IsElemFuncKind(kind);
 
     public void SetFuncParam(float value)
@@ -182,6 +225,13 @@ internal sealed partial class Stroke
         {
             var rect = ElemFuncGeometry.ReciprocalAreaRectLocal(this);
             if (rect.Count >= 2) list.Add(new InkPiece(rect, true));
+        }
+
+        // 阶段 2：非恒等变换且开启「原图虚线」时，画变换前原函数淡灰虚线残影（课堂对照）。
+        if (FuncShowOrigGhost && ElemFuncTransform.IsActive(this) && !PreviewNoAux)
+        {
+            foreach (var line in ElemFuncTransform.OriginalPolylines(this))
+                if (line.Count >= 2) list.Add(new InkPiece(line, true));
         }
         return list;
     }

@@ -1039,13 +1039,26 @@ public partial class InkEngine
         return true;
     }
 
+    private bool UiOwnsPointer(uint pointerId) => _uiPointers.Contains(pointerId);
+
+    // 主覆盖窗和接输入小窗共享同一份捕获账本，异常中断时必须一起收口。
+    private void CancelUiPointerCapture()
+    {
+        bool hadCapture = UiCapturing;
+        _uiPointers.Clear();
+        UiCapturing = false;
+        _uiHover = false;
+        if (hadCapture) UiGuard("PointerCancel", () => Ui.PointerCancel());
+        _dirty = true;
+    }
+
     private bool UiPointerMove(float x, float y, float pressure, bool fromPen, bool eraserTip,
                                bool fromTouch = false, uint pointerId = 0)
     {
         if (!UiVisibleNow || CaptureActive || ColorPickActive || LibraryPlacementMode) return false;
 
         // 只有在界面已经捕获输入或指针落在界面矩形内时才转发，避免没必要的调用。
-        if (!UiCapturing && !_uiPointers.Contains(pointerId) && !UiContains(x, y)) return false;
+        if (!UiOwnsPointer(pointerId) && !UiContains(x, y)) return false;
         var e = new UiPointerEvent(x / UiUnit, y / UiUnit, pressure, fromPen, eraserTip,
                                    fromTouch, pointerId);
         return UiGuard("PointerMove", () => Ui.PointerMove(e), false);
@@ -1054,20 +1067,13 @@ public partial class InkEngine
     private bool UiPointerUp(float x, float y, float pressure, bool fromPen, bool eraserTip,
                              bool fromTouch = false, uint pointerId = 0)
     {
-        if (CaptureActive || ColorPickActive || LibraryPlacementMode)
+        if (!UiOwnsPointer(pointerId)) return false;
+        if (CaptureActive || ColorPickActive || LibraryPlacementMode || !UiVisibleNow)
         {
-            _uiPointers.Clear();
-            UiCapturing = false;
+            CancelUiPointerCapture();
             return false;
         }
-        if (!UiVisibleNow)
-        {
-            _uiPointers.Clear();
-            UiCapturing = false;
-            return false;
-        }
-        // 触摸双指：第一根抬手后不能把另一根也丢掉；按“这一次按下的指针”记账。
-        if (!UiCapturing && !_uiPointers.Contains(pointerId)) return false;
+        // 只有按下归界面的这根指针才能在界面销账。
         var e = new UiPointerEvent(x / UiUnit, y / UiUnit, pressure, fromPen, eraserTip,
                                    fromTouch, pointerId);
         bool consumed = UiGuard("PointerUp", () => Ui.PointerUp(e), false);
@@ -1082,6 +1088,22 @@ public partial class InkEngine
         if (!UiCapturing && (fromTouch || fromPen))
             UiGuard("PointerLeave", () => Ui.PointerLeave());
         return consumed;
+    }
+
+    // 发生在任何窗口的抬手都走同一收尾；坐标读取失败也要取消捕获。
+    private bool FinishUiPointer(uint id)
+    {
+        if (!UiOwnsPointer(id)) return false;
+        if (ReadPointer(id, out float x, out float y, out float pressure,
+                        out bool inverted, out uint type))
+            UiPointerUp(x, y, pressure, type == Native.PT_PEN, inverted, type == Native.PT_TOUCH, id);
+        else
+            CancelUiPointerCapture();
+
+        if (!UiCapturing && !_drawing && !_touch.Any) Native.ReleaseCapture();
+        _dirty = true;
+        ApplyCursor();
+        return true;
     }
 
     // 自检钩子：直接走真实 UI 包装（含 FromTouch 标志），避免自检绕过它。
@@ -1556,7 +1578,7 @@ public partial class InkEngine
                                   ptype == Native.PT_TOUCH, id))
                 {
                     // 界面也要捕获：在按钮上滑开、拖出面板，都要继续收到消息。
-                    Native.SetCapture(hWnd);
+                    if (!_drawing && !_touch.Any) Native.SetCapture(hWnd);
                 }
                 else if (UiOverlayOpen && (AssistiveDotPress(sx, sy)
                     || (PageBarPreviewActive && PptBarPointerDown(sx, sy))))
@@ -1576,6 +1598,12 @@ public partial class InkEngine
             case Native.WM_POINTERUPDATE:
             {
                 uint id = (uint)(wParam.ToInt64() & 0xFFFF);
+                if (!UiOwnsPointer(id) && (_touch.Contains(id) || (_drawing && id == _activePointer))
+                    && _windows.Count > 0)
+                {
+                    OnPointerMove(_windows[0].Hwnd, wParam);
+                    return IntPtr.Zero;
+                }
                 if (!ReadPointer(id, out float sx, out float sy, out float pressure,
                                  out bool inverted, out uint ptype))
                     return IntPtr.Zero;
@@ -1593,6 +1621,17 @@ public partial class InkEngine
             case Native.WM_POINTERUP:
             {
                 uint id = (uint)(wParam.ToInt64() & 0xFFFF);
+                if (UiOwnsPointer(id))
+                {
+                    StampInput(); _cntUp++;
+                    FinishUiPointer(id);
+                    return IntPtr.Zero;
+                }
+                if ((_touch.Contains(id) || (_drawing && id == _activePointer)) && _windows.Count > 0)
+                {
+                    OnPointerUp(_windows[0].Hwnd, wParam);
+                    return IntPtr.Zero;
+                }
                 uint ptype = 0;
                 if (ReadPointer(id, out float sx, out float sy, out float pressure,
                                 out bool inverted, out ptype))
@@ -1615,10 +1654,8 @@ public partial class InkEngine
                         ApplyCursor();
                         return IntPtr.Zero;
                     }
-                    UiPointerUp(sx, sy, pressure, ptype == Native.PT_PEN, inverted,
-                                ptype == Native.PT_TOUCH, id);
                 }
-                if (!UiCapturing)
+                if (!UiCapturing && !_drawing && !_touch.Any)
                 {
                     Native.ReleaseCapture();
                     if (ptype == Native.PT_TOUCH)
@@ -1634,11 +1671,9 @@ public partial class InkEngine
 
             case Native.WM_POINTERCAPTURECHANGED:
                 _cntCaptureLost++;
-                _uiPointers.Clear();
-                UiCapturing = false;
+                CancelUiPointerCapture();
                 AssistiveDot.CancelGesture();
                 _pptCapturing = false;
-                _uiHover = false;
                 UiGuard("PointerLeave", () => Ui.PointerLeave());
                 _dirty = true;
                 return IntPtr.Zero;

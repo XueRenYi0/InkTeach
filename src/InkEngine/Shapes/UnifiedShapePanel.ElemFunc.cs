@@ -90,58 +90,62 @@ internal static partial class UnifiedShapePanel
     private static readonly ContextItemId[] ReciprocalOverflow =
     {
         ContextItemId.FuncAreaRect, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid,
-        ContextItemId.FuncInterval, ContextItemId.FuncTangent,
+        ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform,
     };
 
     private static readonly ContextItemId[] ExpLogOverflow =
     {
         ContextItemId.FuncInverse, ContextItemId.FuncFourCompare, ContextItemId.Asymptote,
         ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval,
-        ContextItemId.FuncTangent,
+        ContextItemId.FuncTangent, ContextItemId.FuncTransform,
     };
 
     private static readonly ContextItemId[] PowerFuncOverflow =
     {
         ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula,
         ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
+        ContextItemId.FuncTransform,
     };
 
     private static readonly ContextItemId[] LinearOverflow =
     {
         ContextItemId.FuncFormula, ContextItemId.AxesGrid,
-        ContextItemId.FuncInterval, ContextItemId.FuncTangent,
+        ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform,
     };
 
     private static readonly ContextItemId[] CurveAxisOverflow =
     {
         ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid,
-        ContextItemId.FuncInterval, ContextItemId.FuncTangent,
+        ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform,
     };
 
     private static readonly ContextItemId[] TrigWaveOverflow =
     {
         ContextItemId.TrigKeyPoints, ContextItemId.FuncFormula,
         ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
+        ContextItemId.FuncTransform,
     };
 
-    // 正弦型：原图 sin x（复用 FuncInverse）/ 五点标注（复用 TrigKeyPoints）/ 解析式 / 网格 / 区间最值 / 切线。
+    // 正弦型：原图 sin x（复用 FuncInverse）/ 五点标注（复用 TrigKeyPoints）/ 解析式 / 网格 / 区间最值 / 切线 / 图像变换。
     private static readonly ContextItemId[] SineWaveOverflow =
     {
         ContextItemId.FuncInverse, ContextItemId.TrigKeyPoints, ContextItemId.FuncFormula,
         ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
+        ContextItemId.FuncTransform,
     };
 
     private static readonly ContextItemId[] TrigTangentOverflow =
     {
         ContextItemId.Asymptote, ContextItemId.FuncFormula,
         ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
+        ContextItemId.FuncTransform,
     };
 
-    // 三次函数：极值/拐点（复用 TrigKeyPoints / FocusTriangle）、切线、解析式、网格、区间最值。
+    // 三次函数：极值/拐点（复用 TrigKeyPoints / FocusTriangle）、切线、解析式、网格、区间最值、图像变换。
     private static readonly ContextItemId[] CubicOverflow =
     {
         ContextItemId.TrigKeyPoints, ContextItemId.FuncTangent, ContextItemId.FuncFormula,
-        ContextItemId.AxesGrid, ContextItemId.FuncInterval,
+        ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTransform,
     };
 
     /// <summary>指数 / 对数常用底数档位（面板顺序）。</summary>
@@ -293,6 +297,7 @@ internal static partial class UnifiedShapePanel
             or ContextItemId.TriangleRegEquilateral
             or ContextItemId.SaveAsDefault
             or ContextItemId.FuncEditExpr
+            or ContextItemId.FuncTransform
             => ContextItemKind.Action,
         ContextItemId.MoreMath => ContextItemKind.More,
         ContextItemId.Separator => ContextItemKind.Separator,

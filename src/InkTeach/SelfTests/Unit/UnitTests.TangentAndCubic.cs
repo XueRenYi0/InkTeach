@@ -591,8 +591,10 @@ internal static partial class UnitTestsTangentAndCubic
         // ---- 手柄列表 / 位置 ----
         var hs = new ShapeHandle[12];
         int n = SelectionHandles.ShapeHandlesOf(cubic, hs);
-        Check.True(n == 2 && hs[0] == ShapeHandle.FuncParam2 && hs[1] == ShapeHandle.FuncParam,
-            $"三次函数默认手柄 FuncParam2(拐点)/FuncParam(形态)，实际 n={n}", file: "TangentAndCubic");
+        Check.True(n == 6 && hs[0] == ShapeHandle.FuncParam2 && hs[1] == ShapeHandle.FuncParam
+                   && hs[2] == ShapeHandle.AxisRight && hs[3] == ShapeHandle.AxisLeft
+                   && hs[4] == ShapeHandle.AxisTop && hs[5] == ShapeHandle.AxisBottom,
+            $"三次函数默认也发 FuncParam2(拐点)/FuncParam(形态) + 四向裁剪手柄，实际 n={n}", file: "TangentAndCubic");
         cubic.ShowAxes = true;
         n = SelectionHandles.ShapeHandlesOf(cubic, hs);
         Check.True(n == 6 && hs[2] == ShapeHandle.AxisRight && hs[3] == ShapeHandle.AxisLeft

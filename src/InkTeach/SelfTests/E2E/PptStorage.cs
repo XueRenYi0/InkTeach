@@ -1911,10 +1911,31 @@ internal sealed partial class App
                   MathF.Abs(ViewOffsetX - hiX) < 0.5f && MathF.Abs(ViewOffsetY - hiY) < 0.5f,
                   $"偏移={ViewOffsetX:F0},{ViewOffsetY:F0} 应 {hiX:F0},{hiY:F0}");
 
+            // 假放映测试可能与机器上正在使用的另一个 InkTeach 共存。
+            // 触摸注入按屏幕窗口层序分发，先确认两根手指都命中本测试进程。
+            bool PrepareFocusTouchTarget(float x, float y)
+            {
+                bool OwnedAt(float px)
+                {
+                    IntPtr hit = Native.WindowFromPoint(new Native.POINT { X = (int)px, Y = (int)y });
+                    Native.GetWindowThreadProcessId(hit, out uint owner);
+                    return owner == (uint)Environment.ProcessId;
+                }
+
+                if (OwnedAt(x - 80) && OwnedAt(x + 80)) return true;
+                foreach (var window in _windows)
+                    Native.SetWindowPos(window.Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                SettleFrames(100);
+                return OwnedAt(x - 80) && OwnedAt(x + 80);
+            }
+
             // 触摸屏：真触摸注入 → 聚焦里双指捏合就放大（判据放宽：距离一变就是捏合）。
             // 注入不可用/被拒收 = SKIP（无触摸设备的机器、锁屏、安全桌面），不算失败。
             if (!EnsureTouchInjection(out string skipWhy))
                 Console.WriteLine($"  SKIP: 真实触摸注入不可用（{skipWhy}）——聚焦双指捏合不判失败");
+            else if (!PrepareFocusTouchTarget(_virtualW * 0.5f, _virtualH * 0.5f))
+                Console.WriteLine("  SKIP: 聚焦触点位置被其他进程窗口覆盖");
             else
             {
                 float z0 = ViewScaleSafe, tx = _virtualW * 0.5f, ty = _virtualH * 0.5f;
@@ -1941,6 +1962,8 @@ internal sealed partial class App
             // 抬手后触点表必须清空（不留"幽灵手指"，否则下一次单指会被当成双指手势吃掉）。
             if (!EnsureTouchInjection(out string skipWhy2))
                 Console.WriteLine($"  SKIP: 真实触摸注入不可用（{skipWhy2}）——平移开关下的捏合不判失败");
+            else if (!PrepareFocusTouchTarget(_virtualW * 0.5f, _virtualH * 0.5f))
+                Console.WriteLine("  SKIP: 聚焦平移触点位置被其他进程窗口覆盖");
             else
             {
                 FocusZoomAt(2f, 0f, 0f);

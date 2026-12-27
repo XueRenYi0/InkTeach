@@ -611,8 +611,8 @@ public partial class InkEngine
         // 都不开时**不退出展台**（老师上课中途误按 Esc 不该把画面弄没）。
         // 排在界面层之前：展台的浮层不属于 FullUi，Ui.HandleEscape 看不到它。
         if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && DocCam.Active && DocCam.HandleEscape(this)) return true;
-        // 界面最上面那层（AI 面板 / 更多 / 色板）：Esc 先关它。
-        if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && Ui != null && Ui.HandleEscape()) return true;
+        // 界面最上层（AI 面板 / 更多 / 色板 / 统一面板浮层）：Esc 先关它（「更多 / 图像变换 / 下拉」自动收起）。
+        if (!isRepeat && vk == 0x1B && ((Ui != null && Ui.HandleEscape()) || HandleUnifiedPanelEscape())) return true;
         // 文档恢复提示：Esc = 只关卡（不跳）。排在界面层之后——界面开着时先关界面。
         if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && DocResumeVisible)
         {

@@ -267,7 +267,7 @@ public partial class InkEngine
     /// <summary>触摸触点移动（按当前模式路由）。返回 true = 已经处理完（调用方直接 return）。</summary>
     private bool TouchMoveDispatch(uint id, float x, float y, float screenX, float screenY)
     {
-        if (_touchMode == TouchMode.None) return false;
+        if (_touchMode == TouchMode.None || !_touch.Contains(id)) return false;
         _touch.Move(id, x, y, DpiScale, screenX, screenY);
 
         switch (_touchMode)
@@ -329,6 +329,7 @@ public partial class InkEngine
     {
         // 表里的触点**永远要清**（哪怕这一刻没有手势在跑）：上面"先喂表"那条路
         // 可能把一根手指留在表里，漏清会让下一轮的"干净开始"计数错乱。
+        if (!_touch.Contains(id)) return false;
         if (_touchMode == TouchMode.None) { _touch.Up(id); return false; }
         bool normalStroke = _touchMode == TouchMode.Write;
 

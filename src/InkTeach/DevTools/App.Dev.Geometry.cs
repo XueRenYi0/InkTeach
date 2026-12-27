@@ -597,7 +597,40 @@ internal sealed partial class App
     /// 2 = 抬起（UP）。`points` 是"这一刻所有还按着的触点"，下标即 pointerId（0..n-1）。
     /// 返回 false = 系统拒收（此时调用方按 SKIP 处理，不判失败）。
     /// </summary>
-    private unsafe bool InjectTouches(int phase, out int win32Err, params (float x, float y)[] points)
+    private bool InjectTouches(int phase, out int win32Err, params (float x, float y)[] points)
+    {
+        uint flags = Native.POINTER_FLAG_INRANGE | (phase switch
+        {
+            0 => Native.POINTER_FLAG_DOWN | Native.POINTER_FLAG_INCONTACT,
+            1 => Native.POINTER_FLAG_UPDATE | Native.POINTER_FLAG_INCONTACT,
+            _ => Native.POINTER_FLAG_UP,
+        });
+        var contacts = new (uint id, uint flags, float x, float y)[points.Length];
+        for (int i = 0; i < points.Length; i++)
+            contacts[i] = ((uint)i, flags, points[i].x, points[i].y);
+        return InjectTouchFrame(out win32Err, 32000, contacts);
+    }
+
+    // 真实屏幕的触点不是同时落下/抬起的，允许每根手指在同一帧有不同阶段。
+    private bool InjectTouchFrame(out int win32Err, params (uint id, int phase, float x, float y)[] points)
+    {
+        var contacts = new (uint id, uint flags, float x, float y)[points.Length];
+        for (int i = 0; i < points.Length; i++)
+        {
+            var point = points[i];
+            uint flags = point.phase switch
+            {
+                0 => Native.POINTER_FLAG_INRANGE | Native.POINTER_FLAG_DOWN | Native.POINTER_FLAG_INCONTACT,
+                1 => Native.POINTER_FLAG_INRANGE | Native.POINTER_FLAG_UPDATE | Native.POINTER_FLAG_INCONTACT,
+                _ => Native.POINTER_FLAG_UP,
+            };
+            contacts[i] = (point.id, flags, point.x, point.y);
+        }
+        return InjectTouchFrame(out win32Err, 512, contacts);
+    }
+
+    private unsafe bool InjectTouchFrame(out int win32Err, uint pressure,
+                                         params (uint id, uint flags, float x, float y)[] points)
     {
         win32Err = 0;
         int stride = Marshal.SizeOf<Native.POINTER_TOUCH_INFO>();
@@ -609,17 +642,9 @@ internal sealed partial class App
             {
                 var c = new Native.POINTER_TOUCH_INFO();
                 c.pointerInfo.pointerType = Native.PT_TOUCH;
-                // pointerId 从 0 起（官方 InjectTouch 样例与 fMBT 都是 0/1）——注入通道按
-                // "第几个触点"跟踪，用 1..n 也合法，但 0 起最贴近样例，少一个变量。
-                c.pointerInfo.pointerId = (uint)i;
-                uint flags = Native.POINTER_FLAG_INRANGE;
-                if (phase == 0)
-                    flags |= Native.POINTER_FLAG_DOWN | Native.POINTER_FLAG_INCONTACT;
-                else if (phase == 1)
-                    flags |= Native.POINTER_FLAG_UPDATE | Native.POINTER_FLAG_INCONTACT;
-                else
-                    flags |= Native.POINTER_FLAG_UP;
-                c.pointerInfo.pointerFlags = flags;
+                var point = points[i];
+                c.pointerInfo.pointerId = point.id;
+                c.pointerInfo.pointerFlags = point.flags;
                 c.pointerInfo.ptPixelLocationX = (int)points[i].x;
                 c.pointerInfo.ptPixelLocationY = (int)points[i].y;
                 // ⚠ hwndTarget **必须留空**：注入通道自己按屏幕坐标做命中测试，
@@ -643,7 +668,7 @@ internal sealed partial class App
                 // rcContactRaw 留 0：官方 InjectTouch 样例只填 rcContact（实测填了也能过，
                 // 但注入只需要"预测接触区"，原始区由系统自己算，少一个可能被校验的字段）。
                 c.orientation = 90;
-                c.pressure = 32000;
+                c.pressure = pressure;
 
                 Marshal.StructureToPtr(c, buf + i * stride, false);
             }

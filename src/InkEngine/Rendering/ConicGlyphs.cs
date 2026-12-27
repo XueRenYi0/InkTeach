@@ -82,7 +82,18 @@ internal static class ConicGlyphs
             case ContextItemId.SaveAsDefault: DrawSaveDefaultGlyph(ctx, cx, cy, h, sw, brush); break;
             // ---- 收官增强 2：编辑公式（曲线 + 铅笔）----
             case ContextItemId.FuncEditExpr: DrawFuncEditExprGlyph(ctx, cx, cy, h, sw, brush); break;
+            case ContextItemId.FuncTransform: DrawFuncTransformGlyph(ctx, cx, cy, h, sw, brush); break;
         }
+    }
+
+    private static void DrawFuncTransformGlyph(ID2D1DeviceContext ctx, float cx, float cy, float h,
+                                               float sw, ID2D1SolidColorBrush brush)
+    {
+        float y1 = cy - h * 0.32f, y2 = cy + h * 0.32f;
+        ctx.DrawLine(new Vector2(cx - h * 0.85f, y1), new Vector2(cx + h * 0.62f, y1), brush, sw * 0.8f);
+        ArrowHead(ctx, new Vector2(cx + h * 0.85f, y1), new Vector2(-1f, 0f), h * 0.34f, sw * 0.8f, brush);
+        ctx.DrawLine(new Vector2(cx + h * 0.85f, y2), new Vector2(cx - h * 0.62f, y2), brush, sw * 0.8f);
+        ArrowHead(ctx, new Vector2(cx - h * 0.85f, y2), new Vector2(1f, 0f), h * 0.34f, sw * 0.8f, brush);
     }
 
     private static void DrawFuncEditExprGlyph(ID2D1DeviceContext ctx, float cx, float cy, float h,

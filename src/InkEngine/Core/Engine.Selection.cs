@@ -85,7 +85,7 @@ internal bool UnifiedPanelActive
         var frame = LiveSelectionFrame.CanvasAabb;
         return ConicPanel.LayoutNow(Doc, s, kind, frame, FurnitureDpi,
                                     FurnitureViewport, UnifiedShapePanel.ExtraRowCount(s), ConicPanel.LayoutRevision,
-                                    ConicPanel.DropdownOpen, ConicPanel.MoreOpen,
+                                    ConicPanel.DropdownOpen, ConicPanel.MoreOpen, ConicPanel.FuncTransformOpen,
                                     SelectionHandles.RotateHandleVisible(s), UnifiedPanelKeepOut(s, frame));
     }
 
@@ -136,13 +136,23 @@ internal bool UnifiedPanelActive
     }
 
     /// <summary>。ص。ͳһ。。。。。。。。。。。㣨û。。。ǿղ。。。。。??/summary>
+    internal bool HandleUnifiedPanelEscape()
+    {
+        if (!(ConicPanel.MoreOpen || ConicPanel.FuncTransformOpen || ConicPanel.DropdownOpen)) return false;
+        CloseUnifiedDropdown();
+        return true;
+    }
+
     internal void CloseUnifiedDropdown()
     {
-        if (!ConicPanel.DropdownOpen && !ConicPanel.MoreOpen && ConicPanel.HoverDropdownRow < 0 && ConicPanel.HoverMoreRow < 0) return;
+        if (!ConicPanel.DropdownOpen && !ConicPanel.MoreOpen && !ConicPanel.FuncTransformOpen
+            && ConicPanel.HoverDropdownRow < 0 && ConicPanel.HoverMoreRow < 0
+            && ConicPanel.HoverFuncTransform < 0) return;
         ConicPanel.DropdownOpen = false;
         ConicPanel.DropdownStroke = null;
         ConicPanel.MoreOpen = false;
         ConicPanel.MoreStroke = null;
+        ConicPanel.ClearFuncTransformOpen();
         ConicPanel.HoverDropdownRow = -1;
         ConicPanel.HoverMoreRow = -1;
         _dirty = true;
@@ -154,13 +164,16 @@ internal bool UnifiedPanelActive
         if (!UnifiedShapePanel.IsActiveSelection(Doc.Selected, out var s, out _))
         {
             if (ConicPanel.Owner is Stroke lost && lost.ConicDemoOn) ExitConicDemo(lost);
-            if (ConicPanel.DropdownOpen || ConicPanel.MoreOpen || ConicPanel.HoverItem != ContextItemId.None
-                || ConicPanel.HoverDropdownRow >= 0 || ConicPanel.HoverMoreRow >= 0 || ConicPanel.Owner != null)
+            if (ConicPanel.DropdownOpen || ConicPanel.MoreOpen || ConicPanel.FuncTransformOpen
+                || ConicPanel.HoverItem != ContextItemId.None
+                || ConicPanel.HoverDropdownRow >= 0 || ConicPanel.HoverMoreRow >= 0
+                || ConicPanel.HoverFuncTransform >= 0 || ConicPanel.Owner != null)
             {
                 ConicPanel.DropdownOpen = false;
                 ConicPanel.DropdownStroke = null;
                 ConicPanel.MoreOpen = false;
                 ConicPanel.MoreStroke = null;
+                ConicPanel.ClearFuncTransformOpen();
                 ConicPanel.HoverItem = ContextItemId.None;
                 ConicPanel.HoverDropdownRow = -1;
                 ConicPanel.HoverMoreRow = -1;
@@ -177,6 +190,7 @@ internal bool UnifiedPanelActive
             ConicPanel.DropdownStroke = null;
             ConicPanel.MoreOpen = false;
             ConicPanel.MoreStroke = null;
+            ConicPanel.ClearFuncTransformOpen();
             ConicPanel.HoverItem = ContextItemId.None;
             ConicPanel.HoverDropdownRow = -1;
             ConicPanel.HoverMoreRow = -1;
@@ -192,6 +206,11 @@ internal bool UnifiedPanelActive
         {
             ConicPanel.MoreOpen = false;
             ConicPanel.HoverMoreRow = -1;
+            _dirty = true;
+        }
+        else if (ConicPanel.FuncTransformOpen && !ReferenceEquals(ConicPanel.FuncTransformStroke, s))
+        {
+            ConicPanel.ClearFuncTransformOpen();
             _dirty = true;
         }
 
@@ -216,52 +235,6 @@ internal bool UnifiedPanelActive
         }
     }
 
-    /// <summary>。。ͣ。。ͳһ。。。。。Ŀ。。。。。。。У。。。。。。ͬһ。ݲ。。֣。??/summary>
-    internal void UpdateUnifiedPanelHover(float x, float y)
-    {
-        if (!UnifiedPanelActive || BarDrawnCollapsed)
-        {
-            if (ConicPanel.HoverItem != ContextItemId.None || ConicPanel.HoverDropdownRow != -1
-                || ConicPanel.HoverMoreRow != -1)
-            {
-                ConicPanel.HoverItem = ContextItemId.None;
-                ConicPanel.HoverDropdownRow = -1;
-                ConicPanel.HoverMoreRow = -1;
-                _dirty = true;
-            }
-            return;
-        }
-        var L = UnifiedPanelLayoutNow();
-        var item = ContextItemId.None;
-        int row = -1;
-        int mrow = -1;
-        if (!L.MorePopup.IsEmpty && L.MorePopup.Contains(x, y))
-        {
-            if (UnifiedShapePanel.MoreFooterAt(L, x, y))
-                mrow = UnifiedShapePanel.MoreFooterHoverRow;
-            else
-            {
-                mrow = UnifiedShapePanel.MoreRowAt(L, x, y);
-                if (mrow < 0) mrow = -2;
-            }
-        }
-        else if (!L.DropdownPopup.IsEmpty && L.DropdownPopup.Contains(x, y))
-        {
-            row = UnifiedShapePanel.DropdownRowAt(L, x, y);
-            if (row < 0) row = -2;           // 。。。。。。Ŀհף。。。。。。。ͣ。У。。。Ҳ。。。ǿ。Ƭ。。??
-        }
-        else
-        {
-            item = UnifiedShapePanel.ItemAt(L, x, y);
-            if (UnifiedShapePanel.KindOf(item) == ContextItemKind.Separator) item = ContextItemId.None;
-        }
-        if (item == ConicPanel.HoverItem && row == ConicPanel.HoverDropdownRow && mrow == ConicPanel.HoverMoreRow) return;
-        ConicPanel.HoverItem = item;
-        ConicPanel.HoverDropdownRow = row;
-        ConicPanel.HoverMoreRow = mrow;
-        _dirty = true;
-    }
-
     /// <summary>
     /// ͳһ。。尴。·。。。。。。。??true = 。。ΰ。。±。。。。。。。ѡ。。㵯。。/。。Ƭ。ⷵ??false??
     /// 。ɵ。。÷。。。。。。。ԭ。。。。。ֱ。/。϶。/。。ѡ。。。。。。رղ。。。ֵ。。??
@@ -273,7 +246,19 @@ internal bool UnifiedPanelActive
         var kind = UnifiedShapePanel.KindOf(s);
         var L = UnifiedPanelLayoutNow();
 
-        // 1) 。。。。。。。。。。。ȣ。。。。。。。ѹ。ڿ。Ƭ。Ա。??
+        // 阶段 2：「更多 → 图像变换 ▸」紧凑浮层：命中槽位立即生效并一步撤销，浮层保持打开可连点。
+        if (!L.FuncTransformPopup.IsEmpty && L.FuncTransformPopup.Contains(x, y))
+        {
+            int fslot = UnifiedShapePanel.FuncTransformSlotAt(L, x, y);
+            if (fslot >= 0)
+            {
+                var slot = (FuncTransformSlot)fslot;
+                if (UnifiedShapePanel.IsFuncTransformClickable(slot)) ApplyFuncTransformSlot(s, slot);
+            }
+            return true;
+        }
+
+        // 1) 下拉弹层：命中某行就应用该档位（弹层保持打开或按业务关闭）。
         if (!L.DropdownPopup.IsEmpty && L.DropdownPopup.Contains(x, y))
         {
             int row = UnifiedShapePanel.DropdownRowAt(L, x, y);
@@ -323,7 +308,13 @@ internal bool UnifiedPanelActive
             bool isMoreBtn = hit.Item == ContextItemId.MoreMath;
             bool isDir = UnifiedShapePanel.KindOf(hit.Item) == ContextItemKind.Dropdown;
             if (ConicPanel.DropdownOpen && !isDir) { ConicPanel.DropdownOpen = false; ConicPanel.HoverDropdownRow = -1; }
-            if (ConicPanel.MoreOpen && !isMoreBtn) { ConicPanel.MoreOpen = false; ConicPanel.HoverMoreRow = -1; }
+            if (ConicPanel.MoreOpen && !isMoreBtn)
+            {
+                ConicPanel.MoreOpen = false;
+                ConicPanel.MoreStroke = null;
+                ConicPanel.HoverMoreRow = -1;
+                ConicPanel.ClearFuncTransformOpen();
+            }
             // 通用「⋯」自己的菜单由 RunBarButton(More) 开关（需要保留旧态才能再点收起）；
             // 点面板上其他任何按钮都把「⋯」菜单收掉，避免和数学弹层叠在一起。
             if (hit.Item != ContextItemId.GenericMore) CloseSelectionMenu();
@@ -332,7 +323,7 @@ internal bool UnifiedPanelActive
         if (hit.Kind == ContextHitKind.CardBlank) return true;
 
         // 3) 。。Ƭ。뵯。。。⣺。ر。。。。。。。。。У。。。。ⲻ。。ֵ。。
-        if (ConicPanel.DropdownOpen || ConicPanel.MoreOpen) CloseUnifiedDropdown();
+        if (ConicPanel.DropdownOpen || ConicPanel.MoreOpen || ConicPanel.FuncTransformOpen) CloseUnifiedDropdown();
         return false;
     }
 
@@ -405,6 +396,7 @@ internal bool UnifiedPanelActive
                     ConicPanel.MoreOpen = false;
                     ConicPanel.MoreStroke = null;
                     ConicPanel.HoverMoreRow = -1;
+                    ConicPanel.ClearFuncTransformOpen();
                 }
                 _dirty = true;
                 return true;
@@ -420,6 +412,10 @@ internal bool UnifiedPanelActive
                     ConicPanel.DropdownOpen = false;
                     ConicPanel.DropdownStroke = null;
                     ConicPanel.HoverDropdownRow = -1;
+                }
+                else
+                {
+                    ConicPanel.ClearFuncTransformOpen();
                 }
                 _dirty = true;
                 return true;
@@ -455,6 +451,11 @@ internal bool UnifiedPanelActive
         if (id == ContextItemId.FuncEditExpr)
         {
             EditCustomFuncExpr(s);
+            return;
+        }
+        if (id == ContextItemId.FuncTransform)
+        {
+            ToggleFuncTransformPanel(s);
             return;
         }
         if (id == ContextItemId.SpaceStandard135 && s.Kind == StrokeKind.SpaceCoordinate)

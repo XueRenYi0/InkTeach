@@ -1,5 +1,5 @@
 // [职责] 触摸手势 E2E。
-// [测试] --touchtest
+// [测试] --touchtest / --ppttouchtest
 
 // 本文件由 App.cs 拆出（2026-10-07）：Touch 这一组。
 // **纯搬家，逻辑一字未改** —— 靠 partial class 共享 App 的私有成员。
@@ -1294,6 +1294,247 @@ internal sealed partial class App
         _quit = true;
     }
 
+
+    /// <summary>PPT 与工具栏混合触控丢捕获后，后续写字和擦除必须正常。</summary>
+    private void PptTouchTest()
+    {
+        Console.WriteLine("=== PPT 混合触控回归（工具栏 / 画布 / 丢捕获）===");
+        int failures = 0;
+        void Check(string name, bool ok, string detail)
+        {
+            if (!ok) failures++;
+            Console.WriteLine($"  {(ok ? "PASS" : "FAIL")}: {name}  {detail}");
+        }
+
+        if (SkipIfNoSyntheticInput("PPT 混合触控")) { _quit = true; return; }
+
+        PptLaunch.NoShowWindowForTest = true;
+        PptStore.RootOverride = System.IO.Path.Combine(SelfTestTemp.Root, "ppt-touch-test");
+        SelfTestTemp.TryDelete(PptStore.RootOverride);
+        var fake = new PptFakeSource { Showing = true, Key = "PPT 混合触控回归" };
+        AttachPptSource(fake, watch: false);
+        try
+        {
+            StepPpt();
+            SetPassThroughFromUi(false);
+            SetUiFactory(() => new InkUi.FullUi());
+            Tool = Tool.Pen;
+            SettleFrames(200);
+            if (CurrentUi is not InkUi.FullUi ui || !PptMode || _windows.Count == 0)
+            {
+                Check("进入放映并挂载工具栏", false, $"PptMode={PptMode}");
+                return;
+            }
+            ui.SetExpandForTest(1f);
+            SettleFrames(150);
+            var pen = ui.CellRectForTest(3);
+            float ux = (pen.MinX + pen.MaxX) * 0.5f;
+            float uy = (pen.MinY + pen.MaxY) * 0.5f;
+            float x = _virtualX + _virtualW * 0.4f;
+            float y = _virtualY + _virtualH * 0.25f;
+
+            Doc.Clear();
+            CheckPptTouchWrite(x, y, "故障前鼠标能连续书写", Check);
+            Tool = Tool.Eraser;
+            PptTouchMouseStroke(x - 70, y);
+            Check("故障前橡皮能擦除", Doc.Strokes.Count == 0, $"剩余={Doc.Strokes.Count}");
+            Doc.Clear();
+            Tool = Tool.Pen;
+            SettleFrames(80);
+
+            // 按工具栏的触点，在主覆盖窗丢失捕获，系统可能不会补发该 ID 的 UP。
+            // 使用确切的 ID 和真正的窗口消息稳定重现这条异常收尾路径。
+            const uint lostId = 60001;
+            bool captured = UiPointerDownForTest(ux, uy, true, lostId);
+            Check("工具栏确实捕获了触点", captured && UiCapturing, $"captured={captured}, UiCapturing={UiCapturing}");
+            // 同时留一根画布触点，主窗的真实收尾必须把它清掉。
+            // EndStroke 会把 _cntCaptureLost 归零，不能靠该计数确认消息已执行。
+            TouchClassifyForTest(lostId + 1, x, y, 24f);
+            Check("画布触点确实登记", TouchCountForTest == 1, $"触点={TouchCountForTest}");
+            Native.SendMessage(_windows[0].Hwnd, (uint)Native.WM_POINTERCAPTURECHANGED,
+                new IntPtr(lostId), IntPtr.Zero);
+            Check("主覆盖窗已执行丢捕获收尾", TouchCountForTest == 0, $"画布触点={TouchCountForTest}");
+            Check("主覆盖窗丢捕获后清除界面捕获", !UiCapturing, $"UiCapturing={UiCapturing}");
+
+            // 在同一个会话继续测试，不重置输入状态、不重启。
+            Tool = Tool.Pen;
+            CheckPptTouchWrite(x, y, "丢捕获后鼠标仍能连续书写", Check);
+            // 独立放一条测试墨迹，橡皮必须通过移动扫到它，避免起点碰到墨迹造成假绿。
+            var target = new Stroke { Tool = Tool.Pen, Kind = StrokeKind.Freehand, Width = 8f };
+            float eraseY = y + 100;
+            for (int i = 0; i <= 6; i++)
+                target.AddPoint(ScreenToCanvasX(x + 90 + i * 8), ScreenToCanvasY(eraseY), 1f, i * 10);
+            Doc.AddStroke(target);
+            Tool = Tool.Eraser;
+            PptTouchMouseStroke(x, eraseY);
+            Check("丢捕获后橡皮仍能擦除", !Doc.Strokes.Contains(target), $"目标仍存在={Doc.Strokes.Contains(target)}");
+
+            UiPointerUpForTest(x / UiUnit, y / UiUnit, true, lostId);
+
+            // 真实 Windows 触摸注入：工具栏与画布混合两指/三指，交换触点先后。
+            Doc.Clear();
+            Tool = Tool.Pen;
+            SettleFrames(100);
+            CheckPptTouchWrite(x, y, "清理测试触点后恢复连续书写", Check);
+            Doc.Clear();
+            RunPptMixedTouchStress(ui, x, y, Check);
+        }
+        finally
+        {
+            Doc.Clear();
+            Doc.ClearHistory();
+            fake.Showing = false;
+            StepPpt();
+            SelfTestTemp.TryDelete(PptStore.RootOverride);
+            PptStore.RootOverride = null;
+            PptLaunch.NoShowWindowForTest = false;
+            Console.WriteLine(failures == 0 ? "PASS: PPT 混合触控回归" : $"FAIL: PPT 混合触控回归 {failures} 项");
+            ExitCode = failures == 0 ? 0 : 1;
+            _quit = true;
+        }
+    }
+
+    private void PptTouchMouseStroke(float startX, float strokeY)
+    {
+        SendMouse((int)startX, (int)strokeY, Native.MOUSEEVENTF_LEFTDOWN);
+        SettleFrames(40);
+        for (int i = 1; i <= 8; i++)
+        {
+            SendMouse((int)(startX + 18 * i), (int)strokeY, 0);
+            SettleFrames(20);
+        }
+        SendMouse((int)(startX + 144), (int)strokeY, Native.MOUSEEVENTF_LEFTUP);
+        SettleFrames(100);
+    }
+
+    private void CheckPptTouchWrite(float x, float y, string name, Action<string, bool, string> check)
+    {
+        int n = Doc.Strokes.Count;
+        PptTouchMouseStroke(x, y);
+        int points = Doc.Strokes.Count > n ? Doc.Strokes[^1].Points.Count : 0;
+        check(name, points >= 3 && Doc.Strokes.Count == n + 1, $"新增笔画点数={points}");
+    }
+
+    private void RunPptMixedTouchStress(InkUi.FullUi ui, float x, float y, Action<string, bool, string> check)
+    {
+        if (!EnsureTouchInjection(out string why))
+        {
+            Console.WriteLine($"  SKIP: 多指注入不可用（{why}）");
+            return;
+        }
+
+        int touchFrames = 0, uiCaptures = 0, frames = 0;
+        int error = 0;
+        bool injected = true;
+        const int rounds = 8;
+
+        bool Frame(params (uint id, int phase, float x, float y)[] contacts)
+        {
+            if (!InjectTouchFrame(out error, contacts)) return false;
+            frames++;
+            SettleFrames(50);
+            return true;
+        }
+
+        for (int i = 0; i < rounds && injected; i++)
+        {
+            var cell = ui.CellRectForTest(i % 2 == 0 ? 3 : 6);
+            float tx = (cell.MinX + cell.MaxX) * 0.5f * UiUnit;
+            float ty = (cell.MinY + cell.MaxY) * 0.5f * UiUnit;
+            float cx = x, cy = y + 200;
+            float firstX = i % 2 == 0 ? cx : tx;
+            float firstY = i % 2 == 0 ? cy : ty;
+            float secondX = i % 2 == 0 ? tx : cx;
+            float secondY = i % 2 == 0 ? ty : cy;
+            injected = Frame((1, 0, firstX, firstY))
+                    && Frame((1, 1, firstX, firstY), (2, 0, secondX, secondY));
+            if (!injected) break;
+            if (LastPointerType == Native.PT_TOUCH) touchFrames++;
+            if (UiCapturing) uiCaptures++;
+
+            if (i % 2 == 0)
+            {
+                // 画布先按，工具栏先抬起，画布继续移动后才松手。
+                injected = Frame((1, 1, firstX + 24, firstY), (2, 2, secondX, secondY))
+                        && Frame((1, 2, firstX + 24, firstY));
+            }
+            else
+            {
+                // 工具栏先按，第三指加入画布，再按不同顺序逐根抬起。
+                injected = Frame((1, 1, firstX, firstY), (2, 1, secondX, secondY), (3, 0, cx + 180, cy))
+                        && Frame((1, 1, firstX, firstY), (2, 2, secondX, secondY), (3, 1, cx + 180, cy))
+                        && Frame((1, 2, firstX, firstY), (3, 1, cx + 180, cy))
+                        && Frame((3, 2, cx + 180, cy));
+            }
+            SettleFrames(100);
+        }
+        check("真实多指输入完成全部轮次", injected && touchFrames == rounds,
+              $"轮次={touchFrames}/{rounds}, 注入帧={frames}, Win32={error}");
+        if (injected && touchFrames == rounds)
+        {
+            check("实际注入覆盖工具栏捕获", uiCaptures > 0, $"捕获轮次={uiCaptures}/{rounds}");
+            check("多指松手后界面捕获结束", !UiCapturing, $"UiCapturing={UiCapturing}");
+            check("多指松手后画布触点和手势结束",
+                  TouchCountForTest == 0 && TouchModeForTest == TouchMode.None,
+                  $"触点={TouchCountForTest}, 手势={TouchModeForTest}");
+
+            CheckPptTouchTools(ui, x, y, check);
+        }
+    }
+
+    private void CheckPptTouchTools(InkUi.FullUi ui, float x, float y, Action<string, bool, string> check)
+    {
+        void ClickTool(int cellId, Tool expected)
+        {
+            var r = ui.CellRectForTest(cellId);
+            int clickX = (int)((r.MinX + r.MaxX) * 0.5f * UiUnit);
+            int clickY = (int)((r.MinY + r.MaxY) * 0.5f * UiUnit);
+            SendMouse(clickX, clickY, 0);
+            SettleFrames(60);
+            SendMouse(clickX, clickY, Native.MOUSEEVENTF_LEFTDOWN);
+            SettleFrames(40);
+            SendMouse(clickX, clickY, Native.MOUSEEVENTF_LEFTUP);
+            SettleFrames(100);
+            check($"多指操作后工具栏切换 {expected}", Tool == expected, $"实际={Tool}");
+        }
+
+        bool TouchStroke(float startX, float strokeY)
+        {
+            bool accepted = InjectTouchFrame(out _, (1, 0, startX, strokeY));
+            if (!accepted) return false;
+            SettleFrames(40);
+            for (int i = 1; i <= 8; i++)
+            {
+                accepted &= InjectTouchFrame(out _, (1, 1, startX + 18 * i, strokeY));
+                SettleFrames(20);
+            }
+            accepted &= InjectTouchFrame(out _, (1, 2, startX + 144, strokeY));
+            SettleFrames(120);
+            return accepted;
+        }
+
+        // 仅清理测试墨迹，保留实际注入后的输入状态；工具切换必须点真实工具栏。
+        Doc.Clear();
+        EraserKindForTest = Tool.Eraser;
+        ClickTool(3, Tool.Pen);
+        CheckPptTouchWrite(x, y, "多指松手后鼠标仍能连续书写", check);
+        ClickTool(6, Tool.Eraser);
+        int before = Doc.Strokes.Count;
+        PptTouchMouseStroke(x - 70, y);
+        check("多指松手后鼠标橡皮能擦除", before > 0 && Doc.Strokes.Count == 0,
+              $"笔画 {before} → {Doc.Strokes.Count}");
+
+        ClickTool(3, Tool.Pen);
+        before = Doc.Strokes.Count;
+        bool wrote = TouchStroke(x, y + 100);
+        int points = Doc.Strokes.Count > before ? Doc.Strokes[^1].Points.Count : 0;
+        check("多指松手后单指触摸能连续书写", wrote && points >= 3, $"点数={points}");
+        ClickTool(6, Tool.Eraser);
+        before = Doc.Strokes.Count;
+        bool erased = TouchStroke(x - 70, y + 100);
+        check("多指松手后单指触摸橡皮能擦除", erased && before > 0 && Doc.Strokes.Count == 0,
+              $"笔画 {before} → {Doc.Strokes.Count}");
+    }
 
     // =====================================================================
     //  压感采集与笔迹预测的自检

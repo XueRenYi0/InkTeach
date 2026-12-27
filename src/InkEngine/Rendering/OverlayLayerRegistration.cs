@@ -219,6 +219,7 @@ public partial class InkEngine
             var layout = UnifiedPanelLayoutNow();
             if (layout != null && !layout.DropdownPopup.IsEmpty) r.Add(layout.DropdownPopup);
             if (layout != null && !layout.MorePopup.IsEmpty) r.Add(layout.MorePopup);
+            if (layout != null && !layout.FuncTransformPopup.IsEmpty) r.Add(layout.FuncTransformPopup);
         }
         return r;
     }
@@ -240,6 +241,7 @@ public partial class InkEngine
             {
                 if (!layout.DropdownPopup.IsEmpty && layout.DropdownPopup.Contains(x, y)) return true;
                 if (!layout.MorePopup.IsEmpty && layout.MorePopup.Contains(x, y)) return true;
+                if (!layout.FuncTransformPopup.IsEmpty && layout.FuncTransformPopup.Contains(x, y)) return true;
             }
         }
         var bar = SelectionPanelBarAnchor(aabb);

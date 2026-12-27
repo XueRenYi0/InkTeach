@@ -1213,6 +1213,7 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
         if (UnifiedShapePanel.HasExtraRow(s)) DrawUnifiedDemoRow(app, L, s, dpi);
         DrawUnifiedDropdownPopup(app, L, s, kind, dpi);
         DrawUnifiedMorePopup(app, L, s, kind, dpi);
+        DrawFuncTransformPopup(app, L, s, dpi);
         // 右侧通用区「⋯」菜单：和旧操作条共用同一份 SelectionMenuRectNow / DrawSelectionMenu。
         // 之前统一面板只画卡片和两层数学弹层，漏了这一步 → SelMoreMenuOpen 开了却看不见，像点了没反应。
         if (app.SelectionMenuRowsNow > 0) DrawSelectionMenu(app, dpi);
@@ -1470,7 +1471,9 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
             var id = L.MoreIds[i];
             bool hot = app.ConicPanel.HoverMoreRow == i;
             bool isAction = UnifiedShapePanel.KindOf(id) == ContextItemKind.Action;
-            bool on = !isAction && UnifiedShapePanel.DisplayOn(s, id);
+            bool on = isAction
+                ? (id == ContextItemId.FuncTransform && app.ConicPanel.FuncTransformOpen)
+                : UnifiedShapePanel.DisplayOn(s, id);
             bool forced = !isAction && UnifiedShapePanel.IsForcedOn(s, id)
                           && !UnifiedShapePanel.IsToggleOn(s, id);
             if (hot)
@@ -1575,6 +1578,154 @@ private void DrawUnifiedContextPanel(InkEngine app, float dpi)
                               _scratch, 1.8f * dpi);
             }
         }
+    }
+
+    /// <summary>
+    /// 阶段 2：「更多 → 图像变换 ▸」紧凑浮层卡片（248 逻辑宽，所有可点槽位高 ≥ 32）。
+    /// 绘制与命中/悬停全部读取同一份 <see cref="ContextPanelLayout.FuncTransformRects"/>。
+    /// </summary>
+    private void DrawFuncTransformPopup(InkEngine app, ContextPanelLayout L, Stroke s, float dpi)
+    {
+        if (L.FuncTransformPopup.IsEmpty || s == null) return;
+        var th = app.FloatingTheme;
+        DrawPanelCard(app, L.FuncTransformPopup, 12f * dpi, dpi, opaque: true);
+        DrawFuncTransformHeaders(app, L, dpi);
+        float pad = UnifiedShapePanel.FuncTransformPadLogical * dpi;
+        for (int i = 0; i < UnifiedShapePanel.FuncTransformSlotCount; i++)
+        {
+            var slot = (FuncTransformSlot)i;
+            var r = L.FuncTransformRects[i];
+            bool hot = app.ConicPanel.HoverFuncTransform == i;
+            bool active = UnifiedShapePanel.IsFuncTransformActive(s, slot);
+            if (slot is FuncTransformSlot.ShiftXValue or FuncTransformSlot.ShiftYValue)
+            {
+                float labelRight = L.FuncTransformRects[i - 1].MinX - 6f * dpi;
+                float labelX = L.FuncTransformPopup.MinX + pad;
+                _ctx.DrawText(UnifiedShapePanel.FuncTransformRowLabel(slot), MenuTextFormat(dpi * 0.86f, false),
+                    new Rect(labelX, r.MinY, MathF.Max(0f, labelRight - labelX), r.MaxY - r.MinY), Brush(th.Text));
+                _ctx.DrawText(UnifiedShapePanel.FuncTransformStaticText(s, slot), MenuTextFormat(dpi, true),
+                    new Rect(r.MinX, r.MinY, r.MaxX - r.MinX, r.MaxY - r.MinY), Brush(th.ActiveBg));
+                continue;
+            }
+            if (slot is FuncTransformSlot.ScaleXHalf or FuncTransformSlot.ScaleYHalf)
+            {
+                float labelX = L.FuncTransformPopup.MinX + pad;
+                float labelRight = r.MinX - 6f * dpi;
+                _ctx.DrawText(UnifiedShapePanel.FuncTransformRowLabel(slot), MenuTextFormat(dpi * 0.86f, false),
+                    new Rect(labelX, r.MinY, MathF.Max(0f, labelRight - labelX), r.MaxY - r.MinY), Brush(th.Text));
+            }
+            if (slot == FuncTransformSlot.GhostToggle)
+            {
+                DrawFuncTransformGhostButton(app, r, dpi, active, hot);
+                continue;
+            }
+            if (slot == FuncTransformSlot.Reset)
+            {
+                DrawFuncTransformChip(app, r, false, hot, dpi, UnifiedShapePanel.FuncTransformStaticText(s, slot), 0.95f);
+                continue;
+            }
+            string text = UnifiedShapePanel.FuncTransformChipLabel(slot);
+            float fontScale = 0.86f;
+            if (text.Length == 0)
+            {
+                text = UnifiedShapePanel.FuncTransformStaticText(s, slot);
+                fontScale = 1.02f;
+            }
+            DrawFuncTransformChip(app, r, active, hot, dpi, text, fontScale);
+        }
+    }
+
+    private void DrawFuncTransformHeaders(InkEngine app, ContextPanelLayout L, float dpi)
+    {
+        var th = app.FloatingTheme;
+        var fmt = MenuTextFormat(dpi * 0.8f, false);
+        float pad = UnifiedShapePanel.FuncTransformPadLogical * dpi;
+        float secH = UnifiedShapePanel.FuncTransformSectionHLogical * dpi;
+        var pop = L.FuncTransformPopup;
+        void Header(string text, float bottomY)
+        {
+            var rect = new Rect(pop.MinX + pad, bottomY - secH, MathF.Max(0f, pop.MaxX - pop.MinX - 2f * pad), secH);
+            _ctx.DrawText(text, fmt, rect, Brush(th.TextMuted));
+        }
+        Header("翻折与对称", L.FuncTransformRects[(int)FuncTransformSlot.AbsOuter].MinY);
+        Header("平移（左加右减 · 上加下减）", L.FuncTransformRects[(int)FuncTransformSlot.ShiftXMinus].MinY);
+        Header("横纵伸缩", L.FuncTransformRects[(int)FuncTransformSlot.ScaleXHalf].MinY);
+    }
+
+    private void DrawFuncTransformChip(InkEngine app, in RectF r, bool active, bool hot,
+        float dpi, string text, float fontScale)
+    {
+        var th = app.FloatingTheme;
+        var box = new RoundedRectangle(new Vortice.RawRectF(
+            r.MinX + 1f * dpi, r.MinY + 1f * dpi, r.MaxX - 1f * dpi, r.MaxY - 1f * dpi), 8f * dpi, 8f * dpi);
+        if (active)
+        {
+            _scratch.Color = new Color4(th.ActiveBg.R, th.ActiveBg.G, th.ActiveBg.B, 0.14f);
+            _ctx.FillRoundedRectangle(box, _scratch);
+            _scratch.Color = th.ActiveBg;
+            _ctx.DrawRoundedRectangle(box, _scratch, 1.2f * dpi);
+        }
+        else if (hot)
+        {
+            _scratch.Color = th.Hover;
+            _ctx.FillRoundedRectangle(box, _scratch);
+            _scratch.Color = th.PanelBorder;
+            _ctx.DrawRoundedRectangle(box, _scratch, 1f * dpi);
+        }
+        else
+        {
+            _scratch.Color = th.PanelBorder;
+            _ctx.DrawRoundedRectangle(box, _scratch, 1f * dpi);
+        }
+        var fmt = MenuTextFormat(dpi * fontScale, true);
+        _ctx.DrawText(text, fmt, new Rect(r.MinX + 8f * dpi, r.MinY, r.MaxX - r.MinX - 16f * dpi, r.MaxY - r.MinY),
+            Brush(active ? th.ActiveBg : th.Text));
+    }
+
+    private void DrawFuncTransformGhostButton(InkEngine app, in RectF r, float dpi, bool on, bool hot)
+    {
+        var th = app.FloatingTheme;
+        var box = new RoundedRectangle(new Vortice.RawRectF(
+            r.MinX + 1f * dpi, r.MinY + 1f * dpi, r.MaxX - 1f * dpi, r.MaxY - 1f * dpi), 8f * dpi, 8f * dpi);
+        if (on)
+        {
+            _scratch.Color = new Color4(th.ActiveBg.R, th.ActiveBg.G, th.ActiveBg.B, 0.14f);
+            _ctx.FillRoundedRectangle(box, _scratch);
+            _scratch.Color = th.ActiveBg;
+            _ctx.DrawRoundedRectangle(box, _scratch, 1.2f * dpi);
+        }
+        else if (hot)
+        {
+            _scratch.Color = th.Hover;
+            _ctx.FillRoundedRectangle(box, _scratch);
+        }
+        else
+        {
+            _scratch.Color = th.PanelBorder;
+            _ctx.DrawRoundedRectangle(box, _scratch, 1f * dpi);
+        }
+        float cb = UnifiedShapePanel.CheckBoxLogical * dpi;
+        float cbx = r.MinX + 10f * dpi;
+        float cby = (r.MinY + r.MaxY - cb) * 0.5f;
+        var cbRect = new RoundedRectangle(new Vortice.RawRectF(cbx, cby, cbx + cb, cby + cb), 4f * dpi, 4f * dpi);
+        if (on)
+        {
+            _scratch.Color = th.ActiveBg;
+            _ctx.FillRoundedRectangle(cbRect, _scratch);
+            var white = Brush(new Color4(1f, 1f, 1f, 1f));
+            float mx = cbx + cb * 0.5f, my = cby + cb * 0.5f, a = cb * 0.22f;
+            _ctx.DrawLine(new Vector2(mx - a, my), new Vector2(mx - a * 0.15f, my + a * 0.75f), white, 1.8f * dpi);
+            _ctx.DrawLine(new Vector2(mx - a * 0.15f, my + a * 0.75f), new Vector2(mx + a, my - a * 0.7f), white, 1.8f * dpi);
+        }
+        else
+        {
+            _scratch.Color = th.PanelBorder;
+            _ctx.DrawRoundedRectangle(cbRect, _scratch, 1.2f * dpi);
+        }
+        float tx = cbx + cb + 6f * dpi;
+        _ctx.DrawText("原图虚线", MenuTextFormat(dpi * 0.86f, false),
+            new Rect(tx, r.MinY, MathF.Max(0f, r.MaxX - tx - 6f * dpi), r.MaxY - r.MinY),
+            Brush(on ? th.ActiveBg : th.Text));
     }
 
 }

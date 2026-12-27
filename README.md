@@ -382,15 +382,13 @@ Excalidraw 的相机处理、Windows Terminal 的后缓冲不变量**。能直�
 
 ## 下载与安装
 
-1. **正式版（10.5.3 起只有一个）**：`InkTeach-Setup.exe`（约 13–14 MB）或 `InkTeach-win-x64.zip`（约 16 MB）。
+1. **正式版（10.5.3 起只有一个）**：下载文件带版本号 —— 安装包 `InkTeach-Setup-<版本>.exe`（约 13–14 MB）或绿色包 `InkTeach-<版本>-win-x64.zip`（约 16 MB）。
    PDF 批注引擎与 AI 助手已随包预置，**不需要再下载任何组件**；设置 → 常规 →「右键打开方式」
    可把 InkTeach 加进 PDF / PPT 右键菜单（不改变系统默认打开程序）。
    **不弹 UAC**：装到 `%LOCALAPPDATA%\Programs\InkTeach`（只给当前用户），自动更新因此才能无感换壳。批量部署可静默安装：
    ```powershell
-   .\InkTeach-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+   .\InkTeach-Setup-<版本>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
    ```
-2. **旧“全量版”直链仍可用**：`InkTeach-Full-Setup.exe` / `InkTeach-full-win-x64.zip`
-   与上面的正式包是**同一份文件**的别名，老链接不会 404。
    拷给别人时只拷软件目录，不要把开发机的 `%APPDATA%\InkTeach` 一起带过去。
 
 **系统要求**：Windows 10 / 11，64 位。**不需要安装 .NET**（运行时随包发布）。

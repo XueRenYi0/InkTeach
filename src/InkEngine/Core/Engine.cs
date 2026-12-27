@@ -847,10 +847,36 @@ public partial class InkEngine
         NotifyUiStateChanged();
     }
 
+    /// <summary>截图模式跨重启偏好键：记住用户在「截图（连批注）」与「隐窗截图（无框，默认）」之间上次的选择。</summary>
+    internal const string CaptureModePrefKey = "captureMode";
+    /// <summary>截图模式取值：<see cref="CaptureModeShoot"/> = 截图（连批注一起拍）；<see cref="CaptureModeHideWindow"/> = 隐窗截图（无框，缺省）。</summary>
+    internal const string CaptureModeShoot = "0";
+    internal const string CaptureModeHideWindow = "1";
+
+    /// <summary>
+    /// 把当前截图模式写进偏好并立即落盘（用户切换模式时调用；全屏标志不落盘——「全屏只对这一次生效」）。
+    /// </summary>
+    internal void SaveCaptureModePref()
+    {
+        SetUiPref(CaptureModePrefKey, CaptureHideInk ? CaptureModeHideWindow : CaptureModeShoot);
+        FlushSettings();
+    }
+
+    /// <summary>
+    /// 按已保存的截图模式恢复（缺省 / 非法 = 隐窗截图/无框）。
+    /// 启动时由 Engine.Host 调用；配置导入后由 ConfigTransfer 调用；自检模拟重启时直接验这一条。
+    /// </summary>
+    internal void RestoreCaptureModePref()
+    {
+        CaptureFullScreen = false;      // 全屏只对这一次生效：任何恢复都不把它带回来
+        CaptureHideInk = GetUiPref(CaptureModePrefKey) != CaptureModeShoot;
+    }
+
     internal void SetCaptureHideInkFromUi(bool hideInk)
     {
         if (CaptureHideInk == hideInk) return;
         CaptureHideInk = hideInk;
+        SaveCaptureModePref();
         NotifyUiStateChanged();
     }
 
@@ -2367,6 +2393,9 @@ public partial class InkEngine
     /// <summary>正在拖定义元素改几何（读数标签靠它决定显不显示）。</summary>
     internal bool VertexDragging => _vertexDragging;
 
+    /// <summary>正在拖的定义元素手柄（未拖时 None）；隐藏坐标系裁剪框与读数按它判断。</summary>
+    internal ShapeHandle VertexActiveHandle => _vertexDragging ? _vertexHandle : ShapeHandle.None;
+
     /// <summary>
     /// 预览要画的那一条（模型此刻没动，它还是旧几何）。
     /// 演示态拖 P 走的是运行态参数（<c>_vertexDemoDrag</c>）：三件试点统一走"描弧"——对象已摘出
@@ -2668,6 +2697,8 @@ public partial class InkEngine
         PlaneGeomText,
         /// <summary>三件圆锥曲线「焦点弦」倾角手柄：value = 倾角（度），胶囊显示 倾角 xx°（90° 附「(通径)」）。</summary>
         ConicFocalChordAngle,
+        /// <summary>初等函数隐藏坐标系裁剪四向手柄：胶囊直接显示 VertexReadoutText（`x ∈ [min, max]` / `y ∈ [min, max]`）。</summary>
+        FuncClipRange,
     }
 
     /// <summary>正在拖旋转手柄——度数标签靠它决定显不显示。</summary>

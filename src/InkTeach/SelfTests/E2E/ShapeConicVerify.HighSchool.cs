@@ -33,15 +33,20 @@ internal sealed partial class App
             return (took, ro, rv, ghost);
         }
 
-        // ================= 抛物线：末端 Q + 焦点 F + 常驻动点 P =================
+        // ================= 抛物线：默认只留末端 Q；开焦点出 F；开定义图示出动点 P =================
         var p = PanelNewPilot(PilotKind.Parabola);
         PanelSelect(p);
         var ph = new ShapeHandle[8];
         int np = SelectionHandles.ShapeHandlesOf(p, ph);
-        Check("抛物线·手柄 = 末端 Q(Rim) + 焦点(F) + 动点 P(FocusPoint)",
-              np == 3 && ph[0] == ShapeHandle.Rim && ph[1] == ShapeHandle.ConicFocus
-              && ph[2] == ShapeHandle.FocusPoint,
-              $"n={np} {ph[0]}/{ph[1]}/{ph[2]}");
+        Check("抛物线·默认只留 1 颗末端 Q(Rim) 手柄（焦点/动点 P 默认隐藏）",
+              np == 1 && ph[0] == ShapeHandle.Rim,
+              $"n={np} h0={ph[0]}");
+        p.SetParabolaShowFocus(true);
+        p.InvalidateMetrics();
+        int npFocus = SelectionHandles.ShapeHandlesOf(p, ph);
+        Check("抛物线·开焦点后手柄 = 末端 Q(Rim) + 焦点(F)",
+              npFocus == 2 && ph[0] == ShapeHandle.Rim && ph[1] == ShapeHandle.ConicFocus,
+              $"n={npFocus} {ph[0]}/{ph[1]}");
         float p0 = p.ParabolaPLocal(), span0 = p.ParabolaSpanLocal();
         var v0 = p.CurvePointLocal(0);
         var (pqDir, pqPerp) = p.ParabolaBasisLocal();
@@ -80,6 +85,14 @@ internal sealed partial class App
         Doc.Undo(); SettleFrames(20);
         Check("抛物线·撤销焦点手柄：回到原 p", MathF.Abs(p.ParabolaPLocal() - p0) < 0.05f, $"p={p.ParabolaPLocal():F1}");
 
+        // 动点 P 手柄需开「定义」图示（与椭圆/双曲线 FocusTriangle 同口径）。
+        p.SetParabolaShowDefinition(true);
+        p.InvalidateMetrics();
+        int npDef = SelectionHandles.ShapeHandlesOf(p, ph);
+        Check("抛物线·开定义后手柄 = Q(Rim) + F(ConicFocus) + P(FocusPoint)",
+              npDef == 3 && ph[0] == ShapeHandle.Rim && ph[1] == ShapeHandle.ConicFocus
+              && ph[2] == ShapeHandle.FocusPoint,
+              $"n={npDef} {ph[0]}/{ph[1]}/{ph[2]}");
         // 常驻动点 P：拖到曲线另一侧，只改参数 u；p / span / 焦点 / 准线全不动
         float focusBeforeP = Vector2.Distance(p.ParabolaFocusLocal(), p.CurvePointLocal(0));
         var pStatic0 = p.ParabolaPointLocal();

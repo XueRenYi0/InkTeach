@@ -202,6 +202,7 @@ internal static partial class ElemFuncGeometry
     public static List<List<Vector2>> MainPolylines(Stroke s)
     {
         if (s == null || s.Points.Count < 2) return new List<List<Vector2>>();
+        if (ElemFuncTransform.IsActive(s)) return ElemFuncTransform.SampleTransformed(s);
         LocalFrame4(s, out var o, out float unit, out float minU, out float maxU,
             out float minV, out float maxV);
         float rp = EffectiveParam(s);
@@ -403,6 +404,7 @@ internal static partial class ElemFuncGeometry
     {
         var list = new List<Vector2>();
         if (s == null || s.Points.Count < 2) return list;
+        if (ElemFuncTransform.IsActive(s)) return list;
         if (s.Kind is StrokeKind.NormalDist or StrokeKind.CustomFunc) return list;
         if (s.Kind == StrokeKind.CubicFunc)
         {
@@ -545,14 +547,16 @@ internal static partial class ElemFuncGeometry
     public static string FormatFormula(Stroke s)
     {
         if (s == null) return "";
-        if (s.Kind == StrokeKind.NormalDist) return ElemFuncNormal.FormatFormula(s);
-        if (s.Kind == StrokeKind.CustomFunc) return ElemFuncCustom.FormatFormula(s);
-        if (s.Kind == StrokeKind.Wave) return ElemFuncWave.FormatFormula(s);
-        if (ElemFuncTrig.IsKind(s.Kind)) return ElemFuncTrig.FormatFormula(s);
-        if (s.Kind == StrokeKind.CubicFunc) return ElemFuncCubic.FormatFormula(s);
-        return s.Kind is StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
+        string text;
+        if (s.Kind == StrokeKind.NormalDist) text = ElemFuncNormal.FormatFormula(s);
+        else if (s.Kind == StrokeKind.CustomFunc) text = ElemFuncCustom.FormatFormula(s);
+        else if (s.Kind == StrokeKind.Wave) text = ElemFuncWave.FormatFormula(s);
+        else if (ElemFuncTrig.IsKind(s.Kind)) text = ElemFuncTrig.FormatFormula(s);
+        else if (s.Kind == StrokeKind.CubicFunc) text = ElemFuncCubic.FormatFormula(s);
+        else text = s.Kind is StrokeKind.Linear or StrokeKind.Quadratic or StrokeKind.CheckFunc
             ? ElemFuncBatch2.FormatFormula(s.Kind, s.FuncParam, s.FuncParamB, s.FuncParamC)
             : FormatFormula(s.Kind, s.FuncParam);
+        return ElemFuncTransform.IsActive(s) ? ElemFuncTransform.WrapFormula(s, text) : text;
     }
 
     public static string FormatFormula(StrokeKind kind, float rawParam)

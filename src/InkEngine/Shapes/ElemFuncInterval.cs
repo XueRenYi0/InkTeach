@@ -149,6 +149,7 @@ internal static class ElemFuncInterval
     public static float EvalAt(Stroke s, float x)
     {
         if (s == null || !float.IsFinite(x)) return float.NaN;
+        if (ElemFuncTransform.IsActive(s)) return ElemFuncTransform.Evaluate(s, x);
         switch (s.Kind)
         {
             case StrokeKind.Linear:
@@ -322,6 +323,12 @@ internal static class ElemFuncInterval
             int k1 = (int)MathF.Floor(omega * x2 / MathF.PI - 0.5f);
             for (int k = k0; k <= k1 && k - k0 < 300; k++)
                 AddCandidate((k + 0.5f) * MathF.PI / omega);
+        }
+        if (ElemFuncTransform.IsActive(s))
+        {
+            var cuts = new List<float>(12);
+            ElemFuncTransform.CollectCriticalCuts(s, x1, x2, cuts);
+            for (int i = 0; i < cuts.Count; i++) AddCandidate(cuts[i]);
         }
         AddCandidate(x1); AddCandidate(x2);
         xs.Sort();

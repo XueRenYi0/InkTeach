@@ -230,8 +230,11 @@ internal static class InkSerializer
     /// v48（2026-12-26 收官增强 2）：新增 <see cref="StrokeKind.CustomFunc"/>（47）与
     /// <see cref="Stroke.CustomFuncExpr"/> 表达式字符串；**仅当 Kind == CustomFunc 时**在末尾追加该字符串，
     /// 其它笔画零额外字节（体积不变）；≤ v47 旧文件读入保持默认表达式 `"x*exp(x)"`。
+    /// v49（2026-12-26 阶段 2）：通用「图像变换」——每条笔画末尾追加 1 字节 hasTransform 标志；
+    /// 仅当为 1 时再追加 FuncShiftX/FuncShiftY/FuncScaleX/FuncScaleY（4 float）+ FuncFlipMask（1 byte）
+    /// + FuncShowOrigGhost（1 byte）。≤ v48 旧文件读入保持恒等变换（0/0/1/1/mask 0/ghost true）。
     /// </summary>
-    public const int FormatVersion = 48;
+    public const int FormatVersion = 49;
 
     /// <summary>注册到系统的剪贴板格式名（RegisterClipboardFormat）。</summary>
     public const string ClipboardFormatName = "InkTeach.InkObjects";
@@ -577,6 +580,19 @@ internal static class InkSerializer
             if (expr.Length > ElemFuncCustom.ExpressionMaxLength)
                 expr = expr[..ElemFuncCustom.ExpressionMaxLength];
             w.Write(expr);
+        }
+
+        // ---- v49：通用图像变换（1 字节标志；有变换时再写 4 float + mask + ghost） ----
+        bool hasFuncTransform = s.HasFuncTransform;
+        w.Write((byte)(hasFuncTransform ? 1 : 0));
+        if (hasFuncTransform)
+        {
+            w.Write(s.FuncShiftX);
+            w.Write(s.FuncShiftY);
+            w.Write(s.FuncScaleX);
+            w.Write(s.FuncScaleY);
+            w.Write(s.FuncFlipMask);
+            w.Write((byte)(s.FuncShowOrigGhost ? 1 : 0));
         }
     }
 
@@ -1044,6 +1060,18 @@ internal static class InkSerializer
             string expr = ReadString(r, 4096);
             s.CustomFuncExpr = string.IsNullOrWhiteSpace(expr)
                 ? ElemFuncCustom.DefaultExpression : expr.Trim();
+        }
+
+        // ---- v49：通用图像变换；旧文件保持恒等变换 ----
+        if (version >= 49 && r.ReadByte() != 0)
+        {
+            float shiftX = r.ReadSingle();
+            float shiftY = r.ReadSingle();
+            float scaleX = r.ReadSingle();
+            float scaleY = r.ReadSingle();
+            byte flipMask = r.ReadByte();
+            bool ghost = r.ReadByte() != 0;
+            s.SetFuncTransform(shiftX, shiftY, scaleX, scaleY, flipMask, ghost);
         }
 
         // ---- v13：抛物线的第二个点**换了含义**，老文件要迁移一次 ----

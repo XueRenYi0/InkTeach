@@ -2990,6 +2990,71 @@ internal sealed partial class App
               && head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47,
               saved ? $"{head?.Length ?? 0} 字节" : "写盘失败");
 
+        // ---- 截图模式跨重启记忆（2026-12-26）----
+        // 用户点主条「截图」进入时不再每次重置回默认的无框（隐窗）模式：
+        // 切换截图模式 → 立即落盘 captureMode → 模拟重启（清内存偏好、从文件重读、按偏好恢复）→ 沿用上次模式。
+        {
+            string prevModePref = GetUiPref("captureMode");
+            try
+            {
+                // ① 切到「截图」（连批注一起拍）：立即写入偏好 captureMode = "0"
+                Host.Commands.SetCaptureHideInk(true);
+                Host.Commands.SetCaptureHideInk(false);
+                Check("模式记忆：切换截图模式立即写入 captureMode=\"0\"",
+                      GetUiPref("captureMode") == "0",
+                      $"captureMode={GetUiPref("captureMode") ?? "空"}");
+
+                // ② 落盘到临时 settings.json（自检模式平时不写盘，这里显式写一次）
+                SaveSettingsForTest();
+                string capCfgPath = InkSettings.PathOverride ?? "";
+                string capCfgText = File.Exists(capCfgPath) ? File.ReadAllText(capCfgPath) : "";
+                Check("模式记忆：captureMode 已落盘到 settings.json",
+                      capCfgText.Contains("\"captureMode\": \"0\""),
+                      $"{Path.GetFileName(capCfgPath)}（{capCfgText.Length} 字节）");
+
+                // ③ 模拟重启：磁盘偏好重读回内存；引擎字段先回默认（无框/隐窗），再按偏好恢复
+                ReloadUiPrefsForTest();
+                CaptureFullScreen = false;
+                CaptureHideInk = true;             // 重启初始默认
+                RestoreCaptureModePref();
+                NotifyUiStateForTest();
+                Check("模式记忆：重启后恢复上次「截图」模式（不是默认无框）",
+                      !CaptureHideInk && !Host.State.CaptureHideInk && !CaptureFullScreen,
+                      $"hideInk={CaptureHideInk}，快照={Host.State.CaptureHideInk}");
+
+                // ④ 再次进入截图：沿用记住的模式，不强制重置回默认无框
+                Host.Commands.EnterCapture();
+                SettleFrames(250);
+                Check("模式记忆：再次进入截图仍沿用「截图」模式（不重置回无框）",
+                      CaptureActive && !CaptureHideInk,
+                      $"取景={CaptureActive}，hideInk={CaptureHideInk}");
+                CancelCapture();
+                SettleFrames(200);
+
+                // ⑤ 切回「隐窗截图」（无框）：同样落盘为 "1"，重启恢复为无框
+                Host.Commands.SetCaptureHideInk(true);
+                Check("模式记忆：切回隐窗截图落盘 captureMode=\"1\"",
+                      GetUiPref("captureMode") == "1",
+                      $"captureMode={GetUiPref("captureMode") ?? "空"}");
+                SaveSettingsForTest();
+                ReloadUiPrefsForTest();
+                CaptureHideInk = false;
+                RestoreCaptureModePref();
+                NotifyUiStateForTest();
+                Check("模式记忆：重启后恢复隐窗截图（无框）",
+                      CaptureHideInk && Host.State.CaptureHideInk && !CaptureFullScreen,
+                      $"hideInk={CaptureHideInk}，快照={Host.State.CaptureHideInk}");
+            }
+            finally
+            {
+                // 干净收尾：模式、偏好都还原，别影响套件里的其他用例
+                CaptureFullScreen = false;
+                CaptureHideInk = true;
+                SetUiPref("captureMode", prevModePref);
+                NotifyUiStateForTest();
+            }
+        }
+
         Console.WriteLine();
         Console.WriteLine(fail == 0 ? $"  PASS: 截图全通（{pass} 项）" : $"  FAIL: {fail} 项不对");
         _quit = true;

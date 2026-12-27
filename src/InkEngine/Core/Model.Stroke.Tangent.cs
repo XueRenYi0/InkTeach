@@ -651,6 +651,12 @@ internal sealed partial class Stroke
             FuncIntervalB = FuncIntervalB,
             FuncShowTangent = FuncShowTangent,
             FuncTangentX = FuncTangentX,
+            FuncShiftX = FuncShiftX,
+            FuncShiftY = FuncShiftY,
+            FuncScaleX = FuncScaleX,
+            FuncScaleY = FuncScaleY,
+            FuncFlipMask = FuncFlipMask,
+            FuncShowOrigGhost = FuncShowOrigGhost,
             CustomFuncExpr = CustomFuncExpr,
             TrigPeriods = TrigPeriods,
             TrigAxesExtendX = TrigAxesExtendX,
@@ -2123,26 +2129,23 @@ internal sealed partial class Stroke
                 int n = exact ? ExactCurveSegmentCount(extent) : CurveSegments(extent);
                 for (int i = 0; i <= n; i++)
                     list.Add(ParabolaPointAt(-span + 2f * span * i / n));
-                // 焦点小圆恒显（与椭圆 / 双曲线一致）。
+                // 焦点小圆只在焦点 / 定义 / 演示 / 焦点弦开启时计入（默认不画）。
+                if (ParabolaFocusVisible)
                 {
                     var f = ParabolaFocusLocal();
                     list.Add(OutlineBreak);
                     list.Add(f); list.Add(new Vector2(f.X + FocusDotRadius, f.Y));
                 }
-                // 常驻动点 P：静态时总在曲线上；静态「定义」图示开时把 PF、PD 也算进轮廓
-                //（橡皮 / 套索够得着）；焦点/准线单独开关不再附带线段。
-                if (!ConicDemoOn)
+                // 动点 P 与 PF / PD 只在静态「定义」图示开启时计入（橡皮 / 套索够得着）。
+                if (!ConicDemoOn && ParabolaShowDefinition)
                 {
                     var pP = ParabolaPointLocal();
                     list.Add(OutlineBreak);
                     list.Add(pP); list.Add(new Vector2(pP.X + FocusDotRadius, pP.Y));
-                    if (ParabolaShowDefinition)
-                    {
-                        var fP = ParabolaFocusLocal();
-                        list.Add(OutlineBreak); list.Add(fP); list.Add(pP);
-                        var dP = ParabolaDirectrixFootLocal(pP);
-                        list.Add(OutlineBreak); list.Add(pP); list.Add(dP);
-                    }
+                    var fP = ParabolaFocusLocal();
+                    list.Add(OutlineBreak); list.Add(fP); list.Add(pP);
+                    var dP = ParabolaDirectrixFootLocal(pP);
+                    list.Add(OutlineBreak); list.Add(pP); list.Add(dP);
                 }
                 break;
             }

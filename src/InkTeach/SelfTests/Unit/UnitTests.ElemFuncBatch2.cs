@@ -248,8 +248,10 @@ internal static class UnitTestsElemFuncBatch2
         // 一次函数：未开坐标系只发 FuncParam(k)、FuncParam2(b)；开坐标系后 + 四轴端。
         var lin = MakeFunc(Tool.Linear, StrokeKind.Linear);
         int n = SelectionHandles.ShapeHandlesOf(lin, hs);
-        Check.True(n == 2 && hs[0] == ShapeHandle.FuncParam && hs[1] == ShapeHandle.FuncParam2,
-            "一次函数未开坐标系只发 FuncParam/FuncParam2", file: "Batch2");
+        Check.True(n == 6 && hs[0] == ShapeHandle.FuncParam && hs[1] == ShapeHandle.FuncParam2
+                   && hs[2] == ShapeHandle.AxisRight && hs[3] == ShapeHandle.AxisLeft
+                   && hs[4] == ShapeHandle.AxisTop && hs[5] == ShapeHandle.AxisBottom,
+            "一次函数未开坐标系也发 FuncParam/FuncParam2 + 四向裁剪手柄", file: "Batch2");
         lin.ShowAxes = true; lin.Grid = true; lin.InvalidateMetrics();
         n = SelectionHandles.ShapeHandlesOf(lin, hs);
         Check.True(n == 7 && hs[2] == ShapeHandle.AxisRight && hs[3] == ShapeHandle.AxisLeft
@@ -281,8 +283,10 @@ internal static class UnitTestsElemFuncBatch2
         // 二次函数：FuncParam2(顶点), FuncParam(a)；开坐标系加四轴端。
         var quad = MakeFunc(Tool.Quadratic, StrokeKind.Quadratic);
         n = SelectionHandles.ShapeHandlesOf(quad, hs);
-        Check.True(n == 2 && hs[0] == ShapeHandle.FuncParam2 && hs[1] == ShapeHandle.FuncParam,
-            "二次函数默认手柄 FuncParam2/FuncParam", file: "Batch2");
+        Check.True(n == 6 && hs[0] == ShapeHandle.FuncParam2 && hs[1] == ShapeHandle.FuncParam
+                   && hs[2] == ShapeHandle.AxisRight && hs[3] == ShapeHandle.AxisLeft
+                   && hs[4] == ShapeHandle.AxisTop && hs[5] == ShapeHandle.AxisBottom,
+            "二次函数默认也发 FuncParam2/FuncParam + 四向裁剪手柄", file: "Batch2");
         quad.ShowAxes = true; quad.InvalidateMetrics();
         n = SelectionHandles.ShapeHandlesOf(quad, hs);
         Check.True(n == 6 && hs[2] == ShapeHandle.AxisRight && hs[3] == ShapeHandle.AxisLeft
@@ -305,8 +309,10 @@ internal static class UnitTestsElemFuncBatch2
         // 对勾函数：默认只发 FuncParam（第一象限拐点）；开坐标系再加四轴端。
         var chk = MakeFunc(Tool.CheckFunc, StrokeKind.CheckFunc);
         n = SelectionHandles.ShapeHandlesOf(chk, hs);
-        Check.True(n == 1 && hs[0] == ShapeHandle.FuncParam,
-            "对勾函数默认只发 FuncParam", file: "Batch2");
+        Check.True(n == 5 && hs[0] == ShapeHandle.FuncParam
+                   && hs[1] == ShapeHandle.AxisRight && hs[2] == ShapeHandle.AxisLeft
+                   && hs[3] == ShapeHandle.AxisTop && hs[4] == ShapeHandle.AxisBottom,
+            "对勾函数默认也发 FuncParam + 四向裁剪手柄", file: "Batch2");
         chk.ShowAxes = true; chk.InvalidateMetrics();
         n = SelectionHandles.ShapeHandlesOf(chk, hs);
         Check.True(n == 5 && hs[1] == ShapeHandle.AxisRight && hs[2] == ShapeHandle.AxisLeft
@@ -421,11 +427,12 @@ internal static class UnitTestsElemFuncBatch2
                    && UnifiedShapePanel.FindItem(L, ContextItemId.MoreMath) >= 0,
             $"一次函数面板条目 = 9（含演示，实际 {L.ItemCount}）", file: "Batch2");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Linear, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.FuncFormula
+        Check.True(L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.FuncFormula
                    && L.MoreIds[1] == ContextItemId.AxesGrid
                    && L.MoreIds[2] == ContextItemId.FuncInterval
-                   && L.MoreIds[3] == ContextItemId.FuncTangent,
-            "一次函数溢出：解析式 / 网格 / 区间最值 / 切线", file: "Batch2");
+                   && L.MoreIds[3] == ContextItemId.FuncTangent
+                   && L.MoreIds[4] == ContextItemId.FuncTransform,
+            "一次函数溢出：解析式 / 网格 / 区间最值 / 切线 / 图像变换", file: "Batch2");
 
         foreach (var pk in new[] { PilotKind.Quadratic, PilotKind.CheckFunc })
         {
@@ -433,12 +440,13 @@ internal static class UnitTestsElemFuncBatch2
             Check.True(L.ItemCount == 9 && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0,
                 $"{pk} 主面板含演示（{L.ItemCount} 条）", file: "Batch2");
             UnifiedShapePanel.ComputeLayout(L, pk, frame, 1f, wide, 0, false, true, moreOpen: true);
-            Check.True(L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.Asymptote
+            Check.True(L.MoreCount == 6 && L.MoreIds[0] == ContextItemId.Asymptote
                        && L.MoreIds[1] == ContextItemId.FuncFormula
                        && L.MoreIds[2] == ContextItemId.AxesGrid
                        && L.MoreIds[3] == ContextItemId.FuncInterval
-                       && L.MoreIds[4] == ContextItemId.FuncTangent,
-                $"{pk} 溢出：对称轴/渐近线 / 解析式 / 网格 / 区间最值 / 切线", file: "Batch2");
+                       && L.MoreIds[4] == ContextItemId.FuncTangent
+                       && L.MoreIds[5] == ContextItemId.FuncTransform,
+                $"{pk} 溢出：对称轴/渐近线 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换", file: "Batch2");
         }
         var quad = MakeFunc(Tool.Quadratic, StrokeKind.Quadratic);
         var chk = MakeFunc(Tool.CheckFunc, StrokeKind.CheckFunc);

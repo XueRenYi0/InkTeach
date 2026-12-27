@@ -231,9 +231,8 @@ public partial class InkEngine
         if (UiPointerDown(screenX, screenY, pressure, ptype == Native.PT_PEN, inverted,
                           ptype == Native.PT_TOUCH, id))
         {
-            _drawing = false;
-            // 界面也要捕获指针：拖出悬浮条、在按钮上滑开都需要继续收到消息。
-            Native.SetCapture(hWnd);
+            // 另一根画布触点仍在写/擦时，界面按下不能抢走它的捕获或清掉书写状态。
+            if (!_drawing && !_touch.Any) Native.SetCapture(hWnd);
             _dirty = true;
             ApplyCursor();
             return;
@@ -1406,6 +1405,16 @@ public partial class InkEngine
         ScreenToCanvas(ref x, ref y);   // 相机：屏幕 → 画布，下游全按画布坐标走
         PointerX = x; PointerY = y; PointerInside = true;
 
+        // 捕获归属按指针 ID 判定，界面指针与画布手势可以同时存在。
+        if (UiOwnsPointer(id))
+        {
+            ClearEngineTooltip();
+            UiPointerMove(screenX, screenY, pressure, ptype == Native.PT_PEN, inverted,
+                          ptype == Native.PT_TOUCH, id);
+            _dirty = true;
+            return;
+        }
+
         // 擦除会话（三指 / 手掌）进行中：所有触摸移动都先喂会话（落点=全部触点中心），
         // 不让界面/展台的悬停提前 return 把橡皮冻住或藏掉。
         if (_touchMode == TouchMode.Erase && ptype == Native.PT_TOUCH)
@@ -1555,23 +1564,13 @@ public partial class InkEngine
             }
         }
 
-        // 界面捕获了指针（例如按下按钮后滑出去），消息全归界面。
-        if (UiCapturing)
-        {
-            ClearEngineTooltip();
-            UiPointerMove(screenX, screenY, pressure, false, inverted,
-                          ptype == Native.PT_TOUCH, id);   // 逻辑屏幕坐标
-            _dirty = true;
-            return;
-        }
-
         // 界面优先：悬停也要转发。
         //
         // 悬停高亮、"靠近才长大"、"悬停 120 ms 才浮出"全靠这条。以前只有
         // **捕获分支**会转发，而"鼠标停在按钮上"恰恰是没捕获的状态——
         // 于是界面的悬停永远不会亮，而且不报错，只是"感觉不跟手"。
         // 书写中不转发：那一笔已经归画布了，界面这时候不该再动。
-        if (!_drawing && UiPointerMove(screenX, screenY, pressure, ptype == Native.PT_PEN, inverted,
+        if (!_drawing && !_touch.Contains(id) && UiPointerMove(screenX, screenY, pressure, ptype == Native.PT_PEN, inverted,
                                        ptype == Native.PT_TOUCH, id))
         {
             ClearEngineTooltip();                 // 指针在界面那条上：引擎侧提示让位
@@ -1796,6 +1795,15 @@ public partial class InkEngine
                 _lastPenContactTick = Environment.TickCount64;
             }
         }
+        if (TouchHud && _touchDiagIds.Remove(id))
+        {
+            RebuildTouchHud();
+            _dirty = true;
+        }
+
+        // 界面仅收尾自己捕获的指针；其它指针继续走画布和手势的抬手。
+        if (FinishUiPointer(id)) return;
+
         // 多指擦会话（三指 / 手掌）收尾：任何一根触点抬起都走同一套表；
         // 只有最后一根抬起才结束会话、放捕获、恢复工具条显示。
         if (_touchMode == TouchMode.Erase)
@@ -1803,7 +1811,7 @@ public partial class InkEngine
             TouchUpDispatch(id);
             if (!_touch.Any)
             {
-                Native.ReleaseCapture();
+                if (!UiCapturing) Native.ReleaseCapture();
                 _drawing = false;
                 ApplyCursor();
             }
@@ -1894,30 +1902,6 @@ public partial class InkEngine
             ApplyCursor();
             return;
         }
-        if (TouchHud && _touchDiagIds.Remove(id))
-        {
-            RebuildTouchHud();
-            _dirty = true;
-        }
-
-        // 界面优先收尾，否则会留下"按钮一直按着"的状态。
-        if (UiCapturing && ReadPointer(id, out float ux, out float uy, out float upressure,
-                                       out bool uinverted, out uint uptype))
-        {
-            UiPointerUp(ux, uy, upressure, uptype == Native.PT_PEN, uinverted,
-                        uptype == Native.PT_TOUCH, id);
-            // **必须显式放开捕获**：按钮上也走 SetCapture（拖出按钮、在按钮上滑开
-            // 都要继续收到消息），而系统**不会**在按键抬起时替我们放开。
-            // 忘了这一句的后果不是"按钮卡住"，而是**整台机器的鼠标事件都还挂在
-            // 我们窗口上**：穿透、点下层程序、换到别的软件全乱，而且现象离原因很远。
-            // 双指时第一根抬手不能放：另一根还在界面上，等最后一根再放。
-            if (!UiCapturing) Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
-            return;
-        }
-
         if (ScrollBarDragging)
         {
             // 防御（2026-10-09）：这条路径在"触摸拖滚动条"时**必须先清触摸触点表**——
@@ -2048,7 +2032,7 @@ public partial class InkEngine
         {
             if (!_touch.Any)                    // 全部抬起：这一轮手势收场
             {
-                Native.ReleaseCapture();
+                if (!UiCapturing) Native.ReleaseCapture();
                 _drawing = false;
                 ApplyCursor();
             }
@@ -2066,7 +2050,7 @@ public partial class InkEngine
         }
 
         if (id != _activePointer) return;
-        Native.ReleaseCapture();
+        if (!UiCapturing) Native.ReleaseCapture();
         _drawing = false;
 
         // 折线：抬起这一刻才落点 / 闭合 / 双击结束。落点取**按下时**的位置（见 PolylinePointerUp）；

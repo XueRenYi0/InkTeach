@@ -676,12 +676,15 @@ internal sealed partial class OverlayWindow
             if (aux == null) return;
             bool grid = s.Kind == StrokeKind.Coordinate && s.Grid;
             bool waveGhost = s.Kind == StrokeKind.Wave && s.FuncShowInverse;
+            bool funcOrigGhost = ElemFuncTransform.IsActive(s) && s.FuncShowOrigGhost;
             var auxColor = grid ? Stroke.Fade(s.Color, Stroke.AxisGridAlpha)
                 : waveGhost ? new Color4(0.55f, 0.58f, 0.62f, 0.62f)
+                : funcOrigGhost ? new Color4(0.45f, 0.50f, 0.58f, 0.42f)
                 : s.Color;
             if (s.PreviewAuxAlpha > 0.01f) auxColor = Stroke.Fade(auxColor, s.PreviewAuxAlpha);
             float auxScale = grid ? (s.Kind == StrokeKind.Coordinate ? 0.34f : Stroke.AxisGridWidthFactor)
                             : waveGhost ? 0.55f
+                            : funcOrigGhost ? 0.75f
                             : (s.PreviewAuxWidthScale > 0.01f ? s.PreviewAuxWidthScale : 0.6f);
             _ctx.DrawGeometry(aux, Brush(auxColor),
                               MathF.Max(1f, s.Width * auxScale),
@@ -1444,12 +1447,14 @@ internal sealed partial class OverlayWindow
             }
             case StrokeKind.Parabola:
             {
-                Dot(s.ParabolaFocusLocal());
-                if (!s.ConicDemoOn)
+                // 默认极致干净：焦点 / 动点 P 只在对应开关开启时画黑点。
+                if (s.ParabolaFocusVisible)
+                    Dot(s.ParabolaFocusLocal());
+                if (!s.ConicDemoOn && s.ParabolaShowDefinition)
                 {
                     var p = s.ParabolaPointLocal();
                     Dot(p);
-                    if (s.ParabolaShowDefinition) Dot(s.ParabolaDirectrixFootLocal(p), 0.85f);
+                    Dot(s.ParabolaDirectrixFootLocal(p), 0.85f);
                 }
                 break;
             }
@@ -1499,7 +1504,8 @@ internal sealed partial class OverlayWindow
     /// <summary>初等函数定点实心小圆点（尊重 PreviewNoAux，卡片小样不画；演示态交给叠加层样本点）。</summary>
     private void DrawElemFuncKeyDot(Stroke s, Matrix3x2? extra)
     {
-        if (s.PreviewNoAux || s.ConicDemoOn || !ElemFuncGeometry.IsElemFuncKind(s.Kind)) return;
+        if (s.PreviewNoAux || s.ConicDemoOn || !ElemFuncGeometry.IsElemFuncKind(s.Kind)
+            || ElemFuncTransform.IsActive(s)) return;
         var keys = ElemFuncGeometry.KeyPointsLocal(s);
         if (keys.Count == 0) return;
         float r = ElemFuncGeometry.KeyDotRadius * (Dpi / 96f);
@@ -1624,7 +1630,8 @@ internal sealed partial class OverlayWindow
     /// <summary>正弦 / 余弦「五点标注」：开启 FocusTriangle 时在可见窗口内所有 1/4 周期关键点画实心小圆点（演示态由叠加层画）。</summary>
     private void DrawTrigKeyDots(Stroke s, Matrix3x2? extra)
     {
-        if (s.PreviewNoAux || s.ConicDemoOn || !s.FocusTriangle || s.Points.Count < 2) return;
+        if (s.PreviewNoAux || s.ConicDemoOn || !s.FocusTriangle || s.Points.Count < 2
+            || ElemFuncTransform.IsActive(s)) return;
         if (s.Kind is not (StrokeKind.Sine or StrokeKind.Cosine)) return;
         float r = 2.6f * (Dpi / 96f);
         var m = s.Transform * (extra ?? Matrix3x2.Identity);
@@ -1639,7 +1646,8 @@ internal sealed partial class OverlayWindow
     /// <summary>正弦型「五点标注」：开启 FocusTriangle 时在 FivePointsLocal 处画实心小圆点与坐标标签（演示态由叠加层画）。</summary>
     private void DrawElemFuncWaveKeyPoints(Stroke s, Matrix3x2? extra)
     {
-        if (s.PreviewNoAux || s.ConicDemoOn || !s.FocusTriangle || s.Kind != StrokeKind.Wave || s.Points.Count < 2)
+        if (s.PreviewNoAux || s.ConicDemoOn || !s.FocusTriangle || s.Kind != StrokeKind.Wave || s.Points.Count < 2
+            || ElemFuncTransform.IsActive(s))
             return;
         var pts = ElemFuncWave.FivePointsLocal(s);
         if (pts.Count == 0) return;

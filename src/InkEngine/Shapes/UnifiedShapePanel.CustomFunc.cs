@@ -22,5 +22,6 @@ internal static partial class UnifiedShapePanel
         ContextItemId.FuncFormula,
         ContextItemId.AxesGrid,
         ContextItemId.FuncInterval,
+        ContextItemId.FuncTransform,
     };
 }

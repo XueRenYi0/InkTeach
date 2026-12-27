@@ -193,6 +193,10 @@ internal static class UnitTestRunner
             UnitTestsConicProperties.UnifiedPanel_Layout_AvoidsFrameAndKeepOut),
         (nameof(UnitTestsConicProperties.Conic_FocusDots_SolidSinglePointPieces_AndMelt),
             UnitTestsConicProperties.Conic_FocusDots_SolidSinglePointPieces_AndMelt),
+        (nameof(UnitTestsConicProperties.Parabola_DefaultHiddenFocusAndP_ShowOnToggle_Undo),
+            UnitTestsConicProperties.Parabola_DefaultHiddenFocusAndP_ShowOnToggle_Undo),
+        (nameof(UnitTestsConicProperties.ElemFunc_HiddenAxes_FourClipHandles_DragAndUndo),
+            UnitTestsConicProperties.ElemFunc_HiddenAxes_FourClipHandles_DragAndUndo),
         (nameof(UnitTestsElemFunc.ElemFunc_DefaultsAndMathSampling),
             UnitTestsElemFunc.ElemFunc_DefaultsAndMathSampling),
         (nameof(UnitTestsElemFunc.ElemFunc_ClippingStrictInsideBox_AndParamRanges),
@@ -652,6 +656,19 @@ internal static class UnitTestRunner
             UnitTestsCustomFuncAndTemplates.CustomFunc_Card_Panel_AndPreviews),
         (nameof(UnitTestsCustomFuncAndTemplates.MathTemplates_SixGroups_AndLibraryImportDedup),
             UnitTestsCustomFuncAndTemplates.MathTemplates_SixGroups_AndLibraryImportDedup),
+        // 阶段 2：中国高中数学全系函数通用图像变换（f(ω(x−h))、A·f+k、翻折、|f(x)| / f(|x|)、原图残影、步进、存档与面板）。
+        (nameof(UnitTestsFuncTransform.FuncTransform_Defaults_AndOrderedEvaluation),
+            UnitTestsFuncTransform.FuncTransform_Defaults_AndOrderedEvaluation),
+        (nameof(UnitTestsFuncTransform.FuncTransform_SharpSampling_AndBranchGuards),
+            UnitTestsFuncTransform.FuncTransform_SharpSampling_AndBranchGuards),
+        (nameof(UnitTestsFuncTransform.FuncTransform_TrigAndStepShift),
+            UnitTestsFuncTransform.FuncTransform_TrigAndStepShift),
+        (nameof(UnitTestsFuncTransform.FuncTransform_Formula_Tangent_Interval),
+            UnitTestsFuncTransform.FuncTransform_Formula_Tangent_Interval),
+        (nameof(UnitTestsFuncTransform.FuncTransform_UndoRedo_AndSerializerV49),
+            UnitTestsFuncTransform.FuncTransform_UndoRedo_AndSerializerV49),
+        (nameof(UnitTestsFuncTransform.FuncTransform_PanelLayout_Overflow_AndNextState),
+            UnitTestsFuncTransform.FuncTransform_PanelLayout_Overflow_AndNextState),
     };
 
     public static int Run(string[] args)

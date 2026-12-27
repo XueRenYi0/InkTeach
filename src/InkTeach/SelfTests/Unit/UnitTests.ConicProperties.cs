@@ -1,3 +1,4 @@
+// [职责] 圆锥曲线试点（焦点椭圆 / 双曲线 / 抛物线）阶段 3 扩展回归：默认焦点隐藏、函数隐藏坐标系四向裁剪手柄拖动与撤销。
 // [测试] --unittest ConicProperties
 using System.Numerics;
 using InkEngine;
@@ -9,7 +10,7 @@ namespace InkTeach;
 /// 三件圆锥曲线试点（焦点椭圆 / 双曲线 / 抛物线）的纯逻辑回归：
 /// 卡片合并、v37 存档兼容、实轴 / 开口方向切换的几何不变量。
 /// </summary>
-internal static class UnitTestsConicProperties
+internal static partial class UnitTestsConicProperties
 {
     private static Stroke MakeShape(Tool tool, StrokeKind kind)
         => new()
@@ -19,6 +20,8 @@ internal static class UnitTestsConicProperties
             Color = new Color4(0f, 0f, 0f, 1f),
             Width = 2f,
         };
+
+    private static bool Near(float a, float b, float tol = 1e-3f) => MathF.Abs(a - b) <= tol;
 
     [UnitTest]
     internal static void ShapeCatalog_ConicCards_MergedToThree()
@@ -327,10 +330,10 @@ internal static class UnitTestsConicProperties
                    && L.MoreIds[1] == ContextItemId.AxesGrid && L.MoreIds[2] == ContextItemId.ConicFocalChord,
             "椭圆：主面板 9 条（无方向选择）、溢出弹层是焦点三角形、网格、焦点弦", file: "PanelLayout");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Parabola, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.ItemCount == 10 && L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.Directrix
-                   && L.MoreIds[1] == ContextItemId.Definition && L.MoreIds[2] == ContextItemId.AxesGrid
-                   && L.MoreIds[3] == ContextItemId.ConicFocalChord,
-            "抛物线：溢出弹层是准线、定义、网格、焦点弦（焦点常显无开关）", file: "PanelLayout");
+        Check.True(L.ItemCount == 10 && L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.Focus
+                   && L.MoreIds[1] == ContextItemId.Directrix && L.MoreIds[2] == ContextItemId.Definition
+                   && L.MoreIds[3] == ContextItemId.AxesGrid && L.MoreIds[4] == ContextItemId.ConicFocalChord,
+            "抛物线：溢出弹层是焦点、准线、定义、网格、焦点弦五行（焦点默认隐藏有开关）", file: "PanelLayout");
 
         var narrow = new RectF { MinX = 0f, MinY = 0f, MaxX = 360f, MaxY = 700f };
         var f2 = new RectF { MinX = 100f, MinY = 120f, MaxX = 260f, MaxY = 240f };
@@ -588,10 +591,95 @@ internal static class UnitTestsConicProperties
         p.AddPoint(50f, 80f, 1f, 0);
         p.SetParabolaVertex(50f, 80f);
         p.SetParabolaThroughPoint(170f, -160f);
+        static bool HasDotAt(List<Stroke.InkPiece> ps, Vector2 f)
+            => ps.Exists(x => x.IsDot && x.Pts.Count == 1 && Vector2.Distance(x.Pts[0], f) < 0.01f);
         var pp = p.InkPieces();
-        Check.True(HasDot(pp, p.ParabolaFocusLocal()), "抛物线焦点应为单点实心圆片", file: "ConicDots");
+        Check.True(!HasDotAt(pp, p.ParabolaFocusLocal()),
+            "抛物线默认隐藏焦点：默认不画焦点实心圆片", file: "ConicDots");
+        p.SetParabolaShowFocus(true);
+        pp = p.InkPieces();
+        Check.True(HasDotAt(pp, p.ParabolaFocusLocal()), "抛物线开启焦点后应为单点实心圆片", file: "ConicDots");
         Check.True(!pp.Exists(x => !x.IsDot && x.Pts.Count == 7
                                    && Vector2.Distance(x.Pts[0], new Vector2(p.ParabolaFocusLocal().X + Stroke.FocusDotRadius, p.ParabolaFocusLocal().Y)) < 0.01f),
             "抛物线焦点不再用空心环", file: "ConicDots");
     }
+
+    /// <summary>
+    /// 2026-12-26：抛物线默认极致干净（焦点黑点隐藏、不含 FocusPoint / ConicFocus 常驻手柄）；
+    /// 开启焦点 / 定义 / 演示 / 焦点弦时焦点自动显示，开启开关一步撤销。
+    /// </summary>
+    [UnitTest]
+    internal static void Parabola_DefaultHiddenFocusAndP_ShowOnToggle_Undo()
+    {
+        var p = MakeShape(Tool.Parabola, StrokeKind.Parabola);
+        p.Width = 2f;
+        p.AddPoint(50f, 80f, 1f, 0);
+        p.SetParabolaVertex(50f, 80f);
+        p.SetParabolaThroughPoint(170f, -160f);
+        var focus = p.ParabolaFocusLocal();
+
+        static bool HasDotAt(List<Stroke.InkPiece> ps, Vector2 q)
+            => ps.Exists(x => x.IsDot && x.Pts.Count == 1 && Vector2.Distance(x.Pts[0], q) < 0.01f);
+
+        Check.True(!p.ParabolaFocusVisible && !p.ParabolaPointPVisible
+                   && !p.InkPieces().Exists(x => x.IsDot),
+            "抛物线默认不画任何黑点", file: "ParabolaClean");
+        Span<ShapeHandle> hs = stackalloc ShapeHandle[12];
+        int n = SelectionHandles.ShapeHandlesOf(p, hs);
+        Check.True(n == 1 && hs[0] == ShapeHandle.Rim,
+            $"抛物线默认只发 Rim 一颗手柄，实际 n={n}", file: "ParabolaClean");
+        Check.True(!UnifiedShapePanel.IsToggleOn(p, ContextItemId.Focus)
+                   && UnifiedShapePanel.ToggleLabel(ContextItemId.Focus) == "焦点"
+                   && Array.IndexOf(UnifiedShapePanel.OverflowItemsOf(PilotKind.Parabola),
+                       ContextItemId.Focus) >= 0,
+            "抛物线溢出菜单含「焦点」开关且默认关", file: "ParabolaClean");
+
+        var doc = new InkDocument();
+        doc.AddStroke(p);
+        doc.ClearHistory();
+        var act = new SetConicPropAction(p, SetConicPropAction.Prop.ParabolaShowFocus, true);
+        Check.True(act.HasChange, "焦点开关由关变开应有变化", file: "ParabolaClean");
+        act.Redo(doc);
+        doc.CommitInteractive(act);
+        n = SelectionHandles.ShapeHandlesOf(p, hs);
+        Check.True(p.ParabolaShowFocus && UnifiedShapePanel.IsToggleOn(p, ContextItemId.Focus)
+                   && UnifiedShapePanel.DisplayOn(p, ContextItemId.Focus)
+                   && p.ParabolaFocusVisible
+                   && HasDotAt(p.InkPieces(), focus)
+                   && p.AuxLocalBounds().Inflate(0.01f).Contains(focus.X, focus.Y)
+                   && n == 2 && hs[0] == ShapeHandle.Rim && hs[1] == ShapeHandle.ConicFocus
+                   && doc.UndoDepth == 1,
+            $"开启焦点：焦点黑点/范围出现、Rim+ConicFocus 两颗手柄、一步撤销（n={n}）", file: "ParabolaClean");
+        Check.True(doc.Undo() && !p.ParabolaShowFocus && !p.ParabolaFocusVisible
+                   && !p.InkPieces().Exists(x => x.IsDot) && doc.UndoDepth == 0,
+            "撤销焦点开关恢复默认隐藏", file: "ParabolaClean");
+
+        // 定义图示：无需先开焦点，自动显示焦点与动点 P，发放焦点柄 + 动点 P 手柄。
+        var defAct = new SetConicPropAction(p, SetConicPropAction.Prop.ParabolaShowDefinition, true);
+        defAct.Redo(doc);
+        doc.CommitInteractive(defAct);
+        n = SelectionHandles.ShapeHandlesOf(p, hs);
+        Check.True(!p.ParabolaShowFocus && p.ParabolaShowDefinition
+                   && UnifiedShapePanel.IsForcedByDefinition(p, ContextItemId.Focus)
+                   && UnifiedShapePanel.DisplayOn(p, ContextItemId.Focus)
+                   && HasDotAt(p.InkPieces(), focus)
+                   && HasDotAt(p.InkPieces(), p.ParabolaPointLocal())
+                   && n == 3 && hs[0] == ShapeHandle.Rim
+                   && hs[1] == ShapeHandle.ConicFocus && hs[2] == ShapeHandle.FocusPoint
+                   && doc.UndoDepth == 1,
+            $"定义图示自动显示焦点/P 并发焦点柄 + FocusPoint（n={n}）", file: "ParabolaClean");
+        Check.True(doc.Undo() && !p.ParabolaShowDefinition && !p.ParabolaPointPVisible && doc.UndoDepth == 0,
+            "撤销定义图示恢复默认干净", file: "ParabolaClean");
+
+        // 演示 / 焦点弦：焦点自动显示，不要求常驻焦点开关。
+        p.ConicDemoOn = true;
+        Check.True(p.ParabolaFocusVisible && p.ParabolaPointPVisible,
+            "演示态自动显示焦点与动点 P", file: "ParabolaClean");
+        p.ConicDemoOn = false;
+        p.SetConicFocalChord(true);
+        Check.True(p.ParabolaFocusVisible && !p.ParabolaShowFocus,
+            "焦点弦开启自动显示焦点实心点", file: "ParabolaClean");
+        p.SetConicFocalChord(false);
+    }
+
 }

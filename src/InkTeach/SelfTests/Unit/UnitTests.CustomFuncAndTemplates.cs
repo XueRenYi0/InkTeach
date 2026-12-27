@@ -284,7 +284,7 @@ internal static class UnitTestsCustomFuncAndTemplates
         saved.FuncTangentX = 1.5f;
         byte[] blob = InkSerializer.SaveStrokes(new[] { saved });
         Check.Equal(InkSerializer.FormatVersion, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
-        Check.Equal(48, InkSerializer.FormatVersion, file: "InkSerializer");
+        Check.Equal(49, InkSerializer.FormatVersion, file: "InkSerializer");
         var back = InkSerializer.LoadStrokes(blob, out _)[0];
         Check.True(back.Kind == StrokeKind.CustomFunc && back.CustomFuncExpr == "ln(x)/x"
                    && back.FuncShowFormula && back.FuncShowTangent && Near(1.5f, back.FuncTangentX),
@@ -361,12 +361,13 @@ internal static class UnitTestsCustomFuncAndTemplates
         ContextItemId[] wantOverflow =
         {
             ContextItemId.FuncTangent, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval,
+            ContextItemId.FuncTransform,
         };
         var ov = UnifiedShapePanel.OverflowItemsOf(PilotKind.CustomFunc, s);
         Check.Equal(wantOverflow.Length, ov.Length, file: "CustomFunc");
         for (int i = 0; i < wantOverflow.Length; i++)
             Check.Equal(wantOverflow[i], ov[i], file: "CustomFunc");
-        Check.True(L.MoreCount == 4 && L.MoreFooterId == ContextItemId.SaveAsDefault
+        Check.True(L.MoreCount == 5 && L.MoreFooterId == ContextItemId.SaveAsDefault
                    && !L.MorePopup.IsEmpty && !L.MoreFooterRect.IsEmpty,
             "更多溢出项 + 底部「设为默认样式」布局完整", file: "CustomFunc");
 
@@ -376,7 +377,10 @@ internal static class UnitTestsCustomFuncAndTemplates
         s.FuncShowInterval = false;
         s.Grid = false;
         Span<ShapeHandle> hs = stackalloc ShapeHandle[12];
-        Check.Equal(0, SelectionHandles.ShapeHandlesOf(s, hs), file: "CustomFunc");
+        Check.Equal(4, SelectionHandles.ShapeHandlesOf(s, hs), file: "CustomFunc");
+        Check.True(hs[0] == ShapeHandle.AxisRight && hs[1] == ShapeHandle.AxisLeft
+                   && hs[2] == ShapeHandle.AxisTop && hs[3] == ShapeHandle.AxisBottom,
+            "自定义函数隐藏坐标系仍发四向裁剪手柄", file: "CustomFunc");
         s.ShowAxes = true;
         s.FuncShowTangent = true;
         s.FuncShowInterval = true;

@@ -1102,6 +1102,80 @@ internal sealed class SetCustomFuncExprAction : EditAction
 // ---------------------------------------------------------------------------
 
 /// <summary>
+/// 阶段 2：通用「图像变换」一步撤销动作（平移 h/k、伸缩 ω/A、翻折对称 mask、原图虚线 ghost）。
+/// 只改 Stroke 上的变换字段并抬 Revision 让几何 / 采样缓存失效；所有变换按钮与一键复位共用。
+/// </summary>
+internal sealed class SetFuncTransformAction : EditAction
+{
+    private readonly Stroke _target;
+    private readonly FuncTransformValues _old, _new;
+    private readonly RectF _before;
+
+    private readonly struct FuncTransformValues
+    {
+        public readonly float ShiftX, ShiftY, ScaleX, ScaleY;
+        public readonly byte FlipMask;
+        public readonly bool ShowGhost;
+
+        public FuncTransformValues(float shiftX, float shiftY, float scaleX, float scaleY,
+            byte flipMask, bool showGhost)
+        {
+            ShiftX = float.IsFinite(shiftX) ? shiftX : 0f;
+            ShiftY = float.IsFinite(shiftY) ? shiftY : 0f;
+            ScaleX = ElemFuncTransform.SanitizeScale(scaleX);
+            ScaleY = ElemFuncTransform.SanitizeScale(scaleY);
+            FlipMask = (byte)(flipMask & 15);
+            ShowGhost = showGhost;
+        }
+
+        public static FuncTransformValues From(Stroke s)
+            => s == null
+                ? new FuncTransformValues(0f, 0f, 1f, 1f, 0, true)
+                : new FuncTransformValues(s.FuncShiftX, s.FuncShiftY, s.FuncScaleX, s.FuncScaleY,
+                    s.FuncFlipMask, s.FuncShowOrigGhost);
+
+        public bool SameAs(in FuncTransformValues o)
+            => ShiftX == o.ShiftX && ShiftY == o.ShiftY && ScaleX == o.ScaleX && ScaleY == o.ScaleY
+               && FlipMask == o.FlipMask && ShowGhost == o.ShowGhost;
+    }
+
+    public override bool SelfManagesDirty => true;
+
+    public bool HasChange => !_old.SameAs(_new);
+
+    public SetFuncTransformAction(Stroke target, float shiftX, float shiftY,
+        float scaleX, float scaleY, byte flipMask, bool showGhost)
+    {
+        _target = target;
+        _old = FuncTransformValues.From(target);
+        _new = new FuncTransformValues(shiftX, shiftY, scaleX, scaleY, flipMask, showGhost);
+        _before = target != null ? target.PaddedBounds : RectF.Empty;
+    }
+
+    /// <summary>一键复位为恒等变换（平移 0/0、伸缩 1/1、mask 0、原图虚线恢复默认 true）。</summary>
+    public static SetFuncTransformAction Reset(Stroke target)
+        => new(target, 0f, 0f, 1f, 1f, 0, true);
+
+    public override RectF AffectedBefore => _before;
+    public override RectF AffectedAfter => _target != null ? _target.PaddedBounds : RectF.Empty;
+
+    public override void Undo(InkDocument doc) => Apply(doc, _old);
+    public override void Redo(InkDocument doc) => Apply(doc, _new);
+
+    private void Apply(InkDocument doc, in FuncTransformValues v)
+    {
+        if (_target == null) return;
+        doc.Dirty.Add(_target.PaddedBounds);
+        _target.SetFuncTransform(v.ShiftX, v.ShiftY, v.ScaleX, v.ScaleY, v.FlipMask, v.ShowGhost);
+        doc.Dirty.Add(_target.PaddedBounds);
+        doc.StructureChangedSinceRender = true;
+        doc.Version++;
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// <summary>
 /// 三件圆锥曲线试点的**属性开关**（渐近线 / 焦点三角形 / 坐标系 / 抛物线焦点 / 准线 / 双曲线 P 参数）
 /// 一步撤销。旧/新各自标脏；几何缓存靠 `Stroke.Set*` 抬 `Revision` 失效。
 /// </summary>

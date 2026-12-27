@@ -941,8 +941,24 @@ internal sealed partial class Stroke
     /// <summary>支位归一成 0 / 1（坏值按 0）。</summary>
     public int HyperbolaFocusPointBranchLocal => HyperbolaFocusPointBranch == 1 ? 1 : 0;
 
-    /// <summary>抛物线是否显示焦点 F（保留字段兼容旧存档；2026-12-23 起焦点与椭圆/双曲线一致恒显）。</summary>
+    /// <summary>抛物线是否显示焦点 F（默认关；焦点 / 定义图示 / 演示 / 焦点弦任一开启时自动显示）。</summary>
     public bool ParabolaShowFocus;
+
+    /// <summary>
+    /// 抛物线焦点实心点是否显示：焦点开关 / 定义图示 / 演示 / 焦点弦任一开启。
+    /// 默认极致干净（Neo：焦点和常驻动点 P 都不默认冒出黑点）。
+    /// </summary>
+    public bool ParabolaFocusVisible
+        => ParabolaShowFocus || ParabolaShowDefinition || ConicDemoOn || ConicFocalChordOn;
+
+    /// <summary>
+    /// 抛物线焦点定义手柄是否发放：焦点 / 定义图示 / 演示（焦点弦只显示焦点弦手柄与焦点点，不额外发焦点柄）。
+    /// </summary>
+    public bool ParabolaFocusHandleVisible
+        => ParabolaShowFocus || ParabolaShowDefinition || ConicDemoOn;
+
+    /// <summary>抛物线静态动点 P 是否显示 / 发手柄：定义图示 / 演示（与椭圆 / 双曲线的 P 同口径）。</summary>
+    public bool ParabolaPointPVisible => ParabolaShowDefinition || ConicDemoOn;
 
     /// <summary>抛物线是否显示准线 l（细虚线，默认不画；定义图示 / 演示时强制显示）。</summary>
     public bool ParabolaShowDirectrix;
@@ -1238,7 +1254,7 @@ internal sealed partial class Stroke
         return list;
     }
 
-    /// <summary>抛物线**主体**：焦点小圆点 + 常驻动点 P（焦点/准线显示时连 PF、PD）+ 曲线本体；渲染与熔墨共用。</summary>
+    /// <summary>抛物线**主体**：焦点小圆点（仅焦点 / 定义 / 演示 / 焦点弦开启时）+ 定义图示的 P / PF / PD + 曲线本体；渲染与熔墨共用。</summary>
     private List<InkPiece> ParabolaMainPieces()
     {
         var list = new List<InkPiece>();
@@ -1257,11 +1273,11 @@ internal sealed partial class Stroke
                 if (!PreviewFocusDots)
                     list.Add(DotPiece(foot, 0.85f));
             }
-            // 焦点恒显（与椭圆 / 双曲线一致）：实心单点圆片（熔墨保留单点笔迹）。
-            if (!PreviewFocusDots)
+            // 动点 P 只在定义图示开启时显示（默认 / 仅焦点开关时保持干净）。
+            if (def && !PreviewFocusDots)
                 list.Add(DotPiece(p));
         }
-        if (!PreviewFocusDots)
+        if (ParabolaFocusVisible && !PreviewFocusDots)
             list.Add(DotPiece(focus));
         var box = CurveBoxLocal();
         int n = ExactCurveSegmentCount(MathF.Max(box.MaxX - box.MinX, box.MaxY - box.MinY));

@@ -550,8 +550,14 @@ internal sealed partial class App
         var p3 = PanelNewPilot(PilotKind.Parabola);
         p3.SetShowAxes(true); p3.Grid = true; p3.InvalidateMetrics();
         int hnP = SelectionHandles.ShapeHandlesOf(p3, hs);
-        Check(hnH == 4 && hs[3] == ShapeHandle.Vertex3 && hnP == 4 && hs[3] == ShapeHandle.Vertex3,
-              $"双曲线(a/b/焦点) / 抛物线(M/焦点/P)开网格各多一颗格点手柄（双曲线 n={hnH} 抛物线 n={hnP}）");
+        Check(hnH == 4 && hs[3] == ShapeHandle.Vertex3 && hnP == 2
+              && hs[0] == ShapeHandle.Rim && hs[1] == ShapeHandle.Vertex3,
+              $"双曲线(a/b/焦点) 开网格多格点手柄；抛物线默认仅 Rim + 格点手柄（双曲线 n={hnH} 抛物线 n={hnP}）");
+        p3.SetParabolaShowFocus(true); p3.SetParabolaShowDefinition(true); p3.InvalidateMetrics();
+        int hnPFull = SelectionHandles.ShapeHandlesOf(p3, hs);
+        Check(hnPFull == 4 && hs[0] == ShapeHandle.Rim && hs[1] == ShapeHandle.ConicFocus
+              && hs[2] == ShapeHandle.FocusPoint && hs[3] == ShapeHandle.Vertex3,
+              $"抛物线开焦点/定义后 = Rim/焦点/P/格点（n={hnPFull}）");
 
         // 格点手柄位置 = 原点 + (step, −step)；默认 step = 1 格。
         float unit = ConicAuxGeometry.GridUnitLocal(e);

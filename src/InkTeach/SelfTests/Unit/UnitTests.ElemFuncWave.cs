@@ -372,10 +372,11 @@ internal static class UnitTestsElemFuncWave
         {
             ContextItemId.FuncInverse, ContextItemId.TrigKeyPoints, ContextItemId.FuncFormula,
             ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
+            ContextItemId.FuncTransform,
         };
-        bool moreOk = L.MoreCount == 6 && !L.MorePopup.IsEmpty;
+        bool moreOk = L.MoreCount == 7 && !L.MorePopup.IsEmpty;
         for (int i = 0; i < wantMore.Length && moreOk; i++) moreOk &= L.MoreIds[i] == wantMore[i];
-        Check.True(moreOk, $"正弦型溢出弹层应为 6 行（原图 sin x/五点标注/解析式/网格/区间最值/切线），实际 {L.MoreCount}",
+        Check.True(moreOk, $"正弦型溢出弹层应为 7 行（原图 sin x/五点标注/解析式/网格/区间最值/切线/图像变换），实际 {L.MoreCount}",
             file: "ElemFuncWave");
     }
 }

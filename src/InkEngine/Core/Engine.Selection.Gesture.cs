@@ -188,6 +188,8 @@ public partial class InkEngine
                         return AutoSelZone.Furniture;
                     if (!layout.MorePopup.IsEmpty && layout.MorePopup.Contains(x, y))
                         return AutoSelZone.Furniture;
+                    if (!layout.FuncTransformPopup.IsEmpty && layout.FuncTransformPopup.Contains(x, y))
+                        return AutoSelZone.Furniture;
                 }
             }
             var selMenu = SelectionMenuRectNow();

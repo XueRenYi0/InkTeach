@@ -66,6 +66,7 @@ $cases = @(
     @{ f = '文档导入';   n = 'doctest';     a = @('--doctest');         t = 180; d = '文档页底层（假源）：布局 / 惰性生成（一帧一页）/ 视口窗口回收（驻留不随页数涨）/ 失败当没有' }
     @{ f = 'Notes';      n = 'notetest';    a = @('--notetest');      t = 60;  d = 'note isolation: PDF / board / PPT must never write each other' }
     @{ f = 'PPT 模式';   n = 'ppttest';     a = @('--ppttest');         t = 180; d = 'PPT 模式（假页码源）：进放映隔离 / 页内滚动与位置记忆 / 清空只清本页 / 撤销按页 / 退出写盘 / 再进读回 / 按钮走 PPT' }
+    @{ f = 'PPT 模式';   n = 'ppttouchtest'; a = @('--ppttouchtest'); t = 120; d = 'PPT 工具栏与画布混合触摸、丢捕获后书写和擦除恢复' }
     @{ f = '导出';       n = 'iotest';      a = @('--iotest');          t = 180; d = '导出选中 → PNG 透明底 / JPEG 白底：签名 / 宽高 / 逐像素颜色与 alpha（预乘还原）/ 空白处全透明 / JPEG 的透明处变**白底而非黑块** / 不许动剪贴板' }
     @{ f = '白板底纹';   n = 'patterntest'; a = @('--patterntest');    t = 180; d = '白板底纹（方格 / 横线）：数屏幕上的线 / 间距生效 / 底纹不算笔迹 / 空闲帧 0 开销 + 整层重铺的代价' }
     @{ f = '实笔轨迹';   n = 'trailtest';    a = @('--trailtest');       t = 150; d = '委托墨迹轨迹（笔/鼠标/触摸都喂；系统画没画由逐帧采样判）' }

@@ -984,6 +984,16 @@ internal sealed partial class OverlayWindow
             float grip = SelectionHandles.RotateGripLogical * 0.5f * dpi + 3f * dpi;
             ui.Add(rot.X - grip, rot.Y - grip);
             ui.Add(rot.X + grip, rot.Y + grip);
+            if (IsHiddenFuncClipDrag(app))
+            {
+                var clipFrame = HiddenAxesClipFrameCanvas(app);
+                if (!clipFrame.IsEmpty)
+                {
+                    var c = clipFrame.Inflate(8f * dpi);
+                    ui.Add(c.MinX, c.MinY);
+                    ui.Add(c.MaxX, c.MaxY);
+                }
+            }
             r.Add(CanvasRectToWindow(ui));   // 选中框也是画布坐标（它跟着墨迹走）
 
             // 操作条在选中框下方，也必须算进来，否则它自己会留下残影。
@@ -1067,6 +1077,13 @@ internal sealed partial class OverlayWindow
                 var prevMore = app.ConicPanel.MoreDirtyPrev;
                 if (!prevMore.IsEmpty) r.Add(CanvasRectToWindow(prevMore.Inflate(cardPad + 2f * dpi)));
                 app.ConicPanel.MoreDirtyPrev = more;
+
+                // 阶段 2：「图像变换」子面板同样当前 + 上一帧进脏区，防残影。
+                var ft = layout?.FuncTransformPopup ?? RectF.Empty;
+                if (!ft.IsEmpty) r.Add(CanvasRectToWindow(ft.Inflate(cardPad)));
+                var prevFt = app.ConicPanel.FuncTransformDirtyPrev;
+                if (!prevFt.IsEmpty) r.Add(CanvasRectToWindow(prevFt.Inflate(cardPad + 2f * dpi)));
+                app.ConicPanel.FuncTransformDirtyPrev = ft;
             }
 
             // 字体下拉（「更多…」）：**整块都要进脏区**，否则右边那一截不重画，
@@ -1894,6 +1911,71 @@ internal sealed partial class OverlayWindow
         }
     }
 
+    /// <summary>隐藏坐标系时为函数发放的四向轻量裁剪手柄（左右竖短条 / 上下横短条）。</summary>
+    private static bool IsHiddenFuncClipHandle(Stroke s, ShapeHandle h)
+        => s != null && ElemFuncGeometry.IsElemFunc(s) && !s.ShowAxes
+           && h is ShapeHandle.AxisRight or ShapeHandle.AxisLeft
+               or ShapeHandle.AxisTop or ShapeHandle.AxisBottom;
+
+    /// <summary>当前这一拖是不是隐藏坐标系函数的四向裁剪手柄。</summary>
+    private static bool IsHiddenFuncClipDrag(InkEngine app)
+        => app.VertexDragging && IsHiddenFuncClipHandle(app.VertexPreviewStroke, app.VertexActiveHandle);
+
+    /// <summary>隐藏坐标系裁剪框（预览几何的局部窗口经对象变换后的画布外接矩形）。</summary>
+    private RectF HiddenAxesClipFrameCanvas(InkEngine app)
+    {
+        var g = ConfigureVertexGhost(app);
+        if (g == null) return RectF.Empty;
+        var box = ElemFuncGeometry.BoxLocal(g);
+        if (box.IsEmpty) return RectF.Empty;
+        var m = g.Transform;
+        var r = RectF.Empty;
+        var p0 = Vector2.Transform(new Vector2(box.MinX, box.MinY), m); r.Add(p0.X, p0.Y);
+        var p1 = Vector2.Transform(new Vector2(box.MaxX, box.MinY), m); r.Add(p1.X, p1.Y);
+        var p2 = Vector2.Transform(new Vector2(box.MaxX, box.MaxY), m); r.Add(p2.X, p2.Y);
+        var p3 = Vector2.Transform(new Vector2(box.MinX, box.MaxY), m); r.Add(p3.X, p3.Y);
+        return r;
+    }
+
+    /// <summary>拖动隐藏坐标系四向裁剪手柄时：极淡灰色虚线裁剪框（松手立即消失）。</summary>
+    private void DrawHiddenAxesClipFrame(InkEngine app, float dpi)
+    {
+        if (!IsHiddenFuncClipDrag(app)) return;
+        var g = ConfigureVertexGhost(app);
+        if (g == null) return;
+        var box = ElemFuncGeometry.BoxLocal(g);
+        if (box.IsEmpty) return;
+        var m = g.Transform;
+        var p0 = Vector2.Transform(new Vector2(box.MinX, box.MinY), m);
+        var p1 = Vector2.Transform(new Vector2(box.MaxX, box.MinY), m);
+        var p2 = Vector2.Transform(new Vector2(box.MaxX, box.MaxY), m);
+        var p3 = Vector2.Transform(new Vector2(box.MinX, box.MaxY), m);
+        var col = new Color4(0.42f, 0.45f, 0.52f, 0.56f);
+        float w = MathF.Max(1f, 1.1f * dpi);
+        float dash = 6f * dpi, gap = 4f * dpi;
+        DrawDashedCanvasLine(p0, p1, col, w, dash, gap);
+        DrawDashedCanvasLine(p1, p2, col, w, dash, gap);
+        DrawDashedCanvasLine(p2, p3, col, w, dash, gap);
+        DrawDashedCanvasLine(p3, p0, col, w, dash, gap);
+    }
+
+    /// <summary>隐藏坐标系裁剪手柄的轻量短胶囊条：左右竖短条、上下横短条，浅蓝描边清透好拖。</summary>
+    private void DrawClipHandleBar(Vector2 p, ShapeHandle h, float dpi)
+    {
+        bool vertical = h is ShapeHandle.AxisLeft or ShapeHandle.AxisRight;
+        float len = 18f * dpi;
+        float thick = 4.2f * dpi;
+        float halfW = vertical ? thick * 0.5f : len * 0.5f;
+        float halfH = vertical ? len * 0.5f : thick * 0.5f;
+        var box = new Vortice.RawRectF(p.X - halfW, p.Y - halfH, p.X + halfW, p.Y + halfH);
+        float rad = thick * 0.5f;
+        var rr = new RoundedRectangle(box, rad, rad);
+        _ctx.FillRoundedRectangle(rr, Brush(new Color4(0.90f, 0.95f, 1f, 0.94f)));
+        _scratch.Color = new Color4(0f, 0.47f, 0.83f, 0.62f);
+        _ctx.DrawRoundedRectangle(rr, _scratch, 1.35f * dpi);
+        _scratch.Color = new Color4(0f, 0.47f, 0.83f, 1f);
+    }
+
     /// <summary>
     /// 画选中框和手柄。规格见 design/选中与操作条-设计稿.png（方案 B）。
     ///
@@ -2001,6 +2083,9 @@ internal sealed partial class OverlayWindow
         // 下面的旋转柄 / 手柄 / 读数都用原强调色：只有那个大矩形框变淡。
         _scratch.Color = accent;
 
+        // 隐藏坐标系裁剪：拖动四向裁剪手柄时淡淡画一圈细灰虚线裁剪框（松手即消失）。
+        DrawHiddenAxesClipFrame(app, dpi);
+
         // 3) 旋转手柄（在图形的上方外侧，先画连线再画圆）
         //    拖动中收起来，但**旋转中要留**（此刻它就是"正在抓的那个东西"）。
         //    **圆不给旋转柄**（用户定："圆转了看不出来"）——画都不画，命中也一样。
@@ -2062,9 +2147,17 @@ internal sealed partial class OverlayWindow
             Matrix3x2? hPrev = app.DragPreviewActive ? app.DragPreviewMatrix : null;
             if (nh > 0 && !demoPlaying)
             {
+                bool hiddenFuncAxes = shapeStroke != null
+                    && ElemFuncGeometry.IsElemFunc(shapeStroke) && !shapeStroke.ShowAxes;
                 for (int i = 0; i < nh; i++)
-                    DrawHandleSquare(ShapeHandleDrawPosition(shapeStroke, shapeHandles[i], hPrev),
-                                     hs, radius, white);
+                {
+                    var hp = ShapeHandleDrawPosition(shapeStroke, shapeHandles[i], hPrev);
+                    if (hiddenFuncAxes && shapeHandles[i] is ShapeHandle.AxisRight
+                            or ShapeHandle.AxisLeft or ShapeHandle.AxisTop or ShapeHandle.AxisBottom)
+                        DrawClipHandleBar(hp, shapeHandles[i], dpi);
+                    else
+                        DrawHandleSquare(hp, hs, radius, white);
+                }
                 // 「曲线」组（圆锥曲线 + 7 类初等函数 + 三角函数）自定义手柄模式下补回四角等比缩放：
                 // 空心小圆点（蓝框白底、半径 3.8*dpi），与数学控制点的方框一眼区分。
                 if (shapeStroke != null && ConicAuxGeometry.IsPilotOrFunc(shapeStroke))
@@ -2463,6 +2556,7 @@ internal sealed partial class OverlayWindow
             InkEngine.VertexReadoutKind.FuncIntervalB =>
                 ElemFuncInterval.FormatReadout(false, app.VertexReadoutValue),
             InkEngine.VertexReadoutKind.FuncTangent => app.VertexReadoutText ?? "",
+            InkEngine.VertexReadoutKind.FuncClipRange => app.VertexReadoutText ?? "",
             InkEngine.VertexReadoutKind.FuncCubicShape =>
                 "a = " + ElemFuncBatch2.FormatShort(app.VertexReadoutValue)
                 + ", p = " + ElemFuncBatch2.FormatShort(app.VertexReadoutSecondary),

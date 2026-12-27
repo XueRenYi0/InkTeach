@@ -108,6 +108,60 @@ internal sealed partial class App
             && ElemNear(ElemFuncGeometry.GridUnitLocal(t), gridUnitT0, 0.01f) && Doc.UndoDepth == 0,
             $"unit={t.FuncUnitLocal} pt=({t.Points[1].X:F1},{t.Points[1].Y:F1}) "
             + $"maxU={maxUTR:F2} maxV={maxVTR:F2} undo={Doc.UndoDepth}");
+
+        // ---- 隐藏坐标系：仍发四向裁剪手柄；拖右裁剪柄报 x ∈ [min,max]、单位格距不变、曲线只留局部、一步撤销 ----
+        var q = ElemPilot(Tool.Quadratic, StrokeKind.Quadratic);
+        q.SetShowAxes(false);
+        q.InvalidateMetrics();
+        ElemSelect(q);
+        SettleFrames(10);
+        var qh = new ShapeHandle[12];
+        int qhn = SelectionHandles.ShapeHandlesOf(q, qh);
+        bool four = false, hasR = false, hasL = false, hasT = false, hasB = false;
+        for (int i = 0; i < qhn; i++)
+        {
+            if (qh[i] == ShapeHandle.AxisRight) hasR = true;
+            if (qh[i] == ShapeHandle.AxisLeft) hasL = true;
+            if (qh[i] == ShapeHandle.AxisTop) hasT = true;
+            if (qh[i] == ShapeHandle.AxisBottom) hasB = true;
+        }
+        four = hasR && hasL && hasT && hasB;
+        var oq = ElemFuncGeometry.OriginLocal(q);
+        var cornerQ = new Vector2(q.Points[1].X, q.Points[1].Y);
+        float unitQ = ElemFuncGeometry.GridUnitLocal(q);
+        float negXQ = MathF.Max(ElemFuncGeometry.MinHalfLocal, MathF.Abs(cornerQ.X - oq.X));
+        var hxq = SelectionHandles.ShapeHandleCanvasPosition(q, ShapeHandle.AxisRight);
+        bool tookQ = SelectionGestureForTest(hxq.X, hxq.Y);
+        var tq = Vector2.Transform(new Vector2(oq.X + 120f, oq.Y), q.Transform);
+        UpdateSelectionGestureForTest(tq.X, tq.Y);
+        var readQ = VertexReadout;
+        string textQ = VertexReadoutText;
+        var ghostQ = VertexPreviewStroke;
+        string wantTextQ = ElemFuncHandles.FormatClipRange(true, -negXQ / unitQ, 120f / unitQ);
+        bool previewQ = VertexDragging && ghostQ == q && !ghostQ.ShowAxes
+            && ElemNear(VertexPreviewFuncUnit, unitQ, 0.01f);
+        EndSelectionGestureForTest();
+        SettleFrames(12);
+        ElemFuncGeometry.LocalFrame4(q, out _, out float unitQ1, out float minUQ1,
+            out float maxUQ1, out _, out _);
+        float farXQ = float.MinValue;
+        foreach (var b in ElemFuncGeometry.MainPolylines(q))
+            foreach (var p in b) farXQ = MathF.Max(farXQ, p.X);
+        c.Ok("二次函数·隐藏坐标系仍发四向裁剪手柄；拖右裁剪柄报 x 区间、格距锁定、曲线只留局部",
+            four && qhn == 6 && tookQ && previewQ && readQ == VertexReadoutKind.FuncClipRange
+            && textQ == wantTextQ && textQ.Contains("∈ [")
+            && ElemNear(q.FuncUnitLocal, unitQ, 0.01f) && ElemNear(unitQ1, unitQ, 0.01f)
+            && ElemNear(maxUQ1, 120f / unitQ, 0.03f) && ElemNear(minUQ1, -negXQ / unitQ, 0.03f)
+            && farXQ <= oq.X + 120f + 0.3f && farXQ > oq.X + 60f && Doc.UndoDepth == 1,
+            $"hn={qhn} four={four} took={tookQ} read={readQ} text={textQ} want={wantTextQ} "
+            + $"unit={q.FuncUnitLocal:F2}/{unitQ:F2} maxU={maxUQ1:F2} minU={minUQ1:F2} "
+            + $"farX={farXQ:F1}/{oq.X + 120f:F1} undo={Doc.UndoDepth}");
+        Doc.Undo();
+        SettleFrames(10);
+        c.Ok("隐藏坐标系裁剪·撤销一步恢复点表 / 格距 / 视野",
+            float.IsNaN(q.FuncUnitLocal) && ElemNear(q.Points[1].X, cornerQ.X, 0.01f)
+            && ElemNear(q.Points[1].Y, cornerQ.Y, 0.01f) && Doc.UndoDepth == 0,
+            $"unit={q.FuncUnitLocal} pt=({q.Points[1].X:F1},{q.Points[1].Y:F1}) undo={Doc.UndoDepth}");
         return c.Done();
     }
 }

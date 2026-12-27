@@ -51,7 +51,8 @@ internal sealed partial class App
         CloseSelectionMenu();
         ConicPanel.DropdownOpen = false; ConicPanel.DropdownStroke = null;
         ConicPanel.MoreOpen = false; ConicPanel.MoreStroke = null;
-        ConicPanel.HoverDropdownRow = -1; ConicPanel.HoverMoreRow = -1;
+        ConicPanel.FuncTransformOpen = false; ConicPanel.FuncTransformStroke = null;
+        ConicPanel.HoverDropdownRow = -1; ConicPanel.HoverMoreRow = -1; ConicPanel.HoverFuncTransform = -1;
         Doc.Clear(); Doc.ClearHistory();
         Tool = Tool.Marquee;
         Doc.AddStroke(s); Doc.ClearHistory();
@@ -131,10 +132,10 @@ internal sealed partial class App
         var c = new ElemCheck();
         var specs = new (Tool Tool, StrokeKind Kind, PilotKind Pk, int Items, int More, int Dd, float MathW)[]
         {
-            (Tool.Reciprocal, StrokeKind.Reciprocal, PilotKind.Reciprocal, 9, 6, 0, 120f),
-            (Tool.Exponential, StrokeKind.Exponential, PilotKind.Exponential, 10, 7, 5, 164f),
-            (Tool.Logarithmic, StrokeKind.Logarithmic, PilotKind.Logarithmic, 10, 7, 5, 164f),
-            (Tool.PowerFunc, StrokeKind.PowerFunc, PilotKind.PowerFunc, 10, 6, 8, 164f),
+            (Tool.Reciprocal, StrokeKind.Reciprocal, PilotKind.Reciprocal, 9, 7, 0, 120f),
+            (Tool.Exponential, StrokeKind.Exponential, PilotKind.Exponential, 10, 8, 5, 164f),
+            (Tool.Logarithmic, StrokeKind.Logarithmic, PilotKind.Logarithmic, 10, 8, 5, 164f),
+            (Tool.PowerFunc, StrokeKind.PowerFunc, PilotKind.PowerFunc, 10, 7, 8, 164f),
         };
         foreach (var sp in specs)
         {
@@ -201,9 +202,9 @@ internal sealed partial class App
             var Lm = UnifiedPanelLayoutNow();
             ContextItemId[] over = sp.Pk switch
             {
-                PilotKind.Reciprocal => new[] { ContextItemId.FuncAreaRect, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval },
-                PilotKind.PowerFunc => new[] { ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval },
-                _ => new[] { ContextItemId.FuncInverse, ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval },
+                PilotKind.Reciprocal => new[] { ContextItemId.FuncAreaRect, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform },
+                PilotKind.PowerFunc => new[] { ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform },
+                _ => new[] { ContextItemId.FuncInverse, ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform },
             };
             bool overOk = moreTook && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == sp.More && !Lm.MorePopup.IsEmpty;
             for (int i = 0; overOk && i < over.Length; i++) overOk &= Lm.MoreIds[i] == over[i];
@@ -625,7 +626,7 @@ internal sealed partial class App
         var Lm = UnifiedPanelLayoutNow();
         c.Ok("弹层互斥·点「更多」：下拉关、数学更多开、⋯关",
             more && ConicPanel.MoreOpen && !ConicPanel.DropdownOpen && !SelMoreMenuOpen
-            && Lm != null && Lm.MoreCount == 7,
+            && Lm != null && Lm.MoreCount == 8,
             $"dd={ConicPanel.DropdownOpen} more={ConicPanel.MoreOpen} menu={SelMoreMenuOpen}");
         bool gm = ElemClickItem(ContextItemId.GenericMore); SettleFrames(8);
         var menu = SelectionMenuRectNow();

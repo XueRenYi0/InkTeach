@@ -107,12 +107,15 @@ internal sealed partial class App
             (ContextItemId.FuncInterval, "区间最值"),
             (ContextItemId.FuncTangent, "切线"),
         };
-        bool moreOk = more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 6 && !Lm.MorePopup.IsEmpty;
+        bool moreOk = more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 7 && !Lm.MorePopup.IsEmpty;
         for (int i = 0; i < wantMore.Length && moreOk; i++)
             moreOk &= Lm.MoreIds[i] == wantMore[i].Item1
                 && UnifiedShapePanel.ToggleLabel(w, wantMore[i].Item1) == wantMore[i].Item2
                 && UnifiedShapePanel.KindOf(wantMore[i].Item1) == ContextItemKind.Toggle;
-        c.Ok("正弦型·「更多」溢出 6 行顺序与标签：原图 sin x / 五点标注 / 解析式 / 网格 / 区间最值 / 切线",
+        moreOk &= Lm.MoreIds[6] == ContextItemId.FuncTransform
+            && UnifiedShapePanel.ToggleLabel(w, ContextItemId.FuncTransform) == "图像变换 ▸"
+            && UnifiedShapePanel.KindOf(ContextItemId.FuncTransform) == ContextItemKind.Action;
+        c.Ok("正弦型·「更多」溢出 7 行顺序与标签：原图 sin x / 五点标注 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换",
             moreOk,
             Lm == null ? "layout null" : $"more={more} rows={Lm.MoreCount} open={ConicPanel.MoreOpen}");
 
@@ -441,26 +444,28 @@ internal sealed partial class App
         ElemSelect(sine);
         bool moreS = ElemClickItem(ContextItemId.MoreMath); SettleFrames(10);
         var Ls = UnifiedPanelLayoutNow();
-        c.Ok("正弦·更多溢出 5 行：五点标注 / 解析式 / 网格 / 区间最值 / 切线",
-            moreS && ConicPanel.MoreOpen && Ls != null && Ls.MoreCount == 5
+        c.Ok("正弦·更多溢出 6 行：五点标注 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换",
+            moreS && ConicPanel.MoreOpen && Ls != null && Ls.MoreCount == 6
             && Ls.MoreIds[0] == ContextItemId.TrigKeyPoints
             && Ls.MoreIds[1] == ContextItemId.FuncFormula
             && Ls.MoreIds[2] == ContextItemId.AxesGrid
             && Ls.MoreIds[3] == ContextItemId.FuncInterval
             && Ls.MoreIds[4] == ContextItemId.FuncTangent
+            && Ls.MoreIds[5] == ContextItemId.FuncTransform
             && UnifiedShapePanel.ToggleLabel(sine, ContextItemId.FuncInterval) == "区间最值",
             Ls == null ? "layout null" : $"more={moreS} rows={Ls.MoreCount}");
         var tan = ElemBatch2Wave(Tool.Tangent, StrokeKind.Tangent, 120f, 140f);
         ElemSelect(tan);
         bool moreT = ElemClickItem(ContextItemId.MoreMath); SettleFrames(10);
         var Lt = UnifiedPanelLayoutNow();
-        c.Ok("正切·更多溢出 5 行：渐近线 / 解析式 / 网格 / 区间最值 / 切线",
-            moreT && ConicPanel.MoreOpen && Lt != null && Lt.MoreCount == 5
+        c.Ok("正切·更多溢出 6 行：渐近线 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换",
+            moreT && ConicPanel.MoreOpen && Lt != null && Lt.MoreCount == 6
             && Lt.MoreIds[0] == ContextItemId.Asymptote
             && Lt.MoreIds[1] == ContextItemId.FuncFormula
             && Lt.MoreIds[2] == ContextItemId.AxesGrid
             && Lt.MoreIds[3] == ContextItemId.FuncInterval
             && Lt.MoreIds[4] == ContextItemId.FuncTangent
+            && Lt.MoreIds[5] == ContextItemId.FuncTransform
             && UnifiedShapePanel.ToggleLabel(tan, ContextItemId.Asymptote) == "渐近线",
             Lt == null ? "layout null" : $"more={moreT} rows={Lt.MoreCount}");
         return c.Done();

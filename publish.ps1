@@ -46,7 +46,6 @@ param(
     # 写'测试一''测试二'这样的"）。
     #   用法： .\publish.ps1 -Label 测试一
     # 传了它 = **测试版**：目录 / zip / 安装包统统用这个标签，而且
-    #   · **不写"固定名副本"**（InkTeach-win-x64.zip / InkTeach-Setup.exe 是官网直链用的），
     #   · **不碰更新清单**（update.json / update-mirror.json / 仓库根那份），
     #   · 默认不装"安装包"（测试包发 zip 就够了，要就再加 -NoSetup:$false 那种没用——直接别传 NoSetup）。
     # 版本号仍是 csproj 里那个（自动更新要比它），**只是包名换了**。
@@ -137,12 +136,12 @@ if (-not $ver) { throw "没能从 $proj 里读到 <Version>" }
 # **按 tag 精确指向**（不是 `latest`）：刚发版时 `latest` 可能还是上一版，精确地址一上传就能下。
 $updateBase = "https://github.com/$ghOwner/$ghRepo/releases/download/v$ver"
 
-# 测试版标签（见 -Label 的说明）：包名用它，清单/固定名副本一律不碰。
+# 测试版标签（见 -Label 的说明）：包名用它，更新清单一律不碰。
 $isTest = $Label.Length -gt 0
 if ($isTest -and $Label -match '[\\/:*?"<>|]') { throw "-Label 里不能有文件名非法字符：$Label" }
 $pkgTag = if ($isTest) { $Label } else { $ver }
 $isFull = $Edition -eq "Full"
-# 10.5.3 起 Full 成为唯一正式分支：**不再带 -full 后缀**，直接用稳定名发。
+# 10.5.3 起 Full 成为唯一正式分支：**不再带 -full 后缀**，直接发带版本号的正式包名。
 # Slim 已不用于正式发布，加 -slim 防止误覆盖正式包名。
 $editionSuffix = if ($isFull) { "" } else { "-slim" }
 if (-not $isFull -and -not $isTest)
@@ -150,7 +149,7 @@ if (-not $isFull -and -not $isTest)
     throw "10.6.0 起正式发布只出全量版；Slim 仅保留给 -Label 内部测试。"
 }
 if ($isTest) {
-    Write-Host "测试版：包名用“$Label”，不写固定名副本、不碰更新清单" -ForegroundColor Yellow
+    Write-Host "测试版：包名用“$Label”，不碰更新清单" -ForegroundColor Yellow
     $NoSetup = $true          # 测试包发 zip；安装包是正式发布的事
 }
 $name = "InkTeach-$pkgTag$editionSuffix-win-x64" + $(if ($Jit) { "-jit" } else { "" })
@@ -548,46 +547,12 @@ if ($NoSetup) {
     }
 }
 
-# ---- 固定名副本（官网"永不失效"的免登录直链用）--------------------------------------
-#
-#  官网按钮用的是 **固定文件名** 的直链，这样每次发版网页不用改：
-#    https://github.com/XueRenYi0/InkTeach/releases/latest/download/InkTeach-Setup.exe
-#    https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/latest/InkTeach-Setup.exe
-#  （`latest` 是 GitHub / GitCode 都支持的"最新发行版"别名；实测匿名 GET 可下、不要登录。）
-#  上传发行版附件时把这两个固定名文件也带上（tools\release.ps1 已经带）：
-#    · GitCode：tools\gitcode-release.ps1 已自动带上；
-#    · GitHub：`gh release upload <tag> dist\InkTeach-Setup.exe dist\InkTeach-win-x64.zip update.json`
-$stableZip = Join-Path $root "dist\InkTeach-win-x64.zip"
-$stableSetup = Join-Path $root "dist\InkTeach-Setup.exe"
-# 10.5.3 起主包就是全量包。旧“全量版”直链（官网历史按钮、论坛旧贴）继续可用：
-# 同一份全量包再留两个别名，不让老链接 404。
-$legacyFullZip = Join-Path $root "dist\InkTeach-full-win-x64.zip"
-$legacyFullSetup = Join-Path $root "dist\InkTeach-Full-Setup.exe"
-if ($isTest) {
-    Write-Host "  （测试版：不写固定名副本）" -ForegroundColor DarkGray
-} elseif (-not $isFull) {
-    Write-Host "  （Slim 为内部兼容分支：不写固定名副本，避免覆盖正式全量包）" -ForegroundColor DarkGray
-} else {
-    if (Test-Path $zip) {
-        Copy-Item $zip $stableZip   -Force
-        Copy-Item $zip $legacyFullZip -Force
-    }
-    if (Test-Path $setup) {
-        Copy-Item $setup $stableSetup   -Force
-        Copy-Item $setup $legacyFullSetup -Force
-    }
-}
-if (-not $isTest -and $isFull) {
-    if (Test-Path $stableZip)   { Write-Host "  固定名副本 $(Split-Path $stableZip -Leaf)（官网直链用）" -ForegroundColor DarkGray }
-    if (Test-Path $stableSetup) { Write-Host "  固定名副本 $(Split-Path $stableSetup -Leaf)（官网直链用）" -ForegroundColor DarkGray }
-}
-
 # ---- update.json（自动更新的清单；配了更新源才生成）--------------------------------------
 #
 # 这一份要**和 zip 一起挂到 GitHub Release 的附件里**。App 端只认一个恒定地址：
 #     <更新源>/update.json
 # 其中更新源 = `https://github.com/<账号>/<仓库>/releases/latest/download`
-# （每个 release 都挂这三个附件：update.json + zip（以后再加 setup.exe））。
+# （每个 release 都挂三个附件：zip / Setup / update.json）。
 #
 # 没配就**不发**（并把上一次留下的删掉）——"没配更新源"在 App 里是正常状态。
 $json = Join-Path $root "dist\update.json"

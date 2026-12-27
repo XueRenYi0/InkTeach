@@ -588,10 +588,19 @@ internal static class ConicAuxGeometry
         }
         else if (s.Kind == StrokeKind.Parabola)
         {
-            // 焦点恒显（与椭圆 / 双曲线一致）；准线由开关或定义图示 / 演示强制显示。
-            var f = s.ParabolaFocusLocal();
+            // 默认极致干净：焦点只在焦点开关 / 定义图示 / 演示 / 焦点弦任一开启时计入；
+            // 准线由准线开关或定义图示 / 演示强制显示；动点 P 只在定义图示 / 演示时出现。
             float dr = MathF.Max(Stroke.FocusDotRadius, s.ConicDotRadius());
-            r.Add(f.X - dr, f.Y - dr); r.Add(f.X + dr, f.Y + dr);
+            if (s.ParabolaFocusVisible)
+            {
+                var f = s.ParabolaFocusLocal();
+                r.Add(f.X - dr, f.Y - dr); r.Add(f.X + dr, f.Y + dr);
+            }
+            if (s.ParabolaPointPVisible && !s.ConicDemoOn)
+            {
+                var p = s.ParabolaPointLocal();
+                r.Add(p.X - dr, p.Y - dr); r.Add(p.X + dr, p.Y + dr);
+            }
             if (s.ParabolaShowDirectrix || s.ParabolaShowDefinition || demo)
             {
                 var (a, b) = ParabolaDirectrixLocal(s);

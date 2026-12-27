@@ -150,6 +150,9 @@ public interface IOverlayUi
     /// </summary>
     void PointerLeave();
 
+    /// <summary>系统取消指针捕获，撤销待执行点击和拖动。</summary>
+    void PointerCancel() => PointerLeave();
+
     /// <summary>指针抬起。</summary>
     bool PointerUp(in UiPointerEvent e);
 

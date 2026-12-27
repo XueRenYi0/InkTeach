@@ -117,6 +117,8 @@ internal static class ElemFuncTangent
     {
         y0 = 0f; slope = 0f;
         if (s == null || !float.IsFinite(x0)) return false;
+        if (ElemFuncTransform.IsActive(s))
+            return ElemFuncTransform.TryDerivative(s, x0, out y0, out slope);
         switch (s.Kind)
         {
             case StrokeKind.Linear:

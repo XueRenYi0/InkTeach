@@ -29,7 +29,8 @@ internal static class ElemFuncHandles
     public const float RangeMaxUnits = 20f;
 
     /// <summary>
-    /// X 视野范围手柄（局部坐标）：正 x 轴与裁剪框右边界交点 `(O.X + halfX, O.Y)`。
+    /// X 视野范围手柄（局部坐标）：坐标系显示时在正 x 轴与裁剪框右边界交点 `(O.X + halfX, O.Y)`；
+    /// 坐标系隐藏时改为画在虚拟裁剪框右边中点 `(b.MaxX, midY)`（一眼区分成轻量裁剪手柄）。
     /// 拖动只改 halfX（锁定单位格距与函数参数不变），使曲线沿 x 方向伸展 / 收近。
     /// </summary>
     public static Vector2 RangeXHandleLocal(Stroke s)
@@ -37,36 +38,45 @@ internal static class ElemFuncHandles
         if (s == null || s.Points.Count < 2) return Vector2.Zero;
         var o = ElemFuncGeometry.OriginLocal(s);
         var b = ElemFuncGeometry.BoxLocal(s);
-        return new Vector2(b.MaxX, o.Y);
+        return s.ShowAxes
+            ? new Vector2(b.MaxX, o.Y)
+            : new Vector2(b.MaxX, (b.MinY + b.MaxY) * 0.5f);
     }
 
     /// <summary>
-    /// Y 视野范围手柄（局部坐标）：正 y 轴与裁剪框上边界交点 `(O.X, b.MinY)`。
+    /// Y 视野范围手柄（局部坐标）：坐标系显示时在正 y 轴与裁剪框上边界交点 `(O.X, b.MinY)`；
+    /// 坐标系隐藏时改为虚拟裁剪框上边中点 `(midX, b.MinY)`。
     /// </summary>
     public static Vector2 RangeYHandleLocal(Stroke s)
     {
         if (s == null || s.Points.Count < 2) return Vector2.Zero;
         var o = ElemFuncGeometry.OriginLocal(s);
         var b = ElemFuncGeometry.BoxLocal(s);
-        return new Vector2(o.X, b.MinY);
+        return s.ShowAxes
+            ? new Vector2(o.X, b.MinY)
+            : new Vector2((b.MinX + b.MaxX) * 0.5f, b.MinY);
     }
 
-    /// <summary>负 x 轴视野范围手柄（局部坐标）：`(b.MinX, O.Y)`。</summary>
+    /// <summary>负 x 轴视野范围手柄（局部坐标）：坐标系显示时 `(b.MinX, O.Y)`；隐藏时左边中点 `(b.MinX, midY)`。</summary>
     public static Vector2 RangeLeftHandleLocal(Stroke s)
     {
         if (s == null || s.Points.Count < 2) return Vector2.Zero;
         var o = ElemFuncGeometry.OriginLocal(s);
         var b = ElemFuncGeometry.BoxLocal(s);
-        return new Vector2(b.MinX, o.Y);
+        return s.ShowAxes
+            ? new Vector2(b.MinX, o.Y)
+            : new Vector2(b.MinX, (b.MinY + b.MaxY) * 0.5f);
     }
 
-    /// <summary>负 y 轴视野范围手柄（局部坐标）：`(O.X, b.MaxY)`。</summary>
+    /// <summary>负 y 轴视野范围手柄（局部坐标）：坐标系显示时 `(O.X, b.MaxY)`；隐藏时下边中点 `(midX, b.MaxY)`。</summary>
     public static Vector2 RangeBottomHandleLocal(Stroke s)
     {
         if (s == null || s.Points.Count < 2) return Vector2.Zero;
         var o = ElemFuncGeometry.OriginLocal(s);
         var b = ElemFuncGeometry.BoxLocal(s);
-        return new Vector2(o.X, b.MaxY);
+        return s.ShowAxes
+            ? new Vector2(o.X, b.MaxY)
+            : new Vector2((b.MinX + b.MaxX) * 0.5f, b.MaxY);
     }
 
     /// <summary>
@@ -116,6 +126,14 @@ internal static class ElemFuncHandles
         string v = signedUnits.ToString("F1", CultureInfo.InvariantCulture);
         if (horizontal) return (signedUnits >= 0f ? "+x = " : "-x = ") + v;
         return (signedUnits >= 0f ? "+y = " : "-y = ") + v;
+    }
+
+    /// <summary>隐藏坐标系裁剪时的实时范围胶囊：`x ∈ [-3.5, 3.5]` / `y ∈ [-2, 4]`。</summary>
+    public static string FormatClipRange(bool horizontal, float min, float max)
+    {
+        string lo = ElemFuncBatch2.FormatShort(min);
+        string hi = ElemFuncBatch2.FormatShort(max);
+        return (horizontal ? "x" : "y") + " ∈ [" + lo + ", " + hi + "]";
     }
 
     /// <summary>FuncParam 手柄在局部坐标中的位置（落在曲线上；超出可见框时夹到可见段）。</summary>
