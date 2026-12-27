@@ -34,17 +34,21 @@ internal static class WindowZOrderPolicy
         => (boardOn || docOpen || docCamActive) && pinCanvasTopmost;
 
     /// <summary>
-    /// 是否应向 Shell 标记全屏属性（NonRudeHWND=1）：只要不在点击穿透态，含开/关置顶的白板/PDF/展台以及桌面批注态。
-    /// 进入 PassThrough 时才标记 false。
+    /// 是否应向 Shell 标记全屏属性（NonRudeHWND=1）：仅未开启「窗口置顶」的标准全屏应用窗
+    /// （白板 / PDF / 视频展台）且不在点击穿透态时返回 true。开启置顶全程稳坐 HWND_TOPMOST，
+    /// 绝不调用 ITaskbarList2.MarkFullscreenWindow；桌面批注是透明覆盖层（应正常保留任务栏、
+    /// 不抢 Shell 全屏状态）与 PPT 放映（全屏主权归 PowerPoint/WPS 放映进程）一律返回 false。
     /// </summary>
-    public static bool ShouldMarkTaskbarFullscreen(bool passThrough) => !passThrough;
+    public static bool ShouldMarkTaskbarFullscreen(
+        bool boardOn, bool docOpen, bool docCamActive, bool pptMode, bool pinCanvasTopmost, bool passThrough)
+        => !passThrough && ShouldUseFullscreenAppWindow(boardOn, docOpen, docCamActive, pptMode, pinCanvasTopmost);
 
     /// <summary>
-    /// 是否应隐藏界面接输入小窗 _uiInputHwnd：主窗为非穿透且自带完整指针/悬停/滚轮转发（或处于低层全屏）时隐藏，
-    /// 避免第二扇全屏输入窗触发 Shell 抬任务栏。
+    /// 是否应隐藏界面接输入小窗 _uiInputHwnd：仅低层全屏应用窗（未开启置顶）且非穿透态时隐藏。
+    /// 开启置顶时桌面 ↔ 白板 ↔ PDF 不再反复 SW_HIDE/SW_SHOW 折腾 _uiInputHwnd。
     /// </summary>
-    public static bool ShouldHideUiInputWindow(bool overlayIsTopmost, bool passThrough, bool boardOn, bool docOpen, bool docCamActive)
-        => !passThrough && (!overlayIsTopmost || boardOn || docOpen || docCamActive);
+    public static bool ShouldHideUiInputWindow(bool overlayIsTopmost, bool passThrough)
+        => !passThrough && !overlayIsTopmost;
 
     /// <summary>
     /// 接输入小窗外接矩形若铺满某块显示器，顶边自动内缩 1 个物理像素并保持底边不变，

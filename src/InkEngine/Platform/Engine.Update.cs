@@ -1377,10 +1377,9 @@ public partial class InkEngine
         // 都会改位置/占位。顺序反了就是"按新位置画、按旧位置擦"——见 IOverlayUi.PrepareFrame。
         // 放在这里（而不是 Render 里）还保证接输入小窗和这一帧画出来的界面同源。
         if (uiActive) UiPrepareFrameNow();
-        // 非穿透全屏主窗（白板 / PDF / 展台无论置顶开或关，以及低层全屏）已自带完整指针/悬停/滚轮转发：
-        // 收起透明接输入小窗，避免第二扇全屏输入窗触发 Shell 抬任务栏，或残留置顶小窗吞下层点击。
-        if (WindowZOrderPolicy.ShouldHideUiInputWindow(
-                _overlayIsTopmost, PassThrough, BoardOn, DocView.IsOpen, DocCam.Active))
+        // 仅低层全屏应用窗（未开启置顶）且非穿透态已自带完整指针/悬停/滚轮转发：收起透明接输入小窗，
+        // 避免第二扇全屏输入窗触发 Shell 抬任务栏；开启置顶时不再反复 SW_HIDE/SW_SHOW 折腾 _uiInputHwnd。
+        if (WindowZOrderPolicy.ShouldHideUiInputWindow(_overlayIsTopmost, PassThrough))
         {
             if (_uiInputShown || _uiInputHwnd != IntPtr.Zero)
             {

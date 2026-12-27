@@ -137,7 +137,7 @@
 | 3158 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
 | 3246 | 延时探针（见 Latency.cs） |
 
-## src/InkEngine/Core/Engine.Host.cs（3,710 行）
+## src/InkEngine/Core/Engine.Host.cs（3,723 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -803,7 +803,7 @@
 | 19 | 来龙去脉：《调研-笔键方案.md》附录 C/D（键盘呼出版；笔身键版留待真机实测硬件）。 |
 | 535 | 呼出盘自检钩子（--radialtest / --radialshow） |
 
-## src/InkEngine/Platform/Engine.Update.cs（1,719 行）
+## src/InkEngine/Platform/Engine.Update.cs（1,718 行）
 
 | 行 | 顶层类型 |
 | --- | --- |

@@ -2814,9 +2814,10 @@ public partial class InkEngine
                 return new IntPtr(Native.MA_NOACTIVATE);
 
             case Native.WM_ACTIVATE:
-                // 失活绝不撤销 MarkFullscreenWindow 属性；只在激活且非穿透时重申 true。
+                // 失活绝不撤销 MarkFullscreenWindow 属性；只在激活、未开置顶且非穿透的标准全屏应用窗（白板/PDF/展台）重申 true。
                 if (!SelfCheckMode && (wParam.ToInt64() & 0xFFFF) != 0
-                    && WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(PassThrough))
+                    && WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(
+                        BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn, PassThrough))
                 {
                     TaskbarFullscreen.MarkFullscreen(hWnd, true);
                 }
@@ -3194,8 +3195,17 @@ public partial class InkEngine
     private void SyncTaskbarFullscreenMark(bool force = false)
     {
         if (SelfCheckMode || _windows.Count == 0) return;
-        bool wantMark = WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(PassThrough);
-        if (!force && _taskbarFullscreenMarked == wantMark) return;
+        bool wantMark = WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(
+            BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn, PassThrough);
+        if (wantMark)
+        {
+            if (!force && _taskbarFullscreenMarked) return;
+        }
+        else
+        {
+            // 只在之前真的标记过 true 时撤销一次；置顶开 / 桌面批注 / PPT 恒为 false，反复切换零 COM 调用。
+            if (!_taskbarFullscreenMarked) return;
+        }
         _taskbarFullscreenMarked = wantMark;
         foreach (var w in _windows)
             TaskbarFullscreen.MarkFullscreen(w.Hwnd, wantMark);
@@ -3261,8 +3271,9 @@ public partial class InkEngine
         }
         else if (wasAppFullscreen)
         {
-            // Leave 已摘掉任务栏标签；若现在仍在非穿透态（开置顶的白板/PDF 或桌面批注），
-            // 立即把 NonRudeHWND=1 补回。
+            // Leave 已摘掉任务栏标签并取消 main 的全屏标记。若现在仍是白板/PDF/展台且非穿透态
+            // （例如关置顶 → 开置顶），立即把 NonRudeHWND=1 补回；若已切回桌面/PPT（wantMark=false），
+            // 则由 SyncTaskbarFullscreenMark 把 _taskbarFullscreenMarked 同步回 false（之前标记过 true 才撤销一次）。
             SyncTaskbarFullscreenMark(force: true);
         }
     }
@@ -3558,7 +3569,9 @@ public partial class InkEngine
     {
         if (_overlayIsTopmost || _windows.Count == 0) return;
         IntPtr main = _windows[0].Hwnd;
-        if (_overlayAppFullscreen && !SelfCheckMode && !PassThrough)
+        if (_overlayAppFullscreen && !SelfCheckMode && !PassThrough
+            && WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(
+                BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn, PassThrough))
         {
             if (Native.GetForegroundWindow() != main)
                 ForceForeground(main);

@@ -144,20 +144,39 @@ internal static class UnitTestsOverlay
         Check.True(!WindowZOrderPolicy.ShouldEnforceStrictTopmost(false, false, false, true), "桌面不严格置顶");
         Check.True(!WindowZOrderPolicy.ShouldEnforceStrictTopmost(false, false, false, false), "桌面+关置顶不严格");
 
-        // 非穿透态一律 MarkFullscreen(true)，进入穿透才 false。
-        Check.True(WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false), "非穿透应标记全屏");
-        Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(true), "穿透不应标记全屏");
+        // 最终策略：只有「未开启置顶的标准全屏应用窗且非穿透」才向 Shell 登记全屏属性（NonRudeHWND=1）。
+        // 开启置顶全程稳坐 HWND_TOPMOST，桌面 / PPT / 白板 / PDF / 展台（无论穿透开或关）都不调用
+        // MarkFullscreenWindow；未开启置顶时白板 / PDF / 展台非穿透才由标准全屏应用窗登记。
+        foreach (bool passThrough in new[] { false, true })
+        {
+            Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, false, false, false, true, passThrough),
+                $"置顶开：桌面（穿透={passThrough}）不标记全屏");
+            Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, false, false, true, true, passThrough),
+                $"置顶开：PPT（穿透={passThrough}）不标记全屏");
+            Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(true, false, false, false, true, passThrough),
+                $"置顶开：白板（穿透={passThrough}）不标记全屏");
+            Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, true, false, false, true, passThrough),
+                $"置顶开：PDF（穿透={passThrough}）不标记全屏");
+            Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, false, true, false, true, passThrough),
+                $"置顶开：展台（穿透={passThrough}）不标记全屏");
 
-        // 白板/PDF/展台无论置顶开或关、只要非穿透就隐藏 _uiInputHwnd；穿透态保留用于工具栏。
-        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(true, false, true, false, false), "白板置顶隐藏接输入小窗");
-        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(true, false, false, true, false), "PDF 置顶隐藏接输入小窗");
-        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(true, false, false, false, true), "展台置顶隐藏接输入小窗");
-        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false, true, false, false), "白板关置顶隐藏接输入小窗");
-        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false, false, true, false), "PDF 关置顶隐藏接输入小窗");
-        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false, false, false, true), "展台关置顶隐藏接输入小窗");
-        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false, false, false, false), "非置顶全屏隐藏接输入小窗");
-        Check.True(!WindowZOrderPolicy.ShouldHideUiInputWindow(true, false, false, false, false), "桌面置顶显示接输入小窗");
-        Check.True(!WindowZOrderPolicy.ShouldHideUiInputWindow(true, true, true, true, true), "穿透态不隐藏接输入小窗");
+            Check.True(!WindowZOrderPolicy.ShouldHideUiInputWindow(true, passThrough),
+                $"置顶开：不隐藏接输入小窗（穿透={passThrough}）");
+        }
+
+        Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, false, false, false, false, false), "关置顶：桌面非穿透不标记全屏");
+        Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, false, false, true, false, false), "关置顶：PPT 非穿透不标记全屏");
+        Check.True(WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(true, false, false, false, false, false), "关置顶：白板非穿透标记全屏");
+        Check.True(WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, true, false, false, false, false), "关置顶：PDF 非穿透标记全屏");
+        Check.True(WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, false, true, false, false, false), "关置顶：展台非穿透标记全屏");
+        Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(true, false, false, false, false, true), "关置顶：白板穿透不标记全屏");
+        Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, true, false, false, false, true), "关置顶：PDF 穿透不标记全屏");
+        Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false, false, true, false, false, true), "关置顶：展台穿透不标记全屏");
+
+        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false), "关置顶：非穿透隐藏接输入小窗");
+        Check.True(!WindowZOrderPolicy.ShouldHideUiInputWindow(false, true), "关置顶：穿透不隐藏接输入小窗");
+        Check.True(!WindowZOrderPolicy.ShouldHideUiInputWindow(true, false), "置顶开：非穿透不隐藏接输入小窗");
+        Check.True(!WindowZOrderPolicy.ShouldHideUiInputWindow(true, true), "置顶开：穿透不隐藏接输入小窗");
 
         // AvoidExactMonitorBounds：铺满整屏时顶边内缩 1px、底边不变；普通工具条小矩形不动。
         int wx = 0, wy = 0, ww = 1920, wh = 1080;
