@@ -71,6 +71,17 @@ internal static class UnitTestsPpt
     /// 公式是 `screen = canvas × scale + offset`，和文档缩放同一套。
     /// </summary>
     [UnitTest]
+    internal static void PptComSource_FallbackSlide_NoStalePageAcrossDocs()
+    {
+        // 第④条兜底：没有读到有效页码时从第 1 页起（换课件/退放映已把 _lastShowingSlide 清零），
+        // 旧页码超出新课件总页数时夹到最后一页。
+        Check.Equal(1, PptComSource.FallbackSlide(0, 10), "无残留页号 → 第 1 页");
+        Check.Equal(1, PptComSource.FallbackSlide(0, 0), "总页数未知也回第 1 页");
+        Check.Equal(5, PptComSource.FallbackSlide(5, 10), "有效旧页号保留");
+        Check.Equal(3, PptComSource.FallbackSlide(99, 3), "旧页码超过总页数时夹到末页");
+    }
+
+    [UnitTest]
     internal static void PptFocus_ClampAxis_CentersSmallImage_ClampsZoomedImage()
     {
         // 图 1000 宽、视口 1920、1×：居中 offset = 960 − 500 = 460。

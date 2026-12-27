@@ -1215,7 +1215,7 @@ public sealed partial class FullUi
     private static bool IsToggleRow(Row kind)
         => kind is Row.DarkTheme or Row.AutoHide
            or Row.Pressure or Row.Taper or Row.Predict or Row.Privacy or Row.RestoreInk or Row.PptAutoSave
-           or Row.AutoStart or Row.FileOpenWith or Row.DesktopShortcuts or Row.ClearOnArrow or Row.PageEdge
+           or Row.AutoStart or Row.FileOpenWith or Row.DesktopShortcuts or Row.PageEdge
            or Row.PageBarIdleFade or Row.CanvasTopmost;
 
     private bool IsToggleRow(int i) => IsToggleRow(Rows[i].Kind);
@@ -1520,9 +1520,9 @@ public sealed partial class FullUi
             case Row.DesktopShortcuts:
                 _host.Commands.SetDesktopShortcuts(!_host.State.DesktopShortcutsOn);
                 break;
-            // 「箭头清屏」：引擎持有并落盘（clearOnArrow）。
+            // 「点击箭头」三选一：隐藏墨迹 → 清除墨迹 → 保留墨迹（穿透）。
             case Row.ClearOnArrow:
-                _host.Commands.SetClearOnArrow(!_host.State.ClearOnArrow);
+                _host.Commands.SetArrowActionMode(ArrowActionModePrefs.Next(_host.State.ArrowAction));
                 SavePrefs();
                 break;
             // 翻页条待机半透明：引擎持有并落盘（pageBarIdleFade），界面同步 ui.pageBarIdleFade。
@@ -3289,7 +3289,7 @@ public sealed partial class FullUi
         if (cell <= 0 || cell >= ToolbarSettingsLayout.TotalChipSlotCount
             || ToolbarSettingsLayout.IsLockedCell(cell) || !CanDragChip(cell)) return false;
         var g = EnsureToolbarSettingsGeometry();
-        return g.Groups.TryZoneOf(cell, out var zone) && zone == ToolbarSettingsZone.Main;
+        return g.Groups.TryZoneOf(cell, out _);      // 主栏 / 二级栏 / 未显示三区都可拖
     }
 
     private int ToolbarChipAt(float x, float y)
@@ -3786,6 +3786,14 @@ public sealed partial class FullUi
             if (!target.IsEmpty)
                 ctx.DrawRoundedRectangle(
                     new RoundedRectangle(new Vortice.RawRectF(target.MinX, target.MinY, target.MaxX, target.MaxY), 8f, 8f),
+                    Brush(ctx, Tokens.Accent), 2f);
+        }
+        else if (ToolbarSettingsLayout.TryDropZone(_order.Drop, out var dropZone))
+        {
+            var card = RectFromUi(g.Cards[(int)dropZone]);
+            if (!card.IsEmpty)
+                ctx.DrawRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(card.MinX, card.MinY, card.MaxX, card.MaxY), 10f, 10f),
                     Brush(ctx, Tokens.Accent), 2f);
         }
         const float side = ToolbarSettingsLayout.ChipH;

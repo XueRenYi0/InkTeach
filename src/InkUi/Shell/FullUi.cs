@@ -176,7 +176,8 @@ public sealed partial class FullUi : IOverlayUi
         public uint PressId;              // 按下的那根指针（触摸屏上第二根手指/手掌不算这次拖动）
         public Vector2 PressPos;
         public bool Dragging;
-        public int Drop = -1;             // 拖动中的目标序号（Order 下标），-1 = 不在宫格上
+        public bool Moved;                // 本次按下后位移曾超过拖动阈值（即使不可拖也不能误当单击）
+        public int Drop = -1;             // 拖动中的落点：芯片格身份 >0；-2/-3/-4 = 三区卡片末尾；-1 = 无效
         public Vector2 Pointer;           // 拖动中的指针（画跟手的虚影用）
     }
     private readonly ToolbarOrderState _order = new();
@@ -629,10 +630,10 @@ public sealed partial class FullUi : IOverlayUi
         // 唯一算法 = 线性预测（Chromium 同族），只剩这一个开关）。
         // 链路：行表 → ActivateRow → IsOn → SavePrefs（"开过"才写 "1"）。
         (Row.Predict, "墨迹预测", false, false, "开了让墨尾更跟手一点；默认关，想跟手就在这里打开"),
-                // 「箭头清屏」（2026-11-12 用户定）：只在**桌面批注**生效——
-        // 白板能翻屏、PPT/PDF 一页一存，都不需要；默认关。
-        (Row.ClearOnArrow, "箭头清屏", false, false,
-         "只在桌面批注时生效：点箭头进入穿透前，先清空桌面上的批注（可 Ctrl+Z 撤销）"),
+        // 「点击箭头」三选一（2026-12-27）：只在**桌面批注**生效——点一下换一档：
+        // 隐藏墨迹（默认）→ 清除墨迹 → 保留墨迹（穿透）。
+        (Row.ClearOnArrow, "点击箭头", false, false,
+         "只在桌面批注时生效：点箭头进入穿透时 隐藏墨迹 / 清除墨迹（可 Ctrl+Z 撤销）/ 保留墨迹可见"),
         // 触摸模式（2026-10-24）：红外屏杆子/手指同源，面积橡皮取消后给老师一个
         // “只写字、完全不要手势”的保险档；默认仍是手势模式。
         (Row.TouchMode, "触摸模式", false, false,
@@ -1022,8 +1023,8 @@ public sealed partial class FullUi : IOverlayUi
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyBarOnlyPpt, "barOnlyPpt"))
             _host.Commands.SetBarIdleMode(ParseBarOnlyPptPref(ui.BarOnlyPpt));
         _host.Commands.SetCanvasTopmost(ui.CanvasTopmost);
-                if (ShouldPushEngineUiPref(UiProfilePreferences.KeyClearOnArrow, "clearOnArrow"))
-            _host.Commands.SetClearOnArrow(ui.ClearOnArrow);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyClearOnArrow, ArrowActionModePrefs.PrefKey))
+            _host.Commands.SetArrowActionMode(ui.ArrowAction);
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarPos, "pageBarPos"))
             _host?.Commands.SetPageBarPosition(ParsePageBarPosPref(ui.PageBarPos));
         _host.Commands.SetRadialPaletteEnabled(ui.RadialPalette);
@@ -1486,6 +1487,7 @@ public sealed partial class FullUi : IOverlayUi
         _order.PressCell = -1;
         _order.PressId = 0;
         _order.Dragging = false;
+        _order.Moved = false;
         _order.Drop = -1;
     }
 
@@ -1795,7 +1797,7 @@ public sealed partial class FullUi : IOverlayUi
             Lang = NormalizeLangPref(_host.GetPref("lang")),
             BarOnlyPpt = StoreBarOnlyPptPref(st.BarIdleMode),
             CanvasTopmost = st.CanvasTopmostOn,
-                        ClearOnArrow = st.ClearOnArrow,
+            ArrowAction = st.ArrowAction,
             AssistiveDot = st.AssistiveDotOn,
             RadialPalette = st.RadialPaletteOn,
             RadialSectors = st.RadialSectorsRaw,

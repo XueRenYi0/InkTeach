@@ -472,21 +472,29 @@ public partial class InkEngine
     public StrokeDash LineDash { get; private set; } = StrokeDash.Solid;
 
     /// <summary>
-    /// 「箭头清屏」（2026-11-12 用户定）：开启后，点工具栏箭头**进入穿透**前，
-    /// 先清空**桌面批注**当前这一屏（一步撤销）。只在桌面模式生效——
-    /// 白板能翻屏、PPT/PDF 一页一存，都不需要这个动作。
+    /// 「点击箭头」三选一行为（2026-12-27 升级，原「箭头清屏」二态开关）：
+    ///   · HideInk（默认）：点箭头进穿透，隐藏桌面墨迹；
+    ///   · ClearInk：点箭头进穿透前先清空**桌面批注**当前这一屏（一步撤销）；
+    ///   · KeepInk：点箭头进穿透但保留桌面墨迹可见，点击完全穿透到底层应用。
+    /// 只在桌面模式生效——白板能翻屏、PPT/PDF 一页一存，都不需要这个动作。
     /// </summary>
-    internal bool ClearOnArrow;
+    internal ArrowActionMode ArrowAction = ArrowActionMode.HideInk;
 
-    /// <summary>此刻点箭头会不会真的清屏（设置开着 + 在桌面批注，不在白板/PPT/文档/回放）。</summary>
+    /// <summary>此刻点箭头会不会真的清屏（ClearInk + 桌面批注，不在白板/PPT/文档/回放）。</summary>
     internal bool ClearOnArrowActiveNow
-        => ClearOnArrow && !BoardOn && !PptMode && !DocView.IsOpen && _replay == null;
+        => ArrowAction == ArrowActionMode.ClearInk
+           && !BoardOn && !PptMode && !DocView.IsOpen && _replay == null;
 
-    internal void SetClearOnArrowFromUi(bool on)
+    /// <summary>此刻穿透是否保留桌面墨迹（KeepInk + 桌面批注；白板/PPT/文档仍全让开）。</summary>
+    internal bool KeepInkInPassThroughNow
+        => ArrowAction == ArrowActionMode.KeepInk
+           && !BoardOn && !PptMode && !DocView.IsOpen && _replay == null;
+
+    internal void SetArrowActionModeFromUi(ArrowActionMode mode)
     {
-        if (ClearOnArrow == on) return;
-        ClearOnArrow = on;
-        SetUiPref("clearOnArrow", on ? "1" : null);
+        if (ArrowAction == mode) return;
+        ArrowAction = mode;
+        SetUiPref(ArrowActionModePrefs.PrefKey, ArrowActionModePrefs.Store(mode));
         _dirty = true;
         NotifyUiStateChanged();
     }

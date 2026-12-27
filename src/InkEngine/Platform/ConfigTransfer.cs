@@ -442,7 +442,7 @@ public partial class InkEngine
         if (!_pageEdge.Enabled) _pageEdge.HideInputWindows();
         PptAutoSaveOn = GetUiPref(PptAutoSavePref) != "0";
         DocDarkEye = GetUiPref("docDarkEye") == "1";
-        ClearOnArrow = GetUiPref("clearOnArrow") == "1";
+        ArrowAction = ArrowActionModePrefs.Parse(GetUiPref(ArrowActionModePrefs.PrefKey));
         BarIdleMode = ParseBarIdleMode(GetUiPref("barOnlyPpt"));
         if (GetUiPref("selMode") == "lasso") SelMode = SelectMode.Lasso;
         RestoreCaptureModePref();

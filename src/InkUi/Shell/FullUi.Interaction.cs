@@ -151,47 +151,95 @@ public sealed partial class FullUi
     }
 
     /// <summary>
-    /// 主栏卡片内拖动：指针压在主栏区的哪一格（返回目标格身份；-1 = 不在可拖主栏芯片上）。
+    /// 主栏 / 二级栏 / 未显示三区拖动落点：优先芯片（返回目标格身份），
+    /// 否则落在区域卡片（含空区卡片）末尾，返回 <see cref="ToolbarSettingsLayout.DropZoneCode"/>；
+    /// 都不在返回 -1。绘制、命中、松手三处共用这一份判据。
     /// </summary>
     private int ChipSlotAt(float x, float y)
     {
         var g = EnsureToolbarSettingsGeometry();
         int cell = ToolbarChipAt(x, y);
-        if (cell <= 0) return -1;
-        return g.Groups.TryZoneOf(cell, out var zone) && zone == ToolbarSettingsZone.Main ? cell : -1;
+        if (cell > 0) return cell;
+        for (int z = 0; z < 3; z++)
+        {
+            var zone = (ToolbarSettingsZone)z;
+            if (zone == ToolbarSettingsZone.Secondary && !g.SecondaryEnabled) continue;
+            var card = RectFromUi(g.Cards[z]);
+            if (!card.IsEmpty && card.Contains(x, y))
+                return ToolbarSettingsLayout.DropZoneCode(zone);
+        }
+        return -1;
     }
 
     /// <summary>
-    /// 把主栏某一格拖到另一主栏格的位置（立即落盘）；只改顺序，不动钉住与分组归属。
+    /// 设置页三区芯片拖动落盘（<paramref name="drop"/>：目标芯片格 &gt;0 / 区域卡片末尾码 -2~-4）：
+    ///   · 落到同区另一芯片 → 调整该区顺序；
+    ///   · 落到另一区芯片或卡片 → 把该芯片直接移到目标区（目标芯片前或区末尾）；
+    ///   · 未显示区顺序写在回退顺序 _order.Order；落盘后立即 CommitToolbarSettingsChange。
     /// </summary>
-    private void MoveChipTo(int cell, int targetCell)
+    private void MoveChipTo(int cell, int drop)
     {
         if (cell <= 0 || cell >= ToolbarSettingsLayout.TotalChipSlotCount
-            || targetCell <= 0 || targetCell >= ToolbarSettingsLayout.TotalChipSlotCount
-            || cell == targetCell) return;
-        if (ToolbarSettingsLayout.IsLockedCell(cell)) return;
-        if (ToolbarSettingsLayout.IsDividerCell(cell) || ToolbarSettingsLayout.IsDividerCell(targetCell))
-            EnsureToolbarProfileSnapshot().Preferences[UiProfilePreferences.KeyCustomDividers] = "1";
+            || ToolbarSettingsLayout.IsLockedCell(cell) || drop == cell) return;
+        if (drop > 0 && drop >= ToolbarSettingsLayout.TotalChipSlotCount) return;
+        if (drop < -4 || drop == -1 || drop == 0) return;
         var main = ReadToolbarSurface("mainBar");
         var sec = ReadToolbarSurface("secondaryBar");
         var mainItems = new List<string>(main?.Items ?? new List<string>());
+        var secItems = new List<string>(sec?.Items ?? new List<string>());
+        bool secOn = sec?.Enabled == true;
+        var plan = ToolbarSettingsLayout.ComputeGroups(mainItems, secItems, secOn, _order.Order);
+        if (!plan.TryZoneOf(cell, out var sourceZone)) return;
+        ToolbarSettingsZone targetZone;
+        int targetCell = 0;
+        if (drop > 0)
+        {
+            if (!plan.TryZoneOf(drop, out targetZone)) return;
+            targetCell = drop;
+        }
+        else if (!ToolbarSettingsLayout.TryDropZone(drop, out targetZone)) return;
+        if (targetZone == ToolbarSettingsZone.Secondary && !secOn) return;
         string cellId = ToolbarSettingsLayout.ActionIdForCell(cell);
-        string targetId = ToolbarSettingsLayout.ActionIdForCell(targetCell);
-        if (cellId == null || targetId == null) return;
-        var plan = ToolbarSettingsLayout.ComputeGroups(mainItems, sec?.Items, sec?.Enabled == true, _order.Order);
-        if (!plan.TryZoneOf(cell, out var zoneCell) || zoneCell != ToolbarSettingsZone.Main) return;
-        if (!plan.TryZoneOf(targetCell, out var zoneTarget) || zoneTarget != ToolbarSettingsZone.Main) return;
-        if (!mainItems.Remove(cellId)) return;
-        int idx = mainItems.IndexOf(targetId);
-        if (idx < 0) idx = mainItems.Count;
-        mainItems.Insert(idx, cellId);
-        int expandCount = sec?.Enabled == true ? (sec.Items?.Count ?? 0) : 0;
-        ToolbarNormalizeMainItems(mainItems, expandCount);
+        if (string.IsNullOrEmpty(cellId)) return;
+        if (ToolbarSettingsLayout.IsDividerCell(cell) && targetZone == ToolbarSettingsZone.Secondary)
+            return;                                  // 分割线只能留主栏 / 未显示
+        string targetId = targetCell > 0 ? ToolbarSettingsLayout.ActionIdForCell(targetCell) : null;
+        if (ToolbarSettingsLayout.IsDividerCell(cell) || ToolbarSettingsLayout.IsDividerCell(targetCell))
+            EnsureToolbarProfileSnapshot().Preferences[UiProfilePreferences.KeyCustomDividers] = "1";
+
+        bool wasMain = mainItems.Remove(cellId);
+        if (!wasMain && sourceZone == ToolbarSettingsZone.Main) return;
+        secItems.Remove(cellId);
+        if (targetZone == ToolbarSettingsZone.Main)
+        {
+            int idx = targetId != null ? mainItems.IndexOf(targetId) : -1;
+            if (idx < 0)
+            {
+                idx = mainItems.IndexOf(UiActionIds.PanelMore);
+                if (idx < 0) idx = mainItems.IndexOf(UiActionIds.BarExpand);
+                if (idx < 0) idx = mainItems.Count;
+            }
+            mainItems.Insert(idx, cellId);
+            _toolbarUi.SyncLegacyMain = true;
+        }
+        else if (targetZone == ToolbarSettingsZone.Secondary)
+        {
+            ToolbarSettingsLayout.MoveListItem(secItems, cellId, targetId);
+            if (wasMain) _toolbarUi.SyncLegacyMain = true;
+        }
+        else
+        {
+            if (wasMain) _toolbarUi.SyncLegacyMain = true;
+            ToolbarSettingsLayout.MoveIntInOrder(_order.Order, cell,
+                targetCell > 0 && targetCell != cell ? targetCell : 0, (int)Cell.More);
+        }
+        ToolbarNormalizeMainItems(mainItems, secOn ? secItems.Count : 0);
         WriteToolbarMainItems(mainItems);
-        _toolbarUi.SyncLegacyMain = true;
+        WriteToolbarItems("secondaryBar", secItems);
         _order.PressCell = -1;
         _order.PressId = 0;
         _order.Dragging = false;
+        _order.Moved = false;
         _order.Drop = -1;
         CommitToolbarSettingsChange();
     }
@@ -1211,6 +1259,12 @@ public sealed partial class FullUi
             Row.BarOnlyPpt => BarIdleModeName(_host.State.BarIdleMode),
             Row.Language => Loc.DisplayName(PendingLangPref),
             Row.TouchMode => _host.State.TouchGesturesOn ? "手势" : "单指",
+            Row.ClearOnArrow => _host.State.ArrowAction switch
+            {
+                ArrowActionMode.KeepInk => "保留墨迹（穿透）",
+                ArrowActionMode.ClearInk => "清除墨迹",
+                _ => "隐藏墨迹",
+            },
             Row.AiApi => "管理…",
             Row.PressureCurve => "调节…",
             _ => null,
@@ -1856,6 +1910,7 @@ public sealed partial class FullUi
                 _order.PressPos = p;
                 _order.Pointer = p;
                 _order.Dragging = false;
+                _order.Moved = false;
                 _order.Drop = -1;
                 Invalidate();
                 return true;
@@ -2110,16 +2165,18 @@ public sealed partial class FullUi
             // 不能把虚影拽走（2026-12-01 希沃触屏报障）。
             if (_order.PressCell > 0 && e.PointerId == _order.PressId)
             {
+                if (Vector2.Distance(p, _order.PressPos) > Tokens.DragThreshold)
+                    _order.Moved = true;
                 if (!CanDragToolbarChip(_order.PressCell)) return true;
-                if (!_order.Dragging
-                    && Vector2.Distance(p, _order.PressPos) > Tokens.DragThreshold)
+                if (!_order.Dragging && _order.Moved)
                     _order.Dragging = true;
                 if (_order.Dragging)
                 {
                     CancelTipHold();
                     _order.Pointer = p;
-                    int drop = ChipSlotAt(p.X, p.Y);
-                    if (drop != _order.Drop) { _order.Drop = drop; Invalidate(); }
+                    _order.Drop = ChipSlotAt(p.X, p.Y);
+                    // 虚影每帧跟手：不管落点变没变都要重画（以前只在 drop 变化时才刷新）。
+                    Invalidate();
                     return true;
                 }
             }
@@ -2453,18 +2510,27 @@ public sealed partial class FullUi
                 Invalidate();
                 return true;
             }
-            // 分组区芯片：拖过 = 主栏换顺序；没拖 = 单击循环移区（主栏→二级栏→未显示→主栏）。
+            // 分组区芯片：拖过 = 同区排序 / 跨区拖放；没拖 = 原地轻点才循环移区。
+            // 只要按下后位移曾超过阈值（哪怕不可拖或没落到有效目标），松手一律取消拖动，
+            // **绝不**走 CycleToolbarChipZone（以前一拖就被误当单击跳区，2026-12-27 修）。
             // **只认按下那根指针的抬起**：红外触摸屏会把另一根手指/手掌也报进来，
             // 别人的抬手不能替这次拖动"松手"（2026-12-01 希沃触屏报障）。
             if (_order.PressCell > 0 && e.PointerId == _order.PressId)
             {
                 int cell = _order.PressCell;
-                bool wasDrag = _order.Dragging;
+                bool moved = _order.Moved || _order.Dragging
+                             || Vector2.Distance(Local(e), _order.PressPos) > Tokens.DragThreshold;
                 int drop = _order.Drop;
                 _order.PressCell = -1;
+                _order.PressId = 0;
                 _order.Dragging = false;
+                _order.Moved = false;
                 _order.Drop = -1;
-                if (wasDrag) { if (drop > 0) MoveChipTo(cell, drop); }
+                if (moved)
+                {
+                    if (CanDragToolbarChip(cell) && (drop > 0 || (drop <= -2 && drop >= -4)))
+                        MoveChipTo(cell, drop);
+                }
                 else CycleToolbarChipZone(cell);
                 Invalidate();
                 return true;

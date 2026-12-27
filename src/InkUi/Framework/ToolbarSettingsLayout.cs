@@ -449,6 +449,52 @@ internal static class ToolbarSettingsLayout
         return IsTopAnchor(anchor) ? 1 : 0;
     }
 
+    /// <summary>拖动落点编码：-2 = 主栏卡片末尾、-3 = 二级栏卡片末尾、-4 = 未显示卡片末尾；-1 = 无效。</summary>
+    public static int DropZoneCode(ToolbarSettingsZone zone) => -2 - (int)zone;
+
+    public static bool TryDropZone(int code, out ToolbarSettingsZone zone)
+    {
+        if (code <= -2 && code >= -4)
+        {
+            zone = (ToolbarSettingsZone)(-2 - code);
+            return true;
+        }
+        zone = ToolbarSettingsZone.Hidden;
+        return false;
+    }
+
+    /// <summary>列表内拖动排序：把 <paramref name="item"/> 移到 <paramref name="beforeItem"/> 之前；空/找不到则落到末尾。</summary>
+    public static void MoveListItem(List<string> list, string item, string beforeItem)
+    {
+        if (list == null || string.IsNullOrEmpty(item)) return;
+        list.Remove(item);
+        int idx = string.IsNullOrEmpty(beforeItem) ? -1 : list.IndexOf(beforeItem);
+        if (idx < 0) list.Add(item);
+        else list.Insert(idx, item);
+    }
+
+    /// <summary>
+    /// 「未显示」区顺序（回退顺序数组）内拖动排序：把 <paramref name="cell"/> 移到
+    /// <paramref name="beforeCell"/> 之前；beforeCell &lt;= 0 时落到 tailFixedCell（更多）之前。
+    /// 固定尾项（更多）自身不动。
+    /// </summary>
+    public static bool MoveIntInOrder(int[] order, int cell, int beforeCell, int tailFixedCell)
+    {
+        if (order == null || order.Length == 0) return false;
+        if (cell <= 0 || cell == tailFixedCell) return false;
+        int from = Array.IndexOf(order, cell);
+        if (from < 0) return false;
+        if (beforeCell == cell) return true;
+        for (int i = from; i < order.Length - 1; i++) order[i] = order[i + 1];
+        int tailPos = tailFixedCell > 0 ? Array.IndexOf(order, tailFixedCell) : -1;
+        int limit = tailPos >= 0 ? tailPos : order.Length - 1;
+        int pos = beforeCell > 0 ? Array.IndexOf(order, beforeCell) : -1;
+        if (pos < 0 || pos > limit) pos = limit;
+        for (int i = order.Length - 1; i > pos; i--) order[i] = order[i - 1];
+        order[pos] = cell;
+        return true;
+    }
+
     public static UiPlacement ForPosition(UiPlacement current, bool vertical, int option)
     {
         var next = current?.Clone() ?? new UiPlacement();

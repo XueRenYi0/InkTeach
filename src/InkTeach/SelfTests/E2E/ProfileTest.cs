@@ -827,7 +827,7 @@ internal static class ProfileTest
                     State = st with { WindowOpacity = WindowOpacityPresets.Snap((float)args[0]) }; break;
                 case "SetUiScale": _uiScale = UiScalePresets.Snap((float)args[0]); break;
                 case "SetBarIdleMode": State = st with { BarIdleMode = (BarIdleMode)args[0] }; break;
-                                case "SetClearOnArrow": State = st with { ClearOnArrow = (bool)args[0] }; break;
+                                case "SetArrowActionMode": State = st with { ArrowAction = (ArrowActionMode)args[0] }; break;
                 case "SetPageBarPosition": State = st with { PageBarPosition = (PageZoomBarPosition)args[0] }; break;
                 case "SetAssistiveDot": State = st with { AssistiveDotOn = (bool)args[0] }; break;
                 case "SetRadialPaletteEnabled": State = st with { RadialPaletteOn = (bool)args[0] }; break;

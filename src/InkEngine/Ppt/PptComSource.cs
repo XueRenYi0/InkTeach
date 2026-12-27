@@ -33,7 +33,8 @@ internal sealed class PptComSource : IPptSource
     private long _nextHealMs;                 // 下一次允许"连接自愈重连"的时刻（见 TryHealConnection）
     private long _nextPresRecoverMs;          // 下一次允许"ActivePresentation 读空 → 重扫 ROT"的时刻
     private long _nextRotRescanMs;            // 下一次允许"不在放映 → 看别家是否在放映"的时刻
-    private int _lastShowingSlide;            // 上次读到的放映页号（COM 读空时兜底用）
+    private long _nextFallbackRebindMs;        // 第④条兜底自愈重连节流（每 1.5 秒最多一次）
+    private int _lastShowingSlide;            // 上次读到的放映页号（COM 读空时兜底用；换稿/退放映必须清零）
 
     // ---- 命令回执（2026-12-16）：每次命令尝试/兜底/最终失败都留痕，不再静默 ----
     internal int CommandCalls { get; private set; }
@@ -188,17 +189,83 @@ internal sealed class PptComSource : IPptSource
         finally { ComLate.Release(win); }
     }
 
+    /// <summary>第④条兜底用的页号：没有有效页码从第 1 页起；超出总页数夹到最后一页。</summary>
+    internal static int FallbackSlide(int lastShowingSlide, int total)
+    {
+        if (total <= 0) return 1;
+        return lastShowingSlide > 0 ? Math.Min(lastShowingSlide, total) : 1;
+    }
+
     /// <summary>读一份文稿的当前状态（身份/页数走 1 秒缓存，页号按位置缓存）。</summary>
     private PptSnapshot ReadSnapshot(IntPtr app, IntPtr pres)
     {
         EnsureMeta(pres, out int total);
         string key = MakeKey(_metaName, _metaFull);
 
+        if (TryReadExplicitViews(app, pres, total, key, out var snapshot))
+            return snapshot;
+
+        // ④ 最后一道兜底：COM 读不到，但屏幕上确实有一个 PowerPoint / WPS 放映窗。
+        if (PptLaunch.FindShowWindow(out uint showPid) != IntPtr.Zero
+            && PptLaunch.IsPptShowProcess(showPid))
+        {
+            // 僵尸 COM 句柄会锁死页码与翻页：节流强制重绑（1.5s 最多一次），
+            // 重绑后能读到真实放映视图就立刻返回，绝不让兜底无限停在旧页码。
+            long now = Environment.TickCount64;
+            if (now >= _nextFallbackRebindMs)
+            {
+                _nextFallbackRebindMs = now + 1500;
+                D("第④条兜底：强制重绑 COM 连接");
+                if (ForceReacquireForCommand())
+                {
+                    var newApp = _app;
+                    var newPres = ComLate.GetObject(newApp, "ActivePresentation");
+                    if (newPres != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            EnsureMeta(newPres, out int newTotal);
+                            string newKey = MakeKey(_metaName, _metaFull);
+                            if (TryReadExplicitViews(newApp, newPres, newTotal, newKey, out var healed))
+                            {
+                                if (healed.Showing)
+                                    D($"兜底重绑成功：读到放映视图（第 {healed.Slide}/{healed.Total} 页）");
+                                return healed;
+                            }
+                            // 重绑到了新实例但还读不到放映视图：兜底身份跟上当前文稿
+                            total = newTotal;
+                            key = newKey;
+                        }
+                        finally { ComLate.Release(newPres); }
+                    }
+                }
+            }
+            int slide = FallbackSlide(_lastShowingSlide, total);
+            D($"读不到放映窗，但屏幕上有放映窗（pid={showPid}）→ 按放映处理（第 {slide}/{total} 页）");
+            return new PptSnapshot
+            {
+                Connected = true, Showing = true, Slide = slide, Total = total, Key = key, FullName = _metaFull,
+            };
+        }
+
+        // 这家没在放映（也没看到放映窗）：旧页码作废，不能再带给下一轮/下一份课件。
+        _lastShowingSlide = 0;
+        TrySwitchToShowing();
+        return new PptSnapshot { Connected = true, Key = key, FullName = _metaFull, Total = total };
+    }
+
+    /// <summary>
+    /// 读 ① PowerPoint SlideShowWindow / ② ActiveWindow.ViewType / ③ Application.SlideShowWindows
+    /// 三条权威路径；返回 false 表示三条都读不到（交给第④条兜底）。
+    /// </summary>
+    private bool TryReadExplicitViews(IntPtr app, IntPtr pres, int total, string key, out PptSnapshot snapshot)
+    {
+        snapshot = default;
         // ① PowerPoint：`Presentation.SlideShowWindow` 是权威读数。
         var ssw = ComLate.GetObject(pres, "SlideShowWindow");
         if (ssw != IntPtr.Zero)
         {
-            try { return ShowingFrom(ssw, pres, total, key); }
+            try { snapshot = ShowingFrom(ssw, pres, total, key); return true; }
             finally { ComLate.Release(ssw); }
         }
 
@@ -215,53 +282,43 @@ internal sealed class PptComSource : IPptSource
                 // 没有放映窗就不能认，否则翻页条永远不退。
                 if (!ShowWindowVisible())
                 {
+                    _lastShowingSlide = 0;          // 确定退出放映：旧页码作废
                     TrySwitchToShowing();
-                    return new PptSnapshot
+                    snapshot = new PptSnapshot
                     {
                         Connected = true, ShowStateKnown = true, Key = key, FullName = _metaFull, Total = total,
                     };
+                    return true;
                 }
                 if (aslide > 0) _lastShowingSlide = aslide;
-                return new PptSnapshot
+                snapshot = new PptSnapshot
                 {
                     Connected = true, Showing = true, ShowStateKnown = true,
                     Slide = aslide, Total = total, SlideId = asid, Key = key, FullName = _metaFull,
                 };
+                return true;
             }
             finally { ComLate.Release(av); }
         }
         if (viewState == ShowViewState.NotShowing)
         {
+            _lastShowingSlide = 0;                  // 确定退出放映：不把旧页码带给下一份课件
             TrySwitchToShowing();       // 别家还在放映就切过去
-            return new PptSnapshot
+            snapshot = new PptSnapshot
             {
                 Connected = true, ShowStateKnown = true, Key = key, FullName = _metaFull, Total = total,
             };
+            return true;
         }
 
         // ③ 读不到 ViewType（Unknown）：才试 `Application.SlideShowWindows`。
         var appSsw = AppShowWindows(app);
         if (appSsw != IntPtr.Zero)
         {
-            try { return ShowingFrom(appSsw, pres, total, key); }
+            try { snapshot = ShowingFrom(appSsw, pres, total, key); return true; }
             finally { ComLate.Release(appSsw); }
         }
-
-        // ④ 最后一道兜底：COM 读不到，但屏幕上确实有一个 PowerPoint / WPS 放映窗。
-        if (PptLaunch.FindShowWindow(out uint showPid) != IntPtr.Zero
-            && PptLaunch.IsPptShowProcess(showPid))
-        {
-            int slide = _lastShowingSlide > 0 ? Math.Min(_lastShowingSlide, Math.Max(1, total)) : 1;
-            D($"读不到放映窗，但屏幕上有放映窗（pid={showPid}）→ 按放映处理（第 {slide}/{total} 页）");
-            return new PptSnapshot
-            {
-                Connected = true, Showing = true, Slide = slide, Total = total, Key = key, FullName = _metaFull,
-            };
-        }
-
-        // 这家没在放映：每秒看一眼别家是不是正在放（不能被编辑态的 WPS 挡住 PowerPoint）。
-        TrySwitchToShowing();
-        return new PptSnapshot { Connected = true, Key = key, FullName = _metaFull, Total = total };
+        return false;
     }
 
     /// <summary>从放映窗口对象读页号，供第 ① / ③ 条共用。</summary>
@@ -309,8 +366,20 @@ internal sealed class PptComSource : IPptSource
         }
 
         total = 0;
-        ComLate.TryGetString(pres, "Name", out _metaName);
-        ComLate.TryGetString(pres, "FullName", out _metaFull);
+        ComLate.TryGetString(pres, "Name", out string name);
+        ComLate.TryGetString(pres, "FullName", out string full);
+        bool identityChanged = pres != _metaPres
+            || !string.Equals(name, _metaName, StringComparison.Ordinal)
+            || !string.Equals(full, _metaFull, StringComparison.Ordinal);
+        if (identityChanged)
+        {
+            // 换了一份课件（或首读）：上一份的放映页号绝不能串到新课件。
+            _lastShowingSlide = 0;
+            _idPres = IntPtr.Zero;
+            _idUntilMs = 0;
+        }
+        _metaName = name;
+        _metaFull = full;
         var slides = ComLate.GetObject(pres, "Slides");
         if (slides != IntPtr.Zero)
         {
@@ -432,6 +501,7 @@ internal sealed class PptComSource : IPptSource
     {
         _metaPres = IntPtr.Zero; _metaUntilMs = 0;
         _idPres = IntPtr.Zero; _idUntilMs = 0;
+        _lastShowingSlide = 0;
     }
 
     public bool Next() => InvokeView("Next");

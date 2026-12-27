@@ -249,8 +249,12 @@ public partial class InkEngine
         public float PinchZoom0 = 1f;
         /// <summary>两指落下时的**屏幕**中点（平移方向锁的起点）。</summary>
         public Vector2 StartMidScreen;
+        /// <summary>两指落下时各自的**屏幕**坐标（2026-12-27：算两指位移同向性，精准区分捏合与滑动）。</summary>
+        public Vector2 StartScreenA, StartScreenB;
         /// <summary>上一拍的**屏幕**中点（平移增量；绝不能拿画布中点，相机会反过来污染它）。</summary>
         public Vector2 LastMidScreen;
+        /// <summary>双指捏合的 100% 磁吸吸附态（2026-12-27；见 TouchZoomSnap）。</summary>
+        public bool ZoomSnap100;
         /// <summary>距离变化连续超过门槛的拍数（防"两个触点事件先后到达"的假捏合）。</summary>
         public int PinchHot;
         /// <summary>这一次按住空格开的手掌（松手才收；原本就是手掌的不动它）。</summary>
@@ -287,25 +291,30 @@ public partial class InkEngine
 
     private readonly DocTouchState _docTouch = new();
 
+    /// <summary>桌面批注相机（非白板 / 非文档 / 非放映）：2026-12-27 起支持纯相机缩放与平移。</summary>
+    internal bool DesktopAnnotationCamera => !BoardOn && !DocView.IsOpen && !PptMode;
+
     /// <summary>
-    /// 双指捏合 / 放大后平移能不能接管文档：文档开着、没选中对象、不在文本编辑、
-    /// 界面上没压着全屏层（设置页这类整页界面先接自己的滚动）。
+    /// 双指捏合 / 放大后平移能不能接管：白板、文档、桌面批注（2026-12-27 纳入）、聚焦放大；
+    /// 没选中对象、不在文本编辑、界面上没压着全屏层、不在穿透。
     /// </summary>
     internal bool DocPinchPanEligible =>
         (FocusActive && !UiOverlayOpen && !_textBoxEditing && Doc.Selected.Count == 0)
-        || ((BoardOn || (DocView.IsOpen && !PptMode)) && !UiOverlayOpen && !PassThrough
-            && Doc.Selected.Count == 0 && !_textBoxEditing);
+        || ((BoardOn || (DocView.IsOpen && !PptMode) || DesktopAnnotationCamera)
+            && !UiOverlayOpen && !PassThrough && Doc.Selected.Count == 0 && !_textBoxEditing);
 
     /// <summary>
     /// 双指捏合：按两指距离比例缩放，**锚点 = 当前两指中点**（屏幕坐标）。
-    /// 聚焦放大走自己的相机（不动文档的页/补丁）；文档仍走 <see cref="SetDocZoomCore"/>。
+    /// 聚焦放大走自己的相机（不动文档的页/补丁）；桌面批注 / 白板走纯相机；文档走 <see cref="SetDocZoomCore"/>。
+    /// 四类共用 100% 磁吸吸附（<see cref="TouchZoomSnap"/>）。
     /// </summary>
     internal void DocPinchZoomFromTouch(float startZoom, float startDist, float dist, float midX, float midY)
     {
         if (!DocPinchPanEligible) return;
         float ratio = startDist > 1f ? dist / startDist : 1f;
-        if (FocusActive) { FocusZoomAt(startZoom * ratio, midX, midY); return; }
-        SetDocZoomCore(startZoom * ratio, DocZoomMin, midX, midY, quiet: true);
+        float zoom = TouchZoomSnap.Apply(startZoom * ratio, ref _docTouch.ZoomSnap100);
+        if (FocusActive) { FocusZoomAt(zoom, midX, midY); return; }
+        SetDocZoomCore(zoom, DocZoomMin, midX, midY, quiet: true);
     }
 
     /// <summary>放大后两指拖动：**两轴**平移画布（夹取和手掌同一套；不再只走纵向滚）。</summary>
@@ -330,13 +339,8 @@ public partial class InkEngine
     ///   ③ 距离没变、100% 下 → 交给原来的方向锁（横 = 翻页、纵 = 漫游）。
     /// 返回 true = 这一拍已经被文档分支消费（不再往下走翻页 / 漫游）。
     ///
-    /// ⚠ **只用屏幕坐标**：触点表里每根手指的屏幕点由系统事件直接给，而画布点是
-    /// "屏幕点用当时的相机换算"来的——系统逐指发 WM_POINTERUPDATE 时，只有被更新的
-    /// 那根换成了新相机，另一根还是旧相机时刻的值；两指表观距离会随平移/缩放乱变，
-    /// 把平移误锁成捏合（2026-11-16 200% 实测：横拖 240 → 相机 ΔX +363、倍率 2.0→1.7）。
-    ///
-    /// ⚠ 这一轮手势的**状态**（<see cref="DocTouchState"/>）声明在本文件上面；手势文件的
-    /// 路由只读它 —— 那个文件已经贴着 800 行上限（ADR-002），再塞进来就要拆文件了。
+    /// ⚠ **只用屏幕坐标**：画布点随相机每次变化，逐指事件分属不同相机时刻会把平移误锁成捏合。
+    /// ⚠ 手势状态（<see cref="DocTouchState"/>）声明在本文件上面；手势文件只读它。
     /// </summary>
     private bool DocTouchGestureMove(in TouchGestures.PairView p, in Vector2 midScreen)
     {
@@ -349,24 +353,19 @@ public partial class InkEngine
 
         if (!_docTouch.Pinch && !_docTouch.Pan && _g2Axis == 0)
         {
-            // 聚焦放大：触摸屏上判据放宽（距离一变就是捏合、中点一动就是平移），永远不落到翻页；
-            // 见 FocusTouchGesture。返回 2 = 这一拍已经在平移，直接消费。
+            // 聚焦放大：触摸屏上判据放宽（距离一变就是捏合、中点一动就是平移），返回 2 = 已在平移。
             if (FocusActive && FocusTouchGesture(d1, midScreen.X, midScreen.Y) == 2) return true;
             if (!FocusActive)
             {
-                // 先看**距离**：变化超过门槛（12% 且至少 10 逻辑像素）→ 认捏合。
-                // 门槛要**连续两拍**都过（两个触点的事件先后到达会把距离骗大一行，下一拍又回去）；
-                // 变化特别大（> 2 倍门槛）则第一拍就锁，快捏合不拖泥带水。
-                //
-                // **中点位移必须明显小于距离变化**才算捏合：双指平移时系统逐指上报，
-                // 一根先动、一根后动会让"距离"暂涨 60px，中点同时也走了 60px；只看距离
-                // 会把平移误锁成捏合（200% 实测相机跳 474px、倍率 2.0→1.6）。
+                // 距离变化过门槛（12% 且至少 10 逻辑像素）；连续两拍过或超 2 倍门槛立即锁捏合。
+                // 平移时逐指上报会让距离暂涨，需结合中点位移占比与两指位移同向性区分。
                 float need = MathF.Max(TouchGestures.PinchRatio * _docTouch.PinchDist0,
                                        TouchGestures.PinchMinLogical * DpiScale);
                 float change = _docTouch.PinchDist0 > 1f ? MathF.Abs(d1 - _docTouch.PinchDist0) : 0f;
                 float midMove = (midScreen - _docTouch.StartMidScreen).Length();
-                bool spanDominates = change > need
-                                     && midMove <= change * 0.35f;
+                Vector2 vA = p.ScreenA - _docTouch.StartScreenA;
+                Vector2 vB = p.ScreenB - _docTouch.StartScreenB;
+                bool spanDominates = TouchGestures.PinchSpanDominates(change, need, vA, vB, midMove);
                 _docTouch.PinchHot = spanDominates ? _docTouch.PinchHot + 1 : 0;
                 if (_docTouch.PinchDist0 > 1f
                     && spanDominates
@@ -377,11 +376,16 @@ public partial class InkEngine
                     _docTouch.PinchDist0 = MathF.Max(1f, d1);
                     _docTouch.PinchZoom0 = ViewScale;
                 }
-                else if (ViewScale > 1.0005f
-                         && midMove >= TouchGestures.DirLockLogical * DpiScale)
+                else if (_docTouch.PinchHot > 0)
                 {
-                    // 锁定前的起步位移要补上：方向锁 10 逻辑像素，只按"这一拍增量"走
-                    // 会丢掉起步的几十像素，触摸拖页就比鼠标"死"。
+                    // 捏合候选观察中：先吃掉这一拍等第二拍确认，别让方向锁半路抢走。
+                    return true;
+                }
+                else if (!FocusActive
+                         && ViewScale > 1.0005f
+                         && midMove >= TouchGestures.DirLockLogical * DpiScale
+                         && TouchGestures.TwoFingersSameDirection(vA, vB))
+                {
                     _docTouch.Pan = true;                      // 放大后两指拖动 = 平移画布（两轴），不翻页
                     DocPanByTouch(midScreen.X - _docTouch.StartMidScreen.X,
                                   midScreen.Y - _docTouch.StartMidScreen.Y);
@@ -390,7 +394,6 @@ public partial class InkEngine
                 }
             }
         }
-
         if (_docTouch.Pinch)
         {
             if (MathF.Abs(sdy) >= 0.01f)

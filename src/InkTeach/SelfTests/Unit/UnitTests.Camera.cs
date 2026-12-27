@@ -313,4 +313,102 @@ internal static class UnitTestsCamera
         Check.Near(1f, e.ViewScale, 0.001f, file: "白板应缩回100%");
         Check.Near(0f, e.ViewOffsetX, 0.001f, file: "白板缩回100%横向必须归0回正");
     }
+
+    [UnitTest]
+    internal static void TouchGestureRules_SnapPinchAndDesktopFlipGuard()
+    {
+        // 100% 磁吸吸附（滞回）：进入 [0.95,1.05] 吸附 1.0；吸附态 [0.92,1.08] 保持；超出才脱离。
+        bool snapped = false;
+        Check.Near(0.94f, TouchZoomSnap.Apply(0.94f, ref snapped), 1e-5f);
+        Check.True(!snapped, "0.94 不在吸附带");
+        Check.Near(1f, TouchZoomSnap.Apply(0.97f, ref snapped), 1e-5f);
+        Check.True(snapped, "0.97 进入 100% 吸附");
+        Check.Near(1f, TouchZoomSnap.Apply(1.07f, ref snapped), 1e-5f);
+        Check.True(snapped, "吸附态 1.07 仍在滞回带内保持 100%");
+        Check.Near(1f, TouchZoomSnap.Apply(0.93f, ref snapped), 1e-5f);
+        Check.True(snapped, "吸附态 0.93 仍在滞回带内保持 100%");
+        Check.Near(1.09f, TouchZoomSnap.Apply(1.09f, ref snapped), 1e-5f);
+        Check.True(!snapped, "超过 1.08 脱离吸附");
+        Check.Near(0.91f, TouchZoomSnap.Apply(0.91f, ref snapped), 1e-5f);
+        Check.True(!snapped, "低于 0.92 且未吸附时保持原始值");
+        // 再次进入吸附后向下脱离
+        Check.Near(1f, TouchZoomSnap.Apply(1.02f, ref snapped), 1e-5f);
+        Check.True(snapped);
+        Check.Near(0.91f, TouchZoomSnap.Apply(0.91f, ref snapped), 1e-5f);
+        Check.True(!snapped, "低于 0.92 脱离吸附");
+
+        // 一指支点捏合（一指不动另一指收拢，midMove/change = 0.5）：旧 0.35 判据会漏，新判据必须判成捏合。
+        var vA0 = System.Numerics.Vector2.Zero;
+        var vB0 = new System.Numerics.Vector2(-100f, 0f);
+        Check.True(TouchGestures.PinchSpanDominates(change: 100f, need: 24f, vA0, vB0, midMove: 50f),
+            "单指支点捏合（比值 0.50）必须判成捏合");
+        // 对称张开 / 收拢（点积 < 0）也判捏合。
+        Check.True(TouchGestures.PinchSpanDominates(80f, 24f,
+            new System.Numerics.Vector2(-40f, 0f), new System.Numerics.Vector2(40f, 0f), 0f),
+            "两指反向运动判捏合");
+        // 同向移动但距离基本不变：绝不能判成捏合。
+        Check.True(!TouchGestures.PinchSpanDominates(0f, 24f,
+            new System.Numerics.Vector2(30f, 0f), new System.Numerics.Vector2(30f, 0f), 30f),
+            "同向平移（距离不变）不判捏合");
+        // 点积 > 0 但中点位移占比 <= 0.72（一指慢一指快、距离仍显著增大）也判捏合。
+        Check.True(TouchGestures.PinchSpanDominates(90f, 24f,
+            new System.Numerics.Vector2(10f, 0f), new System.Numerics.Vector2(100f, 0f), 55f),
+            "同向但距离显著变化（midMove 55 <= 90*0.72）判捏合");
+        Check.True(!TouchGestures.PinchSpanDominates(20f, 24f, vA0, vB0, 50f),
+            "距离变化未过门槛不判捏合");
+
+        // 两指明显同向移动：平移/纵滑/横滑需要两指都明显在动且夹角不大。
+        Check.True(TouchGestures.TwoFingersSameDirection(
+            new System.Numerics.Vector2(30f, 0f), new System.Numerics.Vector2(32f, 5f)),
+            "同向平行移动应识别为同向");
+        Check.True(!TouchGestures.TwoFingersSameDirection(
+            new System.Numerics.Vector2(-30f, 0f), new System.Numerics.Vector2(30f, 0f)),
+            "反向捏合不是同向移动");
+        Check.True(!TouchGestures.TwoFingersSameDirection(
+            System.Numerics.Vector2.Zero, new System.Numerics.Vector2(30f, 0f)),
+            "一指不动不是同向移动");
+
+        // 桌面批注禁双指横滑翻页：白板/PPT/文档允许，桌面批注（全 false）禁止。
+        Check.True(TouchGestures.AllowsHorizontalPageFlip(false, false, false) == false,
+            "桌面批注必须禁止双指横滑翻页");
+        Check.True(TouchGestures.AllowsHorizontalPageFlip(true, false, false), "白板允许翻页");
+        Check.True(TouchGestures.AllowsHorizontalPageFlip(false, true, false), "PPT 允许翻页");
+        Check.True(TouchGestures.AllowsHorizontalPageFlip(false, false, true), "文档允许翻页");
+    }
+
+    [UnitTest]
+    internal static void DesktopAnnotation_ZoomIsCameraOnly_AndReturnsTo100KeepingOffsetY()
+    {
+        var e = new InkEngine.InkEngine
+        {
+            _virtualX = 0, _virtualY = 0, _virtualW = 1920, _virtualH = 1080,
+        };
+        // 桌面批注：非白板 / 非文档 / 非放映；先把纵向相机放低 300px。
+        e.ViewOffsetY = -300f;
+        e.ViewOffsetX = 40f;
+        e.SetDocZoomFromUi(2f);
+        Check.True(!e.DocView.IsOpen && !e.BoardOn, "仍是桌面批注（没开文档/白板）");
+        Check.Near(2f, e.ViewScale, 1e-3f, file: "桌面批注可纯相机放大到 200%");
+        Check.Near(2f, e.DocZoom, 1e-3f, file: "DocZoom 同步");
+        // 放大后两指平移：X/Y 都允许动，且 X 夹在屏宽范围（-1920..0）。
+        float ox0 = e.ViewOffsetX, oy0 = e.ViewOffsetY;
+        e.DocPanByTouch(-80f, -60f);
+        Check.True(MathF.Abs(e.ViewOffsetX - ox0) > 1f && MathF.Abs(e.ViewOffsetY - oy0) > 1f,
+            $"放大后双指平移应同时改 X/Y（{ox0:F1}->{e.ViewOffsetX:F1}, {oy0:F1}->{e.ViewOffsetY:F1}）");
+        Check.True(e.ViewOffsetX <= 0.01f && e.ViewOffsetX >= -1920f - 0.01f,
+            $"桌面200%横向夹在屏宽内（{e.ViewOffsetX:F1}）");
+
+        // 缩回 100%：横向必须归 0，纵向连续（不能突跳回页顶 0）。
+        e.SetDocZoomFromUi(1f);
+        Check.Near(1f, e.ViewScale, 1e-3f, file: "桌面批注缩回100%");
+        Check.Near(0f, e.ViewOffsetX, 1e-3f, file: "缩回100%横向归0");
+        Check.True(e.ViewOffsetY < -1f, $"缩回100%纵向保持连续不回顶（{e.ViewOffsetY:F1}）");
+
+        // 从有偏移处放大再沿同一锚点缩回：纵向应还原到起始偏移（连续不突跳）。
+        e.SetDocZoomFromUi(2f);
+        e.SetDocZoomFromUi(1f);
+        Check.Near(0f, e.ViewOffsetX, 1e-3f, file: "往返后横向仍归0");
+        Check.True(e.ViewOffsetY <= -1f && e.ViewOffsetY >= -3000f,
+            $"往返纵向不突跳回顶（{e.ViewOffsetY:F1}）");
+    }
 }

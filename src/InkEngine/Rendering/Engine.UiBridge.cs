@@ -249,8 +249,10 @@ public partial class InkEngine
         DocZoom = DocZoom,                      // 文档缩放档（1 = 100%；v1 只缩文档）
         DocResumeVisible = DocResumeVisible,    // 「上次看到第 N 页」卡（跨会话；没文档恒 false）
         DocInfo = DocView.IsOpen ? $"{DocView.Title} · {DocView.Count} 页" : "",
-        BoardOn = BoardOn, ClearOnArrow = ClearOnArrow,
+        BoardOn = BoardOn,
+        ArrowAction = ArrowAction,
         ClearOnArrowActive = ClearOnArrowActiveNow,
+        KeepInkInPassThrough = KeepInkInPassThroughNow,
         ReplayActive = ReplayActive,
         ReplayPlaying = ReplayPlaying, ReplaySpeed = ReplaySpeed,
         // 「课堂」页：计时器状态 + 点名名单（点名全在界面层做，引擎只读盘/推状态）

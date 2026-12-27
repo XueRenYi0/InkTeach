@@ -125,22 +125,50 @@ internal sealed partial class App
             StopTouchFlingForTest();
         }
 
-        // ---- ③ 双指横滑 = 翻页（一次手势只翻一页）----
+        // ---- ③ 桌面批注禁双指横滑翻页（不调 FlipPage、不误判成捏合）----
         {
+            TouchResetForTest();
+            int idx0 = ScreenIndex;
+            float scale0 = ViewScale;
+            Touch2Down(cx + 300, cy - 200, cx + 300, cy - 60);
+            for (int i = 1; i <= 4; i++)
+            {
+                Touch2Move(cx + 300 - i * 60, cy - 200, cx + 300 - i * 60, cy - 60);
+                SettleFrames(30);
+            }
+            SettleFrames(80);
+            bool pinchDesktop = TouchDocPinchForTest;
+            Touch2Up(cx - 60, cy - 200, cx - 60, cy - 60);
+            SettleFrames(200);
+            Check("桌面批注：双指横滑不翻页（不误判捏合）",
+                  ScreenIndex == idx0 && MathF.Abs(ViewScale - scale0) < 1e-3f && !pinchDesktop,
+                  $"屏号 {idx0} → {ScreenIndex}，倍率 {scale0:F2} → {ViewScale:F2}，捏合 = {pinchDesktop}");
+        }
+
+        // ---- ③b 白板双指横滑 = 翻页（一次手势只翻一页）----
+        {
+            TouchResetForTest();
+            SetBoardFromUi(true);
+            SettleFrames(120);
             int idx0 = ScreenIndex;
             float cam0 = ViewOffsetY;
             // 方向：**往左滑 = 下一页**（和产品一致；旧用例向右滑，翻的是上一页）。
             Touch2Down(cx + 300, cy - 200, cx + 300, cy - 60);
             for (int i = 1; i <= 4; i++)
+            {
                 Touch2Move(cx + 300 - i * 60, cy - 200, cx + 300 - i * 60, cy - 60);
+                SettleFrames(30);
+            }
             SettleFrames(80);
             Touch2Move(cx - 200, cy - 200, cx - 200, cy - 60);   // 继续滑：不该翻第二页
             SettleFrames(80);
             Touch2Up(cx - 200, cy - 200, cx - 200, cy - 60);
             SettleFrames(300);
-            Check("双指横滑 = 翻一页（一次手势只翻一页）",
+            Check("白板：双指横滑 = 翻一页（一次手势只翻一页）",
                   ScreenIndex == idx0 + 1 && MathF.Abs(ViewOffsetY - cam0) > 100f,
                   $"屏号 {idx0} → {ScreenIndex}（期望 +1），相机 {cam0:F0} → {ViewOffsetY:F0}");
+            SetBoardFromUi(false);
+            TouchResetForTest();
             // 回第一屏，别把后面的用例带跑
             ViewOffsetY = 0f;
             ClampViewOffset();
@@ -180,8 +208,8 @@ internal sealed partial class App
             Check("第一指已移动，第二指仍能升级为手势（不落墨）",
                   Doc.Strokes.Count == before,
                   $"笔画 {before} → {Doc.Strokes.Count}，模式 {TouchModeForTest}，相机 {cam0:F0} → {ViewOffsetY:F0}");
-            ViewOffsetY = 0f;
-            ClampViewOffset();
+            TouchResetForTest();
+            ZoomTestResetCamera();
             SettleFrames(80);
         }
 
@@ -199,8 +227,8 @@ internal sealed partial class App
             Check("第二指 250ms 晚到、第一笔还短 → 仍升级为手势",
                   Doc.Strokes.Count == before,
                   $"笔画 {before} → {Doc.Strokes.Count}，模式 {TouchModeForTest}");
-            ViewOffsetY = 0f;
-            ClampViewOffset();
+            TouchResetForTest();
+            ZoomTestResetCamera();
             SettleFrames(80);
         }
 
@@ -218,6 +246,9 @@ internal sealed partial class App
             Check("快速两指 = 手势：刚起头那一小笔被撤掉（0 笔、撤销栈不涨）",
                   Doc.Strokes.Count == before && Doc.UndoDepth == undo0,
                   $"笔画 {before} → {Doc.Strokes.Count}，撤销深度 {undo0} → {Doc.UndoDepth}");
+            TouchResetForTest();
+            ZoomTestResetCamera();
+            SettleFrames(80);
         }
 
         // ---- ⑥ 角色判定表（**面积不参与**）：1 指写 / 2 指手势 / ≥3 指擦 ----

@@ -782,8 +782,8 @@ public sealed partial class FullUi
         Row.AutoStart => _host != null && _host.State.AutoStartOn,
         Row.FileOpenWith => _host != null && _host.State.FileOpenWithOn,
         Row.DesktopShortcuts => _host != null && _host.State.DesktopShortcutsOn,
-        // 「箭头清屏」：引擎持有（只在桌面批注生效，界面只显示开关）。
-        Row.ClearOnArrow => _host != null && _host.State.ClearOnArrow,
+        // 「点击箭头」：引擎持有三选一行为（HideInk / ClearInk / KeepInk）；非开关行。
+        Row.ClearOnArrow => _host != null && _host.State.ArrowAction == ArrowActionMode.ClearInk,
         // 边缘翻页条（2026-11-25，默认关）：引擎持有；界面只显示开关。
         Row.PageEdge => _host != null && _host.State.PageEdgeOn,
         Row.PageBarIdleFade => _host == null || _host.State.PageBarIdleFadeOn,

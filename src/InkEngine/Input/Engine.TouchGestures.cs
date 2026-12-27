@@ -69,9 +69,9 @@ public partial class InkEngine
     private readonly List<Stroke> _touchSelSnapshot = new();
 
     /// <summary>双指上下滑的滚动系数：换算成逻辑像素后走**和鼠标滚轮/上下键同一个**
-    /// `ScrollCanvasBy`。2026-10-05 真机反馈"1:1 滑得不够" → 暂定 2 倍；
-    /// 觉得快了/还慢，只调这一个数。</summary>
-    private const float TouchScrollGain = 2f;
+    /// `ScrollCanvasBy`。2026-10-05 暂定 2 倍；2026-12-27 收敛回 **1f（1:1 跟手，不 2 倍甩飞）**，
+    /// 白板 / 桌面批注 / PPT 都不再放大纵滑速度。觉得还需要更快只调这一个数。</summary>
+    private const float TouchScrollGain = 1f;
     private Vector2 _roamLast;        // 单指漫游：上一帧位置
     private uint _roamId;             // 单指漫游：认哪一根手指（其它触点的移动不许开船）
     /// <summary>长按起头的那根手指（框选 / 拖动选中）：**只有它**能画框 / 拖东西。
@@ -401,6 +401,7 @@ public partial class InkEngine
         _docTouch.Pan = false;
         _docTouch.PinchHot = 0;
         _docTouch.PinchDist0 = 0f;                // 0 = 这一轮没记起点：捏合判据不成立（防旧值串到下一轮）
+        _docTouch.ZoomSnap100 = false;
         _g2IdA = _g2IdB = 0;               // 手势收场：钉子放掉（下一轮重新钉）
         _g2ScrollSm = 0f;
         StopDwellTimer();
@@ -433,6 +434,7 @@ public partial class InkEngine
         _docTouch.Pan = false;
         _docTouch.PinchHot = 0;
         _docTouch.PinchDist0 = 0f;                // 中断：捏合起点一并作废
+        _docTouch.ZoomSnap100 = false;
         _g2IdA = _g2IdB = 0;               // 手势中断：钉子一并放掉
         _g2ScrollSm = 0f;
         Console.WriteLine("触摸手势中断（丢捕获/换设备）");
@@ -551,6 +553,9 @@ public partial class InkEngine
         _g2LastMoveMs = NowMs;
 
         _g2StartMid = _g2LastMid = (p.ScreenA + p.ScreenB) * 0.5f;
+        _docTouch.StartScreenA = p.ScreenA;
+        _docTouch.StartScreenB = p.ScreenB;
+        _docTouch.ZoomSnap100 = false;
         _g2Axis = 0;
         _g2Turned = false;
         _g2Tap = false;
@@ -667,6 +672,10 @@ public partial class InkEngine
             var total = midScreen - _g2StartMid;
             float lockPx = TouchGestures.DirLockLogical * DpiScale;
             if (total.Length() < lockPx) return;
+            // 纵滑 / 横滑必须两指明显同向移动：捏合起步（反向 / 一指支点）不许被方向锁抢走。
+            Vector2 vA = p.ScreenA - _docTouch.StartScreenA;
+            Vector2 vB = p.ScreenB - _docTouch.StartScreenB;
+            if (!TouchGestures.TwoFingersSameDirection(vA, vB)) return;
             if (MathF.Abs(total.X) >= MathF.Abs(total.Y) * TouchGestures.DirRatio) _g2Axis = 1;
             else if (MathF.Abs(total.Y) >= MathF.Abs(total.X) * TouchGestures.DirRatio) _g2Axis = 2;
             else return;                       // 斜着：先不动，等主方向明确
@@ -674,47 +683,13 @@ public partial class InkEngine
 
         if (_g2Axis == 2)
         {
-            // 上下 = 漫游：走**鼠标滚轮/上下键同一个** ScrollCanvasBy（不再自己写相机数学）。
-            // 系数见 TouchScrollGain（真机反馈 1:1 不够，暂定 2 倍）。
-            // **2026-10-09 二轮双保险**（用户复测仍报"抖得厉害"）：
-            //   ① 两指的事件交错到达时，中点会呈"半格锯齿"——轻 EMA 抹平；
-            //   ② 单事件异常大跳（丢帧重放 / 掌缘蹭入）限幅，别让画面猛跳。
-            _g2ScrollSm += (dy - _g2ScrollSm) * 0.55f;
-            float lim = 90f * DpiScale;
-            float use = Math.Clamp(_g2ScrollSm, -lim, lim);
-            // 记瞬时速度，松手后 StepTouchFling 接着跑（2026-10-28）。
-            // 单位统一成**逻辑像素 / ms**；dt 太小/太大都夹一下，防异常事件把速度打飞。
-            double dtMs = Math.Clamp(NowMs - _g2LastMoveMs, 1.0, 40.0);
-            _g2LastMoveMs = NowMs;
-
-            // **设置页这类整页界面先接**（2026-11-07）：接住后不再滚画布，
-            // 惯性也由界面在 PrepareFrame 里用同一套 UiTouchFling 参数走。
-            if (!_g2UiScroll && UiVisibleNow && Ui != null)
-            {
-                var begin = new UiTouchScrollEvent(UiTouchScrollPhase.Begin,
-                    midScreen.X / UiUnit, midScreen.Y / UiUnit, 0f, 0f, NowMs);
-                if (Ui.TouchScroll(begin)) _g2UiScroll = true;
-            }
-            if (_g2UiScroll)
-            {
-                float uiDy = use * TouchScrollGain / UiUnit;
-                float uiVy = uiDy / (float)dtMs;
-                _g2UiVy = Math.Clamp(_g2UiVy * 0.70f + uiVy * 0.30f,
-                                     -TouchFlingMax, TouchFlingMax);
-                Ui?.TouchScroll(new UiTouchScrollEvent(UiTouchScrollPhase.Move,
-                    midScreen.X / UiUnit, midScreen.Y / UiUnit, uiDy, _g2UiVy, NowMs));
-                return;
-            }
-
-            float gain = DocView.IsOpen && !BoardOn ? 1f : TouchScrollGain;
-            float instVy = (use * gain / DpiScale) / (float)dtMs;
-            _g2FlingVy = Math.Clamp(_g2FlingVy * 0.70f + instVy * 0.30f,
-                                    -TouchFlingMax, TouchFlingMax);
-            ScrollCanvasBy(use * gain / DpiScale);
+            TouchGestureVerticalScroll(midScreen, dy);
             return;
         }
 
         _g2FlingVy = 0f;                       // 横滑翻页不带纵向惯性
+        if (!TouchGestures.AllowsHorizontalPageFlip(BoardOn, PptMode, DocView.IsOpen))
+            return;                            // 桌面批注禁横滑翻页（不调 FlipPage）
         if (_g2Turned || dx == 0f) return;
         float totalX = midScreen.X - _g2StartMid.X;
         if (MathF.Abs(totalX) < TouchGestures.PageTurnLogical * DpiScale) return;
@@ -727,6 +702,39 @@ public partial class InkEngine
         }
         else FlipPage(next);
         Console.WriteLine($"触摸：双指横滑 → {(next ? "下一页" : "上一页")}");
+    }
+
+    /// <summary>双指纵滑：走鼠标滚轮同一个 ScrollCanvasBy；设置页等整页界面先接自己的滚动。</summary>
+    private void TouchGestureVerticalScroll(Vector2 midScreen, float dy)
+    {
+        // 两指事件交错呈半格锯齿 → 轻 EMA；单事件异常大跳 → 限幅。
+        _g2ScrollSm += (dy - _g2ScrollSm) * 0.55f;
+        float lim = 90f * DpiScale;
+        float use = Math.Clamp(_g2ScrollSm, -lim, lim);
+        double dtMs = Math.Clamp(NowMs - _g2LastMoveMs, 1.0, 40.0);
+        _g2LastMoveMs = NowMs;
+        // 设置页这类整页界面先接（接住后不再滚画布；惯性由界面用同一套 UiTouchFling 走）。
+        if (!_g2UiScroll && UiVisibleNow && Ui != null)
+        {
+            var begin = new UiTouchScrollEvent(UiTouchScrollPhase.Begin,
+                midScreen.X / UiUnit, midScreen.Y / UiUnit, 0f, 0f, NowMs);
+            if (Ui.TouchScroll(begin)) _g2UiScroll = true;
+        }
+        if (_g2UiScroll)
+        {
+            float uiDy = use * TouchScrollGain / UiUnit;
+            float uiVy = uiDy / (float)dtMs;
+            _g2UiVy = Math.Clamp(_g2UiVy * 0.70f + uiVy * 0.30f,
+                                 -TouchFlingMax, TouchFlingMax);
+            Ui?.TouchScroll(new UiTouchScrollEvent(UiTouchScrollPhase.Move,
+                midScreen.X / UiUnit, midScreen.Y / UiUnit, uiDy, _g2UiVy, NowMs));
+            return;
+        }
+        float gain = DocView.IsOpen && !BoardOn ? 1f : TouchScrollGain;
+        float instVy = (use * gain / DpiScale) / (float)dtMs;
+        _g2FlingVy = Math.Clamp(_g2FlingVy * 0.70f + instVy * 0.30f,
+                                -TouchFlingMax, TouchFlingMax);
+        ScrollCanvasBy(use * gain / DpiScale);
     }
 
     /// <summary>双指手势收尾（最后一根指头抬起时）。</summary>

@@ -30,7 +30,8 @@ internal sealed class UiPreferenceValues
     public float WindowOpacity = 1f;
     public string Lang;
     public string BarOnlyPpt;
-        public bool ClearOnArrow;
+    /// <summary>「点击箭头」三选一行为（HideInk / ClearInk / KeepInk）：复用旧键 clearOnArrow。</summary>
+    public ArrowActionMode ArrowAction = ArrowActionMode.HideInk;
     /// <summary>白板 / PDF 窗口置顶（2026-12-20 起默认开：开不写项，关才写 "0"；和引擎 <c>canvasTopmost</c> 同一个口径）。</summary>
     public bool CanvasTopmost = true;
     public bool AssistiveDot;
@@ -70,7 +71,8 @@ internal static class UiProfilePreferences
     public const string KeyWindowOpacity = "ui.windowOpacity";
     public const string KeyLang = "ui.lang";
     public const string KeyBarOnlyPpt = "ui.barOnlyPpt";
-        public const string KeyClearOnArrow = "ui.clearOnArrow";
+    /// <summary>复用稳定的旧键名：值 "1"=ClearInk / "keep"=KeepInk / 缺省=HideInk。</summary>
+    public const string KeyClearOnArrow = "ui.clearOnArrow";
     public const string KeyCanvasTopmost = "ui.canvasTopmost";
     public const string KeyAssistiveDot = "ui.assistiveDot";
     public const string KeyRadialPalette = "ui.radialPalette";
@@ -128,7 +130,7 @@ internal static class UiProfilePreferences
             WindowOpacity = ParseWindowOpacity(getLegacy("windowOpacity")),
             Lang = NormalizeLang(getLegacy("lang")),
             BarOnlyPpt = NormalizeBarOnlyPpt(getLegacy("barOnlyPpt")),
-                        ClearOnArrow = getLegacy("clearOnArrow") == "1",
+            ArrowAction = ArrowActionModePrefs.Parse(getLegacy(ArrowActionModePrefs.PrefKey)),
             CanvasTopmost = getLegacy("canvasTopmost") != "0",
             AssistiveDot = getLegacy("assistiveDot") == "1",
             RadialPalette = getLegacy("radialPalette") != "0",
@@ -186,7 +188,7 @@ internal static class UiProfilePreferences
         if (prefs.TryGetValue(KeyWindowOpacity, out v)) values.WindowOpacity = ParseWindowOpacity(v);
         if (prefs.TryGetValue(KeyLang, out v)) values.Lang = NormalizeLang(v);
         if (prefs.TryGetValue(KeyBarOnlyPpt, out v)) values.BarOnlyPpt = NormalizeBarOnlyPpt(v);
-                if (prefs.TryGetValue(KeyClearOnArrow, out v)) values.ClearOnArrow = v == "1";
+        if (prefs.TryGetValue(KeyClearOnArrow, out v)) values.ArrowAction = ArrowActionModePrefs.Parse(v);
         if (prefs.TryGetValue(KeyCanvasTopmost, out v)) values.CanvasTopmost = v != "0";
         if (prefs.TryGetValue(KeyAssistiveDot, out v)) values.AssistiveDot = v == "1";
         if (prefs.TryGetValue(KeyRadialPalette, out v)) values.RadialPalette = v != "0";
@@ -231,7 +233,7 @@ internal static class UiProfilePreferences
         SetOrRemove(prefs, KeyWindowOpacity, WindowOpacityPresets.StoreValue(values.WindowOpacity));
         SetOrRemove(prefs, KeyLang, NormalizeLang(values.Lang));
         SetOrRemove(prefs, KeyBarOnlyPpt, NormalizeBarOnlyPpt(values.BarOnlyPpt));
-                SetOrRemove(prefs, KeyClearOnArrow, values.ClearOnArrow ? "1" : null);
+        SetOrRemove(prefs, KeyClearOnArrow, ArrowActionModePrefs.Store(values.ArrowAction));
         SetOrRemove(prefs, KeyCanvasTopmost, values.CanvasTopmost ? null : "0");
         SetOrRemove(prefs, KeyAssistiveDot, values.AssistiveDot ? "1" : null);
         SetOrRemove(prefs, KeyRadialPalette, values.RadialPalette ? null : "0");
@@ -265,7 +267,7 @@ internal static class UiProfilePreferences
         setPref("windowOpacity", WindowOpacityPresets.StoreValue(values.WindowOpacity));
         setPref("lang", NormalizeLang(values.Lang));
         setPref("barOnlyPpt", NormalizeBarOnlyPpt(values.BarOnlyPpt));
-                setPref("clearOnArrow", values.ClearOnArrow ? "1" : null);
+        setPref(ArrowActionModePrefs.PrefKey, ArrowActionModePrefs.Store(values.ArrowAction));
         setPref("canvasTopmost", values.CanvasTopmost ? null : "0");
         setPref("assistiveDot", values.AssistiveDot ? "1" : null);
         setPref("radialPalette", values.RadialPalette ? null : "0");

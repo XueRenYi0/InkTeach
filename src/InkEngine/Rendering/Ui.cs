@@ -395,6 +395,53 @@ public enum TimerMode
     Clock = 3,
 }
 
+/// <summary>
+/// 桌面批注「点击箭头」的三种行为（2026-12-27 升级：原二态「箭头清屏」）：
+///   · HideInk（默认）= 进穿透并隐藏桌面墨迹；
+///   · ClearInk = 进穿透前清空当前桌面这一屏（兼容老配置 clearOnArrow="1"）；
+///   · KeepInk = 进穿透但保留桌面墨迹可见（不触发清屏）。
+/// 只在桌面批注生效；白板 / PDF / PPT 放映仍按各自既有规则。
+/// </summary>
+public enum ArrowActionMode
+{
+    HideInk = 0,
+    ClearInk = 1,
+    KeepInk = 2,
+}
+
+/// <summary>
+/// 「点击箭头」行为偏好的解析 / 存储 / 循环（稳定旧键 `clearOnArrow`，兼容老用户）：
+///   · 缺失 / "0" / 非法值 → HideInk；
+///   · "1" → ClearInk（老版二态开关的"开"）；
+///   · "keep" / "2" → KeepInk。
+/// </summary>
+public static class ArrowActionModePrefs
+{
+    public const string PrefKey = "clearOnArrow";
+
+    public static ArrowActionMode Parse(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return ArrowActionMode.HideInk;
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "1" => ArrowActionMode.ClearInk,
+            "keep" => ArrowActionMode.KeepInk,
+            "2" => ArrowActionMode.KeepInk,
+            _ => ArrowActionMode.HideInk,
+        };
+    }
+
+    public static string Store(ArrowActionMode mode) => mode switch
+    {
+        ArrowActionMode.ClearInk => "1",
+        ArrowActionMode.KeepInk => "keep",
+        _ => null,                      // HideInk 是默认值：不写项
+    };
+
+    public static ArrowActionMode Next(ArrowActionMode mode)
+        => (ArrowActionMode)(((int)mode + 1) % 3);
+}
+
 /// <summary>界面对引擎的全部操作能力。刻意做窄，防止界面越权。</summary>
 public interface IEngineCommands
 {
@@ -425,8 +472,8 @@ public interface IEngineCommands
     /// </summary>
     void CycleLineDash();
 
-    /// <summary>「箭头清屏」设置开关（只在桌面批注生效，见 <see cref="UiState.ClearOnArrowActive"/>）。</summary>
-    void SetClearOnArrow(bool on);
+    /// <summary>「点击箭头」三选一行为（只在桌面批注生效，见 <see cref="UiState.ArrowAction"/>）。</summary>
+    void SetArrowActionMode(ArrowActionMode mode);
     /// <summary>点箭头时调用：满足条件才清空桌面这一屏（引擎自己判，白板/PPT/文档不动）。</summary>
     void ClearDesktopOnArrow();
     /// <summary>
@@ -1616,10 +1663,12 @@ public readonly struct UiState
     public bool DocResumeVisible { get; init; }
     /// <summary>白板开着（板面模式）。界面用它判断“箭头清屏”这条设置现在生效不生效。</summary>
     public bool BoardOn { get; init; }
-    /// <summary>设置项「箭头清屏」开着。</summary>
-    public bool ClearOnArrow { get; init; }
-    /// <summary>此刻点箭头会不会真的清屏（设置开 + 桌面批注；白板/PPT/文档时不生效）。</summary>
+    /// <summary>设置项「点击箭头」当前行为档位（隐藏墨迹 / 清除墨迹 / 保留墨迹）。</summary>
+    public ArrowActionMode ArrowAction { get; init; }
+    /// <summary>此刻点箭头会不会真的清屏（ClearInk 档 + 桌面批注；白板/PPT/文档时不生效）。</summary>
     public bool ClearOnArrowActive { get; init; }
+    /// <summary>此刻穿透会不会保留桌面墨迹（KeepInk 档 + 桌面批注；白板/PPT/文档时仍让开）。</summary>
+    public bool KeepInkInPassThrough { get; init; }
     /// <summary>文档描述（"椭圆错题.pdf · 2 页"；没文档时空串）。提示行用。</summary>
     public string DocInfo { get; init; }
     /// <summary>当前工具实际用的颜色（荧光笔是半透明的）。</summary>

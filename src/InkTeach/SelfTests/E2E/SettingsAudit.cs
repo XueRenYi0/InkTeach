@@ -47,6 +47,9 @@ internal static class SettingsAudit
         Check("「定格当前画面」动作行已从设置撤除",
               ui.RowRectByLabelForTest("定格当前画面").IsEmpty
               && !ui.IsToggleRowByLabelForTest("定格当前画面"));
+        Check("「点击箭头」是三选一非开关行",
+              !ui.RowRectByLabelForTest("点击箭头").IsEmpty
+              && !ui.IsToggleRowByLabelForTest("点击箭头"));
 
         // A0（2026-11-08）：动作表必须覆盖所有设置行，ID 唯一，稳定命中能对回同一动作。
         int actionCount = ui.UiActionCountForTest;
@@ -303,6 +306,30 @@ internal static class SettingsAudit
             ui3.PointerUp(new UiPointerEvent(qx, qy, 0.5f, false, false, true, 42));
             Check("拖宫格后单指仍能点关闭（不留幽灵手指）", !ui3.MoreOpenForTest,
                   $"面板 = {(ui3.MoreOpenForTest ? "仍开着" : "已关闭")}");
+        }
+
+        // 7.1c 拖动意图不能误触发「单击循环移区」：按下主栏芯片后拖到无效落点松手，
+        // 必须原地取消（芯片仍留在主栏），不能像旧代码那样走 CycleToolbarChipZone 跳区。
+        {
+            var ui4 = new FullUi();
+            var host4 = new AuditHost(screen);
+            ui4.AttachHostForTest(host4);
+            ui4.PrepareSettingsAuditForTest(screen);
+            ui4.SetProfileForTest(1);
+            var chip = ui4.ChipRectForTest(3);
+            float hx = (chip.MinX + chip.MaxX) * 0.5f, hy = (chip.MinY + chip.MaxY) * 0.5f;
+            var panel = ui4.MoreRectForTest;
+            float bx = panel.MinX + 24f, by = panel.MinY + 12f;
+            if (MathF.Abs(bx - hx) + MathF.Abs(by - hy) <= 24f) { bx = panel.MaxX - 24f; by = panel.MaxY - 12f; }
+            int zone0 = ui4.ToolbarChipZoneForTest(3);
+            ui4.PointerDown(new UiPointerEvent(hx, hy, 0.5f, false, false, true, 51));
+            ui4.PointerMove(new UiPointerEvent((hx + bx) * 0.5f, (hy + by) * 0.5f, 0.5f, false, false, true, 51));
+            ui4.PointerMove(new UiPointerEvent(bx, by, 0.5f, false, false, true, 51));
+            ui4.PointerUp(new UiPointerEvent(bx, by, 0.5f, false, false, true, 51));
+            int zone1 = ui4.ToolbarChipZoneForTest(3);
+            Check("拖芯片到无效落点松手：不误触发单击跳区",
+                  zone0 == 0 && zone1 == 0,
+                  $"zone {zone0} → {zone1}（应保持主栏 0）");
         }
 
         // 7.2 帮助页也能双指滚（不是只有设置页）

@@ -480,4 +480,48 @@ internal static class UnitTestsToolbarSettings
             false, "bottomCenter", true, false, true, PageZoomBarPosition.BottomCenter, false);
         Check.Equal(-1, gMismatch.ActiveLayoutPreset);
     }
+
+    [UnitTest]
+    internal static void ToolbarSettings_DragDrop_MoveListOrderAndZoneCards()
+    {
+        // 三区拖动落点编码：芯片身份 >0；卡片末尾 -2/-3/-4；-1 无效全部返回 false。
+        Check.Equal(-2, ToolbarSettingsLayout.DropZoneCode(ToolbarSettingsZone.Main));
+        Check.Equal(-3, ToolbarSettingsLayout.DropZoneCode(ToolbarSettingsZone.Secondary));
+        Check.Equal(-4, ToolbarSettingsLayout.DropZoneCode(ToolbarSettingsZone.Hidden));
+        foreach (var z in new[] { ToolbarSettingsZone.Main, ToolbarSettingsZone.Secondary, ToolbarSettingsZone.Hidden })
+            Check.True(ToolbarSettingsLayout.TryDropZone(ToolbarSettingsLayout.DropZoneCode(z), out var back) && back == z,
+                "落点编码应可逆");
+        Check.True(!ToolbarSettingsLayout.TryDropZone(-1, out _) && !ToolbarSettingsLayout.TryDropZone(-5, out _),
+            "无效落点不能识别成区域卡片");
+
+        // 同区 / 跨区列表移动：落到目标前；空目标落到末尾；源项只留一份。
+        var list = new List<string> { "tool.pen", "tool.highlighter", "tool.laser", "tool.eraser" };
+        ToolbarSettingsLayout.MoveListItem(list, "tool.laser", "tool.pen");
+        Check.Equal("tool.laser|tool.pen|tool.highlighter|tool.eraser", string.Join("|", list),
+            "落到目标芯片前");
+        ToolbarSettingsLayout.MoveListItem(list, "tool.pen", null);
+        Check.Equal("tool.laser|tool.highlighter|tool.eraser|tool.pen", string.Join("|", list),
+            "空目标（卡片末尾）追加");
+        ToolbarSettingsLayout.MoveListItem(list, "tool.highlighter", "tool.laser");
+        Check.Equal("tool.highlighter|tool.laser|tool.eraser|tool.pen", string.Join("|", list),
+            "同区排序保持其余项次序");
+        Check.Equal(4, list.Count, "移动不得复制或丢失条目");
+
+        // 未显示区顺序（回退顺序数组）：移到目标前 / 卡片末尾在「更多」之前 / 锁定更多不动。
+        int more = 14;
+        int[] order = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, more };
+        Check.True(ToolbarSettingsLayout.MoveIntInOrder(order, 5, 3, more));
+        Check.True(System.Array.IndexOf(order, 5) == System.Array.IndexOf(order, 3) - 1,
+            "未显示芯片应插到目标芯片之前");
+        Check.Equal(more, order[^1], "「更多」仍固定最后");
+        Check.Equal(0, order[0], "球仍固定最前");
+        Check.True(ToolbarSettingsLayout.MoveIntInOrder(order, 12, 0, more));
+        Check.True(System.Array.IndexOf(order, 12) == System.Array.IndexOf(order, more) - 1,
+            "落卡片末尾应到「更多」之前（未显示区末尾）");
+        int morePos = System.Array.IndexOf(order, more);
+        Check.True(!ToolbarSettingsLayout.MoveIntInOrder(order, more, 0, more));
+        Check.Equal(morePos, System.Array.IndexOf(order, more), "锁定「更多」不可被移动");
+        Check.True(System.Array.IndexOf(order, 0) < System.Array.IndexOf(order, 1),
+            "锁定箭头保持在球之后区域");
+    }
 }

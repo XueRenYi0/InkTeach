@@ -812,8 +812,8 @@ public partial class InkEngine
         // 上次用的线型（实线 / 虚线 / 点线）
         if (int.TryParse(GetUiPref("lineDash"), out int dash) && dash >= 0 && dash <= 2)
             LineDash = (StrokeDash)dash;
-        // 「箭头清屏」（2026-11-12）：只在桌面批注生效。
-        ClearOnArrow = GetUiPref("clearOnArrow") == "1";
+        // 「点击箭头」三选一（2026-12-27 升级；兼容旧键 clearOnArrow="1" → ClearInk）。
+        ArrowAction = ArrowActionModePrefs.Parse(GetUiPref(ArrowActionModePrefs.PrefKey));
         // 白板 / PDF 窗口置顶（2026-12-20 起**默认开**）：开不写项，关才写 "0"。
         // 改默认的原因：关着时白板靠"全屏应用窗 + 请系统隐藏任务栏"撑着，任务栏时不时不隐藏、
         // 反过来盖在白板上（用户反馈）；用腾讯会议 / 录屏上课的老师到设置里自己关。

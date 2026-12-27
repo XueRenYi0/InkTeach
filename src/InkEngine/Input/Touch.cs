@@ -91,7 +91,7 @@ internal sealed class TouchGestures
     public const double TwoFingerJoinMs = 300;  // 第二指最晚多久内可升级为手势
     public const float PairMaxLogical = 420f;   // 两指落下点的最大间距（宽松过滤掌根/另一只手）
     public const float TwoFingerPathLogical = 240f; // 晚到（>CleanMs）时，第一笔最多还能有多长
-    public const float DirLockLogical = 10f;    // 两指方向锁（原来 15，放大后太迟才动）
+    public const float DirLockLogical = 14f;    // 两指方向锁（10 太容易在捏合起步被抢锁；2026-12-27 调稳到 14）
     public const float DirRatio = 1.25f;        // 主方向占比（原来 1.5，斜一点会一直不锁）
     public const float PageTurnLogical = 60f;   // 横滑翻页阈值（原来 80）
     /// <summary>双指捏合的门槛：两指距离变化超过 12% 才认"缩放"（2026-11-16）。
@@ -101,11 +101,47 @@ internal sealed class TouchGestures
     /// <summary>捏合门槛的**绝对下限**（逻辑像素）：两指靠得近时 12% 只有几像素，
     /// 会被"两个触点的事件先后到达"骗过去；再叠一条 10 逻辑像素的地板。</summary>
     public const float PinchMinLogical = 10f;
+    /// <summary>捏合判据的"中点位移占比"：一指不动+另一指收拢时比值 = 0.50，
+    /// 旧的 0.35 永远判不成捏合反被抢锁成纵滑（2026-12-27 改为 0.72 + 点积判据）。</summary>
+    public const float PinchMidAllowance = 0.72f;
+
+    /// <summary>
+    /// 双指捏合是否主导（纯判据，2026-12-27）：
+    /// 两指距离变化超过门槛 <paramref name="need"/>，且两指位移
+    /// **不是明显同向平行**：点积 &lt;= 0（反向 / 一指固定）或中点位移占比 &lt;= 0.72。
+    /// </summary>
+    public static bool PinchSpanDominates(float change, float need, Vector2 vA, Vector2 vB, float midMove)
+    {
+        if (!(change > need)) return false;
+        bool nonParallel = Vector2.Dot(vA, vB) <= 0f;
+        return nonParallel || midMove <= change * PinchMidAllowance;
+    }
+
+    /// <summary>
+    /// 两指是否在**明显同向移动**（纵滑 / 横滑 / 高倍率双指平移的前置条件）：
+    /// 两指位移向量都够长、夹角不超过约 60°，且不能是一指几乎不动另一指在动。
+    /// 捏合起步（反向 / 一指支点）因此不会被方向锁抢走，严格互斥（2026-12-27）。
+    /// </summary>
+    public static bool TwoFingersSameDirection(Vector2 vA, Vector2 vB)
+    {
+        float lenA = vA.Length(), lenB = vB.Length();
+        float minLen = MathF.Min(lenA, lenB), maxLen = MathF.Max(lenA, lenB);
+        if (minLen <= 1e-3f || minLen < maxLen * 0.15f) return false;
+        float dot = Vector2.Dot(vA, vB);
+        return dot > 0f && dot >= 0.5f * lenA * lenB;
+    }
+
+    /// <summary>
+    /// 双指横滑是否允许翻页：白板 / PPT 放映 / 文档模式可以；
+    /// **桌面批注禁横滑翻页**（2026-12-27 用户定：桌面只保留纵向滑动，不调 FlipPage）。
+    /// </summary>
+    public static bool AllowsHorizontalPageFlip(bool boardOn, bool pptMode, bool docOpen)
+        => boardOn || pptMode || docOpen;
 
     // ---- 双指纵滑惯性（2026-10-28；2026-11-07 抽到这里让界面也能用同一套）----
-    public const float FlingMaxVy = UiTouchFling.MaxVelocity;        // 最大速度（逻辑像素/ms）
+    public const float FlingMaxVy = UiTouchFling.MaxVelocity * 0.75f;      // 2026-12-27 收敛纵滑惯性上限
     public const float FlingStopVy = UiTouchFling.StopVelocity;     // 低于它 = 停
-    public const float FlingDecayPerSec = UiTouchFling.DecayPerSecond; // 指数衰减
+    public const float FlingDecayPerSec = UiTouchFling.DecayPerSecond * 1.3f; // 衰减稍快：轻轻一滑不飞屏
     public const float FlingMaxStepMs = UiTouchFling.MaxStepMs;     // 卡顿后别一跳半屏
 
     private sealed class Contact
@@ -366,5 +402,35 @@ internal sealed class TouchGestures
         foreach (var k in _c) r.Add(k.Pos.X, k.Pos.Y);
         if (r.IsEmpty) return r;
         return r.Inflate(inflate);
+    }
+}
+
+/// <summary>
+/// 双指捏合的「100% 磁吸吸附」纯逻辑（2026-12-27）：
+///   · 未吸附时，原始目标倍率进入 [0.95, 1.05] → 锁定精确 1.0；
+///   · 已吸附时，原始倍率仍在滞回带 [0.92, 1.08] 内 → 保持 1.0；
+///   · 原始倍率超出 [0.92, 1.08] → 脱离吸附，交给 raw 继续平滑缩放。
+/// 白板 / PDF / 桌面批注 / 聚焦共用；`snapped` 是这一轮手势的吸附状态。
+/// </summary>
+internal static class TouchZoomSnap
+{
+    public const float EnterMin = 0.95f, EnterMax = 1.05f;
+    public const float ReleaseMin = 0.92f, ReleaseMax = 1.08f;
+
+    public static float Apply(float rawZoom, ref bool snapped)
+    {
+        if (float.IsNaN(rawZoom) || float.IsInfinity(rawZoom)) return rawZoom;
+        if (snapped)
+        {
+            if (rawZoom >= ReleaseMin && rawZoom <= ReleaseMax) return 1f;
+            snapped = false;
+            return rawZoom;
+        }
+        if (rawZoom >= EnterMin && rawZoom <= EnterMax)
+        {
+            snapped = true;
+            return 1f;
+        }
+        return rawZoom;
     }
 }

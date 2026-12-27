@@ -1984,7 +1984,8 @@ public partial class InkEngine
     private float ClampOffsetX(float x)
     {
         // 白板是无限延展画布：任意倍率（含 100%）都允许横向自由漫游，只做防溢出夹取。
-        if (BoardOn) return ClampBoardOffsetX(x);
+        // 桌面批注（2026-12-27 起可双指缩放）同样走纯相机：100% 归 0，放大后在屏宽内自由平移。
+        if (BoardOn || DesktopAnnotationCamera) return ClampBoardOffsetX(x);
         // 100% 时横向相机必须严格为 0：这是"阶段 1 逐像素不变"的硬保证。
         // 100% 以下（文档缩到 50~75%）允许横向摆正——否则缩小后页会贴死在左边。
         if (MathF.Abs(ViewScale - 1f) <= 0.0005f) return 0f;
@@ -2060,20 +2061,29 @@ public partial class InkEngine
     private void SetDocZoomCore(float zoom, float minZoom, float anchorScreenX, float anchorScreenY,
                                 bool quiet = false)
     {
-        if (!DocView.IsOpen && !BoardOn) return;
+        // 桌面批注（非白板 / 非文档 / 非放映）：2026-12-27 起也允许纯相机缩放（只缩墨迹，不碰页位图）。
+        if (!DocView.IsOpen && !BoardOn && !DesktopAnnotationCamera) return;
         if (float.IsNaN(zoom) || float.IsInfinity(zoom)) return;
         zoom = Math.Clamp(zoom, minZoom, DocZoomMax);
         if (MathF.Abs(zoom - ViewScale) < 0.0005f) { DocZoom = zoom; return; }
-        if (BoardOn)
+        if (BoardOn || DesktopAnnotationCamera)
         {
-            // 白板分支：无限画布，只动相机（ViewScale / ViewOffsetX/Y），不碰文档页位图 / 补丁 / 恢复位置。
+            // 白板 / 桌面批注分支：无限画布，只动相机（ViewScale / ViewOffsetX/Y），
+            // 不碰文档页位图 / 补丁 / 恢复位置。
+            bool desktop = !BoardOn;
             float bcx = ScreenToCanvasX(anchorScreenX);
             float bcy = ScreenToCanvasY(anchorScreenY);
             _camAnimating = false;
             StopDocPanFling();
             ViewScale = zoom;
             ViewOffsetX = ClampBoardOffsetX(anchorScreenX - bcx * zoom);
-            if (MathF.Abs(zoom - 1f) <= 0.0005f)
+            if (desktop)
+            {
+                // 桌面批注：缩回 100% 时横向归 0（ClampBoardOffsetX 已保证），
+                // 纵向保持连续（不跟着白板在 100% 重置回页顶）。
+                ViewOffsetY = ClampOffset(anchorScreenY - bcy * zoom);
+            }
+            else if (MathF.Abs(zoom - 1f) <= 0.0005f)
             {
                 int curScreen = Math.Max(1, ScreenIndex);
                 ViewOffsetY = ClampOffset(_virtualY - (curScreen - 1) * PageHeightCanvas);
@@ -2085,7 +2095,7 @@ public partial class InkEngine
             DocZoom = zoom;
             _dirty = true;
             if (!quiet)
-                Console.WriteLine($"[白板] 缩放 {MathF.Round(zoom * 100f):F0}%（相机 {ViewScale:F2}x）");
+                Console.WriteLine($"[{(desktop ? "桌面" : "白板")}] 缩放 {MathF.Round(zoom * 100f):F0}%（相机 {ViewScale:F2}x）");
             NotifyUiStateChanged();
             return;
         }
