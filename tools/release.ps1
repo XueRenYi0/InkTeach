@@ -40,7 +40,9 @@ param(
     # 兼容旧命令行：语义等于默认（跳第 6 步）
     [switch]$NoLegacy,
     # 紧急专用：传给 publish.ps1 -StableLatest（稳定通道直接指向本次版本）
-    [switch]$StableLatest
+    [switch]$StableLatest,
+    # 收尾清理：默认发版完成后清掉 dist 下除本版 Setup / zip 外的全部文件与子目录；传它可保留现场
+    [switch]$KeepDistTemp
 )
 
 $ErrorActionPreference = 'Stop'
@@ -170,6 +172,33 @@ if ($WithLegacy -and -not $NoLegacy) {
     }
 } else {
     Step 6 '跳过（默认不推旧仓库过渡清单；要推请传 -WithLegacy）'
+}
+
+if (-not $KeepDistTemp) {
+    Step 7 "清理 dist\ 多余文件（只保留本版 Setup + zip）"
+    $distDir = Join-Path $root 'dist'
+    $keepNames = @((Split-Path $zip -Leaf), (Split-Path $setup -Leaf))
+    $missingKeep = @($keepNames | Where-Object { -not (Test-Path (Join-Path $distDir $_)) })
+    if ($missingKeep.Count -gt 0) {
+        Write-Host "  跳过清理：dist 里缺少本版产物 $($missingKeep -join ' / ')" -ForegroundColor Yellow
+    } else {
+        $removed = 0
+        $failed = 0
+        foreach ($item in @(Get-ChildItem -LiteralPath $distDir -Force)) {
+            if ($keepNames -contains $item.Name) { continue }
+            try {
+                Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+                $removed++
+            } catch {
+                $failed++
+                Write-Host "  删除失败：$($item.Name)（$($_.Exception.Message)）" -ForegroundColor Yellow
+            }
+        }
+        Write-Host "  已清理 $removed 项；保留：$($keepNames -join '、')" -ForegroundColor DarkGray
+        if ($failed -gt 0) { Write-Host "  有 $failed 项没删掉，请手工清理 dist\" -ForegroundColor Yellow }
+    }
+} else {
+    Step 7 '跳过 dist\ 清理（-KeepDistTemp）'
 }
 
 $global:LASTEXITCODE = 0
