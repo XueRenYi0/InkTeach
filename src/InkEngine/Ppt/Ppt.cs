@@ -2998,6 +2998,10 @@ public partial class InkEngine
             case Native.WM_MOUSEACTIVATE:
                 return new IntPtr(Native.MA_NOACTIVATE);
 
+            // 笔 / 手指点条不走 WM_MOUSEACTIVATE，同样不许激活接输入小窗。
+            case Native.WM_POINTERACTIVATE:
+                return new IntPtr(Native.PA_NOACTIVATE);
+
             // 光标：和覆盖层那条路**问同一份判据**（指针在条上 = 箭头）。
             // 不答这一条的话系统会拿**类光标**兜底，而类光标是 NULL——
             // 表现就是"指针进了条里却顶着上一步的光标（笔 / 圆圈）"，

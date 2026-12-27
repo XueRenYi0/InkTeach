@@ -81,15 +81,17 @@ public sealed partial class FullUi
     private const int CardZoneSelectModeBase = 470; // 470 .. 471（矩形 / 套索）
     private const int CardZoneSelectActionBase = 480; // 480 .. 482（全选 / 复制 / 粘贴）
     private const int CardZoneCaptureSegBase = 490; // 490 .. 492（截图 / 隐窗截图 / 全屏截图）
+    private const int CardZonePenAssistBase = 500; // 500 .. 502（自由 / 停顿成型 / 智能笔）
+    private const int CardZonePenAssistHelp = 503; // ⓘ 帮助图标
 
     // ---- 尺寸 ---------------------------------------------------------------
 
     private static float CardW => Tokens.CardW;
-    /// <summary>笔的卡片总高：标题 44 ＋ 两行色片 104 ＋ 粗细 48 ＋ 线型 48 ＋ 上下内边距 16。</summary>
+    /// <summary>笔的卡片总高：标题 44 ＋ 两行色片 104 ＋ 粗细 48 ＋ 线型 48 ＋ 画笔模式 34 ＋ 上下内边距 16。</summary>
     private static float CardHForPen =>
         Tokens.CardTitleH + Tokens.CardPadY * 2f
         + Tokens.CardSwatch * 2f + Tokens.CardSwatchGap
-        + Tokens.CardRowH * 2f;
+        + Tokens.CardRowH * 2f + PenAssistRowH;
 
     private float CardH() => CardCell switch
     {
@@ -107,6 +109,10 @@ public sealed partial class FullUi
         7 => Tokens.CardTitleH + Tokens.CardPadY * 2f
              + Tokens.CardSwatch * 2f + Tokens.CardSwatchGap
              + Tokens.CardRowH,
+        // 荧光笔：8 色两行 + 粗细 + 浓度（没有底部画笔模式行）
+        4 => Tokens.CardTitleH + Tokens.CardPadY * 2f
+             + Tokens.CardSwatch * 2f + Tokens.CardSwatchGap
+             + Tokens.CardRowH * 2f,
         _ => CardHForPen,
     };
 
@@ -430,6 +436,11 @@ public sealed partial class FullUi
             bool inside = hit >= 0 || CardRect().Contains(x, y);
             if (!inside) continue;
 
+            if (hit != CardZonePenAssistHelp && _penAssistHelpTapped)
+            {
+                _penAssistHelpTapped = false;
+                Invalidate();
+            }
             BringToFront(s);
             if (hit < 0 || hit == CardZoneTitle) StartCardDrag(s, x, y);
             else CardDownControl(hit);
@@ -437,6 +448,12 @@ public sealed partial class FullUi
         }
 
         _cardCtx = -1;
+        // 触屏轻点卡片外（或点画布）→ 帮助气泡立刻消失；点卡片外**没锁定就关**，并**把这一下还给调用方**。
+        if (_penAssistHelpTapped)
+        {
+            _penAssistHelpTapped = false;
+            Invalidate();
+        }
         // 点卡片外：**没锁定就关**，并**把这一下还给调用方**（不要吞）——
         // 老师点画布就是要画，不能因为"顺便关了个卡片"就丢掉一笔。
         //
@@ -522,6 +539,17 @@ public sealed partial class FullUi
         else if (hit >= CardZoneDashBase && hit < CardZoneDashBase + 3)
         {
             _host.Commands.SetDash((StrokeDash)(hit - CardZoneDashBase));
+            Invalidate();
+        }
+        else if (hit >= CardZonePenAssistBase && hit < CardZonePenAssistBase + 3)
+        {
+            _host.Commands.SetPenAssistMode((PenAssistMode)(hit - CardZonePenAssistBase));
+            SavePrefs();
+            Invalidate();
+        }
+        else if (hit == CardZonePenAssistHelp)
+        {
+            _penAssistHelpTapped = !_penAssistHelpTapped;
             Invalidate();
         }
         else if (hit >= CardZoneEraserSegBase && hit < CardZoneEraserSegBase + 2)
@@ -684,7 +712,12 @@ public sealed partial class FullUi
         else
         {
             DrawBandCardWidth(ctx, st, ink);
-            if (CardCell == 3) DrawBandCardDash(ctx, st, ink);
+            if (CardCell == 3)
+            {
+                DrawBandCardDash(ctx, st, ink);
+                DrawPenAssistRow(ctx, st, ink);
+                DrawPenAssistHelpBubble(ctx, ink);
+            }
             else if (CardCell == 4) DrawBandCardOpacity(ctx, st, ink);
         }
     }

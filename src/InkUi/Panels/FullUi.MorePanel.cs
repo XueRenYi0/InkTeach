@@ -768,9 +768,6 @@ public sealed partial class FullUi
     private bool IsOn(int i) => Rows[i].Kind switch
     {
         Row.DarkTheme => _dark,
-        // 停顿成型：**默认开**，所以配置里没有这一项时显示的就是"开"
-        //（见 LoadPrefs 里那一行：只有读到 "0" 才关）。
-        Row.DwellShape => _host == null || _host.State.DwellShapeOn,
         // 压感粗细：状态在**引擎**（渲染期开关），界面只是显示它
         Row.Pressure => _host == null || _host.State.PressureOn,
         // 笔锋：状态在**引擎**（渲染期开关），界面只是显示它
@@ -999,6 +996,12 @@ public sealed partial class FullUi
         }
         switch (cell)
         {
+            // 智能笔（PenAssistMode.Smart）：画笔图标左上角叠一枚纯矢量 ✦ 星光角标；
+            // 切回 Free / Dwell 时角标立刻消失。
+            case 3 when st.PenAssistMode == PenAssistMode.Smart:
+                IconAtlas.DrawCentered(ctx, CellIconName(3, st), r, size, brush);
+                DrawPenSmartStar(ctx, r, size, active);
+                return;
             // 箭头 + 「箭头清屏」：箭头保持原样，右上角加一个小圆点
             // （2026-11-12 用户从三版里选的：比圆点大一圈、勉强能看清，又不抢箭头）。
             case 1 when st.ClearOnArrowActive:

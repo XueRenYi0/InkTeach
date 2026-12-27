@@ -283,11 +283,14 @@ internal sealed class AssistiveDotBar : IDisposable
     }
 
     /// <summary>周期性重申接输入小窗的置顶顺序（在覆盖层之上）。</summary>
-    internal void ReassertTopmost()
+    internal void ReassertTopmost(bool forcePromote = false)
     {
-        if (_inputShown && _inputHwnd != IntPtr.Zero)
-            Native.SetWindowPos(_inputHwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+        if (!_inputShown || _inputHwnd == IntPtr.Zero) return;
+        if (forcePromote)
+            Native.SetWindowPos(_inputHwnd, Native.HWND_NOTOPMOST, 0, 0, 0, 0,
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        Native.SetWindowPos(_inputHwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     public void Dispose()

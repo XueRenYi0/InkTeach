@@ -1218,7 +1218,7 @@ public partial class InkEngine
         var s = ActiveStroke;
         if (s == null || !_rawAnchorValid || !_rawHasIntermediates || _rawPending.Count == 0) return;
         if (s.Tool != Tool.Pen && s.Tool != Tool.Highlighter) return;
-        if (SelDragging || _dwell.State == DwellState.Armed) return;
+        if (SelDragging || Dwell.State == DwellState.Armed) return;
 
         _rawPending.EmitBetween(_rawAnchorX, _rawAnchorY, _rawAnchorTimeMs,
                                 endX, endY, endTimeMs, RawMinDistPx, _rawEmitBuf);
@@ -1299,7 +1299,7 @@ public partial class InkEngine
         if (ActiveStroke.Kind != StrokeKind.Freehand) { _rawSkipKind++; return; }
         var tool = ActiveStroke.Tool;
         if (tool != Tool.Pen && tool != Tool.Highlighter) { _rawSkipKind++; return; }
-        if (SelDragging || _dwell.State == DwellState.Armed) { _rawSkipGate++; return; }
+        if (SelDragging || Dwell.State == DwellState.Armed) { _rawSkipGate++; return; }
 
         // **设备锁定**：笔/板上同时挂了鼠标设备时，两路的位移混在一起会造出跳点。
         if (_rawDevice == IntPtr.Zero) { _rawDevice = ri.header.hDevice; _rawIsAbs = IsAbsRaw(ri); }

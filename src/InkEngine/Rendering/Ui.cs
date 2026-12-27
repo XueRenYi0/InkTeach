@@ -792,6 +792,12 @@ public interface IEngineCommands
     void SetDwellShape(bool on);
 
     /// <summary>
+    /// 画笔属性卡底部三态（自由 / 停顿成型 / 智能笔）。
+    /// 与设置页「停顿成型」开关双向同步：Free = 停顿关，Dwell = 停顿开，Smart = 抬笔即成型。
+    /// </summary>
+    void SetPenAssistMode(PenAssistMode mode);
+
+    /// <summary>
     /// **压感 → 粗细**的开关（「更多 → 设置 → 书写 → 压感粗细」，2026-10-01 加）。
     ///
     /// 默认**开**；关掉 = **整块板上的压感笔迹立刻等宽**（湿墨也一样），
@@ -863,6 +869,11 @@ public interface IEngineCommands
 
     /// <summary>界面全屏层（更多 / 说明）开合：收藏弹窗只藏不销毁，关掉恢复。</summary>
     void SetUiOverlay(bool open);
+    /// <summary>
+    /// 全屏面板（更多 / 设置）关闭后，界面立刻请引擎刷新一次覆盖层 Z 序与任务栏全屏登记：
+    /// 白板/PDF 非置顶态重新拿前台并刷新 MarkFullscreen；桌面/穿透态把覆盖层与接输入小窗抬回任务栏之上。
+    /// </summary>
+    void RefreshOverlayZOrder();
 
     /// <summary>设置页实时预览：翻页/缩放合并条（含左右对称对侧条）。</summary>
     void SetPageBarPreview(bool on);
@@ -1568,6 +1579,8 @@ public enum BarIdleMode { Off = 0, StowEdge = 1, PptOnlyTray = 2 }
 /// </summary>
 public readonly struct UiState
 {
+    /// <summary>显式无参构造：让下面的属性初始值在 `new UiState()` 时生效（默认停顿成型）。</summary>
+    public UiState() { }
     public Tool Tool { get; init; }
 
     /// <summary>
@@ -1821,6 +1834,8 @@ public readonly struct UiState
     /// <summary>**停顿成型**开着吗（界面用它显示抽屉里那一行的开关）。
     /// 默认开；关掉只是"以后画的那些不参与"，不影响已经变出来的图形。</summary>
     public bool DwellShapeOn { get; init; }
+    /// <summary>画笔识别三态（自由 / 停顿成型 / 智能笔）：属性卡和主条 ✦ 角标直接读值类型枚举。</summary>
+    public PenAssistMode PenAssistMode { get; init; } = global::InkEngine.PenAssistMode.Dwell;
     /// <summary>
     /// **压感粗细**开着吗（界面用它显示「设置 → 书写 → 压感粗细」那一行的开关）。
     /// 默认开；关掉 = 整块板等宽（渲染期语义，文档里的压力数据不动）。

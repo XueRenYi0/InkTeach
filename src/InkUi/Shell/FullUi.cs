@@ -581,7 +581,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
-    private enum Row { DarkTheme, AutoHide, UiSize, Language, DwellShape, Pressure, PressureCurve, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost }
+    private enum Row { DarkTheme, AutoHide, UiSize, Language, Pressure, PressureCurve, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost }
 
     /// <summary>
     /// 行表：**绘制 / 命中 / 执行 / 自检都读这一份**（本仓"同一份名单写两处必漏一处"的老毛病）。
@@ -617,11 +617,6 @@ public sealed partial class FullUi : IOverlayUi
         (Row.CanvasTopmost, "白板 / PDF 窗口置顶", false, false,
          "开启时白板与 PDF 始终盖在任务栏之上；用腾讯会议、录屏上课时可关闭，让会议头像框、录屏条显示在前面"),
         (Row.Language, "语言", false, false, "界面语言；切换后重启软件生效"),
-        // 停顿成型（2026-09-23 第二十批，见 计划-图形工具.md §四十二）：
-        // 手写一笔停住 400ms → 把它变成规整图形。**默认开**（用户定的：
-        // "因为是停顿变，所以默认开"），所以这一行的开关初始就是「开」。
-        // 关掉 = 以后画的那些不再参与；已经变出来的图形不受影响（那是撤销的事）。
-        (Row.DwellShape, "停顿变图形", false, false, ""),
         // 压感粗细（2026-10-01，批次 0.2）：默认开；关掉 = 整块板等宽，
         // 手写板的流畅 / 预测不受影响（渲染期开关，文档里的压力数据不动）。
         (Row.Pressure, "压感粗细", false, false, "关掉后所有笔迹等宽（手写板照样流畅）"),
@@ -999,6 +994,7 @@ public sealed partial class FullUi : IOverlayUi
         _host.Commands.SetBoardOpacity(ui.BoardOpacity);
         _host.Commands.SetCoordGridDefault(ui.CoordGrid);
         _host.Commands.SetDwellShape(ui.DwellShape);
+        _host.Commands.SetPenAssistMode(ui.PenAssistMode);
 
         // 下面四项引擎启动时自己读过旧 prefs；只有 Profile 显式键或旧 prefs 存在时才推，
         // 保持旧行为/命令行对照参数（--nopressure/--notaper/--predict2）不被默认值覆盖。
@@ -1787,6 +1783,7 @@ public sealed partial class FullUi : IOverlayUi
             BoardOpacity = st.BoardOpacity,
             CoordGrid = st.CoordGridDefault,
             DwellShape = st.DwellShapeOn,
+            PenAssistMode = st.PenAssistMode,
             Pressure = st.PressureOn,
             Taper = st.TaperOn,
             Predict2 = st.PredictTailOn,
@@ -2032,6 +2029,8 @@ public sealed partial class FullUi : IOverlayUi
             {
                 _cardCtx = s.Cell;
                 u = Union(u, CardRect());
+                if (s.Cell == 3 && PenAssistHelpVisible())
+                    u = Union(u, PenAssistHelpBubbleRect());
             }
             _cardCtx = savedCtx;
         }

@@ -811,6 +811,7 @@ public partial class InkEngine
 
         // **停顿成型跟着这一笔开始计时**（见 计划-图形工具.md §四十二）。
         // 激光笔不参与：它只是"指一下"，本来就不留墨，把它变出一个图形来没有意义。
+        // 智能笔（Smart）不赛跑 400ms 停顿：抬笔瞬间由 EndStroke 直接识别，所以这里只在 Dwell 档开定时器。
         _dwellInk = null;
         _dwellCommitted = false;
         // 录墨迹（`--recink`）：这一笔从零开始攒（见 `FlushInkRecord`）。
@@ -824,12 +825,12 @@ public partial class InkEngine
         _twoBranchPrev = null;
         _twoBranchIndex = -1;
 
-        if (DwellShapeEnabled && tool != Tool.Laser)
+        if (PenAssist == PenAssistMode.Dwell && tool != Tool.Laser)
         {
-            _dwell.Begin(NowMs, new Vector2(x, y), DwellAssist.DeadZoneLogical * DpiScale);
+            Dwell.Begin(NowMs, new Vector2(x, y), DwellAssist.DeadZoneLogical * DpiScale);
             StartDwellTimer();
         }
-        else _dwell.Reset();
+        else Dwell.Reset();
     }
 
     /// <summary>
@@ -844,7 +845,7 @@ public partial class InkEngine
         // 其它图形**只预览、什么都不改**（抬手才定型 + 自动选中，见那个函数）。
         // ⚠ 这里**没有"取消"**：早先那条"非直线拖走就取消、这一帧的点照常进笔迹"是
         //    我们自己定的，早去掉了。
-        bool dwellConsumed = _dwell.State == DwellState.Armed
+        bool dwellConsumed = Dwell.State == DwellState.Armed
                           && ArmedStrokeMove(x, y, screenX, screenY);
         if (dwellConsumed) return;
 
@@ -857,7 +858,7 @@ public partial class InkEngine
         // 停顿跟踪：**死区内的抖动不算"动过"**（见 DwellAssist.DeadZoneLogical）——
         // 少了它，笔尖静止时那点亚像素抖动会把计时一直刷新，
         // "停 600ms"永远攒不满，整条功能看着像没生效。
-        _dwell.Sample(NowMs, new Vector2(x, y));
+        Dwell.Sample(NowMs, new Vector2(x, y));
     }
 
     // ---------------------------------------------------------------------
@@ -898,8 +899,8 @@ public partial class InkEngine
         // 长按要"从头到尾没画出去"（路径 ≤8 逻辑像素，和"点一下不留墨"同一个数）。
         TouchTick();
 
-        if (_dwell.State != DwellState.Tracking) return;
-        if (!_dwell.StillEnough(NowMs)) return;
+        if (Dwell.State != DwellState.Tracking) return;
+        if (!Dwell.StillEnough(NowMs)) return;
 
         var ink = ActiveStroke;
         if (ink == null || ink.Points.Count < 3) return;
@@ -1050,28 +1051,26 @@ public partial class InkEngine
             w.EndInkTrail();
         _systemWetStroke = null;
 
-        var anchor = _dwell.Anchor;                       // 笔停住的位置
-        double stillMs = _dwell.StillMs(NowMs);           // 复位之前先量
+        var anchor = Dwell.Anchor;                       // 笔停住的位置
+        double stillMs = Dwell.StillMs(NowMs);           // 复位之前先量
 
-        if (guess.Kind == StrokeKind.Line)
+        if (guess.Kind is StrokeKind.Line or StrokeKind.Arrow)
         {
-            // ── **直线：唯一的例外，继续当"幽灵"按住**（用户 2026-09-24 定）────────
+            // ── **直线 / 箭头：唯一两种继续当"幽灵"按住微调的**（用户 2026-09-24 定；
+            //    2026-12-27 升级：直线与箭头统一为「锁起点 Def[0]、终点跟笔尖 + 吸附」）──────
             // 直线的另一头正是画完最常要调的（转成水平 / 竖直），按住就能拖——比"先松手、
             // 再点它、再拖手柄"少两步。抬手才定型，而且**不选中**（顺手一划，接着写）。
             // 要记两件事：
             //   · 起步死区基准：笔尖还在这儿附近 → 线一个像素都不改（见 DwellDragSlopLogical）；
-            //   · 钉住的那一头：**离笔尖远的那一头**。不能拿 `Points[0]`：识别器给的端点是
-            //     "拟合方向的投影极值"，哪一头落在那里**不定**，钉错时抖一下就把线压成零长度
-            //     （用户 2026-09-24 报的"竖线变成很短的小横线"）。
+            //   · 钉住的起点：**Def[0]**（识别器已约定 Def[0] 是靠近落笔那一头；
+            //     箭头本来就是 start → tip）。终点在 ArmedStrokeMove 里实时跟笔尖并接吸附。
             _dwellInk = ink;
             ActiveStroke = shape;
             _dwellArmAnchor = anchor;
-            _dwellGhostOrigin = null;   // 直线走"拖另一头改形状"那条路，不吃幽灵改大小的基准
+            _dwellGhostOrigin = null;   // 直线 / 箭头走"拖终点改形状"那条路，不吃幽灵改大小的基准
             _dwellGhostAnchorIdx = -1;
             _dwellGhostNearIdx = -1;
-            if (guess.Def.Length >= 2)
-                _dwellLinePin = Vector2.Distance(guess.Def[0], anchor) >= Vector2.Distance(guess.Def[1], anchor)
-                              ? guess.Def[0] : guess.Def[1];
+            _dwellLinePin = guess.Def.Length >= 2 ? guess.Def[0] : anchor;
             // 读数在**成型这一刻就位**（用户 2026-10-05 报的两个 bug：
             //   ① 第一次用时胶囊飞在屏幕左上角——`_shapeAnchor` 还是默认的 (0,0)；
             //   ② 之后每次都先停在上一条线上——那是上一条留下的锚点，笔一动才跳回来。
@@ -1086,7 +1085,7 @@ public partial class InkEngine
                 _shapeInclinationSnapped = false;
                 _shapeAnchor = Vector2.Distance(q0, anchor) <= Vector2.Distance(q1, anchor) ? q0 : q1;
             }
-            _dwell.Fire();
+            Dwell.Fire();
             _dirty = true;
             Console.WriteLine($"[停顿成型] 停 {stillMs:F0}ms → {guess.Kind}（{guess.Rule}）"
                               + "；按住还能拖另一头转向，松手定型（**不选中**，接着写）");
@@ -1107,25 +1106,37 @@ public partial class InkEngine
         _dwellInk = ink;
         ActiveStroke = shape;
         _dwellArmAnchor = anchor;
+
+        // **精确折线**（Freehand + ExactPolyline，3/4 个顶点）：只做静态幽灵预览，不进入缩放通道——
+        // 它是按精确顶点直连的折线，不走样条，也不该按两点比例去拉。
+        if (guess.Kind == StrokeKind.Freehand)
+        {
+            _dwellGhostOrigin = null;
+            _dwellGhostAnchorIdx = -1;
+            _dwellGhostNearIdx = -1;
+            Dwell.Fire();
+            _dirty = true;
+            Console.WriteLine($"[停顿成型] 停 {stillMs:F0}ms → 精确折线（{guess.Rule}）；松手落盘（一步可撤销）");
+            return;
+        }
+
         var org = new Vector2[shape.Points.Count];
         for (int i = 0; i < org.Length; i++)
             org[i] = new Vector2(shape.Points[i].X, shape.Points[i].Y);
         _dwellGhostOrigin = org;
 
         // **锚点 / 跟着笔尖走的那一点**：**成型时挑定、拖动全程不变**。
-        //   · 锚点 = 离笔尖**最远**的那个定义元素 —— 和直线的 `_dwellLinePin` **同一条判据**
-        //     （人收笔就停在"终点"那一带，所以远端才是"起点"）；
-        //   · 跟着走的 = 离笔尖**最近**的那一个（= 用户拖出来的那个终点）。
-        // ⚠ 两个下标必须在这里定死：拖动中再算的话，指针一移动它们就可能互换
-        //   → 图形会"翻来翻去"（同一个病根见 §42.6.2 第三条：直线当初拿 `Points[0]` 当支点）。
-        //
-        // ★ **双曲线：锚点钉死"中心"**（用户 2026-09-25 定）：
-        //     "它在幽灵模式下，应该是**按照中心为锚点**进行放大缩小。"
-        //   通用规则（离笔尖最远的那一个）在这里会挑错 —— 双曲线有**三个**定义元素
-        //   （中心 / 渐近线角点 / 经过点），笔尖停在支线上时"离笔尖最远的"很可能是
-        //   **渐近线角点**，那样缩放就绕那个角点转，图形会整个跑偏 ✗
-        //   所以中心一律不动，**跟着笔尖走的那一个在"其余两点"里挑**（离笔尖最近的）。
-        if (guess.Kind == StrokeKind.Hyperbola && org.Length >= 3)
+        //   · 圆 / 椭圆：圆心 / 中心 = `Points[0]` 一律不动，圆周点 / 外角点 = `Points[1]` 跟笔尖；
+        //   · 抛物线：顶点 = `Points[0]` 不动，开口控制点 = `Points[1]` 跟笔尖；
+        //   · 双曲线：中心钉死 `Points[0]`（其余两点里离笔尖最近的跟着走，见下）；
+        //   · 矩形（以及其它图形）：沿用"离笔尖最远的不动、最近的跟笔尖"。
+        if (guess.Kind is StrokeKind.Circle or StrokeKind.Ellipse or StrokeKind.Parabola
+            && org.Length >= 2)
+        {
+            _dwellGhostAnchorIdx = 0;
+            _dwellGhostNearIdx = 1;
+        }
+        else if (guess.Kind == StrokeKind.Hyperbola && org.Length >= 3)
         {
             _dwellGhostAnchorIdx = 0;                       // 中心 = `Points[0]`，一律不动
             _dwellGhostNearIdx = 1;
@@ -1155,7 +1166,7 @@ public partial class InkEngine
             _dwellGhostNearIdx = -1;
         }
 
-        _dwell.Fire();
+        Dwell.Fire();
         _dirty = true;
         Console.WriteLine($"[停顿成型] 停 {stillMs:F0}ms → {guess.Kind}（{guess.Rule}）"
                           + "；按住能拖到位，松手定型（**并选中**；Ctrl+Z 可回手绘）");
@@ -1197,44 +1208,38 @@ public partial class InkEngine
         if (Vector2.Distance(p, _dwellArmAnchor) <= DwellDragSlopLogical * DpiScale)
             return true;      // 这一下照样被"幽灵预览"吃掉，只是不改
 
-        // ── 直线：拖另一头 → 转向 / 伸缩（改形状）────────────────────────────────
-        if (s.Kind == StrokeKind.Line)
+        // ── 直线 / 箭头：拖终点 → 转向 / 伸缩（改形状）+ 吸附 2.0 ────────────────
+        if (s.Kind is StrokeKind.Line or StrokeKind.Arrow)
         {
             if (s.Points.Count < 2) return true;
-            // **和"画直线"同一套吸附**（用户 2026-10-05："停顿变直线那个吸附太大，
-            // 和画直线统一一下"）：软吸附到特殊角 ±1°，Shift = 15° 硬网格、Alt = 自由。
-            // 原来走的是识别器那套"只吸 0/90、容差 4°"（`SnapToAxis`）——两条路各一套、
-            // 容差差 4 倍；长线上一偏就是几十像素。现在**只有 `SnapEndPoint` 这一处权威实现**。
             bool shift = (Native.GetAsyncKeyState(0x10 /* VK_SHIFT */) & 0x8000) != 0;
             bool alt = (Native.GetAsyncKeyState(0x12 /* VK_MENU */) & 0x8000) != 0;
             var a = _dwellLinePin;
-            var b = SelectionHandles.SnapEndPoint(a, p, shift, alt, out bool snapped);
-            s.SetPoints(new[] { a, b });
-            _shapeInclination = SelectionHandles.InclinationDegrees(a, b);
-            // 长度读数和 α 同源同帧。⚠ 这一位原来没写：幽灵期拖长拖短，标签里的"长"
-            // 一直停在 0/旧值（用户 2026-10-05："拉长变短，那个长度也没变"）。
-            _shapeLength = Vector2.Distance(a, b);
-            _shapeInclinationSnapped = snapped;
-            _shapeAnchor = b;
+            var end = p;
+            // 和画直线 / 箭头**同一套优先级**（见 UpdateShapePreview）：
+            //   点锚点 > 几何关系（垂直 / 相切 / 共线延长 / 平行）> 特殊角软吸附（±1° / Shift 15°）；
+            //   Alt = 完全自由（TrySnapLineEnd 会清掉两套反馈）。
+            if (ShapeRelationSnap.TrySnapLineEnd(Doc, s, a, p, ShapeAnchorSnapRadiusCanvas,
+                    alt, shift, SelfCheckMode, ShapeAnchorSnap.AllowInSelfCheck,
+                    out var snappedEnd, out bool anchorHit, out bool relationHit))
+            {
+                end = snappedEnd;
+            }
+            bool snapped = false;
+            if (!ShapeAnchorSnap.Active && !(ShapeRelationSnap.Active && ShapeRelationSnap.Kind != ShapeRelationKind.None))
+                end = SelectionHandles.SnapEndPoint(a, end, shift, alt, out snapped);
+            s.SetPoints(new[] { a, end });
+            _shapeInclination = SelectionHandles.InclinationDegrees(a, end);
+            _shapeLength = Vector2.Distance(a, end);
+            // 点锚点 / 几何关系 / 特殊角任一吸住都按强调色显示读数（和画直线同一口径）。
+            _shapeInclinationSnapped = snapped
+                || (ShapeAnchorSnap.Active && ShapeAnchorSnap.Kind != ShapeAnchorKind.None)
+                || (ShapeRelationSnap.Active && ShapeRelationSnap.Kind != ShapeRelationKind.None);
+            _shapeAnchor = end;
             return true;
         }
 
         // ── 其它图形：改大小（锚点不动，拖出去 = 改另一个对角 / 半径）────────────────
-        // 用户 2026-09-25 上手 ClassIn 逐条定的规则：
-        //   (a) 圆形：**圆心不动**，改变圆的大小；
-        //   (b) 矩形：**有一个顶点不动**，拖动相当于拖另外一个对角线；
-        //   (c) **旋转功能不能转**，就是拖动改大小。
-        // 下面这一小段同时覆盖 (a)(b)(c)，而且**一行几何都不重写**（照 42.9 第 3 条）：
-        //   ① 锚点（离笔尖最远那个定义元素）**一个像素都不动** → (a)(b) 的"不动"那半句；
-        //   ② "跟着走的那个"（离笔尖最近的定义元素）**直接设成指针** → 对圆就是
-        //      "圆周点搬到指针上"，半径自然 = |指针 − 圆心|，圆心没动 —— 正好是 (a)；
-        //      对矩形就是"另一个对角 = 指针"，起始角没动 —— 正好是 (b)；
-        //   ③ 其余定义元素（三角形 / 平行四边形 / 坐标系那种三个点以上的）按**逐分量比例**
-        //      跟着走，比例从"锚点 → 跟着走的那点"这一段算；
-        //   ④ 全程只挪点、**不做姿态旋转** → (c)。
-        // ⚠ ③ 的除法要防零：某分量在基准里就是 0（比如圆的圆周点正好在正右方）时，
-        //   那个分量取 1（不变）。②对"跟着走的那个"是**直接赋值**，不经过除法，所以
-        //   圆永远不会因为这个退化。
         if (_dwellGhostOrigin == null || _dwellGhostOrigin.Length < 2
             || _dwellGhostAnchorIdx < 0 || _dwellGhostNearIdx < 0) return true;
 
@@ -1243,11 +1248,20 @@ public partial class InkEngine
         for (int i = 0; i < n; i++) moved[i] = _dwellGhostOrigin[i];
 
         var A = _dwellGhostOrigin[_dwellGhostAnchorIdx];
-        moved[_dwellGhostAnchorIdx] = A;          // ① 锚点不动（写一遍，意思写在代码里）
-        moved[_dwellGhostNearIdx] = p;            // ② 跟着笔尖走的那一点
+        moved[_dwellGhostAnchorIdx] = A;          // ① 锚点不动
+        var localP = CanvasPointToLocal(s, p);    // 旋转过的图形要换回局部坐标
+        moved[_dwellGhostNearIdx] = localP;       // ② 跟着笔尖走的那一点
+
+        // 圆 / 椭圆 / 抛物线 只有两个定义元素：锁中心 / 顶点、另一颗直接跟笔尖即可
+        // （圆半径 = |笔尖 − 圆心|；椭圆外角点 = 笔尖；抛物线开口控制点 = 笔尖）。
+        if (s.Kind is StrokeKind.Circle or StrokeKind.Ellipse or StrokeKind.Parabola)
+        {
+            s.SetPoints(moved);
+            return true;
+        }
 
         var e0 = _dwellGhostOrigin[_dwellGhostNearIdx] - A;
-        var e1 = p - A;
+        var e1 = localP - A;
         float sx = MathF.Abs(e0.X) > 1e-3f ? e1.X / e0.X : 1f;
         float sy = MathF.Abs(e0.Y) > 1e-3f ? e1.Y / e0.Y : 1f;
         for (int i = 0; i < n; i++)               // ③ 其余点按比例
@@ -1258,6 +1272,15 @@ public partial class InkEngine
         }
         s.SetPoints(moved);
         return true;
+    }
+
+    /// <summary>把画布点换回对象局部坐标（只有带姿态角的椭圆 / 矩形等非单位变换才需要）。</summary>
+    private static Vector2 CanvasPointToLocal(Stroke s, Vector2 canvas)
+    {
+        if (s == null) return canvas;
+        var t = s.Transform;
+        if (t.IsIdentity) return canvas;
+        return Matrix3x2.Invert(t, out var inv) ? Vector2.Transform(canvas, inv) : canvas;
     }
 
     /// <summary>
@@ -1384,13 +1407,13 @@ public partial class InkEngine
     internal bool ShapeFromPanelForTest => _shapeFromPanel;
 
     /// <summary>自检用：状态机在哪一档。</summary>
-    internal DwellState DwellStateForTest => _dwell.State;
+    internal DwellState DwellStateForTest => Dwell.State;
 
     /// <summary>自检用：这一次自动选中是不是"停顿变出来的"。</summary>
     internal bool DwellSelectedForTest => _dwellSelected;
 
     /// <summary>自检用：开关（默认开的那个）。用完要还原。</summary>
-    internal void SetDwellEnabledForTest(bool on) => DwellShapeEnabled = on;
+    internal void SetDwellEnabledForTest(bool on) => PenAssist = on ? PenAssistMode.Dwell : PenAssistMode.Free;
 
     private void OnPointerMove(IntPtr hWnd, IntPtr wParam)
     {

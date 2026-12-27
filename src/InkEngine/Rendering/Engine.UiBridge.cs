@@ -225,6 +225,7 @@ public partial class InkEngine
         CaptureHideInk = CaptureHideInk, CaptureFullScreen = CaptureFullScreen,
         SelectMode = SelMode, CoordGridDefault = CoordGridDefault,
         DwellShapeOn = DwellShapeEnabled,
+        PenAssistMode = PenAssist,
         PressureOn = PressureWidth.Enabled,      // 界面拿它显示「设置 → 书写 → 压感粗细」那个开关
         TaperOn = StrokeTaper.Enabled,           // 界面拿它显示「设置 → 书写 → 收笔笔锋」那个开关
                 PressureMin = PressureWidth.Min,
@@ -441,8 +442,28 @@ public partial class InkEngine
     internal void SetDwellShapeFromUi(bool on)
     {
         if (DwellShapeEnabled == on) return;
-        DwellShapeEnabled = on;
+        PenAssist = on ? PenAssistMode.Dwell : PenAssistMode.Free;
         Console.WriteLine($"停顿成型：{(on ? "开（停一下就把手绘变图形）" : "关")}");
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>
+    /// 画笔属性卡底部三态（自由 / 停顿成型 / 智能笔）。切换后与设置页「停顿成型」开关双向同步：
+    /// Free = 关，Dwell / Smart = 开；持久化由界面 SavePrefs 负责（ui.dwellShape / ui.penAssistMode）。
+    /// </summary>
+    internal void SetPenAssistModeFromUi(PenAssistMode mode)
+    {
+        if (mode is not (PenAssistMode.Free or PenAssistMode.Dwell or PenAssistMode.Smart))
+            mode = PenAssistMode.Dwell;
+        if (PenAssist == mode) return;
+        PenAssist = mode;
+        if (mode != PenAssistMode.Dwell) Dwell.Reset();
+        Console.WriteLine(mode switch
+        {
+            PenAssistMode.Free => "画笔模式：自由手绘（识别关）",
+            PenAssistMode.Dwell => "画笔模式：停顿成型（停 0.4 秒成型）",
+            _ => "画笔模式：智能笔（抬笔即成型）",
+        });
         NotifyUiStateChanged();
     }
 

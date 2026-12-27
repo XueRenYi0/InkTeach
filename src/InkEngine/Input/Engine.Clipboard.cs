@@ -438,7 +438,7 @@ public partial class InkEngine
             // 借用时摘掉了 WS_EX_TOPMOST，原先这里在键盘模式下整段 return，置顶就永远
             // 没了——覆盖层（透明全屏）被放映窗/对话框盖住，工具栏"明明在却看不见"。
             // 键盘模式只要求窗口能激活，所以只跳过 NOACTIVATE 那一半。
-            if (!KeyboardMode)
+            if (!KeyboardMode && !(canvasNormalLayer && w.Hwnd == _windows[0].Hwnd))
             {
                 long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
                 Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex | Native.WS_EX_NOACTIVATE));
@@ -453,6 +453,7 @@ public partial class InkEngine
         }
         // 普通窗口层：回到普通层的最上面（仍然在会议浮窗之下），不碰置顶层。
         if (canvasNormalLayer) BringOverlayToTopOfNormalLayer();
+        SyncOverlayZOrder(forceTopmost: true);
     }
 
     /// <summary>

@@ -498,10 +498,13 @@ public partial class InkEngine
         }
         else
         {
-            // 记住用户意愿：10.5.4 起启动时会按这个值补注册/清注册——
+            // 记住用户意愿：启动时会按这个值补注册/清注册——
             // 自动更新只换文件、不跑安装器，不能只靠安装器写注册表。
             // 同时记住是哪个 exe 的意愿：测试包 / 绿色副本不能拿另一份的偏好去改注册表。
             SetUiPref("fileOpenWith", on ? "1" : "0");
+            // 关闭偏好单独记一份（兼容旧版 fileOpenWith="0"）：默认开启的版本只认用户主动关闭；
+            // 再手动打开时清掉关闭偏好，之后重启继续保持开启。
+            SetUiPref("fileOpenWithOff", on ? null : "1");
             SetUiPref("fileOpenWithExe", Environment.ProcessPath);
             FlushSettings();
             SetInkStatus(on ? "已加入 PDF/PPT 右键打开方式" : "已取消右键打开方式");
@@ -514,27 +517,26 @@ public partial class InkEngine
     /// <summary>
     /// 启动时对账“右键打开方式”。
     ///
-    /// **为什么必须有这一条（2026-12-14 用户反馈）**：自动更新是“换壳”脚本，
-    /// 只替换程序文件，**不会跑安装器**；从 10.3.0 安装、一路自动更新到 10.5.3 的机器，
-    /// `HKCU\Software\Classes\Applications\InkTeach.exe` 根本不存在，右键菜单自然没有。
-    /// 这里按“用户意愿 + 是否安装版”补：
-    ///   · 有偏好（1/0）：只在**同一个 exe** 上执行（测试包/绿色副本不碰别人的注册）；
-    ///   · 没偏好 + 目录里有 unins*.exe（安装版）：默认开，补注册并记成 1；
-    ///   · 没偏好 + 绿色版：保持关，等用户自己开（绿色版不应擅自写注册表）。
+    /// 2026-12-27 起**默认开启（首次运行自动注册）**：非自检且正常产品启动（mode 为空）时，
+    /// 只要用户没有主动关闭过（未记录 <c>fileOpenWithOff="1"</c> 或旧版 <c>fileOpenWith="0"</c>），
+    /// 就自动注册当前 exe（已登记则确认状态）并把 <see cref="FileOpenWithOn"/> 置为 true；
+    /// 用户手动关闭后落盘关闭偏好，之后重启不再自动重开，再手动打开会清掉关闭偏好并重新注册。
+    ///
+    /// 偏好属于另一个副本（安装版 / 绿色版 / 测试门禁包）时不碰注册表，
+    /// 避免 perf/latency 门禁或一次测试把用户真正的右键注册改到 dist 下。
     /// </summary>
     private void ReconcileFileOpenWithOnStartup()
     {
+        if (SelfCheckMode || _modeName.Length != 0) return;
         string exe = Environment.ProcessPath;
         if (string.IsNullOrEmpty(exe)) return;
-        string dir = Path.GetDirectoryName(exe) ?? "";
-        bool installed = Directory.Exists(dir)
-                         && Directory.GetFiles(dir, "unins*.exe").Length > 0;
         string pref = GetUiPref("fileOpenWith");
         string prefExe = GetUiPref("fileOpenWithExe");
+        string offPref = GetUiPref("fileOpenWithOff");
 
         // 偏好属于另一个副本（安装版 / 绿色版 / 测试门禁包）：本副本不执行，
         // 否则 perf/latency 门禁或一次测试就能把用户真正的右键注册改到 dist\ 下。
-        if (!string.IsNullOrEmpty(pref))
+        if (!string.IsNullOrEmpty(pref) || !string.IsNullOrEmpty(offPref) || !string.IsNullOrEmpty(prefExe))
         {
             bool sameCopy = !string.IsNullOrEmpty(prefExe)
                             && string.Equals(Path.GetFullPath(prefExe), Path.GetFullPath(exe),
@@ -542,7 +544,8 @@ public partial class InkEngine
             if (!sameCopy) return;
         }
 
-        if (pref == "0")
+        bool explicitOff = pref == "0" || offPref == "1";
+        if (explicitOff)
         {
             if (FileOpenWithOn)
             {
@@ -553,26 +556,19 @@ public partial class InkEngine
             return;
         }
 
-        if (pref == "1")
-        {
-            if (!FileOpenWithOn)
-            {
-                bool ok = FileOpenWith.Register(exe, out string onErr);
-                if (ok) FileOpenWithOn = true;
-                else Console.WriteLine("右键打开方式：补注册失败（不影响启动）：" + onErr);
-            }
-            return;
-        }
-
-        if (!installed) return;
-
+        // 默认开启：已经登记过就确认状态并记偏好；还没登记就自动注册。
         if (FileOpenWithOn)
         {
+            bool firstRecord = string.IsNullOrEmpty(pref);
             SetUiPref("fileOpenWith", "1");
+            SetUiPref("fileOpenWithOff", null);
             SetUiPref("fileOpenWithExe", exe);
             FlushSettings();
-            // 安装器已经注册过（或用户 10.5.3 里手动开过）：把 Win11 的位置提示一次。
-            ShowToast("PDF/PPT 右键入口已启用；Win11 在右键“显示更多选项”里", 4200);
+            if (firstRecord)
+            {
+                // 安装器已经注册过（或用户手动开过）：把 Win11 的位置提示一次。
+                ShowToast("PDF/PPT 右键入口已启用；Win11 在右键“显示更多选项”里", 4200);
+            }
             return;
         }
 
@@ -580,9 +576,10 @@ public partial class InkEngine
         {
             FileOpenWithOn = true;
             SetUiPref("fileOpenWith", "1");
+            SetUiPref("fileOpenWithOff", null);
             SetUiPref("fileOpenWithExe", exe);
             FlushSettings();
-            Console.WriteLine("右键打开方式：安装版首次运行，已自动注册");
+            Console.WriteLine("右键打开方式：首次运行未注册，已自动注册");
             ShowToast("已加入 PDF/PPT 右键打开方式；Win11 在右键“显示更多选项”里（设置→常规可关闭）", 5200);
         }
         else
@@ -1380,16 +1377,18 @@ public partial class InkEngine
         // 都会改位置/占位。顺序反了就是"按新位置画、按旧位置擦"——见 IOverlayUi.PrepareFrame。
         // 放在这里（而不是 Render 里）还保证接输入小窗和这一帧画出来的界面同源。
         if (uiActive) UiPrepareFrameNow();
-        // 非置顶全屏白板 / PDF / 展台：主窗已自带完整指针与滚轮转发，收起透明接输入小窗，
-        // 避免 Alt+Tab 切去浏览器/微信后残留置顶小窗吞下层点击。
-        if (!_overlayIsTopmost && !PassThrough)
+        // 非穿透全屏主窗（白板 / PDF / 展台无论置顶开或关，以及低层全屏）已自带完整指针/悬停/滚轮转发：
+        // 收起透明接输入小窗，避免第二扇全屏输入窗触发 Shell 抬任务栏，或残留置顶小窗吞下层点击。
+        if (WindowZOrderPolicy.ShouldHideUiInputWindow(
+                _overlayIsTopmost, PassThrough, BoardOn, DocView.IsOpen, DocCam.Active))
         {
-            if (_uiInputShown)
+            if (_uiInputShown || _uiInputHwnd != IntPtr.Zero)
             {
-                if (_uiInputHwnd != IntPtr.Zero)
+                if (_uiInputHwnd != IntPtr.Zero && _uiInputShown)
                     Native.ShowWindow(_uiInputHwnd, Native.SW_HIDE);
                 _uiInputShown = false;
             }
+            _uiInputPhysRectsLast.Clear();
             return;
         }
 
@@ -1452,6 +1451,11 @@ public partial class InkEngine
         int wx = (int)MathF.Floor(bound.MinX), wy = (int)MathF.Floor(bound.MinY);
         int ww = Math.Max(1, (int)MathF.Ceiling(bound.MaxX) - wx);
         int wh = Math.Max(1, (int)MathF.Ceiling(bound.MaxY) - wy);
+        // 若接输入小窗外接矩形铺满某块显示器，顶边自动内缩 1px 并保持底边不变，
+        // 避开 Shell 对“非前台精确全屏窗口”的惩罚性抬任务栏；_uiInputRect 仍存原始 bound 以命中 SameRect 缓存。
+        foreach (var w in _windows)
+            WindowZOrderPolicy.AvoidExactMonitorBounds(
+                ref wx, ref wy, ref ww, ref wh, w.OriginX, w.OriginY, w.Width, w.Height);
         Native.SetWindowPos(_uiInputHwnd, Native.HWND_TOPMOST, wx, wy, ww, wh,
             Native.SWP_NOACTIVATE | (_uiInputShown ? 0 : Native.SWP_SHOWWINDOW));
 
@@ -1465,8 +1469,9 @@ public partial class InkEngine
         IntPtr rgn = IntPtr.Zero;
         foreach (var r in _uiInputPhysRectsNow)
         {
-            int l = (int)r.MinX - wx, t = (int)r.MinY - wy;
+            int l = (int)r.MinX - wx, t = Math.Max(0, (int)r.MinY - wy);
             int rr = (int)r.MaxX - wx, bb = (int)r.MaxY - wy;
+            if (bb <= t) continue;
             IntPtr one = Native.CreateRectRgn(l, t, rr, bb);
             if (one == IntPtr.Zero) continue;
             if (rgn == IntPtr.Zero) rgn = one;
@@ -1528,6 +1533,10 @@ public partial class InkEngine
             // 点面板不许把下层程序的焦点抢走（老师点一下按钮，PPT 还是前台）。
             case Native.WM_MOUSEACTIVATE:
                 return new IntPtr(Native.MA_NOACTIVATE);
+
+            // 笔 / 手指点工具栏不走 WM_MOUSEACTIVATE，这里同样不许激活工具小窗。
+            case Native.WM_POINTERACTIVATE:
+                return new IntPtr(Native.PA_NOACTIVATE);
 
             // 光标：和覆盖层那条路**问同一份判据**（指针在面板上 = 箭头）。
             // 不答这一条的话系统会拿**类光标**兜底（NULL → 默认箭头）：面板上看着没问题，

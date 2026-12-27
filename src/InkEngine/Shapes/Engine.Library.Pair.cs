@@ -152,6 +152,35 @@ public partial class InkEngine
         return g;
     }
 
+    /// <summary>
+    /// 智能笔：抬笔瞬间把正在写的画笔手绘替换成识别出来的标准图形（0ms 等待）。
+    /// 命中后 `_dwellInk` 记着原迹、`ActiveStroke` 换成图形对象，后续提交自然走
+    /// `DwellShapeAction`（一步撤销回手绘）；没命中返回 false，原笔迹原样保留。
+    /// </summary>
+    private bool TrySmartPenShapeOnEnd()
+    {
+        var ink = ActiveStroke;
+        if (ink == null || _dwellInk != null || _stepPlan != null) return false;
+        if (ink.Tool != Tool.Pen || ink.Kind != StrokeKind.Freehand || ink.Points.Count < 3) return false;
+
+        var pts = new Vector2[ink.Points.Count];
+        for (int i = 0; i < pts.Length; i++)
+            pts[i] = new Vector2(ink.Points[i].X, ink.Points[i].Y);
+        var guess = ShapeRecognize.Recognize(pts, DpiScale);
+        if (guess.IsNothing)
+        {
+            if (InkLogEnabled)
+                Console.WriteLine($"[智能笔] 没认出来：{guess.Rule}（{pts.Length} 点）");
+            return false;
+        }
+
+        var shape = DwellAssist.BuildShapeStroke(guess, ink);
+        _dwellInk = ink;
+        ActiveStroke = shape;
+        Console.WriteLine($"[智能笔] 抬笔成型 {guess.Kind}：{guess.Rule}（Ctrl+Z 可回手绘）");
+        return true;
+    }
+
     private void EndStroke()
     {
         InputBlackBox.End(NowMs);   // 黑匣子：收笔（含"每笔收到即落盘"）
@@ -159,7 +188,8 @@ public partial class InkEngine
         // 触摸手势的兜底中断（8.4.0）：正常收笔时 `_touchMode` 已经是 None（触摸那条自己收过），
         // 只有"丢捕获 / 意外路径"会带着没结束的模式走到这里——把开了头的（擦除批次、选中拖动）收干净。
         TouchAbort();
-        // 抬笔即收几何关系提示：无论这一笔走的是图形、多笔还是异常路径，都不留在屏幕上。
+        // 抬笔即收几何吸附 / 点锚点提示：无论这一笔走的是图形、多笔还是异常路径，都不留在屏幕上。
+        ShapeAnchorSnap.Clear();
         ShapeRelationSnap.Clear();
 
         // 激光笔抬手：这条**开始计时**（停留 2 秒后再整体淡出，见 `LaserTrail.HoldMs`）。
@@ -211,6 +241,12 @@ public partial class InkEngine
         // ⚠ 放在这里（**截屏那条分支之后**）：`CaptureActive` 那条路也走 `EndStroke`，
         //   截一次屏不该把两笔的窗口冲掉。
         _lastInkEndMs = NowMs;
+
+        // **智能笔（Smart）**：抬笔瞬间（0ms 等待）识别；命中就把这一笔替换成标准图形对象，
+        // 走和停顿成型完全相同的「DwellShapeAction 替换型提交」——颜色/粗细/线型继承当前画笔，
+        // Ctrl+Z 一步回到手绘原迹。没命中则什么都不做，保持手绘笔迹不变。
+        if (PenAssist == PenAssistMode.Smart && ActiveStroke != null)
+            TrySmartPenShapeOnEnd();
 
         if (ActiveStroke != null)
         {
@@ -350,11 +386,13 @@ public partial class InkEngine
                         }
                     }
                     _dwellCommitted = true;
-                    // **直线抬手后不选中**（用户 2026-09-23 定）：直线是"顺手一划"，画完要立刻接着
-                    // 写下一笔——弹出一个选中框 + 操作条反而挡路；按住期间已经能调（转向/伸缩），
-                    // 抬手之后想再调就再点它一下（和 GoodNotes"松手后点一下才选中"同一个手感）。
-                    // ⚠ 这一条例外**只在这条路上**：图形工具画的直线照旧自动选中（那是既有设计）。
-                    if (ActiveStroke.Kind != StrokeKind.Line) committedShape = ActiveStroke;
+                    // **直线 / 箭头抬手后不选中**（用户 2026-09-23 定；2026-12-27 箭头同口径）：
+                    // 顺手一划，画完要立刻接着写下一笔——弹出一个选中框 + 操作条反而挡路；
+                    // 按住期间已经能调（转向/伸缩/吸附），抬手之后想再调就再点它一下。
+                    // 精准折线（ExactPolyline）也只落盘一条笔迹，不弹选中框。
+                    // ⚠ 这一条例外**只在这条路上**：图形工具画的直线 / 箭头照旧自动选中（那是既有设计）。
+                    if (ActiveStroke.Kind is not (StrokeKind.Line or StrokeKind.Arrow or StrokeKind.Freehand))
+                        committedShape = ActiveStroke;
                     Console.WriteLine($"[停顿成型] 定型 {ActiveStroke.Kind}"
                                       + (committedShape != null ? "（已选中；Ctrl+Z 可回手绘）" : "（未选中；Ctrl+Z 可回手绘）"));
                 }
@@ -541,7 +579,7 @@ public partial class InkEngine
         }
         // 停顿成型这一笔的账在这里结清：状态机复位、原迹引用放手
         //（原迹已经交给撤销栈了，见 DwellShapeAction —— 这里放手不会丢东西）。
-        _dwell.Reset();
+        Dwell.Reset();
         _dwellInk = null;
         _dismissTapArmed = false;
         // 拖动**手柄**（改几何）的收尾：**和当前工具无关**。

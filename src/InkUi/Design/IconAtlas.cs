@@ -27,6 +27,7 @@ internal static class IconAtlas
     private static ID2D1Factory1 _factory;
     private static ID2D1PathGeometry _cone;
     private static ID2D1PathGeometry _nibQuad;      // 激光笔那支"笔头"（见 LaserNibQuad，建一次）
+    private static ID2D1PathGeometry _smartStar;    // 智能笔 ✦ 四角星光（见 SmartStar，建一次）
 
     /// <summary>
     /// 建一次"圆头圆角"的描边样式（自绘图标要用）。由界面在 Attach 时调一次。
@@ -44,6 +45,44 @@ internal static class IconAtlas
             EndCap = CapStyle.Round,
             LineJoin = LineJoin.Round,
         });
+    }
+
+    /// <summary>
+    /// 智能笔主条画笔格左上角的 **✦ 四角星光**：单位坐标路径（外半径 1）缓存一次，
+    /// 绘制时按屏幕半径做矢量变换填色——任意 DPI / 界面缩放都 100% 锐利。
+    /// </summary>
+    public static void DrawSmartStar(ID2D1DeviceContext ctx, Vector2 center, float radius, ID2D1Brush brush)
+    {
+        var star = SmartStarGeometry();
+        if (star == null) return;
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(radius, radius)
+                        * Matrix3x2.CreateTranslation(center) * saved;
+        ctx.FillGeometry(star, brush);
+        ctx.Transform = saved;
+    }
+
+    private static ID2D1PathGeometry SmartStarGeometry()
+    {
+        if (_smartStar != null) return _smartStar;
+        if (_factory == null) return null;
+        _smartStar = _factory.CreatePathGeometry();
+        using (var sink = _smartStar.Open())
+        {
+            // 四角星：上下左右四个长尖角，对角四个内凹点（内半径 0.27）。
+            const float k = 0.27f;
+            sink.BeginFigure(new Vector2(0f, -1f), FigureBegin.Filled);
+            sink.AddLine(new Vector2(k, -k));
+            sink.AddLine(new Vector2(1f, 0f));
+            sink.AddLine(new Vector2(k, k));
+            sink.AddLine(new Vector2(0f, 1f));
+            sink.AddLine(new Vector2(-k, k));
+            sink.AddLine(new Vector2(-1f, 0f));
+            sink.AddLine(new Vector2(-k, -k));
+            sink.EndFigure(FigureEnd.Closed);
+            sink.Close();
+        }
+        return _smartStar;
     }
 
     /// <summary>按 24 网格画的图标，画的左上角是 (x, y)，边长 size。</summary>

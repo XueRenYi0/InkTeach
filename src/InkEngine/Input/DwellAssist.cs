@@ -2,6 +2,19 @@ using System.Numerics;
 
 namespace InkEngine;
 
+/// <summary>画笔识别模式（画笔属性卡底部三态 + 设置页停顿成型开关共用）。</summary>
+public enum PenAssistMode
+{
+    /// <summary>自由手绘：不识别图形。</summary>
+    Free = 0,
+
+    /// <summary>停顿成型：停 0.4 秒后识别成标准图形（原「停顿成型」）。</summary>
+    Dwell = 1,
+
+    /// <summary>智能笔：抬笔瞬间识别成标准图形（0 等待）。</summary>
+    Smart = 2,
+}
+
 /// <summary>停顿成型的三种状态（见 计划-图形工具.md §四十二）。</summary>
 internal enum DwellState
 {
@@ -108,6 +121,8 @@ internal sealed class DwellAssist
             Width = style.Width,
             Dash = style.Dash,
             Kind = g.Kind,
+            // 折线识别结果与原生折线工具同构：Freehand + ExactPolyline（逐点直连，不走样条）。
+            ExactPolyline = g.ExactPolyline,
         };
         s.SetPoints(g.Def);
         // 自由笔迹的**逐点压力**不能留：图形是按参数描边的，留着那个标志会让它

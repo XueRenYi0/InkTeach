@@ -251,6 +251,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
 
     public void SetCoordGridDefault(bool on) => _engine.SetCoordGridDefaultFromUi(on);
     public void SetDwellShape(bool on) => _engine.SetDwellShapeFromUi(on);
+    public void SetPenAssistMode(PenAssistMode mode) => _engine.SetPenAssistModeFromUi(mode);
     public void SetPressure(bool on) => _engine.SetPressureFromUi(on);
     public void SetTaper(bool on) => _engine.SetTaperFromUi(on);
     public void SetFineStroke(bool on) => _engine.SetFineStrokeFromUi(on);
@@ -277,6 +278,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
         ProfileEditorLauncher.TryLaunch(exePath, profilesRoot, out _, msg => Console.WriteLine(msg));
     }
     public void SetUiOverlay(bool open) => _engine.SetUiOverlayFromUi(open);
+    public void RefreshOverlayZOrder() => _engine.RefreshOverlayZOrderAfterUiClosed();
     public void SetPageBarPreview(bool on) => _engine.SetPageBarPreviewFromUi(on);
     public void SetRadialPreview(bool on, int sector = -1) => _engine.SetRadialPreviewFromUi(on, sector);
     public int ToggleCoordGrid() => _engine.ToggleSelectionGrid();

@@ -375,6 +375,7 @@ public partial class InkEngine
         _stepIndex = 0;
         _stepSnap = ShapeSnapKind.None;      // 「直棱柱」那颗胶囊跟着半成品一起作废
         ShapeAnchorSnap.Clear();             // 关键点吸附的小圆环同理（切工具就收）
+        ShapeRelationSnap.Clear();           // 几何关系吸附同理（切工具就收）
         // 换工具 = 退出"文档手掌"（2026-11-15：手掌不是工具，点任何工具格 = 我要写字了）。
         // 先改 Tool 再调 ExitDocPan：ExitDocPan 中的 ApplyCursor() 会立即切到新工具的光标。
         Tool = t;
@@ -594,6 +595,8 @@ public partial class InkEngine
             if (toPen && Tool != Tool.Pen) SwitchTool(Tool.Pen);
         }
 
+        // 进/出穿透立刻同步 Z 序与 Shell 全屏属性标记（NonRudeHWND=1 / 0）。
+        SyncOverlayZOrder();
         Console.WriteLine($"pass-through = {on} (mode {PassMode})");
     }
 

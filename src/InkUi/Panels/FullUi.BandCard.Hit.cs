@@ -1,9 +1,12 @@
-// [职责] 属性卡片的命中分区 + 每张卡独立状态（开/锁/位置/Z）。
+// [职责] 属性卡片的命中分区 + 每张卡独立状态（开/锁/位置/Z）+ 画笔三态/ⓘ 帮助/主条 ✦ 角标。
 // [测试] --cardtest / --cardstacktest
 
+using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Text;
 using InkEngine;
+using Vortice.Direct2D1;
 using Vortice.Mathematics;
 
 namespace InkUi;
@@ -61,6 +64,9 @@ public sealed partial class FullUi
         {
             for (int i = 0; i < 3; i++)
                 if (CardDashRect(i).Contains(x, y)) return CardZoneDashBase + i;
+            for (int i = 0; i < 3; i++)
+                if (CardPenAssistSegRect(i).Contains(x, y)) return CardZonePenAssistBase + i;
+            if (CardPenAssistHelpRect().Contains(x, y)) return CardZonePenAssistHelp;
         }
 
         if (CardTitleRect().Contains(x, y)) return CardZoneTitle;
@@ -173,6 +179,7 @@ public sealed partial class FullUi
         _cardHover = -1;
         _cardHoverCell = -1;
         _cardToolChangeFromCard = false;
+        _penAssistHelpTapped = false;
         ClosePenColorPicker();
         CloseTextFontMenu();
         Invalidate();
@@ -198,6 +205,7 @@ public sealed partial class FullUi
         _cardHoverCell = -1;
         _cardDragging = false;
         _cardDragCell = -1;
+        _penAssistHelpTapped = false;
         ClosePenColorPicker();
         CloseTextFontMenu();
         Invalidate();
@@ -304,9 +312,284 @@ public sealed partial class FullUi
         _cardHoverCell = -1;
         _cardDragging = false;
         _cardToolChangeFromCard = false;
+        _penAssistHelpTapped = false;
         _cardsHiddenLast = false;
         ClosePenColorPicker();
         CloseTextFontMenu();
         BandCardSession.Clear();
+    }
+
+    // ---- 画笔属性卡三态（自由/停顿成型/智能笔）＋ ⓘ 帮助气泡 ＋ 主条 ✦ 角标 ---------------
+
+    private const float PenAssistRowH = 34f;
+    private const float PenAssistSegGap = 3f;
+    private const float PenAssistHelpHit = 28f;
+    private const float PenAssistHelpGap = 5f;
+    private const float PenAssistHelpDia = 20f;
+    private const float PenAssistShapeSize = 11.5f;
+    private const float PenAssistNoteSize = 10.5f;
+    private const float PenAssistBubblePadX = 12f;
+    private const float PenAssistBubblePadY = 9f;
+    private const float PenAssistLineH = 16f;
+    private const float PenAssistNoteH = 14f;
+    private const float PenAssistBubbleMaxTextW = 320f;
+    private const float PenAssistBubbleMinW = 180f;
+
+    private static readonly string[] PenAssistLabels = { "自由", "停顿成型", "智能笔" };
+    private const string PenAssistGeometryLine =
+        "几何：直线 · 箭头 · 折线(直角) · 圆 · 椭圆 · 扇形 · 三角形 · 矩形 · 梯形 · 菱形 · 平行四边形";
+    private const string PenAssistCurveLine =
+        "曲线：抛物线 · 双曲线(双笔) · 正弦 · 余弦 · 正弦波";
+    private const string PenAssistNoteLine = "停顿成型：画完停 0.4 秒成型；智能笔：抬笔即成型";
+
+    private float _penAssistWrapMaxW = -1f;
+    private string[] _penAssistShapeWrap = Array.Empty<string>();
+    private string[] _penAssistNoteWrap = Array.Empty<string>();
+
+    /// <summary>触屏/鼠标轻点 ⓘ 后气泡保持显示（点其他位置 / 关闭卡片即清）。</summary>
+    private bool _penAssistHelpTapped;
+
+    private RectF CardPenAssistRowRect()
+    {
+        var c = CardRect();
+        float y = CardDashRect(0).MaxY + 4f;
+        return new RectF
+        {
+            MinX = c.MinX + Tokens.CardPadX, MinY = y,
+            MaxX = c.MaxX - Tokens.CardPadX, MaxY = y + PenAssistRowH,
+        };
+    }
+
+    private RectF CardPenAssistHelpRect()
+    {
+        var row = CardPenAssistRowRect();
+        float cy = (row.MinY + row.MaxY) * 0.5f;
+        return new RectF
+        {
+            MinX = row.MaxX - PenAssistHelpHit, MinY = cy - PenAssistHelpHit * 0.5f,
+            MaxX = row.MaxX, MaxY = cy + PenAssistHelpHit * 0.5f,
+        };
+    }
+
+    private RectF CardPenAssistSegRect(int i)
+    {
+        var row = CardPenAssistRowRect();
+        var help = CardPenAssistHelpRect();
+        float barRight = help.MinX - PenAssistHelpGap;
+        float w = (barRight - row.MinX - PenAssistSegGap * 2f) / 3f;
+        float x = row.MinX + i * (w + PenAssistSegGap);
+        return new RectF
+        {
+            MinX = x, MinY = row.MinY + 2f,
+            MaxX = x + w, MaxY = row.MaxY - 2f,
+        };
+    }
+
+    private bool PenAssistHelpVisible()
+        => CardCell == 3 && CardState(3)?.Open == true && !CardsHidden
+           && (_penAssistHelpTapped || (_cardHoverCell == 3 && _cardHover == CardZonePenAssistHelp));
+
+    private RectF PenAssistWorkRect()
+    {
+        var card = CardRect();
+        // 单屏 / 工作区内的卡：气泡夹进主屏工作区（不压任务栏）；多屏在副屏上的卡：
+        // 退回整块逻辑屏幕夹取，避免被拉回主屏。
+        bool hasWork = _work.MaxX > _work.MinX && _work.MaxY > _work.MinY
+                       && card.MaxX > _work.MinX && card.MinX < _work.MaxX
+                       && card.MaxY > _work.MinY && card.MinY < _work.MaxY;
+        return hasWork ? _work : _screen;
+    }
+
+    private float PenAssistMaxTextWidth()
+    {
+        var work = PenAssistWorkRect();
+        const float margin = 6f;
+        float maxW = MathF.Max(PenAssistBubbleMinW, work.MaxX - work.MinX - margin * 2f);
+        return MathF.Max(40f, MathF.Min(PenAssistBubbleMaxTextW, maxW - PenAssistBubblePadX * 2f));
+    }
+
+    private void EnsurePenAssistWrap(float maxTextW)
+    {
+        if (_penAssistWrapMaxW >= 0f && MathF.Abs(_penAssistWrapMaxW - maxTextW) < 0.5f) return;
+        _penAssistWrapMaxW = maxTextW;
+        var shape = new List<string>();
+        WrapPenAssistTokens(PenAssistGeometryLine, " · ", maxTextW, PenAssistShapeSize, shape);
+        WrapPenAssistTokens(PenAssistCurveLine, " · ", maxTextW, PenAssistShapeSize, shape);
+        var note = new List<string>();
+        WrapPenAssistTokens(PenAssistNoteLine, "；", maxTextW, PenAssistNoteSize, note);
+        _penAssistShapeWrap = shape.ToArray();
+        _penAssistNoteWrap = note.ToArray();
+    }
+
+    /// <summary>按分隔符贪心折行；单段仍超宽时按字符再折，保证气泡不截断、不溢出。</summary>
+    private void WrapPenAssistTokens(string text, string delimiter, float maxW, float size, List<string> dst)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var tokens = text.Split(delimiter);
+        string current = string.Empty;
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            string piece = i < tokens.Length - 1 ? tokens[i] + delimiter : tokens[i];
+            if (current.Length == 0)
+            {
+                current = piece;
+                continue;
+            }
+            string candidate = current + piece;
+            if (_widgets != null && _widgets.Measure(candidate.TrimEnd(), size) <= maxW)
+            {
+                current = candidate;
+                continue;
+            }
+            AddPenAssistLine(dst, current, maxW, size);
+            current = piece;
+        }
+        if (current.Length > 0) AddPenAssistLine(dst, current, maxW, size);
+    }
+
+    private void AddPenAssistLine(List<string> dst, string line, float maxW, float size)
+    {
+        line = line.TrimEnd();
+        if (line.Length == 0) return;
+        if (_widgets == null || _widgets.Measure(line, size) <= maxW)
+        {
+            dst.Add(line);
+            return;
+        }
+        var sb = new StringBuilder();
+        for (int i = 0; i < line.Length; i++)
+        {
+            string candidate = sb.ToString() + line[i];
+            if (sb.Length > 0 && _widgets.Measure(candidate, size) > maxW)
+            {
+                dst.Add(sb.ToString().TrimEnd());
+                sb.Clear();
+                if (char.IsWhiteSpace(line[i])) continue;
+            }
+            sb.Append(line[i]);
+        }
+        if (sb.Length > 0)
+        {
+            string tail = sb.ToString().TrimEnd();
+            if (tail.Length > 0) dst.Add(tail);
+        }
+    }
+
+    private RectF PenAssistHelpBubbleRect()
+    {
+        if (!PenAssistHelpVisible() || _widgets == null) return RectF.Empty;
+        EnsurePenAssistWrap(PenAssistMaxTextWidth());
+
+        float maxLine = 0f;
+        for (int i = 0; i < _penAssistShapeWrap.Length; i++)
+            maxLine = MathF.Max(maxLine, _widgets.Measure(_penAssistShapeWrap[i], PenAssistShapeSize));
+        for (int i = 0; i < _penAssistNoteWrap.Length; i++)
+            maxLine = MathF.Max(maxLine, _widgets.Measure(_penAssistNoteWrap[i], PenAssistNoteSize));
+
+        var card = CardRect();
+        var help = CardPenAssistHelpRect();
+        var work = PenAssistWorkRect();
+        float workMinX = work.MinX;
+        float workMinY = work.MinY;
+        float workMaxX = work.MaxX;
+        float workMaxY = work.MaxY;
+        const float margin = 6f;
+        float maxW = MathF.Max(PenAssistBubbleMinW, workMaxX - workMinX - margin * 2f);
+        float w = MathF.Min(MathF.Max(PenAssistBubbleMinW, maxLine + PenAssistBubblePadX * 2f), maxW);
+        float h = PenAssistBubblePadY * 2f
+                  + PenAssistLineH * _penAssistShapeWrap.Length
+                  + 5f + PenAssistNoteH * _penAssistNoteWrap.Length;
+
+        float x = card.MaxX + 8f;
+        if (x + w > workMaxX - margin) x = card.MinX - 8f - w;
+        float xLo = workMinX + margin;
+        float xHi = MathF.Max(xLo, workMaxX - margin - w);
+        x = Math.Clamp(x, xLo, xHi);
+
+        float y = (help.MinY + help.MaxY) * 0.5f - h * 0.5f;
+        float yLo = workMinY + margin;
+        float yHi = MathF.Max(yLo, workMaxY - margin - h);
+        y = Math.Clamp(y, yLo, yHi);
+
+        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
+    private void DrawPenAssistRow(ID2D1DeviceContext ctx, in UiState st, in Color4 ink)
+    {
+        if (_widgets == null) return;
+        for (int i = 0; i < 3; i++)
+        {
+            var r = CardPenAssistSegRect(i);
+            bool active = (int)st.PenAssistMode == i;
+            if (active)
+                ctx.FillRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f),
+                    Brush(ctx, new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B,
+                                          _dark ? 0.28f : 0.14f)));
+            else if (CardHovered(CardZonePenAssistBase + i))
+                ctx.FillRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f),
+                    Brush(ctx, HoverCol));
+
+            var fg = active ? Tokens.Accent : ink;
+            _widgets.Text(ctx, PenAssistLabels[i], r, 12f, Brush(ctx, fg));
+        }
+
+        var hr = CardPenAssistHelpRect();
+        var c = new Vector2((hr.MinX + hr.MaxX) * 0.5f, (hr.MinY + hr.MaxY) * 0.5f);
+        float rad = PenAssistHelpDia * 0.5f;
+        bool hot = CardHovered(CardZonePenAssistHelp) || _penAssistHelpTapped;
+        if (hot)
+            ctx.FillEllipse(new Ellipse(c, rad + 3f, rad + 3f),
+                            Brush(ctx, new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B,
+                                                  _dark ? 0.24f : 0.12f)));
+
+        var fgHelp = hot ? Tokens.Accent : new Color4(ink.R, ink.G, ink.B, 0.62f);
+        var br = Brush(ctx, fgHelp);
+        ctx.DrawEllipse(new Ellipse(c, rad, rad), br, 1.4f);
+        ctx.FillEllipse(new Ellipse(new Vector2(c.X, c.Y - 4.2f), 1.15f, 1.15f), br);
+        ctx.DrawLine(new Vector2(c.X, c.Y - 1.2f), new Vector2(c.X, c.Y + 4.2f), br, 1.6f);
+    }
+
+    private void DrawPenAssistHelpBubble(ID2D1DeviceContext ctx, in Color4 ink)
+    {
+        if (!PenAssistHelpVisible() || _widgets == null) return;
+        var box = PenAssistHelpBubbleRect();
+        if (box.IsEmpty) return;
+        EnsurePenAssistWrap(PenAssistMaxTextWidth());
+        DrawCard(ctx, box, 10f);
+        float y = box.MinY + PenAssistBubblePadY;
+        for (int i = 0; i < _penAssistShapeWrap.Length; i++)
+        {
+            var r = new RectF
+            {
+                MinX = box.MinX + PenAssistBubblePadX, MinY = y,
+                MaxX = box.MaxX - PenAssistBubblePadX, MaxY = y + PenAssistLineH,
+            };
+            _widgets.TextLeftMiddle(ctx, _penAssistShapeWrap[i], r, PenAssistShapeSize, Brush(ctx, ink));
+            y += PenAssistLineH;
+        }
+        y += 5f;
+        for (int i = 0; i < _penAssistNoteWrap.Length; i++)
+        {
+            var r = new RectF
+            {
+                MinX = box.MinX + PenAssistBubblePadX, MinY = y,
+                MaxX = box.MaxX - PenAssistBubblePadX, MaxY = y + PenAssistNoteH,
+            };
+            _widgets.TextLeftMiddle(ctx, _penAssistNoteWrap[i], r, PenAssistNoteSize, Brush(ctx, MutedCol));
+            y += PenAssistNoteH;
+        }
+    }
+
+    /// <summary>主条画笔格左上角 ✦ 角标：纯矢量路径、任意 DPI 锐利（约 8.8dp）。</summary>
+    private void DrawPenSmartStar(ID2D1DeviceContext ctx, RectF r, float size, bool active)
+    {
+        float ix = (r.MinX + r.MaxX) * 0.5f - size * 0.5f;
+        float iy = (r.MinY + r.MaxY) * 0.5f - size * 0.5f;
+        // 画笔从左下斜向右上，右上角是笔尾；角标放到左上空白角，与笔杆保持清晰留白。
+        var c = new Vector2(ix + 4.4f / 24f * size, iy + 4.4f / 24f * size);
+        // 选中态格子底是主题蓝，用反白强调色保证星标清晰；未选中态用亮蓝强调色。
+        IconAtlas.DrawSmartStar(ctx, c, 4.4f, Brush(ctx, active ? Tokens.AccentInk : Tokens.Accent));
     }
 }

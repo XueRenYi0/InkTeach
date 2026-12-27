@@ -191,7 +191,7 @@ public partial class InkEngine
                 Console.WriteLine("开机自启：修路径失败（不影响本次启动）：" + autoStartErr);
 
             FileOpenWithOn = FileOpenWith.IsRegistered(Environment.ProcessPath);
-            ReconcileFileOpenWithOnStartup();
+            if (mode.Length == 0) ReconcileFileOpenWithOnStartup();
             DesktopShortcutsOn = DesktopShortcuts.AreAllPresent();
         }
 
@@ -2185,6 +2185,21 @@ public partial class InkEngine
         // 放在渲染之前：这一帧界面画在哪，输入就该收在哪，两件事同源。
         UpdateUiInputWindow();
 
+        // 开关「更多」/ AI 全屏遮罩后的 600ms 帧级快速守护：一旦系统任务栏抢到覆盖层上面，
+        // 1 帧内自动重排回任务栏之上（稳态下 _zOrderFastGuardUntilMs=0，零开销）。
+        if (_zOrderFastGuardUntilMs > 0)
+        {
+            if (NowMs <= _zOrderFastGuardUntilMs)
+            {
+                if (_overlayIsTopmost && IsBelowSystemTaskbar())
+                    ReassertTopmost(force: true);
+            }
+            else
+            {
+                _zOrderFastGuardUntilMs = 0;
+            }
+        }
+
         // 记下渲染前的文档版本：**界面在这一帧之前可能改文档**（"按住清空"就是在
         // `PrepareFrame` / `UpdateBandAction` 里够时间的——界面没有别的每帧回调可用）。
         // 见下面的判断。
@@ -2799,10 +2814,11 @@ public partial class InkEngine
                 return new IntPtr(Native.MA_NOACTIVATE);
 
             case Native.WM_ACTIVATE:
-                if (_overlayAppFullscreen && !SelfCheckMode && _windows.Count > 0 && hWnd == _windows[0].Hwnd)
+                // 失活绝不撤销 MarkFullscreenWindow 属性；只在激活且非穿透时重申 true。
+                if (!SelfCheckMode && (wParam.ToInt64() & 0xFFFF) != 0
+                    && WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(PassThrough))
                 {
-                    bool active = (wParam.ToInt64() & 0xFFFF) != 0;
-                    TaskbarFullscreen.MarkFullscreen(hWnd, active);
+                    TaskbarFullscreen.MarkFullscreen(hWnd, true);
                 }
                 break;
 
@@ -3004,6 +3020,7 @@ public partial class InkEngine
         {
             case Native.WM_NCHITTEST: _cntNcHitTest++; _cntNcHitClient++; return new IntPtr(Native.HTCLIENT);
             case Native.WM_MOUSEACTIVATE: return new IntPtr(Native.MA_NOACTIVATE);
+            case Native.WM_POINTERACTIVATE: return new IntPtr(Native.PA_NOACTIVATE);
             case Native.WM_SETCURSOR: ApplyCursor(force: true); return new IntPtr(1);
             case Native.WM_ERASEBKGND: return new IntPtr(1);
             case Native.WM_PAINT:
@@ -3169,6 +3186,20 @@ public partial class InkEngine
     private bool _overlayIsTopmost = true;
     /// <summary>主覆盖层当前是否切为标准全屏应用窗（WS_EX_APPWINDOW + ITaskbarList2 全屏登记）。</summary>
     private bool _overlayAppFullscreen;
+    /// <summary>当前是否已对所有覆盖窗向 Shell 标记 NonRudeHWND=1（避免重复 COM 调用）。</summary>
+    private bool _taskbarFullscreenMarked;
+    /// <summary>开关「更多」/ AI 模态后的 600ms Z 序快速守护截止时刻（0 = 无守护）。</summary>
+    private double _zOrderFastGuardUntilMs;
+
+    private void SyncTaskbarFullscreenMark(bool force = false)
+    {
+        if (SelfCheckMode || _windows.Count == 0) return;
+        bool wantMark = WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(PassThrough);
+        if (!force && _taskbarFullscreenMarked == wantMark) return;
+        _taskbarFullscreenMarked = wantMark;
+        foreach (var w in _windows)
+            TaskbarFullscreen.MarkFullscreen(w.Hwnd, wantMark);
+    }
 
     /// <summary>
     /// 切换主屏覆盖层为「标准全屏应用窗」（白板/PDF/展台且未开启强制置顶）或恢复 TOOLWINDOW 置顶层。
@@ -3177,8 +3208,22 @@ public partial class InkEngine
     private void ApplyOverlayAppWindowMode(bool appFullscreen, bool activateNow)
     {
         if (_windows.Count == 0) return;
-        if (_overlayAppFullscreen == appFullscreen) return;
+        if (_overlayAppFullscreen == appFullscreen)
+        {
+            // 已经是标准全屏应用窗但再次被激活（例如从 PDF 切回白板 / 失活后点开白板）：
+            // 样式不用动，仍要补一次前台激活 + 重刷全屏标记，确保任务栏不盖住白板。
+            if (appFullscreen && activateNow && !SelfCheckMode)
+            {
+                IntPtr mainNow = _windows[0].Hwnd;
+                ForceForeground(mainNow);
+                Native.SetWindowPos(mainNow, Native.HWND_TOP, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+                SyncTaskbarFullscreenMark(force: true);
+            }
+            return;
+        }
         IntPtr main = _windows[0].Hwnd;
+        bool wasAppFullscreen = _overlayAppFullscreen;
         long ex = Native.GetWindowLongPtr(main, Native.GWL_EXSTYLE).ToInt64();
         if (appFullscreen)
         {
@@ -3199,8 +3244,26 @@ public partial class InkEngine
         _overlayAppFullscreen = appFullscreen;
         if (appFullscreen && !SelfCheckMode)
         {
+            // 先在前台激活并把主窗抬到普通窗口层最顶，再向 Shell 登记全屏：
+            // 窗口还不是激活前台时 MarkFullscreenWindow 常被 Shell 忽略，任务栏仍会盖住白板。
+            if (activateNow)
+            {
+                ForceForeground(main);
+                Native.SetWindowPos(main, Native.HWND_TOP, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            }
             TaskbarFullscreen.Enter(main);
-            if (activateNow) ForceForeground(main);
+        }
+        if (appFullscreen)
+        {
+            // 覆盖全部 _windows（含刚登记的 main）补一次 NonRudeHWND=1。
+            SyncTaskbarFullscreenMark(force: true);
+        }
+        else if (wasAppFullscreen)
+        {
+            // Leave 已摘掉任务栏标签；若现在仍在非穿透态（开置顶的白板/PDF 或桌面批注），
+            // 立即把 NonRudeHWND=1 补回。
+            SyncTaskbarFullscreenMark(force: true);
         }
     }
 
@@ -3215,8 +3278,9 @@ public partial class InkEngine
     /// <summary>
     /// 状态切换（白板/文档/展台）时立即同步窗口 Z 序：白板/PDF/展台跟着「白板 / PDF 窗口置顶」
     /// 偏好走（默认开 = 强制置顶；关 = 普通窗口层），桌面/PPT 始终置顶并智能礼让外部置顶悬浮窗。
+    /// <paramref name="forceTopmost"/>：全屏面板刚关闭时用，忽略让路/对话框等待，立即把覆盖层找回来。
     /// </summary>
-    internal void SyncOverlayZOrder()
+    internal void SyncOverlayZOrder(bool forceTopmost = false)
     {
         bool wantTopmost = WindowZOrderPolicy.ShouldUseTopmost(
             BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
@@ -3236,6 +3300,7 @@ public partial class InkEngine
             }
             _overlayIsTopmost = false;
             ApplyOverlayAppWindowMode(wantAppFullscreen, activateNow: true);
+            SyncTaskbarFullscreenMark(force: forceTopmost);
             if (!PassThrough && _uiInputShown)
             {
                 if (_uiInputHwnd != IntPtr.Zero)
@@ -3246,10 +3311,26 @@ public partial class InkEngine
         }
         if (_overlayAppFullscreen)
             ApplyOverlayAppWindowMode(false, activateNow: false);
-        ReassertTopmost();
+        SyncTaskbarFullscreenMark(force: forceTopmost);
+        ReassertTopmost(forceTopmost);
     }
 
-    private void ReassertTopmost()
+    /// <summary>
+    /// 「更多」/ AI 等全屏模态打开或关闭后由界面立刻调用（不等 250ms 定时器），并开启 600ms 帧级守护：
+    /// 白板/PDF 关置顶态（wantAppFullscreen）→ 重新前台激活 + HWND_TOP + 刷新
+    /// TaskbarFullscreen.MarkFullscreen；桌面批注 / 穿透置顶态 → 强制 ReassertTopmost，
+    /// 确保主覆盖层和穿透态托底的 _uiInputHwnd 立刻回到 HWND_TOPMOST 任务栏之上，随后若被任务栏抢层会在 1 帧内自愈。
+    /// 关闭日志输入框等把前台留在已隐藏宿主上的情况：非穿透 / 非放映时把键盘与前台还给批注层；
+    /// 穿透态保持让给下层程序，不抢焦点。
+    /// </summary>
+    internal void RefreshOverlayZOrderAfterUiClosed()
+    {
+        _zOrderFastGuardUntilMs = NowMs + 600.0;
+        SyncOverlayZOrder(forceTopmost: true);
+        EnsureAnnotationFocus();
+    }
+
+    private void ReassertTopmost(bool force = false)
     {
         bool wantTopmost = WindowZOrderPolicy.ShouldUseTopmost(
             BoardOn, DocView.IsOpen, DocCam.Active, PptMode, CanvasTopmostOn);
@@ -3280,6 +3361,12 @@ public partial class InkEngine
         if (_overlayAppFullscreen)
             ApplyOverlayAppWindowMode(false, activateNow: false);
 
+        bool strictCanvasTopmost = WindowZOrderPolicy.ShouldEnforceStrictTopmost(
+            BoardOn, DocView.IsOpen, DocCam.Active, CanvasTopmostOn);
+        bool belowTaskbar = IsBelowSystemTaskbar();
+        SyncTaskbarFullscreenMark(force: force || belowTaskbar);
+
+        bool yieldingToExternal = false;
         // **弹着系统对话框的时候一律不抬**（用户 2026-09-17 报的"点开一下就收回去、
         // 选不到 jpg"，2026-09-17 探针定位）。
         //
@@ -3292,26 +3379,35 @@ public partial class InkEngine
         //
         // 对话框期间由 ExportFileDialog 自己保证"它在最上面、而且一直置顶"
         // （见 CenterAndBringUp），关掉之后 ReturnFocusAfterDialog 再把覆盖层拾回来。
-        if (ExportDialogOpen) return;
-
         // **主动让出的窗口期**（2026-12-06）：系统设置页 / 任务管理器这类窗口弹出来时，
         // 我们不能再每 250ms 把自己抬回去——用户会看到"点了设置没反应"（设置页被盖住）。
         // 记一个到期时间，到点自动恢复，不要求用户回来点一下。
-
-        if (_topmostYieldUntilMs > 0 && NowMs < _topmostYieldUntilMs) return;
+        // force = 关闭「更多/设置」后立即强刷：此时用户已回到画布，不等让路窗口，直接恢复任务栏之上的层序。
+        if (!force)
+        {
+            if (ExportDialogOpen) return;
+            if (_topmostYieldUntilMs > 0 && NowMs < _topmostYieldUntilMs) return;
+            // **让路一拍**：前台是别的"置顶层"窗口（微信截图、Win+Shift+S 的截图条等）时不抬——
+            // 每秒一次的抬举会把我们重新压到它上面，截图框在屏幕上就永远看不见
+            // （用户 2026-10-03 报"系统截图被批注层盖住"）。等前台回到我们或普通窗口，
+            // 下一拍定时器自然抬回来。
+            // 白板/PDF/展台开置顶严格置顶不让路；被任务栏压到下面时也不让路，先抬回任务栏之上。
+            yieldingToExternal = !strictCanvasTopmost && ShouldYieldTopmost();
+            if (yieldingToExternal && !belowTaskbar) return;
+        }
         if (_topmostYieldUntilMs > 0) _topmostYieldUntilMs = 0;
-        // **让路一拍**：前台是别的"置顶层"窗口（微信截图、Win+Shift+S 的截图条等）时不抬——
-        // 每秒一次的抬举会把我们重新压到它上面，截图框在屏幕上就永远看不见
-        // （用户 2026-10-03 报"系统截图被批注层盖住"）。等前台回到我们或普通窗口，
-        // 下一拍定时器自然抬回来。
-        if (ShouldYieldTopmost()) return;
-
-        IntPtr anchor = FindExternalTopmostAnchor();
-        IntPtr insertAfter = anchor != IntPtr.Zero && !CanvasTopmostOn
+        IntPtr anchor = strictCanvasTopmost ? IntPtr.Zero : FindExternalTopmostAnchor();
+        // 锚点扫描遇到系统任务栏即停（见 FindExternalTopmostAnchor），所以 anchor 只可能为 0
+        // 或位于任务栏之上的外部置顶窗；主覆盖层与 _uiInputHwnd 都不会被插到任务栏下面。
+        IntPtr insertAfter = anchor != IntPtr.Zero && (!CanvasTopmostOn || yieldingToExternal) && !strictCanvasTopmost
             ? anchor : Native.HWND_TOPMOST;
+        bool forcePromote = belowTaskbar || !_overlayIsTopmost;
         foreach (var w in _windows)
         {
-            if (!_overlayIsTopmost && insertAfter != Native.HWND_TOPMOST)
+            if (forcePromote)
+                Native.SetWindowPos(w.Hwnd, Native.HWND_NOTOPMOST, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            if (forcePromote && insertAfter != Native.HWND_TOPMOST)
                 Native.SetWindowPos(w.Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             Native.SetWindowPos(w.Hwnd, insertAfter, 0, 0, 0, 0,
@@ -3322,30 +3418,76 @@ public partial class InkEngine
         // 接输入小窗**必须排在最后抬**：两块都是置顶窗口，谁最后 SetWindowPos
         // 谁在上面（见 计划-底层对接界面.md 4.1 的"层序"纪律）。只在这一处抬，
         // 别处不许再抬它，否则会出现"面板偶尔被自己的笔迹层盖住"。
-        static void ReassertInput(IntPtr hwnd, bool shown, IntPtr after)
+        // 用与主覆盖层相同的 insertAfter（必定是 HWND_TOPMOST 或任务栏之上的锚点），
+        // 保证穿透态下托着主悬浮栏的 _uiInputHwnd 绝不低于任务栏。
+        static void ReassertInput(IntPtr hwnd, bool shown, IntPtr after, bool promote)
         {
-            if (shown && hwnd != IntPtr.Zero)
-                Native.SetWindowPos(hwnd, after, 0, 0, 0, 0,
+            if (!shown || hwnd == IntPtr.Zero) return;
+            if (promote)
+                Native.SetWindowPos(hwnd, Native.HWND_NOTOPMOST, 0, 0, 0, 0,
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            if (promote && after != Native.HWND_TOPMOST)
+                Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            Native.SetWindowPos(hwnd, after, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         }
         bool pptPopupOpen = PptMenuOpen || PptPagePanelOpen || PptZoomMenuOpen;
         if (pptPopupOpen)
         {
-            ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter);
-            ReassertInput(_pptInputHwnd, _pptInputShown, insertAfter);
-            ReassertInput(_pptZoomInputHwnd, _pptZoomInputShown, insertAfter);
+            ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter, forcePromote);
+            ReassertInput(_pptInputHwnd, _pptInputShown, insertAfter, forcePromote);
+            ReassertInput(_pptZoomInputHwnd, _pptZoomInputShown, insertAfter, forcePromote);
         }
         else
         {
             // 没弹层时主工具栏优先收点击：先抬 PPT 条小窗，最后抬界面小窗。
-            ReassertInput(_pptInputHwnd, _pptInputShown, insertAfter);
-            ReassertInput(_pptZoomInputHwnd, _pptZoomInputShown, insertAfter);
-            ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter);
+            ReassertInput(_pptInputHwnd, _pptInputShown, insertAfter, forcePromote);
+            ReassertInput(_pptZoomInputHwnd, _pptZoomInputShown, insertAfter, forcePromote);
+            ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter, forcePromote);
         }
-        ReassertInput(_timerInputHwnd, _timerInputShown, insertAfter);
-        ReassertInput(_rollInputHwnd, _rollInputShown, insertAfter);
-        _pageEdge.ReassertTopmost();
-        AssistiveDot.ReassertTopmost();
+        ReassertInput(_timerInputHwnd, _timerInputShown, insertAfter, forcePromote);
+        ReassertInput(_rollInputHwnd, _rollInputShown, insertAfter, forcePromote);
+        _pageEdge.ReassertTopmost(forcePromote);
+        AssistiveDot.ReassertTopmost(forcePromote);
+    }
+
+    /// <summary>
+    /// 系统任务栏是否抢到了我们主覆盖窗或界面接输入小窗上面（稳态下我们的窗口在最顶时，
+    /// 仅 2 次指针比较即退出，零字符串分配、零 GetClassNameW 开销）。
+    /// </summary>
+    private bool IsBelowSystemTaskbar()
+    {
+        if (_windows.Count == 0) return false;
+        IntPtr main = _windows[0].Hwnd;
+        IntPtr uiIn = _uiInputShown ? _uiInputHwnd : IntPtr.Zero;
+        bool seenTaskbar = false;
+        bool mainChecked = main == IntPtr.Zero;
+        bool uiChecked = uiIn == IntPtr.Zero;
+
+        IntPtr h = Native.GetTopWindow(IntPtr.Zero);
+        int guard = 0;
+        while (h != IntPtr.Zero && guard++ < 256 && (!mainChecked || !uiChecked))
+        {
+            if (h == main)
+            {
+                if (seenTaskbar) return true;
+                mainChecked = true;
+            }
+            else if (h == uiIn)
+            {
+                if (seenTaskbar) return true;
+                uiChecked = true;
+            }
+            else if (!seenTaskbar && Native.IsWindowVisible(h))
+            {
+                string cls = GetWindowClassName(h);
+                if (WindowZOrderPolicy.IsTaskbarWindowClass(cls))
+                    seenTaskbar = true;
+            }
+            h = Native.GetWindow(h, Native.GW_HWNDNEXT);
+        }
+        return seenTaskbar && (!mainChecked || !uiChecked);
     }
 
     /// <summary>
@@ -3376,10 +3518,13 @@ public partial class InkEngine
         {
             long ex = Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64();
             if ((ex & Native.WS_EX_TOPMOST) == 0) break;
+            string cls = GetWindowClassName(h);
+            // 遇到系统任务栏立即停止扫描：只礼让位于任务栏**之上**的外部置顶悬浮窗，
+            // 任务栏之下的置顶窗绝不能当锚点，否则 SetWindowPos 会把覆盖层插到任务栏下面。
+            if (WindowZOrderPolicy.IsTaskbarWindowClass(cls)) break;
             if (!IsOwnWindow(h) && Native.IsWindowVisible(h)
                 && Native.GetWindowRect(h, out var r) && r.Width >= 20 && r.Height >= 20)
             {
-                string cls = GetWindowClassName(h);
                 // 遇到放映窗必须立刻停：绝不可取放映窗下方的窗口当锚点，
                 // 否则 SetWindowPos(..., anchor) 会把覆盖层压到放映窗下面。
                 if (IsExternalSlideshowWindow(h, cls, in r)) break;
@@ -3413,10 +3558,14 @@ public partial class InkEngine
     {
         if (_overlayIsTopmost || _windows.Count == 0) return;
         IntPtr main = _windows[0].Hwnd;
-        if (_overlayAppFullscreen && !SelfCheckMode && !PassThrough && Native.GetForegroundWindow() != main)
+        if (_overlayAppFullscreen && !SelfCheckMode && !PassThrough)
         {
-            ForceForeground(main);
+            if (Native.GetForegroundWindow() != main)
+                ForceForeground(main);
+            Native.SetWindowPos(main, Native.HWND_TOP, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             TaskbarFullscreen.MarkFullscreen(main, true);
+            _taskbarFullscreenMarked = true;
             return;
         }
         if (Native.GetForegroundWindow() == main) return;

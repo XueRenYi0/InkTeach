@@ -133,5 +133,51 @@ internal static class UnitTestsOverlay
             "Qt5QWindow", "演示 - 幻灯片放映", isPptProcess: true, isFullscreen: false), "标题含放映字样");
         Check.True(!WindowZOrderPolicy.IsSlideshowWindow(
             "Qt5QWindow", "演示", isPptProcess: false, isFullscreen: true), "非 PPT 进程全屏窗不算");
+
+        // 白板/PDF/展台且开启置顶 = 严格置顶，不向外部置顶窗让路、不用外部锚点降层。
+        Check.True(WindowZOrderPolicy.ShouldEnforceStrictTopmost(true, false, false, true), "白板+置顶=严格置顶");
+        Check.True(WindowZOrderPolicy.ShouldEnforceStrictTopmost(false, true, false, true), "PDF+置顶=严格置顶");
+        Check.True(WindowZOrderPolicy.ShouldEnforceStrictTopmost(false, false, true, true), "展台+置顶=严格置顶");
+        Check.True(!WindowZOrderPolicy.ShouldEnforceStrictTopmost(true, false, false, false), "白板+关置顶不严格");
+        Check.True(!WindowZOrderPolicy.ShouldEnforceStrictTopmost(false, true, false, false), "PDF+关置顶不严格");
+        Check.True(!WindowZOrderPolicy.ShouldEnforceStrictTopmost(false, false, true, false), "展台+关置顶不严格");
+        Check.True(!WindowZOrderPolicy.ShouldEnforceStrictTopmost(false, false, false, true), "桌面不严格置顶");
+        Check.True(!WindowZOrderPolicy.ShouldEnforceStrictTopmost(false, false, false, false), "桌面+关置顶不严格");
+
+        // 非穿透态一律 MarkFullscreen(true)，进入穿透才 false。
+        Check.True(WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(false), "非穿透应标记全屏");
+        Check.True(!WindowZOrderPolicy.ShouldMarkTaskbarFullscreen(true), "穿透不应标记全屏");
+
+        // 白板/PDF/展台无论置顶开或关、只要非穿透就隐藏 _uiInputHwnd；穿透态保留用于工具栏。
+        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(true, false, true, false, false), "白板置顶隐藏接输入小窗");
+        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(true, false, false, true, false), "PDF 置顶隐藏接输入小窗");
+        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(true, false, false, false, true), "展台置顶隐藏接输入小窗");
+        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false, true, false, false), "白板关置顶隐藏接输入小窗");
+        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false, false, true, false), "PDF 关置顶隐藏接输入小窗");
+        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false, false, false, true), "展台关置顶隐藏接输入小窗");
+        Check.True(WindowZOrderPolicy.ShouldHideUiInputWindow(false, false, false, false, false), "非置顶全屏隐藏接输入小窗");
+        Check.True(!WindowZOrderPolicy.ShouldHideUiInputWindow(true, false, false, false, false), "桌面置顶显示接输入小窗");
+        Check.True(!WindowZOrderPolicy.ShouldHideUiInputWindow(true, true, true, true, true), "穿透态不隐藏接输入小窗");
+
+        // AvoidExactMonitorBounds：铺满整屏时顶边内缩 1px、底边不变；普通工具条小矩形不动。
+        int wx = 0, wy = 0, ww = 1920, wh = 1080;
+        WindowZOrderPolicy.AvoidExactMonitorBounds(ref wx, ref wy, ref ww, ref wh, 0, 0, 1920, 1080);
+        Check.True(wx == 0 && wy == 1 && ww == 1920 && wh == 1079 && wy + wh == 1080, "单屏整屏：顶边内缩1px、底边不变");
+
+        wx = 1920; wy = 0; ww = 1920; wh = 1080;
+        WindowZOrderPolicy.AvoidExactMonitorBounds(ref wx, ref wy, ref ww, ref wh, 1920, 0, 1920, 1080);
+        Check.True(wx == 1920 && wy == 1 && ww == 1920 && wh == 1079 && wy + wh == 1080, "副屏整屏：顶边内缩1px、底边不变");
+
+        wx = 0; wy = -1080; ww = 1920; wh = 1080;
+        WindowZOrderPolicy.AvoidExactMonitorBounds(ref wx, ref wy, ref ww, ref wh, 0, -1080, 1920, 1080);
+        Check.True(wx == 0 && wy == -1079 && ww == 1920 && wh == 1079 && wy + wh == 0, "负Y副屏整屏：顶边内缩1px、底边不变");
+
+        wx = 100; wy = 900; ww = 800; wh = 60;
+        WindowZOrderPolicy.AvoidExactMonitorBounds(ref wx, ref wy, ref ww, ref wh, 0, 0, 1920, 1080);
+        Check.True(wx == 100 && wy == 900 && ww == 800 && wh == 60, "普通工具条小矩形不被改动");
+
+        wx = 0; wy = 900; ww = 1920; wh = 180;
+        WindowZOrderPolicy.AvoidExactMonitorBounds(ref wx, ref wy, ref ww, ref wh, 0, 0, 1920, 1080);
+        Check.True(wx == 0 && wy == 900 && ww == 1920 && wh == 180, "只贴底边不贴顶边不被改动");
     }
 }

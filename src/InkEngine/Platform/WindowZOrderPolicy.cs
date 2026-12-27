@@ -28,6 +28,45 @@ internal static class WindowZOrderPolicy
         => !ShouldUseTopmost(boardOn, docOpen, docCamActive, pptMode, pinCanvasTopmost);
 
     /// <summary>
+    /// 白板 / PDF / 展台且开启「窗口置顶」时是否严格置顶：不走外部锚点降层、不向外部置顶窗让路。
+    /// </summary>
+    public static bool ShouldEnforceStrictTopmost(bool boardOn, bool docOpen, bool docCamActive, bool pinCanvasTopmost)
+        => (boardOn || docOpen || docCamActive) && pinCanvasTopmost;
+
+    /// <summary>
+    /// 是否应向 Shell 标记全屏属性（NonRudeHWND=1）：只要不在点击穿透态，含开/关置顶的白板/PDF/展台以及桌面批注态。
+    /// 进入 PassThrough 时才标记 false。
+    /// </summary>
+    public static bool ShouldMarkTaskbarFullscreen(bool passThrough) => !passThrough;
+
+    /// <summary>
+    /// 是否应隐藏界面接输入小窗 _uiInputHwnd：主窗为非穿透且自带完整指针/悬停/滚轮转发（或处于低层全屏）时隐藏，
+    /// 避免第二扇全屏输入窗触发 Shell 抬任务栏。
+    /// </summary>
+    public static bool ShouldHideUiInputWindow(bool overlayIsTopmost, bool passThrough, bool boardOn, bool docOpen, bool docCamActive)
+        => !passThrough && (!overlayIsTopmost || boardOn || docOpen || docCamActive);
+
+    /// <summary>
+    /// 接输入小窗外接矩形若铺满某块显示器，顶边自动内缩 1 个物理像素并保持底边不变，
+    /// 避开 Win10/11 任务栏对“非前台精确全屏窗口 EqualRect”的惩罚性抬升，同时仍覆盖底部任务栏。
+    /// </summary>
+    public static void AvoidExactMonitorBounds(ref int wx, ref int wy, ref int ww, ref int wh,
+        int monX, int monY, int monW, int monH)
+    {
+        if (monW <= 0 || monH <= 2) return;
+        if (wx <= monX && wy <= monY && wx + ww >= monX + monW && wy + wh >= monY + monH && wh > 2)
+        {
+            int targetTop = monY + 1;
+            int trim = targetTop - wy;
+            if (trim > 0 && wh - trim >= 1)
+            {
+                wy += trim;
+                wh -= trim;
+            }
+        }
+    }
+
+    /// <summary>
     /// 判断外部置顶窗口类名是否属于 PowerPoint / WPS 放映窗（绝不可礼让到 PPT 放映窗下面，否则批注被吞）。
     /// </summary>
     public static bool IsSlideshowWindowClass(string className)
@@ -39,13 +78,20 @@ internal static class WindowZOrderPolicy
             || className.StartsWith("KWPP", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Windows 任务栏 / 桌面壳层等系统置顶窗口的类名（不得当外部置顶锚点、也不对它们让路）。</summary>
-    public static bool IsSystemShellTopmostClass(string className)
+    /// <summary>Windows 任务栏类名（主任务栏 / 副屏任务栏；扫描外部置顶锚点时遇到即停）。</summary>
+    public static bool IsTaskbarWindowClass(string className)
     {
         if (string.IsNullOrEmpty(className)) return false;
         return className.Equals("Shell_TrayWnd", StringComparison.OrdinalIgnoreCase)
-            || className.Equals("Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase)
-            || className.Equals("NotifyIconOverflowWindow", StringComparison.OrdinalIgnoreCase)
+            || className.Equals("Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Windows 任务栏 / 桌面壳层等系统置顶窗口的类名（不得当外部置顶锚点、也不对它们让路）。</summary>
+    public static bool IsSystemShellTopmostClass(string className)
+    {
+        if (IsTaskbarWindowClass(className)) return true;
+        if (string.IsNullOrEmpty(className)) return false;
+        return className.Equals("NotifyIconOverflowWindow", StringComparison.OrdinalIgnoreCase)
             || className.Equals("Progman", StringComparison.OrdinalIgnoreCase)
             || className.Equals("WorkerW", StringComparison.OrdinalIgnoreCase);
     }

@@ -57,13 +57,27 @@ internal struct ShapeGuess
     /// 出问题时要一眼看出"是被哪条规矩放过去/拦下来的"。</summary>
     public string Rule;
 
-    public bool IsNothing => Kind == StrokeKind.Freehand;
+    /// <summary>
+    /// **精确折线**命中的（折线 / 直角，2~3 段开放直线）。`Kind` 仍是
+    /// <see cref="StrokeKind.Freehand"/>，但写回时置 `Stroke.ExactPolyline = true`——
+    /// 和原生折线工具同一条路径（Model.Types.cs 明确"折线不新增 StrokeKind"）。
+    /// </summary>
+    public bool ExactPolyline;
+
+    public bool IsNothing => Kind == StrokeKind.Freehand && !ExactPolyline;
 
     public static ShapeGuess None(string rule)
         => new ShapeGuess { Kind = StrokeKind.Freehand, Def = Array.Empty<Vector2>(), Score = 0f, Rule = rule };
 
     public static ShapeGuess Hit(StrokeKind kind, float score, string rule, params Vector2[] def)
         => new ShapeGuess { Kind = kind, Def = def, Score = score, Rule = rule };
+
+    /// <summary>精确折线命中：`Kind = Freehand` + `ExactPolyline = true`（3 / 4 个精确顶点）。</summary>
+    public static ShapeGuess HitExactPolyline(float score, string rule, params Vector2[] pts)
+        => new ShapeGuess
+        {
+            Kind = StrokeKind.Freehand, Def = pts, Score = score, Rule = rule, ExactPolyline = true,
+        };
 
     /// <summary>带**姿态角**的命中（斜椭圆 / 斜矩形走这条）。</summary>
     public static ShapeGuess HitRot(StrokeKind kind, float score, string rule,
@@ -964,13 +978,23 @@ internal static class ShapeRecognize
     {
         var pts = Resample(Clean(raw));
         float total = PathLength(pts);
-        if (pts.Count < 3 || total < MinLength * scale)
+        if (pts.Count < 3)
+            return ShapeGuess.None("太短（点数不够）");
+        var reasons = new List<string>();
+
+        // ⓪ **单笔箭头**（2026-12-27 新增）必须排在直线之前：单翼回调的小箭头
+        //    `总长/弦长` 可能只有 1.10，会先被直线判据收走（见 TryLine 的两道闸）。
+        //    它自带主干 ≥ 40 逻辑像素的门槛，所以放在全局最短长度闸之前也能安全放行小箭头。
+        var arrow = TryArrow(pts, scale);
+        if (!arrow.IsNothing) return arrow;
+        reasons.Add("箭头:" + arrow.Rule);
+
+        if (total < MinLength * scale)
             return ShapeGuess.None($"太短（{total / scale:F0} < {MinLength:F0} 逻辑像素）");
 
         float gap = Vector2.Distance(pts[0], pts[^1]);
-        var reasons = new List<string>();
 
-        // ① **直线最先判**：它是唯一一条"开放形状"的判据，而且最严
+        // ① **直线先判**：它是唯一一条"开放形状"的判据，而且最严
         //    （所有点到一条直线的最大偏离 ≤ 12% 弦长，且没绕远路）。画得极扁的闭合形状
         //    也会落在这里，那正是我们想要的——它本来就是一条线。
         //    ⚠ 这条**不走 $P**：它是最常用的一条（"停顿变直线"就是它），而且它需要一个
@@ -980,6 +1004,13 @@ internal static class ShapeRecognize
         var line = TryLine(pts, total, gap);
         if (!line.IsNothing) return line;
         reasons.Add("直线:" + line.Rule);
+
+        // ①.5 **扇形**（闭合：两条直半径 + 一段明显弯曲的圆弧）。
+        //   必须排在 $P 之前：窄扇形的那条弧看起来"几乎笔直"，会被三角形判据半路收走；
+        //   而圆 / 椭圆没有两条交于顶点的直边，不会被它抢。
+        var sector = TryFitSector(pts, scale);
+        if (!sector.IsNothing) return sector;
+        reasons.Add("扇形:" + sector.Rule);
 
         // ② **$P 点云识别**决定"先按哪个图形去定形"。
         //
@@ -997,6 +1028,15 @@ internal static class ShapeRecognize
             if (!g.IsNothing) return g;
             reasons.Add($"{r.Name}(距 {r.Distance:F2})：{g.Rule}");
         }
+
+        // ②.05 **四边形兜底**：$P 前几名没排到 Rectangle / Parallelogram 时，
+        //   菱形 / 梯形仍单独试一次（两者判据互斥：菱形两组对边都平行，梯形恰好一组）。
+        var rhombus = TryFitRhombus(pts, scale);
+        if (!rhombus.IsNothing) return rhombus;
+        reasons.Add("菱形:" + rhombus.Rule);
+        var trapezoid = TryFitTrapezoid(pts, scale);
+        if (!trapezoid.IsNothing) return trapezoid;
+        reasons.Add("梯形:" + trapezoid.Rule);
 
         // ②.5 **单笔不走"是不是双曲线"这条判断** —— 用户 2026-09-25 定的约定：
         //
@@ -1032,6 +1072,14 @@ internal static class ShapeRecognize
         var wave = TryFitWave(pts, scale);
         if (!wave.IsNothing) return wave;
         reasons.Add("正余弦:" + wave.Rule);
+
+        // ②.75 **折线 / 直角（2~3 段开放直线）**（2026-12-27）：
+        //   放在抛物线 / 正余弦之后：凹折线（浅 V）偶尔也能被二次曲线勉强描到，
+        //   先让承诺参数更少 / 模型更具体的抛物线、正余弦试；它们贴不住才会落到这里。
+        //   折线本身就是标准几何图形（精确折线），不再有任意曲线兜底平滑。
+        var poly = TryPolyline(pts, scale);
+        if (!poly.IsNothing) return poly;
+        reasons.Add("折线:" + poly.Rule);
 
         // ③ 所有候选都贴不住 → **什么都不认**（宁可不变，也不能变出一个对不上的）。
         return ShapeGuess.None(string.Join("；", reasons));
@@ -1092,9 +1140,16 @@ internal static class ShapeRecognize
             {
                 var rect = TryFitRectangle(p, scale);
                 if (!rect.IsNothing) return rect;
+                // 等边分支（菱形）先于一般平行四边形：等边 + 明显非直角 → 规整成标准菱形。
+                var rhombus = TryFitRhombus(p, scale);
+                if (!rhombus.IsNothing) return rhombus;
+                // 梯形必须先于一般平行四边形：接近平行四边形的"微梯形"会被一般平行四边形
+                // 按容差放过去，会把用户画成梯形的形状变成歪掉的平行四边形。
+                var trap = TryFitTrapezoid(p, scale);
+                if (!trap.IsNothing) return trap;
                 var para = TryFitParallelogram(p, scale);
                 if (!para.IsNothing) return para;
-                return ShapeGuess.None($"{rect.Rule}；{para.Rule}");
+                return ShapeGuess.None($"{rect.Rule}；{rhombus.Rule}；{trap.Rule}；{para.Rule}");
             }
             case PointCloudRec.NameTriangle:
                 return TryFitTriangle(p, scale);
@@ -1158,10 +1213,142 @@ internal static class ShapeRecognize
         var a = mean + dir * minT;
         var b = mean + dir * maxT;
         if (Vector2.Distance(a, b) < MinLength) return ShapeGuess.None("投影后太短");
+        // **Def[0] = 起点那一头**（靠近墨迹首点）：停顿幽灵期「锁定起点、终点跟笔尖」直接读 Def[0]。
+        if (Vector2.Distance(a, p[0]) > Vector2.Distance(b, p[0])) (a, b) = (b, a);
 
         float score = 1f - 0.5f * (devRatio / LineDevRatio);
         return ShapeGuess.Hit(StrokeKind.Line, score,
                               $"直线（偏离 {devRatio * 100f:F1}%，绕路 {excess:F2}）", a, b);
+    }
+
+    // =====================================================================
+    //  单笔箭头（2026-12-27）
+    //
+    //  手画箭头常见两种一气呵成的习惯：
+    //    · 直线拉到尖端后折返画单翼；
+    //    · 折返画完一翼、再划回尖端画另一翼。
+    //  共同点是「前段一条高质量直线 + 尾段从尖端反向折回的翼线」，所以判据只看这两件事：
+    //    1. 在轨迹 55% 到倒数第 3 点之间找离起点最远的尖端点 tip（尾部可以很短，
+    //       长主干配小箭头时尾段占比不到 8%，不能被旧的 92% 上限漏掉）；
+    //    2. 前段 [0..tip] 必须又直、又单调前进、长度 ≥ 36 逻辑像素；
+    //    3. 尾段至少有一片合法羽翼：从 tip 反向折回、回撤距离 ≥ max(10px, 主体 3.5%) 且 ≤ 主体 45%、
+    //       与主干反向 tip→start 的夹角在 12°~72°、翼线本身够直；
+    //    4. 尾端回到起点附近（闭合图形）一律拒绝，让给三角形 / 圆等标准判据。
+    // =====================================================================
+
+    private const float ArrowBodyDevRatio = 0.08f;   // 主干最大垂距 ÷ 主体长
+    private const float ArrowBodyExcess = 1.10f;     // 前段弧长 ÷ 主体长（绕路比）
+    private const float ArrowBodyMinLogical = 36f;   // 主体最短长度（逻辑像素）
+    private const float ArrowWingMinAbsLogical = 10f; // 翼长绝对下限（逻辑像素）
+    private const float ArrowWingMinRatio = 0.035f;   // 翼长下限相对主体（3.5%，照顾长主干小箭头）
+    private const float ArrowWingMaxRatio = 0.45f;
+    private const float ArrowWingAngleMinDeg = 12f;
+    private const float ArrowWingAngleMaxDeg = 72f;
+    private const float ArrowWingDevRatio = 0.16f;   // 翼线最大垂距 ÷ 翼长
+    private const float ArrowClosedEndRatio = 0.20f; // 尾端离起点 ≤ 主体的 20% → 闭合图形
+
+    private static ShapeGuess TryArrow(IReadOnlyList<Vector2> pts, float scale)
+    {
+        int n = pts.Count;
+        if (n < 8) return ShapeGuess.None("点太少");
+        int lo = (int)MathF.Ceiling(n * 0.55f);
+        int hi = n - 3;   // 至少留 2 个尾段采样间隔给折返翼（小箭头尾段很短）
+        if (hi <= lo) return ShapeGuess.None("太短");
+
+        var start = pts[0];
+        int tipIdx = -1;
+        float bestD = -1f;
+        for (int i = lo; i <= hi; i++)
+        {
+            float d = Vector2.Distance(start, pts[i]);
+            if (d > bestD) { bestD = d; tipIdx = i; }
+        }
+        if (tipIdx < 0) return ShapeGuess.None("找不到尖端");
+        var tip = pts[tipIdx];
+        float body = Vector2.Distance(start, tip);
+        if (body < ArrowBodyMinLogical * scale)
+            return ShapeGuess.None($"主干太短（{body / scale:F0} < {ArrowBodyMinLogical:F0} 逻辑像素）");
+
+        var dir = (tip - start) / body;
+        // ── 前段：主干必须是一条高质量直线、单调前进不绕圈 ────────────────
+        float maxDev = 0f, prefixLen = 0f, prevProj = 0f;
+        bool backward = false;
+        for (int i = 0; i <= tipIdx; i++)
+        {
+            var q = pts[i];
+            float proj = Vector2.Dot(q - start, dir);
+            float perp = MathF.Abs((q.X - start.X) * dir.Y - (q.Y - start.Y) * dir.X);
+            if (perp > maxDev) maxDev = perp;
+            if (i > 0)
+            {
+                prefixLen += Vector2.Distance(pts[i - 1], q);
+                if (proj < prevProj - 2f * scale) backward = true;
+            }
+            prevProj = proj;
+        }
+        float devRatio = maxDev / body;
+        if (devRatio > ArrowBodyDevRatio)
+            return ShapeGuess.None($"主干不够直（偏离 {devRatio * 100f:F1}% > {ArrowBodyDevRatio * 100f:F0}%）");
+        if (prefixLen / body > ArrowBodyExcess)
+            return ShapeGuess.None($"主干绕远（总长是主体 {prefixLen / body:F2} 倍）");
+        if (backward) return ShapeGuess.None("主干有折返");
+
+        // ── 闭合图形排除：尾端回到起点附近让给三角形 / 圆 ──────────────────
+        var end = pts[n - 1];
+        if (Vector2.Distance(end, start) <= MathF.Max(ArrowClosedEndRatio * body, 8f * scale))
+            return ShapeGuess.None("尾端回到起点附近（闭合图形）");
+
+        // ── 尾段：找局部离尖端最远的峰（翼尖），再从峰往前找最近的谷（翼根） ──
+        var backDir = -dir;
+        float eps = MathF.Max(2f * scale, 0.01f * body);
+        float minWing = MathF.Max(ArrowWingMinAbsLogical * scale, body * ArrowWingMinRatio);
+        float maxWing = body * ArrowWingMaxRatio;
+        for (int k = tipIdx + 2; k < n; k++)
+        {
+            float dk = Vector2.Distance(pts[k], tip);
+            if (dk <= 1e-3f) continue;
+            // 候选峰：窗口 ±2 内离尖端最远（最后一个点只要不低于内侧邻居也算峰）
+            int wLo = Math.Max(tipIdx, k - 2);
+            int wHi = Math.Min(n - 1, k + 2);
+            bool isPeak = true;
+            for (int j = wLo; j <= wHi; j++)
+            {
+                if (j == k) continue;
+                if (Vector2.Distance(pts[j], tip) > dk + eps) { isPeak = false; break; }
+            }
+            if (!isPeak) continue;
+
+            // 从峰往前回溯到"离尖端最近"的谷（翼根）：允许手抖的小幅回弹
+            int v = k - 1;
+            while (v > tipIdx && Vector2.Distance(pts[v - 1], tip) <= Vector2.Distance(pts[v], tip) + eps)
+                v--;
+            float retract = Vector2.Distance(pts[k], tip);
+            if (retract < minWing || retract > maxWing) continue;
+            var wingVec = pts[k] - pts[v];
+            float wingLen = wingVec.Length();
+            if (wingLen < 1e-3f) continue;
+
+            float cos = Vector2.Dot(wingVec, backDir) / wingLen;
+            float angle = MathF.Acos(Math.Clamp(cos, -1f, 1f)) * (180f / MathF.PI);
+            if (angle < ArrowWingAngleMinDeg || angle > ArrowWingAngleMaxDeg) continue;
+
+            // 翼线直度 + 不绕路
+            float wMaxDev = 0f, wLen = 0f;
+            for (int i = v + 1; i <= k; i++)
+            {
+                wLen += Vector2.Distance(pts[i - 1], pts[i]);
+                float perp = MathF.Abs((pts[i].X - pts[v].X) * wingVec.Y - (pts[i].Y - pts[v].Y) * wingVec.X) / wingLen;
+                if (perp > wMaxDev) wMaxDev = perp;
+            }
+            if (wMaxDev / wingLen > ArrowWingDevRatio) continue;
+            if (wLen / wingLen > 1.15f) continue;
+
+            float score = 0.70f + 0.30f * MathF.Max(0f, 1f - devRatio / ArrowBodyDevRatio);
+            return ShapeGuess.Hit(StrokeKind.Arrow, score,
+                $"箭头（主干 {body / scale:F0}px，偏离 {devRatio * 100f:F1}%，"
+                + $"翼长 {retract / scale:F0}px，折返 {angle:F0}°）", start, tip);
+        }
+        return ShapeGuess.None("尾段没有合法羽翼");
     }
 
     /// <summary>
@@ -1322,6 +1509,843 @@ internal static class ShapeRecognize
             return ShapeGuess.None($"平行四边形有一条边没画：最差那条边只盖住 {coverP * 100f:F0}%");
         return ShapeGuess.Hit(StrokeKind.Parallelogram, 0.9f, $"平行四边形（最远差 {d:F0}）",
                               quad[0], quad[1], quad[3]);
+    }
+
+    // =====================================================================
+    //  菱形（平行四边形等边分支，2026-12-27）
+    //
+    //  判据：闭合 4 角点多边形，两组对边均近似平行，四条边等长（最长/最短 ≤ 1.32），
+    //  且内角明显不是 90°（避开矩形 / 正方形：矩形那条路已经先试过）。
+    //  规整：所有菱形都输出两条对角线严格正交、四条边严格等长的标准菱形；
+    //  其中竖立菱形（两条对角线分别接近水平 / 竖直）直接摆成轴对齐的对称标准菱形。
+    // =====================================================================
+
+    private const float RhombusSideRatioMax = 1.32f;
+    private const float RhombusParallelMaxDeg = 14f;
+    private const float RhombusRightAngleExcludeDeg = 10f;
+    private const float RhombusDiamondPerpTolDeg = 12f;
+    private const float RhombusDiamondAxisTolDeg = 12f;
+
+    private static ShapeGuess TryFitRhombus(IReadOnlyList<Vector2> src, float scale)
+    {
+        if (src.Count < 4) return ShapeGuess.None("菱形：点太少");
+        float total = PathLength(src);
+        if (Vector2.Distance(src[0], src[^1]) > LooseCloseGapRatio * total)
+            return ShapeGuess.None("菱形：轨迹未闭合");
+        if (!TryPickCorners(src, 4, out var quad, out string why))
+            return ShapeGuess.None("菱形：" + why);
+        return TryFitRhombusFromQuad(src, scale, quad);
+    }
+
+    private static ShapeGuess TryFitRhombusFromQuad(IReadOnlyList<Vector2> src, float scale, Vector2[] quad)
+    {
+        if (!IsConvexCyclicQuad(quad)) return ShapeGuess.None("菱形：四角不凸 / 有交叉");
+
+        var e0 = quad[1] - quad[0];
+        var e1 = quad[2] - quad[1];
+        var e2 = quad[3] - quad[2];
+        var e3 = quad[0] - quad[3];
+        float l0 = e0.Length(), l1 = e1.Length(), l2 = e2.Length(), l3 = e3.Length();
+        float lMin = MathF.Min(MathF.Min(l0, l1), MathF.Min(l2, l3));
+        float lMax = MathF.Max(MathF.Max(l0, l1), MathF.Max(l2, l3));
+        if (lMin < 1e-3f) return ShapeGuess.None("菱形：有边退化成零");
+        float sideRatio = lMax / lMin;
+        if (sideRatio > RhombusSideRatioMax)
+            return ShapeGuess.None($"菱形：四边不等长（最长/最短 {sideRatio:F2} > {RhombusSideRatioMax:F2}）");
+
+        float par0 = LinePairAngleDeg(e0, e2);
+        float par1 = LinePairAngleDeg(e1, e3);
+        if (par0 > RhombusParallelMaxDeg || par1 > RhombusParallelMaxDeg)
+            return ShapeGuess.None($"菱形：两组对边不都平行（{par0:F1}° / {par1:F1}° > {RhombusParallelMaxDeg:F0}°）");
+
+        for (int i = 0; i < 4; i++)
+        {
+            float ang = InteriorAngleDeg(quad[(i + 3) & 3], quad[i], quad[(i + 1) & 3]);
+            if (MathF.Abs(ang - 90f) <= RhombusRightAngleExcludeDeg)
+                return ShapeGuess.None($"菱形：内角 {ang:F0}° 接近 90°（像矩形 / 正方形）");
+        }
+
+        float tol = FitTol(scale, src);
+        if (!InkNearOutline(src, quad, tol, out float d))
+            return ShapeGuess.None($"菱形：四条边贴不住墨迹（最远 {d:F0} > 容差 {tol:F0}）");
+        if (!InkCoversEveryEdge(src, quad, tol, out float cover))
+            return ShapeGuess.None($"菱形：有一条边没画（只盖住 {cover * 100f:F0}%）");
+
+        var center = (quad[0] + quad[1] + quad[2] + quad[3]) * 0.25f;
+        var dA = quad[2] - quad[0];
+        var dB = quad[3] - quad[1];
+        float dLenA = dA.Length(), dLenB = dB.Length();
+        if (dLenA < 1e-3f || dLenB < 1e-3f) return ShapeGuess.None("菱形：对角线退化");
+
+        // 竖立菱形：两条对角线夹角在 90°±12°，且一条近水平、另一条近竖直。
+        float dotAbs = MathF.Abs(Vector2.Dot(dA, dB)) / (dLenA * dLenB);
+        float perpDev = MathF.Asin(Math.Clamp(dotAbs, 0f, 1f)) * 180f / MathF.PI;
+        float angA = MathF.Acos(Math.Clamp(MathF.Abs(dA.X) / dLenA, 0f, 1f)) * 180f / MathF.PI;
+        float angB = MathF.Acos(Math.Clamp(MathF.Abs(dB.X) / dLenB, 0f, 1f)) * 180f / MathF.PI;
+        bool aH = angA <= RhombusDiamondAxisTolDeg, aV = 90f - angA <= RhombusDiamondAxisTolDeg;
+        bool bH = angB <= RhombusDiamondAxisTolDeg, bV = 90f - angB <= RhombusDiamondAxisTolDeg;
+        bool upright = perpDev <= RhombusDiamondPerpTolDeg && ((aH && bV) || (aV && bH));
+        if (upright)
+        {
+            Vector2 h0, h1, v0, v1;
+            if (aH) { h0 = quad[0]; h1 = quad[2]; v0 = quad[1]; v1 = quad[3]; }
+            else { h0 = quad[1]; h1 = quad[3]; v0 = quad[0]; v1 = quad[2]; }
+            var left = h0.X <= h1.X ? h0 : h1;
+            var right = h0.X <= h1.X ? h1 : h0;
+            var top = v0.Y <= v1.Y ? v0 : v1;
+            var bottom = v0.Y <= v1.Y ? v1 : v0;
+            float halfW = (MathF.Abs(right.X - center.X) + MathF.Abs(left.X - center.X)) * 0.5f;
+            float halfH = (MathF.Abs(bottom.Y - center.Y) + MathF.Abs(top.Y - center.Y)) * 0.5f;
+            if (halfW < 1e-3f || halfH < 1e-3f) return ShapeGuess.None("菱形：对角线太短");
+            var vl = new Vector2(center.X - halfW, center.Y);
+            var vt = new Vector2(center.X, center.Y - halfH);
+            var vb = new Vector2(center.X, center.Y + halfH);
+            // 定义元素口径和 Parallelogram 一致（3 点，第四点 = p1 + p2 − p0）：
+            // [左, 上, 下] → 派生右；渲染顺序 左→上→右→下（标准竖立菱形）。
+            return ShapeGuess.Hit(StrokeKind.Parallelogram, 0.93f,
+                $"菱形·竖立（对角线 {halfW * 2f:F0}×{halfH * 2f:F0}，对角线偏离 {perpDev:F1}°，"
+                + $"四条边等长 {MathF.Sqrt(halfW * halfW + halfH * halfH):F0}，最远差 {d:F0}）",
+                vl, vt, vb);
+        }
+
+        // 一般菱形：保留一条对角线方向，把另一条严格正交化、保持各自长度 → 四条边严格等长。
+        var uA = Vector2.Normalize(dA);
+        var perp = new Vector2(-uA.Y, uA.X);
+        var uBraw = Vector2.Normalize(dB);
+        var uB = Vector2.Dot(uBraw, perp) >= 0f ? perp : -perp;
+        float halfA = dLenA * 0.5f, halfB = dLenB * 0.5f;
+        var aMinus = center - uA * halfA;
+        var aPlus = center + uA * halfA;
+        var bMinus = center - uB * halfB;
+        var bPlus = center + uB * halfB;
+        float sideLen = MathF.Sqrt(halfA * halfA + halfB * halfB);
+        // 环序 aMinus → bMinus → aPlus → bPlus；Def = [aMinus, bMinus, bPlus]，派生点 = aPlus。
+        return ShapeGuess.Hit(StrokeKind.Parallelogram, 0.9f,
+            $"菱形（四边等长 {sideLen:F0}，边比 {sideRatio:F2}，最远差 {d:F0}）",
+            aMinus, bMinus, bPlus);
+    }
+
+    private static bool IsConvexCyclicQuad(Vector2[] q)
+    {
+        if (q == null || q.Length != 4) return false;
+        float sign = 0f;
+        for (int i = 0; i < 4; i++)
+        {
+            var a = q[i];
+            var b = q[(i + 1) & 3];
+            var c = q[(i + 2) & 3];
+            float cross = (b.X - a.X) * (c.Y - b.Y) - (b.Y - a.Y) * (c.X - b.X);
+            if (MathF.Abs(cross) < 1e-4f) return false;
+            if (i == 0) sign = MathF.Sign(cross);
+            else if (MathF.Sign(cross) != sign) return false;
+        }
+        return true;
+    }
+
+    private static float LinePairAngleDeg(Vector2 a, Vector2 b)
+    {
+        float la = a.Length(), lb = b.Length();
+        if (la < 1e-4f || lb < 1e-4f) return 90f;
+        float c = Math.Clamp(MathF.Abs(Vector2.Dot(a, b)) / (la * lb), 0f, 1f);
+        return MathF.Acos(c) * 180f / MathF.PI;
+    }
+
+    // =====================================================================
+    //  梯形（2026-12-27）
+    //
+    //  判据：闭合 4 角点多边形，恰好一组对边近似平行（≤14°）而另一组明显不平行（≥16°），
+    //  短底 / 长底在 20%~88% 之间（矩形 / 平行四边形两组都平行且底比 ≈1，天然互斥）。
+    //  规整：底边近水平 ≤10° 拉平；有一个底角近 90°±10° → 标准直角梯形；
+    //  否则两腰长差 ≤15% → 对称等腰梯形；顶点顺序与原生梯形一致 [左下, 右下, 右上, 左上]。
+    // =====================================================================
+
+    private const float TrapezoidParallelMaxDeg = 14f;
+    private const float TrapezoidOtherPairMinDeg = 16f;
+    private const float TrapezoidBaseRatioMin = 0.20f;
+    private const float TrapezoidBaseRatioMax = 0.88f;
+    private const float TrapezoidBaseLevelDeg = 10f;
+    private const float TrapezoidRightSnapDeg = 10f;
+    private const float TrapezoidIsoscelesLegDiff = 0.15f;
+
+    private static ShapeGuess TryFitTrapezoid(IReadOnlyList<Vector2> src, float scale)
+    {
+        if (src.Count < 4) return ShapeGuess.None("梯形：点太少");
+        float total = PathLength(src);
+        if (Vector2.Distance(src[0], src[^1]) > LooseCloseGapRatio * total)
+            return ShapeGuess.None("梯形：轨迹未闭合");
+        if (!TryPickCorners(src, 4, out var quad, out string why))
+            return ShapeGuess.None("梯形：" + why);
+        if (!IsConvexCyclicQuad(quad)) return ShapeGuess.None("梯形：四角不凸 / 有交叉");
+
+        var e0 = quad[1] - quad[0];
+        var e1 = quad[2] - quad[1];
+        var e2 = quad[3] - quad[2];
+        var e3 = quad[0] - quad[3];
+        float[] sideLen = { e0.Length(), e1.Length(), e2.Length(), e3.Length() };
+        if (MathF.Min(MathF.Min(sideLen[0], sideLen[1]), MathF.Min(sideLen[2], sideLen[3])) < 1e-3f)
+            return ShapeGuess.None("梯形：有边退化成零");
+
+        float ang0 = LinePairAngleDeg(e0, e2);
+        float ang1 = LinePairAngleDeg(e1, e3);
+        bool p0 = ang0 <= TrapezoidParallelMaxDeg;
+        bool p1 = ang1 <= TrapezoidParallelMaxDeg;
+        if (p0 == p1)
+            return ShapeGuess.None($"梯形：{(p0 ? "两组对边都平行（是平行四边形）" : "没有一组对边平行")}（{ang0:F1}° / {ang1:F1}°）");
+
+        int baseSide;
+        float parallelAng, otherAng;
+        if (p0)
+        {
+            baseSide = 0; parallelAng = ang0; otherAng = ang1;
+            if (ang1 < TrapezoidOtherPairMinDeg)
+                return ShapeGuess.None($"梯形：另一组对边也快平行了（{ang1:F1}° < {TrapezoidOtherPairMinDeg:F0}°，不够像梯形）");
+        }
+        else
+        {
+            baseSide = 1; parallelAng = ang1; otherAng = ang0;
+            if (ang0 < TrapezoidOtherPairMinDeg)
+                return ShapeGuess.None($"梯形：另一组对边也快平行了（{ang0:F1}° < {TrapezoidOtherPairMinDeg:F0}°，不够像梯形）");
+        }
+
+        float baseA = sideLen[baseSide], baseB = sideLen[(baseSide + 2) & 3];
+        float baseRatio = MathF.Min(baseA, baseB) / MathF.Max(baseA, baseB);
+        if (baseRatio < TrapezoidBaseRatioMin || baseRatio > TrapezoidBaseRatioMax)
+            return ShapeGuess.None($"梯形：短底 / 长底 = {baseRatio:F2}（要在 {TrapezoidBaseRatioMin:F2}~{TrapezoidBaseRatioMax:F2}）");
+
+        float tol = FitTol(scale, src);
+        if (!InkNearOutline(src, quad, tol, out float d))
+            return ShapeGuess.None($"梯形：四条边贴不住墨迹（最远 {d:F0} > 容差 {tol:F0}）");
+        if (!InkCoversEveryEdge(src, quad, tol, out float cover))
+            return ShapeGuess.None($"梯形：有一条边没画（只盖住 {cover * 100f:F0}%）");
+
+        var def = RegularizeTrapezoid(quad, baseSide, out string snapNote);
+        if (def == null) return ShapeGuess.None("梯形：规整失败");
+
+        return ShapeGuess.Hit(StrokeKind.Trapezoid, 0.9f,
+            $"梯形（底比 {baseRatio:F2}，平行偏差 {parallelAng:F1}°，另一组 {otherAng:F1}°，{snapNote}，最远差 {d:F0}）",
+            def[0], def[1], def[2], def[3]);
+    }
+
+    private static Vector2[] RegularizeTrapezoid(Vector2[] quad, int baseSide, out string note)
+    {
+        note = "一般梯形";
+        var p0 = quad[baseSide & 3];
+        var p1 = quad[(baseSide + 1) & 3];
+        var p2 = quad[(baseSide + 2) & 3];
+        var p3 = quad[(baseSide + 3) & 3];
+
+        // 两条底边同向化：A = p0→p1，B = p3→p2（环上 p2→p3 反向）。
+        var dA = p1 - p0; var dB = p2 - p3;
+        float LA = dA.Length(), LB = dB.Length();
+        if (LA < 1e-4f || LB < 1e-4f) return null;
+        var uSum = dA / LA + dB / LB;
+        var u = uSum.LengthSquared() > 1e-4f ? Vector2.Normalize(uSum) : dA / LA;
+        // 底边统一成"从左往右"方向（屏幕上 x 增大）；近竖直时取 y 向下/上一致。
+        if (u.X < 0f || (MathF.Abs(u.X) < 1e-4f && u.Y < 0f))
+        {
+            u = -u;
+            (p0, p1) = (p1, p0);
+            (p3, p2) = (p2, p3);
+        }
+        // 从两条底边里挑屏幕下方（平均 y 大）的那条当下底。
+        bool aBottom = (p0.Y + p1.Y) * 0.5f >= (p3.Y + p2.Y) * 0.5f;
+        var b0 = aBottom ? p0 : p3; var b1 = aBottom ? p1 : p2;
+        var t0 = aBottom ? p3 : p0; var t1 = aBottom ? p2 : p1;
+        // aBottom=false 时 b0=p3→b1=p2 沿 +u；t0=p0→t1=p1 沿 +u。
+        var midB = (b0 + b1) * 0.5f;
+        var midT = (t0 + t1) * 0.5f;
+        var v = new Vector2(-u.Y, u.X);
+        if (Vector2.Dot(midT - midB, v) < 0f) v = -v;
+        float H = Vector2.Dot(midT - b0, v);
+        if (H < 1e-3f) return null;
+        float Lb = Vector2.Distance(b0, b1);
+        float xTl = Vector2.Dot(t0 - b0, u);
+        float xTr = Vector2.Dot(t1 - b0, u);
+        float Lt = xTr - xTl;
+        if (Lt < 1e-3f) return null;
+
+        // 底边近水平 ≤10°：把底轴换成严格水平（上方向 = 屏幕向上）。
+        float tilt = MathF.Abs(MathF.Atan2(u.Y, u.X)) * 180f / MathF.PI;
+        if (tilt <= TrapezoidBaseLevelDeg)
+        {
+            u = new Vector2(1f, 0f);
+            v = new Vector2(0f, -1f);
+            note = "底边拉平";
+        }
+
+        // 直角梯形：任一条腰与底边夹角在 90°±10°（即腰的水平偏移 / 高 ≤ tan10°）。
+        float devL = MathF.Atan2(MathF.Abs(xTl), H) * 180f / MathF.PI;
+        float devR = MathF.Atan2(MathF.Abs(xTr - Lb), H) * 180f / MathF.PI;
+        if (devL <= TrapezoidRightSnapDeg || devR <= TrapezoidRightSnapDeg)
+        {
+            if (devL <= devR && devL <= TrapezoidRightSnapDeg)
+            {
+                xTl = 0f;
+                xTr = Lt;
+            }
+            else
+            {
+                xTr = Lb;
+                xTl = Lb - Lt;
+            }
+            note = "直角梯形";
+        }
+        else
+        {
+            // 等腰梯形：两腰长度差 ≤15%。
+            float legL = MathF.Sqrt(xTl * xTl + H * H);
+            float legR = MathF.Sqrt((xTr - Lb) * (xTr - Lb) + H * H);
+            if (MathF.Abs(legL - legR) <= TrapezoidIsoscelesLegDiff * MathF.Max(legL, legR))
+            {
+                xTl = (Lb - Lt) * 0.5f;
+                xTr = (Lb + Lt) * 0.5f;
+                note = "等腰梯形";
+            }
+        }
+
+        // 规范顶点顺序与原生梯形一致：左下 / 右下 / 右上 / 左上。
+        var bl = b0;
+        var br = b0 + u * Lb;
+        var tr = b0 + u * xTr + v * H;
+        var tl = b0 + u * xTl + v * H;
+        return new[] { bl, br, tr, tl };
+    }
+
+    // =====================================================================
+    //  扇形（2026-12-27）
+    //
+    //  判据：闭合轨迹可拆解成「两条高度笔直的半径边（交于明显顶点 O）+ 一段平滑圆弧」：
+    //    · 两半径长度比 0.72~1.38，张角 25°~260°（屏幕 atan2 正向累计）；
+    //    · 弧段到 O 的距离与平均半径 R 的偏差小（圆度），且离弦明显鼓起（不是直线 → 与三角形区分）。
+    //  规整：两半径严格等长取平均半径 R，弧两端精确落在圆周上；弧的起止点按手绘走向摆放，
+    //  保证 Sector 模型按屏幕角正向画出的弧与墨迹重合（不会翻成互补的大优弧）。
+    // =====================================================================
+
+    private const float SectorRadiusRatioMin = 0.72f;
+    private const float SectorRadiusRatioMax = 1.38f;
+    private const float SectorSweepMinDeg = 25f;
+    private const float SectorSweepMaxDeg = 260f;
+    private const float SectorArcRadialTol = 0.12f;
+    private const float SectorMinArcBowRatio = 0.035f;
+    private const float SectorMinRadiusLogical = 4f;
+
+    private static ShapeGuess TryFitSector(IReadOnlyList<Vector2> src, float scale)
+    {
+        if (src.Count < 8) return ShapeGuess.None("扇形：点太少");
+        float total = PathLength(src);
+        if (total < MinLength * scale) return ShapeGuess.None("扇形：太短");
+        float gap = Vector2.Distance(src[0], src[^1]);
+        if (gap > CloseGapRatio * total)
+            return ShapeGuess.None($"扇形：末端缺口 {gap:F0} 大于 {CloseGapRatio * 100f:F0}% 周长（未闭合）");
+        var (p, closed) = LoopRotated(src);
+        if (!closed) return ShapeGuess.None("扇形：未闭合");
+        int n = p.Count;
+        var corners = FindCorners(p, true);
+        if (corners.Count < 2) return ShapeGuess.None("扇形：找不到顶点");
+
+        // 候选顶点：角点 + 相邻角点之间"离弦最远"的折点。
+        // 后者的用途：大扇形（张角 >152°，顶点 O 的转角 <28°）在 FindCorners 里不算角，
+        // 但它在两条半径的弦上正好是离弦最远的点；补进来后同样能拆出 O。
+        var candidateSet = new SortedSet<int>();
+        foreach (int c in corners) candidateSet.Add(c);
+        var cornerSorted = new List<int>(corners);
+        cornerSorted.Sort();
+        for (int k = 0; k < cornerSorted.Count; k++)
+        {
+            int c0 = cornerSorted[k];
+            int c1 = cornerSorted[(k + 1) % cornerSorted.Count];
+            int lo = c0, hi = c1;
+            if (hi <= lo) hi += n;
+            var a = p[lo % n];
+            var b = p[hi % n];
+            float chord = Vector2.Distance(a, b);
+            if (chord < 1e-3f) continue;
+            float bestDev = 0f; int bestIdx = -1;
+            for (int t = lo + 1; t < hi; t++)
+            {
+                int idx = t % n;
+                float dev = PointLineDistance(p[idx], a, b);
+                if (dev > bestDev) { bestDev = dev; bestIdx = idx; }
+            }
+            if (bestIdx >= 0 && bestDev > MathF.Max(1.5f * scale, 0.015f * chord))
+                candidateSet.Add(bestIdx);
+        }
+        var cand = new List<int>(candidateSet);
+        if (cand.Count > 12)
+        {
+            // 极端情况（很小的圆 / 椭圆被数出十几个假角）：只保留前 12 个，避免组合爆炸。
+            // 小圆本来就过不了半径边笔直 + 弧圆度 / 鼓度三道闸。
+            cand.RemoveRange(12, cand.Count - 12);
+        }
+        if (cand.Count < 2) return ShapeGuess.None("扇形：候选顶点太少");
+
+        ShapeGuess best = ShapeGuess.None("扇形：没有可拆解的“两半径 + 一弧”");
+        float bestScore = -1f;
+        for (int a = 0; a < cand.Count; a++)
+            for (int b = a + 1; b < cand.Count; b++)
+                for (int c = b + 1; c < cand.Count; c++)
+                {
+                    int[] cyc = { cand[a], cand[b], cand[c] };
+                    for (int sh = 0; sh < 3; sh++)
+                    {
+                        int oi = cyc[sh], ai = cyc[(sh + 1) % 3], bi = cyc[(sh + 2) % 3];
+                        var g = TrySectorTriple(p, oi, ai, bi, scale);
+                        if (!g.IsNothing && g.Score > bestScore) { best = g; bestScore = g.Score; }
+                    }
+                }
+        if (!best.IsNothing) return best;
+
+        // 半圆扇形（180°，两半径共线，O 不是角点）：只有 A/B 两个角，走两角成对分支。
+        for (int a = 0; a < cand.Count; a++)
+            for (int b = a + 1; b < cand.Count; b++)
+                for (int dir = 0; dir < 2; dir++)
+                {
+                    int x = cand[a], y = cand[b];
+                    var g = dir == 0
+                        ? TrySectorHalfDisk(p, x, y, y, x, scale)
+                        : TrySectorHalfDisk(p, y, x, x, y, scale);
+                    if (!g.IsNothing && g.Score > bestScore) { best = g; bestScore = g.Score; }
+                }
+        return best;
+    }
+
+    private static ShapeGuess TrySectorTriple(IReadOnlyList<Vector2> p, int oi, int ai, int bi, float scale)
+    {
+        int n = p.Count;
+        if (oi == ai || ai == bi || bi == oi) return ShapeGuess.None("顶点重合");
+        var o = p[oi]; var a = p[ai]; var b = p[bi];
+        if (!SectorStraightRun(p, oi, ai, out float rA, out float devA))
+            return ShapeGuess.None($"半径 OA 不直（偏离 {devA * 100f:F1}%）");
+        if (!SectorStraightRun(p, bi, oi, out float rB, out float devB))
+            return ShapeGuess.None($"半径 OB 不直（偏离 {devB * 100f:F1}%）");
+        float minR = SectorMinRadiusLogical * scale;
+        if (rA < minR || rB < minR) return ShapeGuess.None("半径太短");
+        float radiusRatio = MathF.Min(rA, rB) / MathF.Max(rA, rB);
+        if (radiusRatio < SectorRadiusRatioMin || radiusRatio > SectorRadiusRatioMax)
+            return ShapeGuess.None($"两半径比 {radiusRatio:F2} 不在 {SectorRadiusRatioMin:F2}~{SectorRadiusRatioMax:F2}");
+
+        float R = (rA + rB) * 0.5f;
+        int steps = (bi - ai + n) % n;
+        if (steps < 2) return ShapeGuess.None("弧段太短");
+        float chordAB = Vector2.Distance(a, b);
+        if (chordAB < 1e-3f) return ShapeGuess.None("弧两端重合");
+
+        float prevAng = MathF.Atan2(a.Y - o.Y, a.X - o.X);
+        float sweepRad = 0f;
+        float maxRad = 0f;
+        float maxBow = 0f;
+        for (int s = 1; s <= steps; s++)
+        {
+            int idx = (ai + s) % n;
+            var q = p[idx];
+            float ang = MathF.Atan2(q.Y - o.Y, q.X - o.X);
+            float d = ang - prevAng;
+            while (d > MathF.PI) d -= MathF.Tau;
+            while (d < -MathF.PI) d += MathF.Tau;
+            sweepRad += d;
+            prevAng = ang;
+            if (s < steps)
+            {
+                float rd = Vector2.Distance(q, o);
+                maxRad = MathF.Max(maxRad, MathF.Abs(rd - R) / R);
+                maxBow = MathF.Max(maxBow, PointLineDistance(q, a, b) / chordAB);
+            }
+        }
+        float sweep = MathF.Abs(sweepRad) * 180f / MathF.PI;
+        if (sweep < SectorSweepMinDeg || sweep > SectorSweepMaxDeg)
+            return ShapeGuess.None($"张角 {sweep:F0}° 不在 {SectorSweepMinDeg:F0}°~{SectorSweepMaxDeg:F0}°");
+        if (maxRad > SectorArcRadialTol)
+            return ShapeGuess.None($"弧不圆（径向偏离 {maxRad * 100f:F1}% > {SectorArcRadialTol * 100f:F0}%）");
+        if (maxBow < SectorMinArcBowRatio)
+            return ShapeGuess.None($"弧太直（鼓度 {maxBow * 100f:F1}% < {SectorMinArcBowRatio * 100f:F1}%）——像三角形");
+
+        var dirA = Vector2.Normalize(a - o);
+        var dirB = Vector2.Normalize(b - o);
+        var a2 = o + dirA * R;
+        var b2 = o + dirB * R;
+        // Sector 的模型口径：从 Points[1] 沿屏幕 atan2 正向转到 Points[2]。
+        var start = sweepRad >= 0f ? a2 : b2;
+        var end = sweepRad >= 0f ? b2 : a2;
+        float score = MathF.Max(0.55f, 0.92f - 0.25f * (maxRad / SectorArcRadialTol));
+        return ShapeGuess.Hit(StrokeKind.Sector, score,
+            $"扇形（半径 {R:F0}，张角 {sweep:F0}°，弧残差 {maxRad * 100f:F1}%，鼓度 {maxBow * 100f:F1}%）",
+            o, start, end);
+    }
+
+    private static ShapeGuess TrySectorHalfDisk(IReadOnlyList<Vector2> p, int straightFrom, int straightTo,
+                                                int arcFrom, int arcTo, float scale)
+    {
+        int n = p.Count;
+        if (straightFrom == straightTo || arcFrom == arcTo) return ShapeGuess.None("顶点重合");
+        if (arcFrom != straightTo || arcTo != straightFrom) return ShapeGuess.None("半圆拆解方向不对");
+        if (!SectorStraightRun(p, straightFrom, straightTo, out float diameter, out float devD))
+            return ShapeGuess.None($"扇形直径不直（偏离 {devD * 100f:F1}%）");
+        float minR = SectorMinRadiusLogical * scale;
+        if (diameter < 2f * minR) return ShapeGuess.None("扇形半径太短");
+        float R = diameter * 0.5f;
+        var a = p[straightFrom]; var b = p[straightTo];
+        var o = (a + b) * 0.5f;
+        int steps = (arcTo - arcFrom + n) % n;
+        if (steps < 2) return ShapeGuess.None("弧段太短");
+        float prevAng = MathF.Atan2(p[arcFrom].Y - o.Y, p[arcFrom].X - o.X);
+        float sweepRad = 0f, maxRad = 0f, maxBow = 0f;
+        for (int s = 1; s <= steps; s++)
+        {
+            int idx = (arcFrom + s) % n;
+            var q = p[idx];
+            float ang = MathF.Atan2(q.Y - o.Y, q.X - o.X);
+            float d = ang - prevAng;
+            while (d > MathF.PI) d -= MathF.Tau;
+            while (d < -MathF.PI) d += MathF.Tau;
+            sweepRad += d;
+            prevAng = ang;
+            if (s < steps)
+            {
+                float rd = Vector2.Distance(q, o);
+                maxRad = MathF.Max(maxRad, MathF.Abs(rd - R) / R);
+                maxBow = MathF.Max(maxBow, PointLineDistance(q, a, b) / diameter);
+            }
+        }
+        float sweep = MathF.Abs(sweepRad) * 180f / MathF.PI;
+        if (sweep < SectorSweepMinDeg || sweep > SectorSweepMaxDeg)
+            return ShapeGuess.None($"扇形张角 {sweep:F0}° 不在范围");
+        if (maxRad > SectorArcRadialTol)
+            return ShapeGuess.None($"扇形弧不圆（径向偏离 {maxRad * 100f:F1}%）");
+        if (maxBow < SectorMinArcBowRatio)
+            return ShapeGuess.None($"扇形弧太直（鼓度 {maxBow * 100f:F1}%）");
+        var a2 = p[arcFrom]; var b2 = p[arcTo];
+        var start = sweepRad >= 0f ? a2 : b2;
+        var end = sweepRad >= 0f ? b2 : a2;
+        float score = MathF.Max(0.55f, 0.9f - 0.25f * (maxRad / SectorArcRadialTol));
+        return ShapeGuess.Hit(StrokeKind.Sector, score,
+            $"扇形·半圆（半径 {R:F0}，张角 {sweep:F0}°，弧残差 {maxRad * 100f:F1}%）", o, start, end);
+    }
+
+    private static bool SectorStraightRun(IReadOnlyList<Vector2> p, int from, int to,
+                                          out float chordLen, out float devRatio)
+    {
+        int n = p.Count;
+        var a = p[from]; var b = p[to];
+        chordLen = Vector2.Distance(a, b);
+        devRatio = 1f;
+        if (chordLen < 1e-3f) return false;
+        int steps = (to - from + n) % n;
+        if (steps <= 0) return false;
+        float worst = 0f;
+        for (int s = 1; s < steps; s++)
+        {
+            int idx = (from + s) % n;
+            float d = PointLineDistance(p[idx], a, b);
+            if (d > worst) worst = d;
+        }
+        devRatio = worst / chordLen;
+        return devRatio <= EdgeStraightRatio;
+    }
+
+    // =====================================================================
+    //  折线 / 直角（2026-12-27）
+    //
+    //  判据：非闭合的开轨迹，能精确切分为 2 段（L / V 型角）或 3 段（Z / 门型）高度笔直的线段：
+    //    · 每段长度 ≥ 24 逻辑像素；
+    //    · 每段点到两端连线的最大垂距 ÷ 弦长 ≤ 3.5%（另有 1.5 逻辑像素绝对下限），且不绕路；
+    //    · 相邻段转角 25°~150°（排除平滑弯曲的抛物线 / 普通 S 型曲线：它们过不了"每段极直"）。
+    //  规整：相邻段夹角在 90°±10° 内吸成精确 90°；接近水平/竖直（≤8°）的边吸平 / 吸竖。
+    //  写回：Freehand + ExactPolyline = true + 3 / 4 个精确顶点（和原生折线工具同构）。
+    // =====================================================================
+
+    private const float PolylineMinSegLogical = 24f;
+    private const float PolylineMaxSegDevRatio = 0.035f;
+    private const float PolylineMinSegDevFloorLogical = 1.5f;
+    private const float PolylineMaxSegExcess = 1.12f;
+    private const float PolylineTurnMinDeg = 25f;
+    private const float PolylineTurnMaxDeg = 150f;
+    private const float PolylineAxisSnapDeg = 8f;
+    private const float PolylineRightSnapDec = 10f;
+    private const float PolylineClosedGapRatio = 0.08f;
+    private const float PolylineClosedGapFloorLogical = 8f;
+    private const float PolylineMinSplitDevLogical = 1.5f;
+
+    private static ShapeGuess TryPolyline(IReadOnlyList<Vector2> p, float scale)
+    {
+        int n = p.Count;
+        if (n < 6) return ShapeGuess.None("折线：点太少");
+        float total = PathLength(p);
+        float gap = Vector2.Distance(p[0], p[n - 1]);
+        if (gap <= MathF.Max(PolylineClosedGapFloorLogical * scale, PolylineClosedGapRatio * total))
+            return ShapeGuess.None("折线：首末点靠得太近，像闭合图形");
+
+        var candidates = new SortedSet<int>();
+        // 边界口径：每段用**互不重叠**的连续点子串（左段 [0..cut]，右段 [cut+1..…]）。
+        // 重采样点通常不会恰好落在角点上（角点夹在相邻两点之间），所以候选角点前后
+        // 两条边界都试——哪条让两段都最直就选哪条，再由两条拟合直线的交点给出精确顶点。
+        void AddCandidate(int cornerIdx)
+        {
+            if (cornerIdx <= 0 || cornerIdx >= n - 1) return;
+            int m = RefinePolylineCorner(p, cornerIdx);
+            if (m >= 1 && m <= n - 3) candidates.Add(m);
+            if (m - 1 >= 1 && m - 1 <= n - 3) candidates.Add(m - 1);
+        }
+        foreach (int c in FindCorners(p, false)) AddCandidate(c);
+
+        // RDP 式最远点（递归 2 层），补上角点法在浅转角 / 短边上可能漏掉的拐点。
+        void Rdp(int lo, int hi, int depth)
+        {
+            if (depth >= 2 || hi - lo < 3) return;
+            float chord = Vector2.Distance(p[lo], p[hi]);
+            if (chord < 1e-3f) return;
+            int m = FarthestIndexFromLine(p, lo, hi, out float dev);
+            if (m <= lo || m >= hi) return;
+            if (dev <= MathF.Max(PolylineMinSplitDevLogical * scale, 0.015f * chord)) return;
+            AddCandidate(m);
+            Rdp(lo, m, depth + 1);
+            Rdp(m, hi, depth + 1);
+        }
+        Rdp(0, n - 1, 0);
+
+        if (candidates.Count == 0) return ShapeGuess.None("折线：找不到角点");
+        var cand = new List<int>(candidates);
+        if (cand.Count > 20)
+        {
+            // 只用少量候选，防止噪声把组合数撑大；真正 2~3 段折线的角点会在最远点 / FindCorners 里。
+            cand.RemoveRange(20, cand.Count - 20);
+        }
+
+        ShapeGuess best = ShapeGuess.None("折线：没有 2~3 段既笔直又转角清晰的拟合");
+        float bestScore = -1f;
+        foreach (int s in cand)
+        {
+            var g = TryPolylineScheme(p, new[] { s }, scale);
+            if (!g.IsNothing && g.Score > bestScore) { best = g; bestScore = g.Score; }
+        }
+        for (int i = 0; i < cand.Count; i++)
+            for (int j = i + 1; j < cand.Count; j++)
+            {
+                var g = TryPolylineScheme(p, new[] { cand[i], cand[j] }, scale);
+                if (!g.IsNothing && g.Score > bestScore) { best = g; bestScore = g.Score; }
+            }
+        return best;
+    }
+
+    private static int RefinePolylineCorner(IReadOnlyList<Vector2> p, int idx)
+    {
+        int n = p.Count;
+        int center = Math.Clamp(idx, 1, n - 2);
+        const int k = 2;
+        int lo = Math.Max(k, center - 3), hi = Math.Min(n - 1 - k, center + 3);
+        int best = center;
+        float bestTurn = -1f;
+        for (int i = lo; i <= hi; i++)
+        {
+            var a = p[i] - p[i - k];
+            var b = p[i + k] - p[i];
+            float la = a.Length(), lb = b.Length();
+            if (la < 1e-4f || lb < 1e-4f) continue;
+            float c = Math.Clamp(Vector2.Dot(a, b) / (la * lb), -1f, 1f);
+            float turn = MathF.Acos(c);
+            // 靠近原候选点的略加分，避免被远处噪声抢走。
+            float weighted = turn * (1f - 0.05f * MathF.Abs(i - center));
+            if (weighted > bestTurn) { bestTurn = weighted; best = i; }
+        }
+        return best;
+    }
+
+    private static int FarthestIndexFromLine(IReadOnlyList<Vector2> p, int lo, int hi, out float maxDev)
+    {
+        maxDev = 0f;
+        if (hi - lo < 2) return lo;
+        var a = p[lo]; var b = p[hi];
+        var ab = b - a;
+        if (ab.Length() < 1e-4f) return lo;
+        int best = lo;
+        for (int i = lo + 1; i < hi; i++)
+        {
+            float d = PointLineDistance(p[i], a, b);
+            if (d > maxDev) { maxDev = d; best = i; }
+        }
+        return best;
+    }
+
+    private static ShapeGuess TryPolylineScheme(IReadOnlyList<Vector2> p, int[] cuts, float scale)
+    {
+        int n = p.Count;
+        int segCount = cuts.Length + 1;
+        if (segCount < 2 || segCount > 3) return ShapeGuess.None("折线：段数不是 2~3");
+        // cuts[k] = 第 k 段最后一个点的下标；下一段从 cuts[k]+1 开始（点不重叠）。
+        var loArr = new int[segCount];
+        var hiArr = new int[segCount];
+        for (int k = 0; k < segCount; k++)
+        {
+            loArr[k] = k == 0 ? 0 : cuts[k - 1] + 1;
+            hiArr[k] = k < segCount - 1 ? cuts[k] : n - 1;
+            if (loArr[k] < 0 || hiArr[k] >= n || hiArr[k] - loArr[k] < 1)
+                return ShapeGuess.None("折线：切分点太近，某段不足两个点");
+        }
+
+        float minSeg = PolylineMinSegLogical * scale;
+        var segMean = new Vector2[segCount];
+        var segDir = new Vector2[segCount];
+        var segChord = new float[segCount];
+        var segResid = new float[segCount];
+        for (int k = 0; k < segCount; k++)
+        {
+            int lo = loArr[k], hi = hiArr[k];
+            var a = p[lo]; var b = p[hi];
+            float chord = Vector2.Distance(a, b);
+            if (chord < 1e-3f) return ShapeGuess.None("折线：某段退化成一点");
+            float worst = 0f;
+            for (int i = lo + 1; i < hi; i++)
+                worst = MathF.Max(worst, PointLineDistance(p[i], a, b));
+            float devTol = MathF.Max(PolylineMaxSegDevRatio * chord, PolylineMinSegDevFloorLogical * scale);
+            if (worst > devTol)
+                return ShapeGuess.None($"折线：第 {k + 1} 段不够直（残差 {worst / chord * 100f:F1}% > {PolylineMaxSegDevRatio * 100f:F1}%）");
+            float runLen = 0f;
+            for (int i = lo + 1; i <= hi; i++) runLen += Vector2.Distance(p[i - 1], p[i]);
+            if (runLen / chord > PolylineMaxSegExcess)
+                return ShapeGuess.None($"折线：第 {k + 1} 段绕路（{runLen / chord:F2} 倍弦长）");
+
+            var segPts = new Vector2[hi - lo + 1];
+            for (int i = lo; i <= hi; i++) segPts[i - lo] = p[i];
+            if (!FitLine(segPts, out var mean, out var dir, out _))
+                return ShapeGuess.None("折线：线段拟合失败");
+            if (Vector2.Dot(dir, b - a) < 0f) dir = -dir;
+            segMean[k] = mean; segDir[k] = dir; segChord[k] = chord;
+            segResid[k] = worst / chord;
+        }
+
+        var turns = new float[segCount - 1];
+        for (int k = 0; k < segCount - 1; k++)
+        {
+            float turn = AngleBetweenDeg(segDir[k], segDir[k + 1]);
+            turns[k] = turn;
+            if (turn < PolylineTurnMinDeg || turn > PolylineTurnMaxDeg)
+                return ShapeGuess.None($"折线：转角 {turn:F0}° 不在 {PolylineTurnMinDeg:F0}°~{PolylineTurnMaxDeg:F0}°（像平滑曲线或折返）");
+        }
+
+        // 拟合直线交点 = 精确折点；外端取首末点在各自拟合直线上的投影。
+        var vertices = new Vector2[segCount + 1];
+        vertices[0] = ProjectOnLine(p[0], segMean[0], segDir[0]);
+        for (int k = 0; k < segCount - 1; k++)
+        {
+            if (!IntersectLines(segMean[k], segDir[k], segMean[k + 1], segDir[k + 1], out var cross))
+                return ShapeGuess.None("折线：相邻段拟合线近乎平行，交点解不出");
+            int cut = cuts[k];
+            float nearCut = MathF.Min(Vector2.Distance(cross, p[cut]), Vector2.Distance(cross, p[cut + 1]));
+            float reach = 0.35f * MathF.Min(segChord[k], segChord[k + 1]);
+            if (nearCut > reach) return ShapeGuess.None("折线：两条拟合线的交点离墨迹角点太远");
+            vertices[k + 1] = cross;
+        }
+        vertices[segCount] = ProjectOnLine(p[n - 1], segMean[segCount - 1], segDir[segCount - 1]);
+        var segLen = new float[segCount];
+        for (int k = 0; k < segCount; k++)
+        {
+            segLen[k] = Vector2.Distance(vertices[k], vertices[k + 1]);
+            if (segLen[k] < minSeg)
+                return ShapeGuess.None($"折线：第 {k + 1} 段拟合后太短（{segLen[k] / scale:F0} < {PolylineMinSegLogical:F0} 逻辑像素）");
+        }
+
+        // 规整方向：先吸平/吸竖（≤8°），再把相邻 90°±10° 精确吸正为 90°。
+        var finalDir = new Vector2[segCount];
+        var axis = new bool[segCount];
+        for (int k = 0; k < segCount; k++)
+        {
+            finalDir[k] = segDir[k];
+            axis[k] = false;
+            float dx = MathF.Abs(finalDir[k].X), dy = MathF.Abs(finalDir[k].Y);
+            if (dx < 1e-5f && dy < 1e-5f) return ShapeGuess.None("折线：方向退化");
+            float fromH = MathF.Atan2(dy, dx) * 180f / MathF.PI;   // 离水平线的角度 0~90
+            float fromV = 90f - fromH;
+            if (fromH <= PolylineAxisSnapDeg)
+            {
+                finalDir[k] = new Vector2(finalDir[k].X >= 0f ? 1f : -1f, 0f);
+                axis[k] = true;
+            }
+            else if (fromV <= PolylineAxisSnapDeg)
+            {
+                finalDir[k] = new Vector2(0f, finalDir[k].Y >= 0f ? 1f : -1f);
+                axis[k] = true;
+            }
+        }
+        var exactPair = new bool[segCount - 1];
+        for (int k = 0; k < segCount - 1; k++)
+        {
+            float turn = AngleBetweenDeg(finalDir[k], finalDir[k + 1]);
+            if (MathF.Abs(turn - 90f) > PolylineRightSnapDec) continue;
+            if (MathF.Abs(Vector2.Dot(finalDir[k], finalDir[k + 1])) < 1e-4f)
+            {
+                exactPair[k] = true;
+                continue;
+            }
+            if (axis[k] && axis[k + 1])
+            {
+                finalDir[k + 1] = PerpendicularToward(finalDir[k], finalDir[k + 1]);
+                exactPair[k] = true;
+            }
+            else if (axis[k] && !axis[k + 1])
+            {
+                finalDir[k + 1] = PerpendicularToward(finalDir[k], finalDir[k + 1]);
+                axis[k + 1] = true;
+                exactPair[k] = true;
+            }
+            else if (!axis[k] && axis[k + 1] && k > 0 && exactPair[k - 1])
+            {
+                // 前一条边已被上一对锁成精确 90°：不翻前一条，翻后一条（保前一对）。
+                finalDir[k + 1] = PerpendicularToward(finalDir[k], finalDir[k + 1]);
+                axis[k + 1] = false;
+                exactPair[k] = true;
+            }
+            else if (!axis[k] && axis[k + 1])
+            {
+                finalDir[k] = PerpendicularToward(finalDir[k + 1], finalDir[k]);
+                axis[k] = true;
+                exactPair[k] = true;
+            }
+            else
+            {
+                finalDir[k + 1] = PerpendicularToward(finalDir[k], finalDir[k + 1]);
+                axis[k + 1] = false;
+                exactPair[k] = true;
+            }
+        }
+
+        var def = new Vector2[segCount + 1];
+        def[0] = vertices[0];
+        for (int k = 0; k < segCount; k++) def[k + 1] = def[k] + finalDir[k] * segLen[k];
+        for (int i = 0; i <= segCount; i++)
+            if (!float.IsFinite(def[i].X) || !float.IsFinite(def[i].Y)) return ShapeGuess.None("折线：顶点退化");
+
+        float sumResid = 0f;
+        for (int k = 0; k < segCount; k++) sumResid += segResid[k];
+        float avgResid = sumResid / segCount;
+        float score = MathF.Max(0.55f, 1f - 0.5f * (avgResid / PolylineMaxSegDevRatio));
+        string turnText = segCount == 2 ? $"{turns[0]:F0}°" : $"{turns[0]:F0}°/{turns[1]:F0}°";
+        return ShapeGuess.HitExactPolyline(score,
+            $"折线（{segCount} 段，转角 {turnText}，残差 {avgResid * 100f:F1}%）", def);
+    }
+
+    private static float AngleBetweenDeg(Vector2 a, Vector2 b)
+    {
+        float la = a.Length(), lb = b.Length();
+        if (la < 1e-5f || lb < 1e-5f) return 0f;
+        float c = Math.Clamp(Vector2.Dot(a, b) / (la * lb), -1f, 1f);
+        return MathF.Acos(c) * 180f / MathF.PI;
+    }
+
+    private static Vector2 ProjectOnLine(Vector2 p, Vector2 mean, Vector2 dir)
+        => mean + dir * Vector2.Dot(p - mean, dir);
+
+    private static bool IntersectLines(Vector2 m0, Vector2 d0, Vector2 m1, Vector2 d1, out Vector2 hit)
+    {
+        float det = d0.X * d1.Y - d0.Y * d1.X;
+        if (MathF.Abs(det) < 1e-4f) { hit = Vector2.Zero; return false; }
+        float t = ((m1.X - m0.X) * d1.Y - (m1.Y - m0.Y) * d1.X) / det;
+        hit = m0 + d0 * t;
+        return float.IsFinite(hit.X) && float.IsFinite(hit.Y);
+    }
+
+    private static Vector2 PerpendicularToward(Vector2 from, Vector2 hint)
+    {
+        var perp = new Vector2(-from.Y, from.X);
+        return Vector2.Dot(perp, hint) >= 0f ? perp : -perp;
     }
 
     // =====================================================================
@@ -1647,7 +2671,43 @@ internal static class ShapeRecognize
         float tol = FitTol(scale, src);
 
         // ── 频率搜索：横坐标写成"周期数 k = f·L"，在窄带里三段细化 ──────────────
-        double kLo = WaveCyclesSearchMin, kHi = WaveCyclesSearchMax, step = 0, kBest = 0;
+        if (!SearchWaveCycles(src, L, out double kBest))
+            return ShapeGuess.None("正余弦：拟合退化（方程奇异）");
+
+        double f = kBest / L, T = L / kBest;
+        if (!TryHarmonic(src, f, out var beta, out _, out double maxResid))
+            return ShapeGuess.None("正余弦：拟合退化（方程奇异）");
+
+        double amp = Math.Sqrt(beta[1] * beta[1] + beta[2] * beta[2]);
+        if (amp < 1e-3) return ShapeGuess.None("正余弦：振幅退化成零");
+
+        // `y = c0 + A·sin(2πf·x + ψ)`，其中 `β₁ = A·sinψ`、`β₂ = A·cosψ`
+        // → 相位零点（`y = c0` 且斜率大于零的那个）在 `xZero`，其后每隔 `T` 一个。
+        double xZero = -Math.Atan2(beta[1], beta[2]) / Math.Tau / f;
+
+        // ── 六族"落笔方式"，每种再按周期平移找最贴的一个 ──────────────────────
+        var best = TryWaveFamilies(src, tol, xMin, xMax, L, T, kBest, amp, maxResid,
+                                   (float)beta[0], xZero,
+                                   out float bestWorst, out float bestT, out float bestA,
+                                   out float[] famWorst, out float[] famCycles);
+
+        // ── 两道闸：先"至少一个周期"，再"贴得住" ─────────────────────────────
+        if (kBest < WaveMinCycles)
+            return ShapeGuess.None($"正余弦：只画了 {kBest:F2} 个周期（< {WaveMinCycles:F2}）"
+                                   + "——至少要一个完整周期才认");
+        if (bestWorst > tol)
+            return ShapeGuess.None($"正余弦：模型那条曲线贴不住墨迹（最远 {bestWorst:F0} > "
+                                   + $"容差 {tol:F0}；{bestT:F0} 宽 / 振幅 {bestA:F0}）"
+                                   + "——多画出去的那一截、或起笔相位对不上，都落在这一条上"
+                                   + FamilyDiagnostics(famWorst, famCycles));
+        return best;
+    }
+
+    /// <summary>波浪线频率粗搜 + 窄带细化（`k = f·L` 的周期数）；方程奇异返回 false。</summary>
+    private static bool SearchWaveCycles(IReadOnlyList<Vector2> src, float L, out double kBest)
+    {
+        double kLo = WaveCyclesSearchMin, kHi = WaveCyclesSearchMax, step = 0;
+        kBest = 0;
         double bestSq = double.MaxValue;
         for (int pass = 0; pass < WaveFreqPasses; pass++)
         {
@@ -1659,24 +2719,19 @@ internal static class ShapeRecognize
                 if (!TryHarmonic(src, k / L, out _, out double sq, out _)) continue;
                 if (sq < bestSq) { bestSq = sq; kBest = k; }
             }
-            if (bestSq == double.MaxValue) return ShapeGuess.None("正余弦：拟合退化（方程奇异）");
+            if (bestSq == double.MaxValue) return false;
             kLo = kBest - step; kHi = kBest + step;      // 下一轮在这个小区间里细化
         }
+        return true;
+    }
 
-        double f = kBest / L, T = L / kBest;
-        if (!TryHarmonic(src, f, out var beta, out _, out double maxResid))
-            return ShapeGuess.None("正余弦：拟合退化（方程奇异）");
-
-        double amp = Math.Sqrt(beta[1] * beta[1] + beta[2] * beta[2]);
-        if (amp < 1e-3) return ShapeGuess.None("正余弦：振幅退化成零");
-        float c0 = (float)beta[0];
-
-        // `y = c0 + A·sin(2πf·x + ψ)`，其中 `β₁ = A·sinψ`、`β₂ = A·cosψ`
-        // → 相位零点（`y = c0` 且斜率大于零的那个）在 `xZero`，其后每隔 `T` 一个。
-        double xZero = -Math.Atan2(beta[1], beta[2]) / Math.Tau / f;
-
-        // ── 六族"落笔方式"，每种再按周期平移找最贴的一个 ──────────────────────
-        //
+    /// <summary>在六族"落笔方式"里试起点与周期平移，返回最贴候选并输出排查数据。</summary>
+    private static ShapeGuess TryWaveFamilies(
+        IReadOnlyList<Vector2> src, float tol, float xMin, float xMax, float L,
+        double T, double kBest, double amp, double maxResid, float c0, double xZero,
+        out float bestWorst, out float bestT, out float bestA,
+        out float[] famWorst, out float[] famCycles)
+    {
         // 模型那两条算式（`Model.WaveYAt`）决定了起点**只能**在下面这些点上：
         //   · 正弦 / **波浪线**：`y = c0` 的**零点**上（斜率朝下的那个 dy<0、朝上的 dy>0）；
         //   · 余弦：**极值点**上（从"屏幕上那个峰"起 dy>0、从"谷"起 dy<0）。
@@ -1687,14 +2742,14 @@ internal static class ShapeRecognize
         // 墨迹的右端就够了：**曲线从头到尾和墨迹完全重合**，多出来的只是起点左边
         // 那一小截 δ（见下面 `frameW`）。这也正是它比正弦 / 余弦宽容得多的原因。
         var best = ShapeGuess.None("正余弦：模型那条曲线贴不住墨迹");
-        float bestWorst = float.MaxValue, bestT = 0f, bestA = 0f;
+        bestWorst = float.MaxValue; bestT = 0f; bestA = 0f;
         float bestOverhang = float.MaxValue;
         // **每族最好的那一条**（只给"没认出来"时的判据字符串用）：不认的时候
         // 光有一句"贴不住"没法判断是谁贴不住、差多少 —— 六族的数字摆出来，一眼就知道
         // 卡在"多画出去的那一截"还是"起笔相位"。这是本仓库一直用的排查抓手
         //（见 `RecoProbe` 里"错例要能一眼看出被哪条规矩拦下的"）。
-        var famWorst = new float[6];
-        var famCycles = new float[6];
+        famWorst = new float[6];
+        famCycles = new float[6];
         for (int i = 0; i < 6; i++) famWorst[i] = float.MaxValue;
 
         float y0Base = c0;
@@ -1791,16 +2846,6 @@ internal static class ShapeRecognize
                 }
             }
         }
-
-        // ── 两道闸：先"至少一个周期"，再"贴得住" ─────────────────────────────
-        if (kBest < WaveMinCycles)
-            return ShapeGuess.None($"正余弦：只画了 {kBest:F2} 个周期（< {WaveMinCycles:F2}）"
-                                   + "——至少要一个完整周期才认");
-        if (bestWorst > tol)
-            return ShapeGuess.None($"正余弦：模型那条曲线贴不住墨迹（最远 {bestWorst:F0} > "
-                                   + $"容差 {tol:F0}；{bestT:F0} 宽 / 振幅 {bestA:F0}）"
-                                   + "——多画出去的那一截、或起笔相位对不上，都落在这一条上"
-                                   + FamilyDiagnostics(famWorst, famCycles));
         return best;
     }
 

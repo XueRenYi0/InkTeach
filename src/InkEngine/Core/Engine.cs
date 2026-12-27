@@ -1446,12 +1446,18 @@ public partial class InkEngine
     //  停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。
     // =====================================================================
 
-    /// <summary>开关（**默认开**，用户 2026-09-23 定的："因为是停顿变，所以默认开"）。
-    /// 偏好只写"关过的"那一份（照 `InkSettings` 的规矩：和默认一样就不写）。</summary>
-    internal bool DwellShapeEnabled = true;
+    /// <summary>画笔识别模式（**默认停顿成型**，用户 2026-09-23 定的："因为是停顿变，所以默认开"）。
+    /// Free = 关闭；Dwell = 停 0.4 秒成型；Smart = 抬笔即成型。纯值类型字段，SnapshotState 直接读。</summary>
+    internal PenAssistMode PenAssist = PenAssistMode.Dwell;
+
+    /// <summary>设置页「停顿成型」开关与全景显示的布尔态：Free = 关，Dwell / Smart = 开。</summary>
+    internal bool DwellShapeEnabled => PenAssist != PenAssistMode.Free;
 
     /// <summary>停顿状态机本体（"停了多久"那件事全在它里面，见 <see cref="DwellAssist"/>）。</summary>
     private readonly DwellAssist _dwell = new();
+
+    /// <summary>停顿状态机只读入口：供其它 partial 文件访问，收敛 `_dwell` 字段引用范围。</summary>
+    internal DwellAssist Dwell => _dwell;
 
     /// <summary>armed 时被换下来的**手绘原迹**（撤销要把它放回文档，见 `DwellShapeAction`）。</summary>
     private Stroke _dwellInk;

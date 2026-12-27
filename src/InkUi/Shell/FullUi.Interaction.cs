@@ -608,6 +608,7 @@ public sealed partial class FullUi
         _more.To(1f, Tokens.MoreOpenMs);
         _moreH.Jump(MoreTargetH());
         Invalidate();
+        _host?.Commands.RefreshOverlayZOrder();
     }
 
     /// <summary>关闭面板。动画期间 QueryBounds 仍报整屏（遮罩要淡出去）。</summary>
@@ -633,6 +634,9 @@ public sealed partial class FullUi
         CancelTipHold();
         _more.To(0f, Tokens.MoreCloseMs);
         Invalidate();
+        // 立即请引擎刷新一次 Z 序：白板/PDF 关闭置顶时重新拿前台 + 刷新任务栏全屏登记；
+        // 桌面批注/穿透置顶态时立刻把主覆盖层和接输入小窗抬回任务栏之上（不等 250ms 定时器）。
+        _host?.Commands.RefreshOverlayZOrder();
     }
 
     /// <summary>关闭动画结束后再清 PageHost，避免淡出时闪回 Home 内容。</summary>
@@ -2294,6 +2298,13 @@ public sealed partial class FullUi
             HideTip();
             CancelTipHold();
         }
+        // 鼠标移出界面：画笔属性卡 ⓘ 的悬停气泡立刻收起（触屏轻点的粘滞气泡不受影响）。
+        if (_cardHover != -1 || _cardHoverCell != -1)
+        {
+            _cardHover = -1;
+            _cardHoverCell = -1;
+            Invalidate();
+        }
         // 面板开着时指针只会"离开整块屏幕"（占用 = 全屏）：把面板的悬停/按下也清掉
         if (_aiOpen)
         {
@@ -2647,6 +2658,7 @@ public sealed partial class FullUi
             _sliderDragging = false;
             CancelTipHold();
             _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
+            _host?.Commands.RefreshOverlayZOrder();
         }
         Invalidate();
     }

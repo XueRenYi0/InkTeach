@@ -270,12 +270,17 @@ internal sealed class PageEdgeBar : IDisposable
     }
 
     /// <summary>周期性重申接输入小窗的置顶顺序（在覆盖层之上）。</summary>
-    internal void ReassertTopmost()
+    internal void ReassertTopmost(bool forcePromote = false)
     {
         for (int i = 0; i < 2; i++)
-            if (_inputShown[i] && _inputHwnd[i] != IntPtr.Zero)
-                Native.SetWindowPos(_inputHwnd[i], Native.HWND_TOPMOST, 0, 0, 0, 0,
+        {
+            if (!_inputShown[i] || _inputHwnd[i] == IntPtr.Zero) continue;
+            if (forcePromote)
+                Native.SetWindowPos(_inputHwnd[i], Native.HWND_NOTOPMOST, 0, 0, 0, 0,
                     Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            Native.SetWindowPos(_inputHwnd[i], Native.HWND_TOPMOST, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        }
     }
 
     // ---- 多屏屏幕矩形缓存（避免每帧绘制/命中多次 EnumWindows）----

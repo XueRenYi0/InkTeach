@@ -63,6 +63,7 @@ public sealed partial class FullUi
         _ai.Jump(0f);
         _ai.To(1f, Tokens.MoreOpenMs);
         Invalidate();
+        _host?.Commands.RefreshOverlayZOrder();
     }
 
     private void CloseAiPanel()
@@ -73,6 +74,7 @@ public sealed partial class FullUi
         _aiHover = AiHitOutside;
         _ai.To(0f, Tokens.MoreCloseMs);
         Invalidate();
+        _host?.Commands.RefreshOverlayZOrder();
     }
 
     /// <summary>Esc：AI → 更多 → 色板，从最上面那层往下关。</summary>

@@ -18,6 +18,8 @@ internal sealed class UiPreferenceValues
     public float BoardOpacity = 1f;
     public bool CoordGrid;
     public bool DwellShape = true;
+    /// <summary>画笔识别三态（自由 / 停顿成型 / 智能笔）：与 DwellShape 同步（Free=关，Dwell/Smart=开）。</summary>
+    public PenAssistMode PenAssistMode = PenAssistMode.Dwell;
     public bool Pressure = true;
     public bool Taper = true;
     public bool Predict2;
@@ -57,6 +59,7 @@ internal static class UiProfilePreferences
     public const string KeyBoardOpacity = "ui.boardOpacity";
     public const string KeyCoordGrid = "ui.coordGrid";
     public const string KeyDwellShape = "ui.dwellShape";
+    public const string KeyPenAssistMode = "ui.penAssistMode";
     public const string KeyPressure = "ui.pressure";
     public const string KeyTaper = "ui.taper";
     public const string KeyPredict2 = "ui.predict2";
@@ -95,6 +98,12 @@ internal static class UiProfilePreferences
         string boardOpacity = getLegacy("boardOpacity");
         string coordGrid = getLegacy("coordGrid");
         string dwellShape = getLegacy("dwellShape");
+        string penAssistRaw = getLegacy("penAssistMode");
+        if (penAssistRaw == null && ParsePenAssistMode(getLegacy("dwell"), out var dwellLegacy))
+            penAssistRaw = dwellLegacy.ToString();
+        PenAssistMode assistMode = ParsePenAssistMode(penAssistRaw, out var parsedAssist)
+            ? parsedAssist
+            : (dwellShape == "0" ? PenAssistMode.Free : PenAssistMode.Dwell);
         string pressure = getLegacy("pressure");
         string taper = getLegacy("taper");
         string predict2 = getLegacy("predict2");
@@ -107,7 +116,8 @@ internal static class UiProfilePreferences
             BoardStep = float.TryParse(boardStep, NumberStyles.Float, CultureInfo.CurrentCulture, out float step) ? step : 40f,
             BoardOpacity = float.TryParse(boardOpacity, NumberStyles.Float, CultureInfo.CurrentCulture, out float op) ? op : 1f,
             CoordGrid = coordGrid == "1",
-            DwellShape = dwellShape != "0",
+            DwellShape = assistMode != PenAssistMode.Free,
+            PenAssistMode = assistMode,
             Pressure = pressure != "0",
             Taper = taper != "0",
             Predict2 = predict2 == "1",
@@ -155,7 +165,17 @@ internal static class UiProfilePreferences
         if (prefs.TryGetValue(KeyBoardOpacity, out v))
             values.BoardOpacity = float.TryParse(v, NumberStyles.Float, CultureInfo.CurrentCulture, out float op) ? op : 1f;
         if (prefs.TryGetValue(KeyCoordGrid, out v)) values.CoordGrid = v == "1";
-        if (prefs.TryGetValue(KeyDwellShape, out v)) values.DwellShape = v != "0";
+        if (prefs.TryGetValue(KeyDwellShape, out v))
+        {
+            values.DwellShape = v != "0";
+            if (!values.DwellShape) values.PenAssistMode = PenAssistMode.Free;
+            else if (values.PenAssistMode == PenAssistMode.Free) values.PenAssistMode = PenAssistMode.Dwell;
+        }
+        if (prefs.TryGetValue(KeyPenAssistMode, out v) && ParsePenAssistMode(v, out var assistMode))
+        {
+            values.PenAssistMode = assistMode;
+            values.DwellShape = assistMode != PenAssistMode.Free;
+        }
         if (prefs.TryGetValue(KeyPressure, out v)) values.Pressure = v != "0";
         if (prefs.TryGetValue(KeyTaper, out v)) values.Taper = v != "0";
         if (prefs.TryGetValue(KeyPredict2, out v)) values.Predict2 = v == "1";
@@ -198,7 +218,9 @@ internal static class UiProfilePreferences
         SetOrRemove(prefs, KeyBoardOpacity, values.BoardOpacity >= 0.995f
             ? null : values.BoardOpacity.ToString("F2", CultureInfo.CurrentCulture));
         SetOrRemove(prefs, KeyCoordGrid, values.CoordGrid ? "1" : null);
-        SetOrRemove(prefs, KeyDwellShape, values.DwellShape ? null : "0");
+        bool dwellOn = values.DwellShape && values.PenAssistMode != PenAssistMode.Free;
+        SetOrRemove(prefs, KeyDwellShape, dwellOn ? null : "0");
+        SetOrRemove(prefs, KeyPenAssistMode, StorePenAssistMode(values.PenAssistMode));
         SetOrRemove(prefs, KeyPressure, values.Pressure ? null : "0");
         SetOrRemove(prefs, KeyTaper, values.Taper ? null : "0");
         SetOrRemove(prefs, KeyPredict2, values.Predict2 ? "1" : null);
@@ -230,7 +252,9 @@ internal static class UiProfilePreferences
         setPref("boardOpacity", values.BoardOpacity >= 0.995f
             ? null : values.BoardOpacity.ToString("F2", CultureInfo.CurrentCulture));
         setPref("coordGrid", values.CoordGrid ? "1" : null);
-        setPref("dwellShape", values.DwellShape ? null : "0");
+        bool dwellOn = values.DwellShape && values.PenAssistMode != PenAssistMode.Free;
+        setPref("dwellShape", dwellOn ? null : "0");
+        setPref("penAssistMode", StorePenAssistMode(values.PenAssistMode));
         setPref("pressure", values.Pressure ? null : "0");
         setPref("taper", values.Taper ? null : "0");
         setPref("predict2", values.Predict2 ? "1" : null);
@@ -259,6 +283,23 @@ internal static class UiProfilePreferences
 
     private static string NormalizeLang(string raw)
         => string.IsNullOrWhiteSpace(raw) ? null : raw;
+
+    private static bool ParsePenAssistMode(string raw, out PenAssistMode mode)
+    {
+        mode = PenAssistMode.Dwell;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        switch (raw.Trim().ToLowerInvariant())
+        {
+            case "free": case "0": mode = PenAssistMode.Free; return true;
+            case "dwell": case "1": mode = PenAssistMode.Dwell; return true;
+            case "smart": case "2": mode = PenAssistMode.Smart; return true;
+            default: return false;
+        }
+    }
+
+    /// <summary>默认 Dwell 不写项（和默认值差异存储一致）；Free / Smart 才落盘。</summary>
+    private static string StorePenAssistMode(PenAssistMode mode)
+        => mode == PenAssistMode.Smart ? "smart" : mode == PenAssistMode.Free ? "free" : null;
 
     private static string NormalizeBarOnlyPpt(string raw)
         => raw == "1" || raw == "stow" ? raw : null;

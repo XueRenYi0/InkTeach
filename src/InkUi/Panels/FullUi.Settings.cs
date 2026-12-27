@@ -1213,7 +1213,7 @@ public sealed partial class FullUi
     }
 
     private static bool IsToggleRow(Row kind)
-        => kind is Row.DarkTheme or Row.AutoHide or Row.DwellShape
+        => kind is Row.DarkTheme or Row.AutoHide
            or Row.Pressure or Row.Taper or Row.Predict or Row.Privacy or Row.RestoreInk or Row.PptAutoSave
            or Row.AutoStart or Row.FileOpenWith or Row.DesktopShortcuts or Row.ClearOnArrow or Row.PageEdge
            or Row.PageBarIdleFade or Row.CanvasTopmost;
@@ -1397,7 +1397,6 @@ public sealed partial class FullUi
         Row.AutoStart => "settings.general.autoStart",
         Row.FileOpenWith => "settings.general.fileOpenWith",
         Row.DesktopShortcuts => "settings.general.desktopShortcuts",
-        Row.DwellShape => "settings.writing.dwellShape",
         Row.Pressure => "settings.writing.pressure",
         Row.PressureCurve => "settings.writing.pressureCurve",
                 Row.Taper => "settings.writing.taper",
@@ -1435,13 +1434,6 @@ public sealed partial class FullUi
         if (ActivateAppearanceRow(Rows[i].Kind)) { Invalidate(); return; }
         switch (Rows[i].Kind)
         {
-            // 停顿成型：翻转开关 → 推给引擎 → 落盘（**只写"关过的"那一份**：
-            // 配置里没有这一项就是默认开，以后默认值改了老配置不会把新默认顶掉）。
-            case Row.DwellShape:
-                _host.Commands.SetDwellShape(!(_host.State.DwellShapeOn));
-                SavePrefs();
-                break;
-
             // 压感粗细（2026-10-01）：同一条规矩——引擎是权威，界面翻转后落盘。
             // 关掉是**渲染期**的：整块板立刻等宽，文档里的压力数据不动。
             case Row.Pressure:
@@ -1708,7 +1700,7 @@ public sealed partial class FullUi
     private static readonly Row[] SettingsCoursewareRows =
         { Row.BarOnlyPpt, Row.PageBarIdleFade, Row.CanvasTopmost, Row.PptAutoSave, Row.RestoreInk, Row.HistoryDays };
     private static readonly Row[] SettingsWritingRows =
-        { Row.DwellShape, Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
+        { Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
           Row.TouchMode, Row.ClearOnArrow };
     private static readonly Row[] SettingsGeneralRows =
         { Row.DarkTheme, Row.AutoHide, Row.UiSize, Row.WindowOpacity, Row.Language, Row.AutoStart, Row.FileOpenWith, Row.DesktopShortcuts };

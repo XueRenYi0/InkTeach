@@ -29,7 +29,7 @@ internal static class ConfigTransfer
     private static readonly HashSet<string> PrivatePrefs = new(StringComparer.OrdinalIgnoreCase)
     {
         "backupDir", "configDir", "recentDocs", "lastDocDir", "lastExportDir",
-        "privacyConsent", "deviceId", "autoStart", "fileOpenWith", "desktopShortcuts",
+        "privacyConsent", "deviceId", "autoStart", "fileOpenWith", "fileOpenWithExe", "fileOpenWithOff", "desktopShortcuts",
         // 引擎实际使用的本机/隐私键（同样的隔离语义）
         "privacy.consent", "privacy.ver", "privacy.at", "autostart",
     };
