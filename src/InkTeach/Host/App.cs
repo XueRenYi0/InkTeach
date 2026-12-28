@@ -428,6 +428,23 @@ internal sealed partial class App : InkEngine.InkEngine
             try { File.AppendAllText(_clickLogFile, "clicked\n"); } catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
             return true;
         }
+        if (msg == Native.WM_KEYDOWN || msg == Native.WM_KEYUP)
+        {
+            try
+            {
+                File.AppendAllText(_clickLogFile,
+                    (msg == Native.WM_KEYDOWN ? "keydown:" : "keyup:") + wParam.ToInt32() + "\n");
+            }
+            catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
+            return true;
+        }
+        if (msg == Native.WM_MOUSEWHEEL)
+        {
+            int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+            try { File.AppendAllText(_clickLogFile, "wheel:" + delta + "\n"); }
+            catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
+            return true;
+        }
         if (msg == Native.WM_CLOSE) { _quit = true; return true; }
 
         // 其它消息交回默认处理，不能在这儿吞掉，否则窗口画不出来。

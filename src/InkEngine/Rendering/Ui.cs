@@ -649,7 +649,7 @@ public interface IEngineCommands
     /// 课堂计时/点名那条内部强制路径不走这里（见引擎的 force）。
     /// </summary>
     void SetPassThrough(bool on);
-    /// <summary>桌面定格开/关（冻结当前屏幕作为静态背景；再调用一次取消并切回选择）。</summary>
+    /// <summary>桌面定格开/关（锁住笔迹、底下文件可翻页；再调用一次解锁并保持当前工具）。</summary>
     void ToggleFreeze();
     /// <summary>
     /// 文档「手掌」开关（2026-11-15：PDF 模式像放映）。文档开着时主条那格就是它：
@@ -1885,7 +1885,7 @@ public readonly struct UiState
     /// 设置页开关读它；写它只走 <see cref="IEngineCommands.SetDesktopShortcuts"/>。
     /// </summary>
     public bool DesktopShortcutsOn { get; init; }
-    /// <summary>桌面定格中（冻结当前屏幕作为静态背景；工具栏高亮读它）。</summary>
+    /// <summary>桌面定格中（钉住笔迹、底下文件可翻页；工具栏高亮读它）。</summary>
     public bool FreezeOn { get; init; }
     /// <summary>是否处于白板模式（画布有不透明底色）。</summary>
     public bool Board { get; init; }

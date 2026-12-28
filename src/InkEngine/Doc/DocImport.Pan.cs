@@ -44,6 +44,7 @@ public partial class InkEngine
         if (!DocView.IsOpen && !BoardOn) return;
         SetDocPan(!DocPanMode);
     }
+    // 注：纯桌面批注下冻结时，拖动/双指平移/惯性都在 DocImport.Pan.cs 里被 FreezeOn 拦住。
 
     /// <summary>拖动真正的开关（那一格 / `H` / 按住空格都走这里：状态与提示只有一份）。</summary>
     private void SetDocPan(bool on)
@@ -105,6 +106,7 @@ public partial class InkEngine
     private void UpdateDocPan(float screenX, float screenY)
     {
         if (!_docPanDragging) return;
+        if (FreezeOn) return;                      // 定格（钉住笔迹）中画布视野锁死
         float dx = screenX - _docPanLastScreenX;
         float dy = screenY - _docPanLastScreenY;
         _docPanLastScreenX = screenX;
@@ -155,7 +157,7 @@ public partial class InkEngine
 
     internal bool TryBeginDocPanPress(float screenX, float screenY)
     {
-        if (!DocPanMode || (!DocView.IsOpen && !BoardOn) || PassThrough) return false;
+        if (FreezeOn || !DocPanMode || (!DocView.IsOpen && !BoardOn) || PassThrough) return false;
         // 只给 Y 的老入口（自检 / 旧调用）：横向起点用"当前值"，那一拍只有纵向位移。
         BeginDocPan(float.IsNaN(screenX) ? _docPanLastScreenX : screenX, screenY);
         return true;
@@ -199,7 +201,7 @@ public partial class InkEngine
     private void StepDocPanFling()
     {
         if (!DocPanFlingActive) return;
-        if ((!DocView.IsOpen && !BoardOn) || PassThrough) { StopDocPanFling(); return; }
+        if (FreezeOn || (!DocView.IsOpen && !BoardOn) || PassThrough) { StopDocPanFling(); return; }
         if (!_docTouch.PanFling.Step(NowMs, out float stepX, out float stepY))
         {
             NotifyUiStateChanged();
@@ -294,14 +296,13 @@ public partial class InkEngine
     /// <summary>桌面批注相机（非白板 / 非文档 / 非放映）：2026-12-27 起支持纯相机缩放与平移。</summary>
     internal bool DesktopAnnotationCamera => !BoardOn && !DocView.IsOpen && !PptMode;
 
-    /// <summary>
-    /// 双指捏合 / 放大后平移能不能接管：白板、文档、桌面批注（2026-12-27 纳入）、聚焦放大；
-    /// 没选中对象、不在文本编辑、界面上没压着全屏层、不在穿透。
-    /// </summary>
+    /// <summary>双指捏合 / 放大后平移能不能接管：白板、文档、桌面批注（2026-12-27 纳入）、聚焦放大；
+    /// 没选中对象、不在文本编辑、界面上没压着全屏层、不在穿透、不在定格（钉住笔迹时视野锁死）。</summary>
     internal bool DocPinchPanEligible =>
         (FocusActive && !UiOverlayOpen && !_textBoxEditing && Doc.Selected.Count == 0)
         || ((BoardOn || (DocView.IsOpen && !PptMode) || DesktopAnnotationCamera)
-            && !UiOverlayOpen && !PassThrough && Doc.Selected.Count == 0 && !_textBoxEditing);
+            && !UiOverlayOpen && !PassThrough && Doc.Selected.Count == 0 && !_textBoxEditing
+            && !FreezeOn);
 
     /// <summary>
     /// 双指捏合：按两指距离比例缩放，**锚点 = 当前两指中点**（屏幕坐标）。
@@ -320,7 +321,7 @@ public partial class InkEngine
     /// <summary>放大后两指拖动：**两轴**平移画布（夹取和手掌同一套；不再只走纵向滚）。</summary>
     internal void DocPanByTouch(float dx, float dy)
     {
-        if (!DocPinchPanEligible) return;
+        if (!DocPinchPanEligible || FreezeOn) return;
         if (MathF.Abs(dx) < 0.01f && MathF.Abs(dy) < 0.01f) return;
         if (FocusActive) { FocusPanBy(dx, dy); return; }
         ViewOffsetX = ClampOffsetX(ViewOffsetX + dx);
@@ -442,7 +443,7 @@ public partial class InkEngine
     internal bool DocGestureZoomEligible =>
         (FocusActive && !_textBoxEditing && !UiOverlayOpen && _touchMode == TouchMode.None)
         || ((BoardOn || (DocView.IsOpen && !PptMode)) && !_textBoxEditing
-            && !UiOverlayOpen && !PassThrough && _touchMode == TouchMode.None);
+            && !UiOverlayOpen && !PassThrough && _touchMode == TouchMode.None && !FreezeOn);
 
     /// <summary>
     /// 处理一条 `WM_GESTURE`。**只吃 GID_ZOOM**（SetGestureConfig 也只放行了这一条）。

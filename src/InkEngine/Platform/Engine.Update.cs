@@ -417,8 +417,6 @@ public partial class InkEngine
     /// </summary>
     internal void SetPassThroughFromUi(bool on, bool toPen = false, bool force = false)
     {
-        // 定格中用户点“穿透”：先退出定格，再进穿透——否则点的是静态图，下面的程序看不到反应。
-        if (on && FreezeOn) ExitFreeze();
         // 文档模式 = 像放映（2026-11-15 用户定）：**用户不开放穿透**。
         // 文档页在穿透下是整层让开的，老师看到的会是"PDF 突然没了"；
         // 要穿透就先退出文档（页条菜单「退出文档」）。
@@ -920,6 +918,7 @@ public partial class InkEngine
         Doc.InvalidateAll();
         _dirty = true;
         SyncOverlayZOrder();
+        SyncDesktopNavHotkeys();            // 白板 / 桌面切换时同步桌面导航键全局接管
         NotifyUiStateChanged();
         // 退出白板且当前不在文档/展台 = 离开重模式，回到空桌面：1.5s 后延迟归还内存。
         if (!on && !DocView.IsOpen && !DocCam.Active)
@@ -933,6 +932,7 @@ public partial class InkEngine
     /// </summary>
     internal void JumpCameraTo(float y)
     {
+        if (FreezeOn) return;               // 定格（钉住笔迹）中画布视野锁死
         ViewOffsetY = ClampOffset(y);
         _camAnimating = false;
     }
@@ -1014,7 +1014,7 @@ public partial class InkEngine
     /// <summary>界面上的"上一屏 / 下一屏"（整屏翻页）。</summary>
     internal void FlipPageFromUi(bool down)
     {
-        if (FreezeOn) ExitFreeze();
+        if (FreezeOn) return;               // 定格（钉住笔迹）中画布视野锁死
         ExitReplayForEdit("翻页");
         if (!FlipPage(down)) return;
         NotifyUiStateChanged();

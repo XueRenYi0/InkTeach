@@ -2857,7 +2857,8 @@ public sealed partial class FullUi
                 // 点一下开板，再点一下关板。板色/底纹/透明度/间距都在 PptBar 的「白板背景…」里。
                 cmd.SetBoard(!st.Board);
                 break;
-            // 定格（10.6.0）：桌面批注专用；点一下冻结当前屏幕，再点取消并切回选择。
+            // 定格（10.6.0；2026-12-28 钉住笔迹）：桌面批注专用；点一下锁住笔迹让底下文件可翻页，
+            // 再点解锁并保持当前工具不变。
             case 16:
                 CloseUnpinnedCards();
                 cmd.ToggleFreeze();

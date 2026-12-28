@@ -737,12 +737,6 @@ public partial class InkEngine
     /// </summary>
     internal bool CaptureTransparentFrame;
 
-    /// <summary>
-    /// 定格抓屏专用：画“背景”（白板 / 文档页 / 展台画面），但**不画笔迹、浮动层、界面**。
-    /// 这样文档 / 白板 / PPT 里也能定格，且冻结图里不会叠一份旧墨。
-    /// </summary>
-    internal bool FreezeCaptureFrame;
-
     // ---- 白板底纹（方格 / 横线）--------------------------------------------
     //
     // 用户 2026-09-17 要的："给白板增加网格和横线功能，可以参[考]inkclass 的实现"。
@@ -856,6 +850,7 @@ public partial class InkEngine
         if (BarSuppressedNow && !PassThrough && !BoardOn && !DocView.IsOpen)
             SetPassThrough(true);
         _dirty = true;
+        SyncDesktopNavHotkeys();
         NotifyUiStateChanged();
     }
 
@@ -2093,7 +2088,6 @@ public partial class InkEngine
     /// </summary>
     internal void SetDocZoomFromUi(float zoom)
     {
-        if (FreezeOn) ExitFreeze();
         SetDocZoomCore(zoom, DocZoomMin,
             _virtualX + _virtualW * 0.5f, _virtualY + _virtualH * 0.5f);
     }
@@ -2107,6 +2101,8 @@ public partial class InkEngine
     private void SetDocZoomCore(float zoom, float minZoom, float anchorScreenX, float anchorScreenY,
                                 bool quiet = false)
     {
+        // 定格（钉住笔迹）期间画布视野完全锁死：缩放也不得改相机。
+        if (FreezeOn) return;
         // 桌面批注（非白板 / 非文档 / 非放映）：2026-12-27 起也允许纯相机缩放（只缩墨迹，不碰页位图）。
         if (!DocView.IsOpen && !BoardOn && !DesktopAnnotationCamera) return;
         if (float.IsNaN(zoom) || float.IsInfinity(zoom)) return;

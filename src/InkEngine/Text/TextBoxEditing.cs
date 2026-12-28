@@ -1163,6 +1163,7 @@ public partial class InkEngine
             ? new Vector2(s.Points[0].X, s.Points[0].Y) : Vector2.Zero;
         _textBoxEditOriginalXf = s.Transform;
         _textBoxEditing = true;
+        SyncDesktopNavHotkeys();          // 文本框编辑中：桌面导航键让路给输入法 / 光标
         // 透明框要截一块画布当背景；纸面框直接铺纸，不用截屏。
         // 截屏期间编辑窗先不显示，等主画布把“正在编辑的框”隐藏并重绘后再抓。
         _textBoxEditWantSnapshot = _windowlessText != null && !s.TextBox.Paper;
@@ -1238,6 +1239,7 @@ public partial class InkEngine
     /// </summary>
     private void KeepTextBoxEditInView(Stroke s)
     {
+        if (FreezeOn) return;             // 定格（钉住笔迹）中画布视野锁死
         if (!_textBoxEditing || s?.TextBox == null || _windows.Count == 0) return;
         if (!TryGetTextBoxEditCaretPoint(out int caretX, out int caretY)) return;
         _ = caretX;
@@ -1819,6 +1821,7 @@ public partial class InkEngine
     {
         bool was = _textBoxEditing;
         _textBoxEditing = false;
+        if (was) SyncDesktopNavHotkeys();  // 结束文本框编辑：恢复桌面导航键接管
         _textBoxEditVisible = false;
         _textBoxSnapshotPending = false;
         _textBoxEditWantSnapshot = false;

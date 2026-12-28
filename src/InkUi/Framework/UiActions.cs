@@ -116,7 +116,7 @@ internal static class UiCatalog
         new() { Id = UiActionIds.BarExpand, Label = "展开", Kind = UiCatalogActionKind.Toggle, Scopes = UiCatalogScopes.All, Protected = true, Group = 5, Note = "二级展开（副栏）开关" },
         new() { Id = UiActionIds.ToolCursor, Label = "箭头", Kind = UiCatalogActionKind.Tool, Scopes = UiCatalogScopes.All, Group = 1, LegacyKey = "cursor", Note = "桌面/PPT=穿透，PDF=手掌，聚焦=退出放大并穿透" },
         new() { Id = UiActionIds.BoardToggle, Label = "白板", Kind = UiCatalogActionKind.Toggle, Scopes = UiCatalogScopes.All, Group = 1, LegacyKey = "board" },
-        new() { Id = UiActionIds.FreezeToggle, Label = "定格", Kind = UiCatalogActionKind.Toggle, Scopes = UiCatalogScopes.All, Group = 1, LegacyKey = "freeze" },
+        new() { Id = UiActionIds.FreezeToggle, Label = "定格（锁住笔迹）", Kind = UiCatalogActionKind.Toggle, Scopes = UiCatalogScopes.All, Group = 1, LegacyKey = "freeze" },
         new() { Id = UiActionIds.ToolPen, Label = "笔", Kind = UiCatalogActionKind.Tool, Scopes = UiCatalogScopes.All, Group = 2, LegacyKey = "pen" },
         new() { Id = UiActionIds.ToolHighlighter, Label = "荧光笔", Kind = UiCatalogActionKind.Tool, Scopes = UiCatalogScopes.All, Group = 2, LegacyKey = "highlighter" },
         new() { Id = UiActionIds.ToolLaser, Label = "激光笔", Kind = UiCatalogActionKind.Tool, Scopes = UiCatalogScopes.All, Group = 2, LegacyKey = "laser" },

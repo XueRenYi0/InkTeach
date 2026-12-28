@@ -1,4 +1,4 @@
-// [职责] 截图状态、确认/取消、手柄与读数。
+// [职责] 截图状态、确认/取消、手柄与读数 + 定格（钉住笔迹）状态。
 // [测试] --capturetest
 
 using System.Collections.Concurrent;
@@ -694,12 +694,12 @@ public partial class InkEngine
 
 
 
-    /// <summary>定格中吗（工具栏高亮 / 渲染底层 / 自检读它）。</summary>
+    /// <summary>定格（钉住笔迹）中吗（工具栏高亮 / 自检读它）。</summary>
     internal bool FreezeOn;
 
-    /// <summary>定格的整屏 BGRA（虚拟桌面物理像素；退出/切场景时释放）。</summary>
-    internal byte[] FreezeBgra;
-    internal int FreezeX, FreezeY, FreezeW, FreezeH;
+    /// <summary>纯桌面批注（非白板 / 文档 / 放映 / 展台 / 回放）——定格与桌面导航键的唯一适用场景。</summary>
+    internal bool PureDesktopAnnotation =>
+        !BoardOn && !DocView.IsOpen && !PptMode && !DocCam.Active && _replay == null;
 
     /// <summary>工具栏“定格”格 / Ctrl+Q 的同一条路。</summary>
     internal void ToggleFreezeFromUi()
@@ -712,81 +712,56 @@ public partial class InkEngine
     {
         if (FreezeOn) return;
 
-        // 展台：画面是相机实时帧，不是屏幕快照；用展台自己的冻结（同一个“再点恢复”语义）。
+        // 展台：画面是相机实时帧，用展台自己的冻结（同一个“再点恢复”语义）。
         if (DocCam.Active)
         {
             DocCam.ToggleFreeze();
             return;
         }
 
-        // 聚焦放大本身是一张冻结图；再叠一层定格会拍到“未放大的底图”，先退出聚焦。
-        if (FocusActive) ExitFocus("定格");
-
-        // 收球/贴边时先把工具条叫出来：定格后屏幕被静态图盖住，
-        // 只剩一颗球的话用户没有明显的“取消”入口。
-        if (BarSuppressedNow)
+        if (!PureDesktopAnnotation)
         {
-            BarTempShown = true;
-            NotifyUiStateChanged();
-        }
-        if (PassThrough) SetPassThroughFromUi(false, toPen: false);
-
-        var vs = VirtualScreen;
-        int x = (int)MathF.Round(vs.MinX);
-        int y = (int)MathF.Round(vs.MinY);
-        int w = (int)MathF.Round(vs.MaxX - vs.MinX);
-        int h = (int)MathF.Round(vs.MaxY - vs.MinY);
-        if (w <= 0 || h <= 0) return;
-
-        // **所有模式都能定格**：文档 / 白板 / PPT 的内容画在我们自己的覆盖层里，
-        // 不能像桌面那样“把窗口藏起来再抓”（会抓到后面的桌面）。这里先渲染一帧
-        // “只有背景、没有笔迹/浮动层/界面”的画面，再 BitBlt——冻结图里既没有旧墨，
-        // 也不会把工具条拍进去；文档页 / 白板底纹 / PPT 画面都能正确带上。
-        byte[] px;
-        FreezeCaptureFrame = true;
-        _dirty = true;
-        RenderAll();
-        Native.DwmFlush();
-        px = ScreenCapture.Grab(x, y, w, h);
-        FreezeCaptureFrame = false;
-        _dirty = true;
-        Doc.InvalidateAll();          // 抓完恢复原内容：分块缓存整层重烘
-        RegainKeyboardFocus();
-
-        if (px == null)
-        {
-            SetInkStatus("当前画面无法定格（可能受保护）");
-            ShowToast("当前画面无法定格（可能受保护）", 3400);
+            SetInkStatus("仅桌面批注可用");
+            Console.WriteLine($"[定格] 仅桌面批注可用（白板={BoardOn} 放映={PptMode} 文档={DocView.IsOpen} 回放={_replay != null}）");
             return;
         }
 
-        FreezeBgra = px;
-        FreezeX = x; FreezeY = y; FreezeW = w; FreezeH = h;
+        // 聚焦放大本身是一张冻结图；先退出聚焦再钉笔迹。
+        if (FocusActive) ExitFocus("定格");
+        // 穿透里点定格 = 回到批注层继续用当前画笔（不额外切换工具）。
+        if (PassThrough) SetPassThroughFromUi(false, toPen: false);
+
+        // 锁住笔迹期间画布视野完全不动：先停掉在途的相机动画 / 惯性。
+        StopTouchFling();
+        StopDocPanFling();
+        StopCameraAnimation();
+
         FreezeOn = true;
+        ApplyFreezeKeyboardYield(true);   // 不抢键盘焦点：交给底层 Excel / WPS，鼠标/笔仍可写画
         _dirty = true;
-        Doc.InvalidateAll();          // 定格图进内容层：整层重烘一次
-        if (Ui != null) Ui.Activate();
         NotifyUiStateChanged();
-        SetInkStatus("已定格当前画面；再点一次取消");
-        ShowToast("已定格；再点一次取消，墨迹保留", 3000);
-        Console.WriteLine($"[定格] 已冻结 {w}x{h} @ ({x},{y})（文档={DocView.IsOpen} 白板={BoardOn} 放映={PptMode}）");
+        // 立刻注销桌面翻页键全局接管；此后翻页键 / 滚轮改由底层窗口接收。
+        SyncDesktopNavHotkeys();
+
+        SetInkStatus("已锁住笔迹，底下文件可翻页；再点取消");
+        ShowToast("已锁住笔迹，底下文件可翻页", 3000);
+        Console.WriteLine("[定格] 已锁住笔迹（桌面批注；画布视野锁定，翻页键/滚轮转发底层）");
     }
 
     /// <summary>
-    /// 退出定格。**保持当前工具不变**（参考 Inkeys：定格只是把背景换成静止帧，
-    /// 取消不替用户换工具——2026-12-15 用户反馈"定格不好用，尽量照 Inkeys 来"）。
-    /// 打开文档/白板/穿透而被动退出也走这里。
+    /// 退出定格（解锁笔迹）。**保持当前工具不变**（绝不踢回选择工具）。
+    /// 打开文档 / 白板 / 穿透 / 放映 / 展台 / 回放而被动退出也走这里。
     /// </summary>
     internal void ExitFreeze()
     {
         if (!FreezeOn) return;
         FreezeOn = false;
-        FreezeBgra = null;
-        FreezeX = FreezeY = FreezeW = FreezeH = 0;
+        ApplyFreezeKeyboardYield(false);  // 按当前键盘模式恢复样式/焦点（保持当前画笔工具不变）
         _dirty = true;
-        Doc.InvalidateAll();
         NotifyUiStateChanged();
-        SetInkStatus("已取消定格（墨迹保留）");
-        Console.WriteLine("[定格] 已取消");
+        // 已离开定格：回到桌面批注则恢复桌面翻页键全局接管。
+        SyncDesktopNavHotkeys();
+        SetInkStatus("已解锁笔迹");
+        Console.WriteLine("[定格] 已解锁笔迹（保持当前工具不变）");
     }
 }

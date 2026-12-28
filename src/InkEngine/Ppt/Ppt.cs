@@ -293,7 +293,12 @@ public partial class InkEngine
     internal bool PptMode { get; private set; }
 
     /// <summary>自检用：直接切放映态（不走 COM 进入/退出），只验证 UI 门控。</summary>
-    internal void SetPptModeForTest(bool on) => PptMode = on;
+    internal void SetPptModeForTest(bool on)
+    {
+        if (on) { if (FreezeOn) ExitFreeze(); }
+        PptMode = on;
+        SyncDesktopNavHotkeys();
+    }
     /// <summary>放映到第几页（1 起；0 = 没在放映）。</summary>
     internal int PptSlide { get; private set; }
     internal int PptTotal { get; private set; }
@@ -804,6 +809,7 @@ public partial class InkEngine
     internal string LaunchPptShow(string file)
     {
         if (FreezeOn) ExitFreeze();
+        // 进入放映自动解锁已由调用方 / EnterPptMode 兜住；这里保持原提示流程
         string msg;
         BorrowFocusForDialog();
         try { msg = PptLaunch.Run(file); }
@@ -1074,6 +1080,7 @@ public partial class InkEngine
     /// </summary>
     private void EnterPptMode(in PptSnapshot s)
     {
+        if (FreezeOn) ExitFreeze();        // 进入放映自动解锁笔迹
         ExitReplayForEdit("进放映");
         PptMode = true;
         // 从桌面批注进入放映时，上一模式可能摘掉了 NOACTIVATE；第一下拖主条前就归还样式。
@@ -1081,6 +1088,7 @@ public partial class InkEngine
         BarTempShown = false;
         PptZoomMenuOpen = false;        // 文档模式的缩放浮层不许跨模式残留（PPT 条没有缩放组）
         SyncPptHotkeys();              // 放映临时全局键：挂上（穿透开着则不挂，见 Engine.PptHotkeys）
+        SyncDesktopNavHotkeys();       // 桌面导航键：放映由临时全局键接管，这里注销
         _pptKey = s.Key ?? "";
         PptSlide = s.Slide;
         PptTotal = s.Total;
@@ -1126,6 +1134,7 @@ public partial class InkEngine
         PptMode = false;
         ExitFocus("退出放映");
         SyncPptHotkeys();              // 放映临时全局键：注销（平时一个键都不多占）
+        SyncDesktopNavHotkeys();       // 桌面导航键：回桌面批注则恢复全局接管
         // **把键盘/前台要回来**：放映时前台是 WPS，退出后如果不管，我们的窗口还是非前台，
         // 应用内快捷键（Ctrl+P 等）就一直是死的（用户 2026-09-30 实测："退出放映后 Ctrl+P
         // 也没用了"）。`SetKeyboardMode` 里那句 SetForegroundWindow 正是干这个的，

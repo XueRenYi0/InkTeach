@@ -1160,7 +1160,12 @@ public partial class InkEngine
         DocCam.ToggleHandMode(this);
     }
 
-    internal void NotifyDocCamStateChanged() => NotifyUiStateChanged();
+    internal void NotifyDocCamStateChanged()
+    {
+        if (FreezeOn && DocCam.Active) ExitFreeze();
+        SyncDesktopNavHotkeys();
+        NotifyUiStateChanged();
+    }
 
     internal void InvalidateDocCamFrame()
     {

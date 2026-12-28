@@ -73,7 +73,7 @@ public enum KeyAction
     Clear,
     /// <summary>白板开关（Ctrl+B）：和点面板白板格同一条命令（`SetBoardFromUi`），开会顺手退穿透。</summary>
     ToggleBoard,
-    /// <summary>桌面定格（Ctrl+Q）：冻结当前屏幕作为静态背景；再按取消并切回选择。</summary>
+    /// <summary>桌面定格（Ctrl+Q）：锁住笔迹（底下文件可翻页）；再按解锁并保持当前工具不变。</summary>
     ToggleFreeze,
     ToggleHud,
     /// <summary>切换当前工具粗细（Ctrl+6 循环档位）。</summary>
@@ -451,6 +451,7 @@ internal sealed class KeyMap
         KeyAction.CycleWidth => "切换当前工具粗细",
         KeyAction.ToggleKeyboardMode => "批注键盘模式开关",
         KeyAction.ToggleBoard => "白板开关",
+        KeyAction.ToggleFreeze => "定格（锁住笔迹）",
         KeyAction.Quit => "退出",
         KeyAction.SelectAll => "全选",
         KeyAction.Duplicate => "复制一份",
@@ -620,7 +621,7 @@ internal sealed class KeyMap
         // 白板开关（2026-10-05 用户定）：和点面板白板格同一条命令（`SetBoardFromUi`，
         // 开板会顺手退穿透）；**只在批注内**——放映时白板归 PptBar 那套，不抢全局键。
         m.Add(A, KeyAction.ToggleBoard, "Ctrl+B", "开/关白板（和点白板格同一条命令）");
-        m.Add(A, KeyAction.ToggleFreeze, "Ctrl+Q", "定格当前画面（再按取消，墨迹保留）");
+        m.Add(A, KeyAction.ToggleFreeze, "Ctrl+Q", "定格：锁住笔迹（底下文件可翻页；再按解锁）");
         return m;
     }
 

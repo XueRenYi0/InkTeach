@@ -549,6 +549,23 @@ public partial class InkEngine
     /// <summary>把一个相机偏移夹进合法范围（翻页要"先算目标再决定动不动"，所以抽出来）。</summary>
     private float ClampOffset(float y)
     {
+        // 纯桌面批注（钉住笔迹 / 覆盖底层文件）：垂直边界放宽——以第一屏和目前笔迹为
+        // 内容基准，上下空白各动态延展至少 3 屏（按画布单位算，缩放后仍是屏幕 3 屏），
+        // 不把第一屏卡死在 [0, 0]；笔迹写出去范围自己长大。
+        if (PureDesktopAnnotation)
+        {
+            float scale = ViewScaleSafe;
+            float oneScreen = _virtualH / scale;
+            float margin = 3f * oneScreen;
+            var ink = Doc.Extent(RectF.Empty);
+            float baseTop = _virtualY / scale;
+            float baseBottom = (_virtualY + _virtualH) / scale;
+            float top = ink.IsEmpty ? baseTop : MathF.Min(ink.MinY, baseTop);
+            float bottom = ink.IsEmpty ? baseBottom : MathF.Max(ink.MaxY, baseBottom);
+            float maxOffset = _virtualY - (top - margin) * scale;
+            float minOffset = _virtualY + _virtualH - (bottom + margin) * scale;
+            return Math.Clamp(y, minOffset, maxOffset);
+        }
         // 画布底（含"视口下方一屏空白"）× ViewScale 才是屏幕位置；100% 时 = 老式子。
         float lowest = _virtualY + _virtualH - CanvasExtent.MaxY * ViewScaleSafe;
         if (BoardOn)
@@ -582,6 +599,7 @@ public partial class InkEngine
     /// </summary>
     internal bool FlipPage(bool down)
     {
+        if (FreezeOn) return false;         // 定格（钉住笔迹）中视野锁死，不整屏翻
         // 文本编辑中翻页：先把正在编辑的文本框提交，再切相机/切页。
         // 不这么做的话，编辑宿主还挂在上/下一页的文本框上，翻过去以后继续输入会
         // 写到一个“文档里已经不在眼前”的框里，看起来就是 PDF 翻页出问题。
@@ -672,6 +690,7 @@ public partial class InkEngine
     internal void StepCameraAnim()
     {
         if (!_camAnimating) return;
+        if (FreezeOn) { _camAnimating = false; return; }   // 定格中视野锁死
         double t = (NowMs - _camStartMs) / Math.Max(1.0, _camAnimMs);
         if (t >= 1.0)
         {
@@ -751,6 +770,7 @@ public partial class InkEngine
 
     private bool TryBeginScrollBarDrag(float screenX, float screenY)
     {
+        if (FreezeOn) return false;           // 定格（钉住笔迹）中滚动条不接管
         var w = WindowAt(screenX, screenY);
         if (w == null || !w.TryScrollBar(this, out var sb)) return false;
         if (!sb.HitTest(screenX, screenY, ScrollBarGrabLogical, w.Dpi / 96f)) return false;
@@ -774,7 +794,7 @@ public partial class InkEngine
 
     private void UpdateScrollBarDrag(float screenY)
     {
-        if (_scrollWindow == null) return;
+        if (FreezeOn || _scrollWindow == null) return;
         if (!_scrollWindow.TryScrollBar(this, out var sb)) return;
         float want = Math.Clamp(screenY - _scrollGrabDy, sb.Top, sb.Top + sb.MaxTravel);
         ApplyScrollBarThumbTop(_scrollWindow, sb, want);
@@ -789,6 +809,7 @@ public partial class InkEngine
     /// <summary>滑块顶边 → 相机偏移。绘制时那段换算的逆运算（见 Overlay.DrawScrollBar）。</summary>
     private void ApplyScrollBarThumbTop(OverlayWindow w, in OverlayWindow.ScrollBarLayout sb, float thumbTop)
     {
+        if (FreezeOn) return;                 // 定格（钉住笔迹）中画布视野锁死
         if (sb.MaxTravel <= 0.001f) return;
         float frac = Math.Clamp((thumbTop - sb.Top) / sb.MaxTravel, 0f, 1f);
         float viewTop = sb.ExtentMinY + frac * (sb.ExtentH - w.Height);

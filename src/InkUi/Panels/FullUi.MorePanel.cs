@@ -1383,7 +1383,7 @@ public sealed partial class FullUi
                 13 => (c.Tip, Key(KeyAction.Redo), ""),
                 14 => (c.Tip, "", UpdateAvailable ? "有新版本，点开去「检查更新」" : "课堂工具、墨迹、设置都在这儿"),
                 15 => (c.Tip, Key(KeyAction.Clear), "只清当前页 / 当前幻灯片 / 当前这一屏；可撤销"),
-                16 => (c.Tip, Key(KeyAction.ToggleFreeze), "冻结当前画面；再点取消，墨迹保留"),
+                16 => (c.Tip, Key(KeyAction.ToggleFreeze), "锁住笔迹，底下文件可翻页；再点解锁"),
                 _ => default,
             };
         }

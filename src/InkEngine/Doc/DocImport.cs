@@ -780,6 +780,7 @@ public partial class InkEngine
     private void StartDocView(List<DocPages.Spec> specs, string title, string storeKey,
                              IReadOnlyList<string> sourcePaths = null)
     {
+        if (FreezeOn) ExitFreeze();       // 进入文档自动解锁笔迹（定格仅桌面批注可用）
         // 新文档 = 100%：缩放是**这一份文档的临时视图状态**，不跨文档继承
         // （上一份放到 200%，打开下一份还是 200% 会让人以为"文件变大了"）。
         // 必须在 EnterDocPageSpace / ClampViewOffset 之前复位：夹取要按新缩放算。
@@ -827,6 +828,7 @@ public partial class InkEngine
         MaybeAutoShowTimerOnDocEntry();
         _docSavedVersion = Doc.Version;
         SyncOverlayZOrder();
+        SyncDesktopNavHotkeys();          // 进入文档：桌面导航键让路
         SetInkStatus($"文档：{title}（{DocView.Count} 页）"
                    + (DocEmbeddedRestoredCount > 0 ? $"，内嵌可回编 {DocEmbeddedRestoredCount} 笔" : "")
                    + (identityChanged ? "；同名文件已更换，旧笔记未加载" : ""));
@@ -975,6 +977,7 @@ public partial class InkEngine
         // 这里不回补（想要白板再点一下那一格就行）。
         DocStoreKey = "";
         SyncOverlayZOrder();
+        SyncDesktopNavHotkeys();          // 离开文档：回桌面批注则恢复桌面导航键
         T("Done");
 
         SetInkStatus($"已关闭文档：{title}");

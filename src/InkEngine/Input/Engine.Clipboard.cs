@@ -16,6 +16,7 @@ public partial class InkEngine
     /// <summary>把相机滚到"这个对象看得见"。只做纵向——横向没有滚动这回事。</summary>
     private void EnsureVisible(Stroke s)
     {
+        if (FreezeOn) return;             // 定格（钉住笔迹）中画布视野锁死
         if (s == null) return;
         var vp = ViewportCanvas;
         var b = s.PaddedBounds;

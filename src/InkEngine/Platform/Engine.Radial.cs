@@ -570,7 +570,7 @@ public partial class InkEngine
         // 传统焦点路径 Alt 组合键以 WM_SYSKEYDOWN 到达；消息类型也计入 Alt，路由到 Ui.HandleUiKey/录入。
         if ((Native.GetKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0 || sysKey) mods |= KeyChord.ModAlt;
         if ((Native.GetKeyState(0x10 /*VK_SHIFT*/) & 0x8000) != 0) mods |= KeyChord.ModShift;
-        int vk = wParam.ToInt32();
+        int vk = wParam.ToInt32(); if (TryForwardDesktopLockKey(vk, isRepeat)) return true;
         // 反馈群 / 赞赏码：Esc = 关掉（在说明页/面板之前，它是最上面那层）。
         if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && FeedbackQrVisible)
         {

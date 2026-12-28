@@ -29,6 +29,14 @@ public partial class InkEngine
             _dirty = true;
             return;
         }
+        // 桌面批注导航键（121–124）：↑ ↓ PageUp PageDown 挪动笔迹层 / 微调选中。
+        if (id >= DesktopNavHotkeyBase && id < DesktopNavHotkeyBase + DesktopNavHotkeysVks.Length)
+        {
+            if (!DesktopNavHotkeysWantedNow) return;      // 状态切换后的滞后消息兜底忽略
+            HandleDesktopNavHotkey(id - DesktopNavHotkeyBase);
+            _dirty = true;
+            return;
+        }
         // id 是"注册顺序"，动作由键位表决定（见 RegisterHotkeys）。
         var action = ActionForHotkeyId(id);
         if (action == KeyAction.None) return;
@@ -217,17 +225,20 @@ public partial class InkEngine
             case KeyAction.ScaleUp: ScaleSelection(1.1f); break;
             case KeyAction.ScaleDown: ScaleSelection(1f / 1.1f); break;
             // PageUp / PageDown 跟随“当前这张纸”：白板 → 白板屏，PPT → PPT 页，
-            // 文档 → 文档页。板开着时**绝不**落到下层的 PPT / 文档；
+            // 文档 → 文档页；桌面批注 → 上下挪 0.85 屏（定格时由 WM_KEYDOWN 转发底层）。
+            // 板开着时**绝不**落到下层的 PPT / 文档；
             // 这样独立白板之后，三个模式也不用记三套翻页键。
             case KeyAction.FlipPageUp:
                 if (BoardOn) FlipPageFromUi(false);
                 else if (PptMode) PptPrevFromUi();
                 else if (DocView.IsOpen) FlipPageFromUi(false);
+                else if (!FreezeOn) ScrollCanvasBy(+PageScrollStepLogical);
                 break;
             case KeyAction.FlipPageDown:
                 if (BoardOn) FlipPageFromUi(true);
                 else if (PptMode) PptNextFromUi();
                 else if (DocView.IsOpen) FlipPageFromUi(true);
+                else if (!FreezeOn) ScrollCanvasBy(-PageScrollStepLogical);
                 break;
             // 放映时翻页键（临时全局热键送进来的：PageUp/PageDown/←→↑↓）：
             // **一律和点翻页条同一条路**——白板开着先翻白板屏，否则代 PPT 翻页。
@@ -517,9 +528,11 @@ public partial class InkEngine
         // 用户要把输入交还 PPT 时，先撤掉冻结画面和聚焦相机，再进入穿透。
         // 此次已明确指定穿透，退出聚焦不必再恢复进入聚焦前的穿透状态。
         if (on && FocusActive) ExitFocus("穿透", restorePassThrough: false);
-        // 进穿透 = 离开"文档模式"的交互（2026-11-15）：手掌先收掉，
+        // 进入穿透 = 离开"文档模式"的交互（2026-11-15）：手掌先收掉，
         // 免得退回来时是"手里是笔、一动却是拖页"的混合态。
         if (on) ExitDocPan("进穿透");
+        // 进入穿透（含内部直调路径）= 离开桌面批注，若正在定格先自动解锁。
+        if (on && FreezeOn) ExitFreeze();
         // 折线画到一半进穿透：指针交给下层了，草稿先收成开放折线（同换工具）。
         if (on && PolylineActive) PolylineFinish();
         // 进穿透先记下板态（要被"开关退出"用来恢复）。
@@ -540,7 +553,7 @@ public partial class InkEngine
         _dirty = true;                 // 藏 / 恢复收藏弹窗都要立刻重画
         // 穿透 = "键盘让给下层"：放映临时全局键跟着挂/摘（用户 2026-09-30 定，
         // 见 PptHotkeys 那段注释）。不在放映时这一句是空操作。
-        SyncPptHotkeys();
+        SyncPptHotkeys(); SyncDesktopNavHotkeys();
         // 穿透打开/关掉时把激光轨迹清掉（原来是把 `Visible` 置假，等价于"立刻全没"）。
         // ⚠ 别只隐藏不清：轨迹会一直留在集合里，`Laser.Visible` 仍为真 →
         //    每一帧都出一帧（白烧 CPU），而且下次一进来它们又冒出来。
@@ -685,8 +698,11 @@ public partial class InkEngine
             for (int i = 1; i <= _hotkeyActions.Count + 2; i++) Native.UnregisterHotKey(w.Hwnd, i);
             for (int i = 0; i < _pptActiveHotkeys.Count; i++)
                 Native.UnregisterHotKey(w.Hwnd, PptHotkeyBase + i);
+            for (int i = 0; i < DesktopNavHotkeysVks.Length; i++)
+                Native.UnregisterHotKey(w.Hwnd, DesktopNavHotkeyBase + i);
             w.Dispose();
         }
+        _desktopNavHotkeysOn = false;
         TaskbarFullscreen.Dispose();
         // 只写"改过的"键位和"界面改过的"偏好；都没动过就不碰用户的配置文件。
         // 2026-12-16：退出时写失败不能再静默（之前只 Console.WriteLine）。

@@ -117,6 +117,14 @@ internal static class Native
     public const long WS_EX_LAYERED = 0x00080000L;
     public const long WS_EX_NOREDIRECTIONBITMAP = 0x00200000L;
     public const long WS_EX_NOACTIVATE = 0x08000000L;
+    /// <summary>GetAncestor：取根窗口。</summary>
+    public const uint GA_ROOT = 2;
+    /// <summary>ChildWindowFromPointEx 的跳过标志。</summary>
+    public const uint CWP_SKIPINVISIBLE = 0x0001;
+    public const uint CWP_SKIPDISABLED = 0x0002;
+    public const uint CWP_SKIPTRANSPARENT = 0x0004;
+    /// <summary>DwmGetWindowAttribute：DWM cloaked（隐身）状态。</summary>
+    public const int DWMWA_CLOAKED = 14;
 
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
@@ -331,6 +339,35 @@ internal static class Native
     {
         public int X, Y;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GUITHREADINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr ChildWindowFromPointEx(IntPtr hWndParent, POINT pt, uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern bool ScreenToClient(IntPtr hWnd, ref POINT pt);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct CHARRANGE

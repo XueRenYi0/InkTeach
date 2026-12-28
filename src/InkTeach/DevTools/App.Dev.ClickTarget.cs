@@ -17,7 +17,7 @@ internal sealed partial class App
     // ------------------------------------------------------------------
 
     /// <summary>Runs a plain window in its own process that records every time
-    /// it is clicked. Used as the window underneath the overlay.</summary>
+    /// it is clicked / receives forwarded keys or wheel. Used as the window underneath the overlay.</summary>
     private void RunClickTarget(string logFile)
     {
         _clickLogFile = logFile;

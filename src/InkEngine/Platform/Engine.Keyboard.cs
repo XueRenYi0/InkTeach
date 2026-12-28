@@ -59,7 +59,8 @@ public partial class InkEngine
         foreach (var w in _windows)
         {
             long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
-            if (on && !PassThrough && !showOnly) ex &= ~Native.WS_EX_NOACTIVATE;
+            if (FreezeOn) ex |= Native.WS_EX_NOACTIVATE;        // 定格期间焦点留给底下文件，鼠标/笔照常
+            else if (on && !PassThrough && !showOnly) ex &= ~Native.WS_EX_NOACTIVATE;
             else if (showOnly || !(appWindowMain && w.Hwnd == _windows[0].Hwnd))
                 ex |= Native.WS_EX_NOACTIVATE;
             Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
@@ -70,12 +71,48 @@ public partial class InkEngine
             // （真机症状：动画第一帧被卡住/直接跳页）。放映期的工具键与方向键由
             // `RegisterPptHotkeys` 的临时全局热键接管，不需要键盘焦点；这里只落样式。
             // 退出放映时 `ExitPptMode` 已先把 `PptMode` 置 false 再调本方法，正常要回焦点。
-            if (on && !PassThrough && (!PptMode || BoardOn))
+            if (on && !PassThrough && !FreezeOn && (!PptMode || BoardOn))
                 ForceForeground(w.Hwnd);
         }
         Console.WriteLine($"批注键盘模式 = {on}"
             + (on ? "（键盘归批注层；此时下层程序收不到键盘）" : "（键盘还给下层程序）"));
         _dirty = true;
+    }
+
+    /// <summary>
+    /// 定格（钉住笔迹）期间把键盘焦点让给底层文件窗口（Excel / WPS 等），鼠标/笔仍留在覆盖层写画。
+    /// yield=true：所有覆盖窗临时加 WS_EX_NOACTIVATE（不加 WS_EX_TRANSPARENT，鼠标/笔不穿透），
+    /// 并把前台/焦点原生交给 Z 序下方的顶层窗口；yield=false：按当前键盘模式恢复激活样式并要回焦点。
+    /// </summary>
+    internal void ApplyFreezeKeyboardYield(bool yield)
+    {
+        if (_windows.Count == 0) return;
+        bool appWindowMain = _overlayAppFullscreen;
+        bool showOnly = PptMode && !BoardOn;
+        foreach (var w in _windows)
+        {
+            long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
+            if (yield) ex |= Native.WS_EX_NOACTIVATE;
+            else if (KeyboardMode && !PassThrough && !showOnly) ex &= ~Native.WS_EX_NOACTIVATE;
+            else if (showOnly || !(appWindowMain && w.Hwnd == _windows[0].Hwnd))
+                ex |= Native.WS_EX_NOACTIVATE;
+            Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
+            Native.SetWindowPos(w.Hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER
+                | Native.SWP_NOACTIVATE | 0x0020 /*SWP_FRAMECHANGED*/);
+        }
+        if (yield)
+        {
+            if (!SelfCheckMode)
+            {
+                IntPtr target = FindUnderlyingTopWindow(0, 0, requirePoint: false);
+                if (target != IntPtr.Zero) ForceForeground(target);
+            }
+        }
+        else if (!SelfCheckMode && KeyboardMode && !PassThrough && (!PptMode || BoardOn))
+        {
+            RegainKeyboardFocus();
+        }
     }
 
     /// <summary>
@@ -96,6 +133,7 @@ public partial class InkEngine
     /// </summary>
     private void RegainKeyboardFocus()
     {
+        if (FreezeOn) return;             // 定格期间键盘留给底下文件（Excel / WPS）
         // 放映期间前台必须留给 PPT/WPS（抢一次就打断翻页动画，见 SetKeyboardMode）。
         if (PptMode && !BoardOn) return;
         if (!KeyboardMode || _windows.Count == 0) return;
@@ -105,6 +143,7 @@ public partial class InkEngine
     /// <summary>轻量自愈：落笔/点界面后若前台丢了（微信/任务栏/弹窗），立刻把键盘焦点还给批注层。</summary>
     internal void EnsureAnnotationFocus()
     {
+        if (FreezeOn) return;             // 定格期间写字/点工具条不许把焦点从底层文件抢走
         if (SelfCheckMode || PassThrough || !KeyboardMode || _textBoxEditing) return;
         if (PptMode && !BoardOn) return;
         if (_windows.Count == 0) return;
@@ -551,13 +590,17 @@ public partial class InkEngine
     /// </summary>
     private float ScrollStepLogical => _windows.Count > 0 ? _windows[0].Height / DpiScale / 10f : 60f;
 
+    /// <summary>PageUp/PageDown 的步长 = 屏幕高的 85%（桌面批注挪动笔迹层）。</summary>
+    private float PageScrollStepLogical => _windows.Count > 0 ? _windows[0].Height / DpiScale * 0.85f : 510f;
+
     /// <summary>
     /// ↑↓（任何模式）上下挪视野——和滚轮**同一条"相机偏移"**（只动视野，不动墨迹数据）。
     /// 符号照滚轮那条：往"下"看 = <see cref="ViewOffsetY"/> 变小，所以 <paramref name="logicalDelta"/>
-    /// 为正 = 看上面的内容。
+    /// 为正 = 看上面的内容。定格（钉住笔迹）期间视野完全锁死，直接返回。
     /// </summary>
     private void ScrollCanvasBy(float logicalDelta)
     {
+        if (FreezeOn) return;
         if (_windows.Count == 0) return;
         ViewOffsetY += logicalDelta * DpiScale;
         ClampViewOffset();
@@ -672,10 +715,16 @@ public partial class InkEngine
         }
 
         if (WheelToUiCursor(cursor, delta, requireContains: false)) return IntPtr.Zero;
+        // 定格（钉住笔迹）中：画布视野完全锁死；未被界面/字体列表/文本框消费的滚轮
+        // 转发给指针下方的底层窗口（底下文件可滚动）。
+        if (FreezeOn)
+        {
+            ForwardWheelToUnderlyingWindow(delta, cursor.X, cursor.Y);
+            return IntPtr.Zero;
+        }
         // 往下滚时 delta = -120，要先变负（内容上移）——所以这里是 +=。
         // 写成 -= 会把符号翻过来：滚轮往下 = 视图往上，正好抵掉，
         // 再被"不许滚过顶部"夹回 0，表现就是**完全滚不动**。
-        if (FreezeOn) ExitFreeze();
         ViewOffsetY += delta / 120f * 72f * DpiScale;   // 一格 = 72 逻辑像素
         // 上下都夹住画布范围（内容边界 ∪ 一屏）。
         // 不夹的话会滚进无尽的空白，而且比例滚动条拿不到有意义的范围。

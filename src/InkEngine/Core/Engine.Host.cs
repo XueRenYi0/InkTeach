@@ -941,6 +941,7 @@ public partial class InkEngine
             SetPassThrough(true, restoreBoard: false);
             NotifyUiStateChanged();
         }
+        SyncDesktopNavHotkeys();
 
         // 走到这里说明是**交互模式**（2026-10-17 用户："这里好多命令，能不能精简一些"）。
         // 原来每次启动都把**完整参数表 + 键位表**（三四十行）打到控制台：老师双击时
@@ -1564,6 +1565,94 @@ public partial class InkEngine
     /// <summary>自检用：放映临时全局键现在挂着没有（穿透期间会让给下层）。</summary>
     internal bool PptHotkeysOnForTest => _pptHotkeysOn;
 
+    // ---- 桌面批注导航键（独立 id 段 121–124：↑ ↓ PageUp PageDown）--------------
+    //
+    // 默认桌面批注下（非定格 / 非穿透 / 非白板 / 非放映 / 非文档 / 非展台 / 非回放 /
+    // 非文本编辑 / 无整页界面）全局接管 ↑↓ PageUp PageDown：挪动笔迹层（相机），
+    // 不再要求覆盖层抢到键盘焦点。进入定格时立刻注销（翻页键改为转发给底层窗口），
+    // 离开任意生效条件也立刻注销。
+    private const int DesktopNavHotkeyBase = 121;
+    private static readonly uint[] DesktopNavHotkeysVks =
+        { 0x26 /*Up*/, 0x28 /*Down*/, 0x21 /*PageUp*/, 0x22 /*PageDown*/ };
+    private bool _desktopNavHotkeysOn;
+
+    /// <summary>此刻是否满足桌面批注导航键全局接管条件（自检读它；不含 SelfCheckMode 禁止注册那一条）。</summary>
+    internal bool DesktopNavHotkeysWantedNow =>
+        PureDesktopAnnotation && !FreezeOn && !PassThrough && !_textBoxEditing && !UiOverlayOpen;
+
+    private bool DesktopNavHotkeysWanted =>
+        !SelfCheckMode && DesktopNavHotkeysWantedNow && _windows.Count > 0;
+
+    /// <summary>自检用：桌面导航键全局接管当前是否挂着。</summary>
+    internal bool DesktopNavHotkeysOnForTest => _desktopNavHotkeysOn;
+
+    /// <summary>按当前状态挂/摘桌面导航键全局接管（幂等）。进/出定格、穿白板、穿透、
+    /// 放映、文档、展台、回放、文本编辑、整页界面等所有状态切换处都调它。</summary>
+    private void SyncDesktopNavHotkeys() => RegisterDesktopNavHotkeys(DesktopNavHotkeysWanted);
+
+    private void RegisterDesktopNavHotkeys(bool on)
+    {
+        if (_desktopNavHotkeysOn == on || _windows.Count == 0) return;
+        IntPtr h = _windows[0].Hwnd;
+        if (on)
+        {
+            int failed = 0;
+            for (int i = 0; i < DesktopNavHotkeysVks.Length; i++)
+            {
+                // 不加 MOD_NOREPEAT：允许长按连续挪动笔迹层。
+                if (!Native.RegisterHotKey(h, DesktopNavHotkeyBase + i, 0, DesktopNavHotkeysVks[i]))
+                {
+                    failed++;
+                    Console.WriteLine($"hotkey 桌面导航键 #{i}（vk=0x{DesktopNavHotkeysVks[i]:X2}）注册失败，"
+                                      + $"错误 {Marshal.GetLastWin32Error()}");
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < DesktopNavHotkeysVks.Length; i++)
+                Native.UnregisterHotKey(h, DesktopNavHotkeyBase + i);
+        }
+        _desktopNavHotkeysOn = on;
+        Console.WriteLine(on
+            ? "桌面批注：↑↓/PageUp/PageDown 已全局接管（挪动笔迹层；定格时注销并转发底层）"
+            : "桌面批注：↑↓/PageUp/PageDown 全局接管已注销");
+    }
+
+    /// <summary>桌面批注导航键（0 = ↑ / 1 = ↓ / 2 = PageUp / 3 = PageDown）。</summary>
+    private void HandleDesktopNavHotkey(int slot)
+    {
+        switch (slot)
+        {
+            case 0:
+                if (Doc.Selected.Count > 0) Nudge(0f, -1f);
+                else ScrollCanvasBy(+ScrollStepLogical);
+                break;
+            case 1:
+                if (Doc.Selected.Count > 0) Nudge(0f, 1f);
+                else ScrollCanvasBy(-ScrollStepLogical);
+                break;
+            case 2:
+                ScrollCanvasBy(+PageScrollStepLogical);
+                break;
+            case 3:
+                ScrollCanvasBy(-PageScrollStepLogical);
+                break;
+        }
+    }
+
+    /// <summary>定格（钉住笔迹）中窗口 WM_KEYDOWN 的 ↑↓←→/PageUp/PageDown：非文本框编辑时
+    /// 不滚画布、不微调选中、不触发批注快捷键，直接转发给底层窗口。返回 true = 已消费（键归底层）。</summary>
+    private bool TryForwardDesktopLockKey(int vk, bool isRepeat)
+    {
+        if (!FreezeOn || _textBoxEditing) return false;
+        if (vk is not (0x21 or 0x22 or 0x25 or 0x26 or 0x27 or 0x28)) return false;
+        // 自动重复也照转：按住 ←→ / ↑↓ / 翻页键时底层文件要连续响应。
+        _ = isRepeat;
+        ForwardKeyToUnderlyingWindow(vk);
+        return true;
+    }
+
     /// <summary>注册顺序 → 动作。按这个顺序 RegisterHotKey，WM_HOTKEY 的 id 就是它。</summary>
     private readonly List<KeyAction> _hotkeyActions = new();
     /// <summary>当前真正注册成功的全局热键 id 槽（改键/清空时增量维护，供 HotkeysRegistered 与恢复判断）。</summary>
@@ -1629,6 +1718,7 @@ public partial class InkEngine
             if (_rawRegistered && ActiveStroke == null) SetRawCapture(false);
 
             NowMs = _clock.Elapsed.TotalMilliseconds;
+            SyncDesktopNavHotkeys();      // 桌面导航键接管兜底同步（稳态幂等，纯字段判断）
             PumpProfileSwitch();          // 单实例 Profile 切换请求：安全时切 UI，否则暂缓/拒绝并记日志
             MaybeAutoCheckUpdate();       // 静默查更新：气泡 / 更多上的红点靠它出现
             PumpKeyGestures();            // 工具键的手势：长按判定 + 连按换色的延迟结算
@@ -2835,6 +2925,7 @@ public partial class InkEngine
                 return IntPtr.Zero;
 
             case Native.WM_MOUSEACTIVATE:
+                if (FreezeOn) return new IntPtr(Native.MA_NOACTIVATE);
                 if (_overlayAppFullscreen && !PassThrough && !PptMode)
                     return new IntPtr(Native.MA_ACTIVATE);
                 return new IntPtr(Native.MA_NOACTIVATE);
@@ -2856,8 +2947,9 @@ public partial class InkEngine
             // PageUp/PageDown（以及 Esc）就落到我们窗口上，表现是"翻页笔没反应"。
             // 放映期一律不激活（键盘本来就该留给放映程序，工具键走临时全局热键）。
             case Native.WM_POINTERACTIVATE:
+                if (FreezeOn) return new IntPtr(Native.PA_NOACTIVATE);
                 if (PptMode && !BoardOn) return new IntPtr(Native.PA_NOACTIVATE);
-                break;                  // 非放映或白板已开：照默认（允许正常激活）
+                break;                  // 非放映/非定格且白板已开：照默认（允许正常激活）
 
             case Native.WM_ERASEBKGND:
                 return new IntPtr(1);
@@ -3173,6 +3265,117 @@ public partial class InkEngine
         if (vk is 0x22 or 0x27 or 0x28) PptNextFromUi();
         else PptPrevFromUi();
         return true;
+    }
+
+    /// <summary>
+    /// 按 Z 序找覆盖层下方第一个可接收输入的顶层窗口。跳过：本进程窗口、覆盖层上方窗口
+    /// （先看到自己的窗口才开始考虑外部）、不可见/最小化/零尺寸、工具提示类窗口、
+    /// WS_EX_TRANSPARENT 窗口、DWM cloaked（隐身）窗口。`requirePoint` 只认包含指针坐标的窗；
+    /// 键盘转发 `!requirePoint` 时还要跳过任务栏与桌面壳层窗口。
+    /// </summary>
+    internal IntPtr FindUnderlyingTopWindow(int screenX, int screenY, bool requirePoint)
+    {
+        uint selfPid = (uint)Environment.ProcessId;
+        IntPtr h = Native.GetTopWindow(IntPtr.Zero);
+        bool seenOwn = false;
+        int guard = 0;
+        while (h != IntPtr.Zero && guard++ < 512)
+        {
+            IntPtr next = Native.GetWindow(h, Native.GW_HWNDNEXT);
+            Native.GetWindowThreadProcessId(h, out uint pid);
+            if (pid == selfPid) { seenOwn = true; h = next; continue; }
+            if (!seenOwn) { h = next; continue; }   // 覆盖层上方别的置顶窗不算“底层”
+            if (!Native.IsWindowVisible(h) || Native.IsIconic(h)) { h = next; continue; }
+            if (!Native.GetWindowRect(h, out var r) || r.Width <= 0 || r.Height <= 0) { h = next; continue; }
+            long ex = Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64();
+            if ((ex & Native.WS_EX_TRANSPARENT) != 0) { h = next; continue; }
+            string cls = GetWindowClassName(h);
+            if (IsTooltipLikeWindowClass(cls)) { h = next; continue; }
+            if (!requirePoint && IsKeyboardSkipShellClass(cls)) { h = next; continue; }
+            if (Native.DwmGetWindowAttribute(h, Native.DWMWA_CLOAKED, out int cloaked, 4) == 0
+                && cloaked != 0) { h = next; continue; }
+            if (requirePoint
+                && !(screenX >= r.Left && screenX < r.Right && screenY >= r.Top && screenY < r.Bottom))
+            { h = next; continue; }
+            return h;
+        }
+        return IntPtr.Zero;
+    }
+
+    private static bool IsTooltipLikeWindowClass(string cls)
+    {
+        if (string.IsNullOrEmpty(cls)) return false;
+        return cls.Equals("tooltips_class32", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("#32768", StringComparison.OrdinalIgnoreCase)
+            || cls.StartsWith("tooltip", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsKeyboardSkipShellClass(string cls)
+    {
+        if (string.IsNullOrEmpty(cls)) return false;
+        return WindowZOrderPolicy.IsTaskbarWindowClass(cls)
+            || cls.Equals("Progman", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("WorkerW", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsExtendedVirtualKey(int vk)
+    {
+        return vk is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28
+            or 0x2D or 0x2E or 0x6F or 0x90 or 0x5B or 0x5C or 0x5D or 0xA3 or 0xA5;
+    }
+
+    /// <summary>把一记翻页键（WM_KEYDOWN+WM_KEYUP）转给覆盖层下方的底层窗口；
+    /// 优先该线程当前焦点控件（gui.hwndFocus），没有则发到目标顶层窗口。</summary>
+    internal bool ForwardKeyToUnderlyingWindow(int vk)
+    {
+        if (vk == 0) return false;
+        IntPtr target = FindUnderlyingTopWindow(0, 0, requirePoint: false);
+        if (target == IntPtr.Zero) return false;
+        IntPtr postTo = target;
+        uint tid = Native.GetWindowThreadProcessId(target, out _);
+        if (tid != 0)
+        {
+            var gui = new Native.GUITHREADINFO { cbSize = Marshal.SizeOf<Native.GUITHREADINFO>() };
+            if (Native.GetGUIThreadInfo(tid, ref gui) && gui.hwndFocus != IntPtr.Zero
+                && Native.IsWindow(gui.hwndFocus))
+                postTo = gui.hwndFocus;
+        }
+        uint scan = Native.MapVirtualKeyW((uint)vk, 0);
+        bool ext = IsExtendedVirtualKey(vk);
+        long down = 1L | ((long)scan << 16) | (ext ? 1L << 24 : 0L);
+        long up = down | 0x40000000L | 0x80000000L;
+        bool kd = Native.PostMessage(postTo, (uint)Native.WM_KEYDOWN,
+            new IntPtr(vk), new IntPtr(down));
+        bool ku = Native.PostMessage(postTo, (uint)Native.WM_KEYUP,
+            new IntPtr(vk), new IntPtr(up));
+        Console.WriteLine($"[转发键] vk=0x{vk:X2} → 0x{postTo.ToInt64():X}（顶层 0x{target.ToInt64():X}，"
+                          + $"scan=0x{scan:X2} ext={ext} down={kd} up={ku}）");
+        return kd && ku;
+    }
+
+    /// <summary>把滚轮转给指针下方最深的可见子控件（PostMessage WM_MOUSEWHEEL，屏幕坐标）。</summary>
+    internal bool ForwardWheelToUnderlyingWindow(int delta, int screenX, int screenY)
+    {
+        if (delta == 0) return false;
+        IntPtr top = FindUnderlyingTopWindow(screenX, screenY, requirePoint: true);
+        if (top == IntPtr.Zero) return false;
+        IntPtr target = top;
+        uint skip = Native.CWP_SKIPINVISIBLE | Native.CWP_SKIPDISABLED | Native.CWP_SKIPTRANSPARENT;
+        for (int depth = 0; depth < 32; depth++)
+        {
+            var pt = new Native.POINT { X = screenX, Y = screenY };
+            if (!Native.ScreenToClient(target, ref pt)) break;
+            IntPtr child = Native.ChildWindowFromPointEx(target, pt, skip);
+            if (child == IntPtr.Zero || child == target) break;
+            target = child;
+        }
+        long wp = (long)(uint)((delta & 0xFFFF) << 16);
+        long lp = (long)(uint)(((screenY & 0xFFFF) << 16) | (screenX & 0xFFFF));
+        bool ok = Native.PostMessage(target, (uint)Native.WM_MOUSEWHEEL,
+            new IntPtr(wp), new IntPtr(lp));
+        Console.WriteLine($"[转发滚轮] delta={delta} @({screenX},{screenY}) → 0x{target.ToInt64():X}"
+                          + $"（顶层 0x{top.ToInt64():X}）ok={ok}");
+        return ok;
     }
 
     /// <summary>「白板 / PDF 窗口置顶」偏好（2026-12-20 起默认开）：关=白板/PDF/展台降普通窗口层礼让会议/录屏置顶窗；开=强制置顶。</summary>

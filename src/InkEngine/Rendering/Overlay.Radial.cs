@@ -290,7 +290,7 @@ internal sealed partial class OverlayWindow
             "tool.text" => "文本：在点击处输入",
             "tool.capture" => "截屏：拖一个框抓成图片",
             "mode.board" => app.BoardOn ? "退出白板" : "切到白板",
-            "mode.freeze" => app.FreezeOn ? "取消定格" : "定格当前画面",
+            "mode.freeze" => app.FreezeOn ? "解锁笔迹" : "定格：锁住笔迹（底下可翻页）",
             "mode.passthrough" => app.PassThrough ? "退出鼠标穿透" : "开启鼠标穿透",
             "edit.undo" => "撤销一步",
             "edit.redo" => "重做一步",

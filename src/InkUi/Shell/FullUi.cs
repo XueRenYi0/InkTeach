@@ -61,7 +61,7 @@ public sealed partial class FullUi : IOverlayUi
         Redo = 13,
         More = 14,
         Trash = 15,
-        /// <summary>桌面定格（10.6.0）：冻结当前屏幕作为静态背景，再点取消。</summary>
+        /// <summary>桌面定格（10.6.0；2026-12-28 改为钉住笔迹）：锁住笔迹、底下文件可翻页，再点解锁。</summary>
         Freeze = 16,
     }
 
@@ -84,7 +84,7 @@ public sealed partial class FullUi : IOverlayUi
         ("redo",      "redoFilled",      "重做"),
         ("more",      "moreFilled",      "更多"),
         ("delete",    "delete",          "清空本页（可撤销）"),
-        ("freeze",    "freezeActive",    "定格（冻结画面）"),
+        ("freeze",    "freezeActive",    "定格（锁住笔迹，底下文件可翻页）"),
     };
 
     /// <summary>Cell 身份→稳定 key（来自 UiCatalog 唯一数据源；永久身份，排序看 LegacyMainBarOrder）。</summary>

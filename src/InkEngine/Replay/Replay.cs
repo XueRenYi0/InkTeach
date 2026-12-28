@@ -316,6 +316,7 @@ public partial class InkEngine
         }
 
         // 回放是"看"的模式：会打架的东西先收掉（都走现成的安全路径）
+        if (FreezeOn) ExitFreeze();              // 进入回放自动解锁笔迹
         if (PassThrough) SetPassThroughFromUi(false);
         if (LibraryPanelOpen) CloseLibraryPanel();
         if (RadialPaletteActive) CancelRadialPalette("回放");
@@ -337,6 +338,7 @@ public partial class InkEngine
         _replayScrubbing = false;
         foreach (var w in _windows) w.ForceContentRebuild();
         _dirty = true;
+        SyncDesktopNavHotkeys();                 // 进回放：桌面导航键注销
         Console.WriteLine($"[回放] 开始：{(PptMode ? "当前页" : "当前一屏")} {_replayStrokes.Count} 条，"
                           + $"总长 {ReplayBar.TimeText(_replay.Total)}");
         NotifyUiStateChanged();
@@ -353,6 +355,7 @@ public partial class InkEngine
         _replayScrubbing = false;
         foreach (var w in _windows) w.ForceContentRebuild();
         _dirty = true;
+        SyncDesktopNavHotkeys();                 // 退出回放：回桌面批注则恢复桌面导航键
         Console.WriteLine($"[回放] 结束（{why}）");
         NotifyUiStateChanged();
     }

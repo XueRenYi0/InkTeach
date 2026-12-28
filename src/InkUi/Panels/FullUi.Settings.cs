@@ -1680,7 +1680,7 @@ public sealed partial class FullUi
         (false, KeyAction.ToolMarquee, "选择"),
         (false, KeyAction.ToolCapture, "截图"),
         (false, KeyAction.ToggleBoard, "白板"),
-        (false, KeyAction.ToggleFreeze, "定格"),
+        (false, KeyAction.ToggleFreeze, "定格（锁住笔迹）"),
         (false, KeyAction.Clear, "清空当前页"),
         (false, KeyAction.Undo, "撤销"),
         (false, KeyAction.Redo, "重做"),
