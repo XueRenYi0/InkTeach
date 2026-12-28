@@ -19,9 +19,19 @@ public partial class InkEngine
     //  Pointer input
     // =====================================================================
 
+    /// <summary>
+    /// 最近一次主覆盖层 WM_POINTERDOWN 的引擎时钟（ms）。主窗 WM_LBUTTONDOWN 兜底
+    /// 靠它去重：同一按同时来了指针消息和鼠标左键消息时不重复翻页。
+    /// </summary>
+    private double _lastOverlayPointerDownMs = double.NegativeInfinity;
+
+    /// <summary>自检用：模拟"主覆盖层刚收到过 WM_POINTERDOWN"（去重判据）。</summary>
+    internal void MarkOverlayPointerDownForTest() => _lastOverlayPointerDownMs = NowMs;
+
     private void OnPointerDown(IntPtr hWnd, IntPtr wParam)
     {
         StampInput();
+        _lastOverlayPointerDownMs = NowMs;
         BringOverlayToTopOfNormalLayer();
         EnsureOverlayLayers();           // A4.1：注册浮层适配器（影子路由/后续切换；不产生输入副作用）
         // 反馈群 / 赞赏码是全屏覆盖层：任何一点都先关它，这一下不再落到画布/界面。
@@ -1955,7 +1965,10 @@ public partial class InkEngine
         }
 
         // A4.4：计时/点名/PPT 的捕获所有权已交给 OverlayLayerManager；松手由它收尾。
-        if (OverlayLayers.CaptureLayer is { Id: "timer" or "roll" or "ppt" })
+        // 只认捕获所有者的抬起：多指触屏时另一根手指先抬，不能误清/误释放别人的捕获。
+        bool overlayCapturing = OverlayLayers.CaptureLayer is { Id: "timer" or "roll" or "ppt" };
+        bool matchesOverlayCapture = !overlayCapturing || OverlayLayers.CapturePointerId == id;
+        if (overlayCapturing && OverlayLayers.CapturePointerId == id)
         {
             if (ReadPointer(id, out float mx, out float my, out _, out _, out _))
                 OverlayLayers.PointerUp(mx, my, id);
@@ -1973,7 +1986,7 @@ public partial class InkEngine
 
         // 课堂计时卡片：**只要按下归过它，就无条件放开捕获**（哪怕卡片已经被 ✕ 关掉、
         // 或者 ReadPointer 这一次失败）——漏掉这一句就是"整机鼠标挂在我们窗口上"。
-        if (_timerCapturing)
+        if (_timerCapturing && matchesOverlayCapture)
         {
             if (ReadPointer(id, out float tx, out float ty, out _, out _, out _))
                 TimerCardPointerUp(tx, ty);
@@ -1986,7 +1999,7 @@ public partial class InkEngine
         }
 
         // 课堂点名卡片：同上。
-        if (_rollCapturing)
+        if (_rollCapturing && matchesOverlayCapture)
         {
             if (ReadPointer(id, out float rx2, out float ry2, out _, out _, out _))
                 RollCardPointerUp(rx2, ry2);
@@ -2002,7 +2015,8 @@ public partial class InkEngine
         // 长按（拿起 / 拖走）和短按（弹页号面板）都在这里结束。
         // 必须显式 ReleaseCapture（按下那一刻 SetCapture 过）：忘了这一句，
         // **整台机器的鼠标都还挂在我们窗口上**（见上面那句注释）。
-        if (_pptCapturing && ReadPointer(id, out float bx, out float by, out _, out _, out _))
+        if (_pptCapturing && matchesOverlayCapture
+            && ReadPointer(id, out float bx, out float by, out _, out _, out _))
         {
             _pptCapturing = false;
             PptBarPointerUp(bx, by);

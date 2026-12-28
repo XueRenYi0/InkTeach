@@ -425,6 +425,7 @@ public sealed partial class FullUi : IOverlayUi
     private int _hover = -1;               // -2 = 球，0.. = 格子，-1 = 没有
     private int _press = -1;
     private Vector2 _pressPos;
+    private Vector2 _pressScreenPos;       // 按下时的屏幕坐标（拖动判定不能被贴边位移带偏）
     private Vector2 _dragStartAnchor;
     private bool _dragging;                // 已经超过拖动阈值
 

@@ -419,7 +419,7 @@ InkTeach $pkgTag（win-x64$(if ($isTest) { "，测试版；内部版本号 $ver"
   Windows 国家地区 / 机型与性能，**不取 IP、不取省市**；首次只给一条提示，不弹模态框；
   欧盟/英国/瑞士默认关闭。可在「设置 → 关于 → 匿名设备统计」关闭，关闭即删除本机设备卡。
   日志上传仍是单独确认，不会因为设备统计开启就自动发日志。详见官网隐私说明或
-  安装目录的 PRIVACY.md。
+  安装目录的 使用说明\PRIVACY.md。
 
 快捷键（默认键盘归批注层，直接按就行）：
   笔 Ctrl+P ／ 荧光笔 Ctrl+I ／ 激光笔 Ctrl+L ／ 橡皮 Ctrl+E ／ 选中 Ctrl+M
@@ -455,21 +455,21 @@ InkTeach $pkgTag（win-x64$(if ($isTest) { "，测试版；内部版本号 $ver"
 PPT 批注：需要这台机器装了 PowerPoint 或 WPS，放映时工具条会跟着翻页。
 （没装也能正常批注，只是不联动。）
 "@
-# 使用说明放进子文件夹：绿色版解压后**根目录只有一个 InkTeach.exe**——
-# 不用在文档堆里找哪个才是能运行的软件（用户 2026-10-05 反馈）。
+# 使用说明与协议/声明类文件收进子文件夹（AGENTS.md §9）：绿色版解压后
+# 根目录一眼就能看到 InkTeach.exe，不把协议文件散落在 exe 旁边。
 $docDir = Join-Path $outDir "使用说明"
 New-Item -ItemType Directory -Path $docDir -Force | Out-Null
 Set-Content -Path (Join-Path $docDir "使用说明.txt") -Value $readme -Encoding UTF8
 
 # 隐私说明随包带一份：首次同意弹窗和设置页都会指向它（2026-10-24）
 $privacySrc = Join-Path $root "PRIVACY.md"
-if (Test-Path $privacySrc) { Copy-Item $privacySrc (Join-Path $outDir "PRIVACY.md") -Force }
+if (Test-Path $privacySrc) { Copy-Item $privacySrc (Join-Path $docDir "PRIVACY.md") -Force }
 
 # 许可与第三方声明随包带（2026-11-11 闭源起：LICENSE 必须随二进制分发）
 $licenseSrc = Join-Path $root "LICENSE"
-if (Test-Path $licenseSrc) { Copy-Item $licenseSrc (Join-Path $outDir "LICENSE.txt") -Force }
+if (Test-Path $licenseSrc) { Copy-Item $licenseSrc (Join-Path $docDir "LICENSE.txt") -Force }
 $noticesSrc = Join-Path $root "src\InkEngine\THIRD-PARTY-NOTICES.md"
-if (Test-Path $noticesSrc) { Copy-Item $noticesSrc (Join-Path $outDir "THIRD-PARTY-NOTICES.md") -Force }
+if (Test-Path $noticesSrc) { Copy-Item $noticesSrc (Join-Path $docDir "THIRD-PARTY-NOTICES.md") -Force }
 
 # 发布文件清单：绿色版和安装版共用，后续更新只替换仍与旧清单相符的文件。
 if (Test-Path -LiteralPath (Join-Path $outDir 'InkTeach-data')) {

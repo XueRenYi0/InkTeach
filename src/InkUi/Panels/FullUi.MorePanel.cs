@@ -2283,6 +2283,8 @@ public sealed partial class FullUi
     internal bool SecondaryShowLabelsForTest => _secondaryConfig?.ShowLabels ?? false;
     internal int HitCellForTest(float x, float y) => HitCell(x, y);
     internal bool HasAnchorForTest => _anchor != null;
+    internal Vector2 AnchorForTest => Anchor();
+    internal bool DraggingForTest => _dragging;
 
     /// <summary>自检用：上带这一刻多高（6 = 色线，34 = 完整设置条）。</summary>
     internal float BandHeightForTest => BandRect().MaxY - BandRect().MinY;

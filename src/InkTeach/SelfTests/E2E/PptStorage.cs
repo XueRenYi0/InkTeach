@@ -946,6 +946,27 @@ internal sealed partial class App
             Check("点右端 ▶：这一下归它、命令给 PPT",
                   ate && fake.NextCalls == nextBefore2 + 1, $"吃掉={ate}，NextCalls={fake.NextCalls}");
 
+            // ---- 回归（2026-12-28）：触摸首点箭头即翻页，抬起后悬停高亮清零（不卡灰） ----
+            {
+                var savedDev = LastPointerType;
+                LastPointerType = Native.PT_TOUCH;
+                var touchArrow = PptBar.MergedArrowCell(bar, prev: false, DpiScale, PptBarVertical);
+                float tx = (touchArrow.MinX + touchArrow.MaxX) * 0.5f;
+                float ty = (bar.MinY + bar.MaxY) * 0.5f;
+                PptBarPointerMove(tx, ty);                     // 首触 update：箭头高亮变灰
+                bool touchHovered = PptBarHover == (int)PptBarZone.RightArrow;
+                int nextBeforeTouch = fake.NextCalls;
+                bool ateTouch = PptBarPointerDown(tx, ty);     // 首点按下即翻页
+                PptBarPointerUp(tx, ty);                       // 抬起：清掉触摸悬停高亮
+                Step();
+                Check("触摸点 ▶：首点即翻页、抬起后 hover == -1（不卡灰）",
+                      touchHovered && ateTouch && fake.NextCalls == nextBeforeTouch + 1
+                      && PptBarHover == -1,
+                      $"悬停={touchHovered} 吃掉={ateTouch} NextCalls={nextBeforeTouch}→{fake.NextCalls} "
+                      + $"抬起后 hover={PptBarHover}");
+                LastPointerType = savedDev;
+            }
+
             // 点页码格 → **直接开页号面板**（2026-11-15：菜单搬去 ☰ 之后回归本职）。
             // 先把页数设成 12（页号面板铺成 2 行）：3 页时面板只有一行、点"第 5 格"根本不在面板里，
             // 那样测的是"点面板外"——**用例要挑有代表性的输入**（这坑自检当场踩了一次）。
@@ -1282,6 +1303,31 @@ internal sealed partial class App
             Check("穿透开着：点 ▶ 照样翻页、这一下没被让给下层",
                   ateP && fake.NextCalls == nx + 1, $"吃掉={ateP}，NextCalls={fake.NextCalls}");
 
+            // ---- 回归（2026-12-28）：接输入小窗 WM_LBUTTONDOWN 兜底（首触降级成左键） ----
+            // ① 近期有 WM_POINTERDOWN → 去重不重复翻页；② 超过 150ms 无指针消息 → 单次直翻。
+            {
+                PptInputWindowRect(out var pwin);
+                IntPtr pth = PptInputWindowHandleForTest;
+                int pcx = (int)MathF.Round(rx - MathF.Floor(pwin.MinX));
+                int pcy = (int)MathF.Round(ry - MathF.Floor(pwin.MinY));
+                IntPtr plp = new((long)(uint)(ushort)pcx | ((long)(uint)(ushort)pcy << 16));
+                MarkPptPointerDownForTest();
+                int nextBeforeDedupe = fake.NextCalls;
+                Native.SendMessage(pth, (uint)Native.WM_LBUTTONDOWN, new IntPtr(1), plp);
+                Step();
+                bool deduped = fake.NextCalls == nextBeforeDedupe;
+                SettleFrames(180);                             // 让 150ms 去重窗口过去
+                Native.SendMessage(pth, (uint)Native.WM_LBUTTONDOWN, new IntPtr(1), plp);
+                Step();
+                bool singleFlip = fake.NextCalls == nextBeforeDedupe + 1 && PptCapturingForTest;
+                Native.SendMessage(pth, (uint)Native.WM_LBUTTONUP, IntPtr.Zero, plp);
+                bool released = !PptCapturingForTest;
+                Check("接输入小窗 WM_LBUTTONDOWN 兜底：近期指针按下防双翻、否则单次直翻",
+                      pth != IntPtr.Zero && deduped && singleFlip && released,
+                      $"句柄={pth != IntPtr.Zero} 去重={deduped} 直翻={singleFlip} 捕获放开={released} "
+                      + $"NextCalls={nextBeforeDedupe}→{fake.NextCalls}");
+            }
+
             // **接输入小窗**（穿透下条能点的真正原因）：
             //   ① 只覆盖"条 ∪ 菜单 ∪ 页号面板"，一像素都不多（多出来的地方会挡住下层程序）；
             //   ② 关掉穿透 / 退出放映**必须收掉**（留着就成了屏幕上一块看不见的挡板）。
@@ -1314,6 +1360,28 @@ internal sealed partial class App
             Step();
             Check("关掉穿透：接输入小窗立刻收掉（不留看不见的挡板）",
                   !PptInputWindowShown, $"铺上={PptInputWindowShown}");
+
+            // ---- 回归（2026-12-28）：主覆盖层 WM_LBUTTONDOWN 兜底（非穿透 + 条可见）----
+            {
+                IntPtr mainWnd = _windows[0].Hwnd;
+                var pt = new Native.POINT { X = (int)MathF.Round(rx), Y = (int)MathF.Round(ry) };
+                Native.ScreenToClient(mainWnd, ref pt);
+                IntPtr mlp = new((long)(uint)(ushort)pt.X | ((long)(uint)(ushort)pt.Y << 16));
+                MarkOverlayPointerDownForTest();
+                int nextBeforeDedupe = fake.NextCalls;
+                Native.SendMessage(mainWnd, (uint)Native.WM_LBUTTONDOWN, new IntPtr(1), mlp);
+                Step();
+                bool deduped = fake.NextCalls == nextBeforeDedupe;
+                SettleFrames(180);
+                Native.SendMessage(mainWnd, (uint)Native.WM_LBUTTONDOWN, new IntPtr(1), mlp);
+                Step();
+                bool singleFlip = fake.NextCalls == nextBeforeDedupe + 1;
+                Check("主覆盖层 WM_LBUTTONDOWN 兜底：近期指针按下防双翻、否则单次直翻",
+                      !PassThrough && PageBarVisible && deduped && singleFlip,
+                      $"非穿透={!PassThrough} 条可见={PageBarVisible} 去重={deduped} 直翻={singleFlip} "
+                      + $"NextCalls={nextBeforeDedupe}→{fake.NextCalls}");
+            }
+
             Doc.RemoveStroke(passInk);
             SettleFrames(120);
 

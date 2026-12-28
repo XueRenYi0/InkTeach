@@ -1144,6 +1144,23 @@ public partial class InkEngine
         y = (short)((v >> 16) & 0xFFFF);
     }
 
+    /// <summary>
+    /// 鼠标消息的 lParam（客户端坐标）→ 物理屏幕坐标。负坐标同样按有符号 16 位取。
+    /// 用于 WM_LBUTTONDOWN/UP 兜底：部分红外一体机首触把按下降级成鼠标左键。
+    /// </summary>
+    private static void ClientLParamToScreen(IntPtr hWnd, IntPtr lParam, out float x, out float y)
+    {
+        long v = lParam.ToInt64();
+        var pt = new Native.POINT
+        {
+            X = (short)(v & 0xFFFF),
+            Y = (short)((v >> 16) & 0xFFFF),
+        };
+        Native.ClientToScreen(hWnd, ref pt);
+        x = pt.X;
+        y = pt.Y;
+    }
+
     // ---- 面板的"接输入小窗"（方案 B）--------------------------------------
 
     // ---- 界面回调的统一入口：**都是防弹的** ------------------------------

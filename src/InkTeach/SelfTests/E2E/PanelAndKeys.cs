@@ -291,6 +291,55 @@ internal sealed partial class App
                       + $"展开 = {ui.ExpandedForTest}，露头值 peek={ui.PeekForTest:F2}");
             }
 
+            // ---- 回归（2026-12-28）：贴边隐藏露头态触摸按把手唤出，不许误判拖动 / 锚点跳动 ----
+            {
+                var scr = ui.ScreenForTest;
+                float dockLeft = scr.MinX + (scr.MaxX - scr.MinX - ui.ExpandedWidthForTest) * 0.5f;
+                ui.SetAnchorForTest(new Vector2(dockLeft, scr.MaxY - ui.ExpandedHeightForTest));
+                ui.SetExpandForTest(1f);
+                ui.ForcePeekForTest(0f);
+                ui.ExpirePeekHoldForTest();
+                SettleFrames(60);
+
+                var handle = ui.QueryBounds();
+                bool atPeek = ui.PeekForTest <= 0.01f && (handle.MaxY - handle.MinY) <= 12f;
+                float handleX = (handle.MinX + handle.MaxX) * 0.5f;
+                float handleY = (handle.MinY + handle.MaxY) * 0.5f;
+                var anchorBefore = ui.AnchorForTest;
+                var toolBefore = Tool;
+                const uint touchId = 901;
+
+                bool downAte = UiPointerDownForTest(handleX, handleY, true, touchId);
+                bool targetOne = ui.PeekTargetForTest >= 0.99f;
+                bool stillAtDown = !ui.DraggingForTest && ui.AnchorForTest == anchorBefore;
+
+                // 动画推进期间连续发"原位 / 1px 微抖"的 PointerMove，模拟手指按住不动
+                float midPeek = 0f;
+                bool movesClean = true;
+                for (int i = 0; i < 6; i++)
+                {
+                    SettleFrames(20);
+                    float jitter = (i % 2 == 0) ? 0f : 1f;
+                    UiPointerMoveForTest(handleX + jitter, handleY, true, touchId);
+                    if (ui.DraggingForTest || ui.AnchorForTest != anchorBefore) movesClean = false;
+                    if (i == 0) midPeek = ui.PeekForTest;
+                }
+
+                UiPointerUpForTest(handleX + 1f, handleY, true, touchId);
+                bool upClean = !ui.DraggingForTest && ui.AnchorForTest == anchorBefore;
+                SettleFrames(260);
+
+                bool expanded = ui.PeekForTest >= 0.99f && ui.PeekTargetForTest >= 0.99f;
+                bool smooth = midPeek > 0.01f && midPeek < 0.99f;
+                bool anchorSame = ui.AnchorForTest == anchorBefore;
+                Check("露头把手触摸唤出：不误判拖动、锚点不跳、peek 平滑到 1",
+                      atPeek && downAte && targetOne && stillAtDown && movesClean && upClean
+                      && smooth && expanded && anchorSame && Tool == toolBefore,
+                      $"露头={atPeek} 按下吃掉={downAte} 目标1={targetOne} 中途peek={midPeek:F2} "
+                      + $"移动未拖={movesClean} 抬起未拖={upClean} 展开={expanded} "
+                      + $"锚点动={(anchorSame ? "否" : "是")} 工具变={(Tool == toolBefore ? "否" : "是")}");
+            }
+
             // 收尾：关掉贴边隐藏、重新挂回默认界面（后面几段用例都按"没开贴边隐藏"写）
             SetUiPref("hide", null);
             Doc.Clear();                    // 上面为了验贴边隐藏画了两笔，后面的用例从空画布起

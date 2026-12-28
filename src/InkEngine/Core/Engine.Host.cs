@@ -2961,6 +2961,17 @@ public partial class InkEngine
 
             case Native.WM_LBUTTONDOWN:
                 BringOverlayToTopOfNormalLayer();
+                // 兜底：部分红外一体机首触把翻页条上的按下升级成鼠标左键发到主覆盖层；
+                // 若同一按 150ms 内已有 WM_POINTERDOWN、或处于穿透态（条走接输入小窗），跳过防重入双翻。
+                if (!PassThrough && PageBarVisible && NowMs - _lastOverlayPointerDownMs >= 150)
+                {
+                    ClientLParamToScreen(hWnd, lParam, out float lx, out float ly);
+                    if (PptBarContains(lx, ly) && PptBarPointerDown(lx, ly))
+                    {
+                        _dirty = true;
+                        ApplyCursor();
+                    }
+                }
                 break;
 
             case Native.WM_POINTERDOWN:
@@ -2994,6 +3005,8 @@ public partial class InkEngine
                 _pageEdge.Release();
                 EndDocPan(allowFling: false);
                 EndStroke();
+                OverlayLayers.ClearCapture();
+                _pptCapturing = false;
                 return IntPtr.Zero;
 
             // 右键：截图流程里 = 取消（和 Esc 一条口径，8.3.0）。

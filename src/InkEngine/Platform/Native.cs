@@ -60,6 +60,7 @@ internal static class Native
     /// <summary>KBDLLHOOKSTRUCT.flags：事件由 SendInput / 合成输入注入（录入钩子忽略，保留原窗口路径）。</summary>
     public const uint LLKHF_INJECTED = 0x10;
     public const int WM_LBUTTONDOWN = 0x0201;
+    public const int WM_LBUTTONUP = 0x0202;
     public const int WM_RBUTTONDOWN = 0x0204;
     public const int WM_MOUSEMOVE = 0x0200;
     public const int WM_MOUSELEAVE = 0x02A3;
@@ -362,6 +363,9 @@ internal static class Native
 
     [DllImport("user32.dll")]
     public static extern bool ScreenToClient(IntPtr hWnd, ref POINT pt);
+
+    [DllImport("user32.dll")]
+    public static extern bool ClientToScreen(IntPtr hWnd, ref POINT pt);
 
     [DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr hWnd);

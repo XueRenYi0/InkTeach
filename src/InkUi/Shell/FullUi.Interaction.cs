@@ -1719,6 +1719,19 @@ public sealed partial class FullUi
         _peekIgnoreHoverUntilMs = 0; // 用户又主动碰它了：恢复正常悬停判定
         _leftAtMs = _host.NowMs;
         _pressPos = p;
+        _pressScreenPos = new Vector2(e.X, e.Y);
+        // 隐藏露头态纯唤出拦截：条还没滑出来时，按在把手上的这一下只负责把它叫出来，
+        // 不触发里面的格/按钮，也不记 _press 进入拖动判定（否则动画位移会误判成拖动）。
+        if (!_moreOpen && !_aiOpen && DockHideEngaged && _peek.Value < 0.95f && _hoverInside)
+        {
+            _peekArmed = true;
+            _peekIgnoreHoverUntilMs = 0;
+            _leftAtMs = _host.NowMs;
+            _peekHoldUntilMs = _host.NowMs + (e.FromTouch || e.FromPen ? 3000 : 1200);
+            _peek.To(1f, Tokens.SnapMs);
+            Invalidate();
+            return true;
+        }
         // 快捷圆盘：折叠态点小圆钮展开；展开态点格执行/点外关闭并吃掉这一下（不落墨）。
         if (QuickDiscPointerDown(p.X, p.Y)) return true;
         // 取色板先判：卡片开着时，取色板是从卡片里长出来的浮层，压在卡片上方。
@@ -2254,14 +2267,19 @@ public sealed partial class FullUi
             // **动作按钮不参与拖动**：只有点在**主条上**（球或者工具格）才算"抓住面板"。
             // （「更多」面板的行有它自己的 `_morePress`，走不到这里——它是全屏模态。）
             bool draggable = _press != -4 && _press < 1000 && !IsDocCamMode;
-            if (draggable && !_dragging && Vector2.Distance(p, _pressPos) > Tokens.DragThreshold)
+            // 拖动判定一律用**屏幕坐标**：贴边隐藏展开时 `Shift()` 在变，`Local(e)` 跟着变，
+            // 手指没动也会被算成移动 > 阈值（红外屏按住露头把手必现"工具栏乱跳"）。
+            var screenPos = new Vector2(e.X, e.Y);
+            if (draggable && !_dragging
+                && Vector2.Distance(screenPos, _pressScreenPos) > Tokens.DragThreshold)
             {
                 _dragging = true;
+                _peek.Jump(1f);          // 拖起来了：冻结贴边隐藏动画，别和拖动打架
                 CancelTipHold();        // 移动就是拖动：长按候选作废（主流消歧：移动=拖、不动=长按）
             }
             if (_dragging)
             {
-                _anchor = _dragStartAnchor + (p - _pressPos);
+                _anchor = _dragStartAnchor + (screenPos - _pressScreenPos);
                 Invalidate();               // 位置一变就要重画；引擎那边每帧都会加进脏区
             }
             return true;

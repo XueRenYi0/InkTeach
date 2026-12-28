@@ -1578,6 +1578,12 @@ public partial class InkEngine
     /// 少了它会漏掉 ReleaseCapture——那会让**整台机器的鼠标都挂在我们窗口上**。</summary>
     private bool _pptCapturing;
 
+    /// <summary>
+    /// 最近一次 WM_POINTERDOWN 的引擎时钟（ms）。部分红外一体机把首触按下降级成
+    /// WM_LBUTTONDOWN；若同一按同时来了指针消息和鼠标左键消息，靠它去重防双翻。
+    /// </summary>
+    private double _lastPptPointerDownMs = double.NegativeInfinity;
+
     // ---- 穿透模式下的"接输入小窗"（条那一块）-------------------------------
     //
     // 为什么需要它（用户 2026-09-27 报的："我在穿透模式下，PPT 翻页就不管用了"）：
@@ -1612,6 +1618,15 @@ public partial class InkEngine
 
     /// <summary>自检用：独立缩放条接输入小窗这一刻的矩形（物理屏幕坐标）。</summary>
     internal void PptZoomInputWindowRect(out RectF rect) => rect = _pptZoomInputRect;
+
+    /// <summary>自检用：这一刻 PPT 条是否占着捕获。</summary>
+    internal bool PptCapturingForTest => _pptCapturing;
+
+    /// <summary>自检用：模拟"刚刚收到过 WM_POINTERDOWN"（去重判据）。</summary>
+    internal void MarkPptPointerDownForTest() => _lastPptPointerDownMs = NowMs;
+
+    /// <summary>自检用：PPT 条接输入小窗的句柄（向它发真实 WM_LBUTTONDOWN/UP 验证兜底）。</summary>
+    internal IntPtr PptInputWindowHandleForTest => _pptInputHwnd;
 
     /// <summary>自检 / 出图用：把引导按下去（它每次进放映都出现，会和菜单压在同一处）。</summary>
     internal void PptHintSuppressForTest() => _pptHintUntilMs = 0;
@@ -2736,6 +2751,15 @@ public partial class InkEngine
     /// </summary>
     internal void PptBarPointerUp(float x, float y)
     {
+        void ClearTouchHover()
+        {
+            if (LastPointerType == Native.PT_TOUCH && PptBarHover != -1)
+            {
+                PptBarHover = -1;
+                _dirty = true;
+            }
+        }
+
         if (!PageBarVisible) return;
         if (PptBarContains(x, y) || PptBarDragging || _docZoomBar.Dragging)
             PageBarFade.Host.NotifyInteraction(NowMs, fromTap: true);
@@ -2745,6 +2769,7 @@ public partial class InkEngine
             SaveDocZoomBarPos();
             _docZoomBar.Dragging = false;
             _dirty = true;
+            ClearTouchHover();
             Console.WriteLine($"[文档] 缩放条已挪到 ({_docZoomBar.X / UiUnit:F0}, "
                               + $"{_docZoomBar.Y / UiUnit:F0}) 逻辑像素");
             return;
@@ -2764,6 +2789,7 @@ public partial class InkEngine
             SavePptBarPos();                       // 记住（下次打开还在）
             PptBarDragging = false;
             _dirty = true;
+            ClearTouchHover();
             Console.WriteLine($"[PPT] 条已挪到 ({p.X / UiUnit:F0}, {p.Y / UiUnit:F0}) 逻辑像素");
             return;
         }
@@ -2777,6 +2803,7 @@ public partial class InkEngine
             _pptPressed = false;
             _pptZoomPressed = false;
             _dirty = true;
+            ClearTouchHover();
             return;
         }
 
@@ -2801,6 +2828,8 @@ public partial class InkEngine
                 OpenDocZoomMenu();
             }
         }
+        // 触摸抬起：箭头/格子的悬停高亮立刻清掉，否则红外一体机上首点后箭头永久卡灰。
+        ClearTouchHover();
     }
 
     /// <summary>开缩放档位浮层（三层浮层不并存：它开就把菜单 / 面板收掉）。</summary>
@@ -3053,6 +3082,7 @@ public partial class InkEngine
                     return IntPtr.Zero;
                 StampInput(); _cntDown++;
                 LastPointerType = ptype;
+                _lastPptPointerDownMs = NowMs;
                 SetPointerCanvas(sx, sy);
                 if (PptBarPointerDown(sx, sy))
                 {
@@ -3111,9 +3141,58 @@ public partial class InkEngine
                 _dirty = true;
                 return IntPtr.Zero;
 
+            case Native.WM_POINTERLEAVE: return PptInputPointerLeave();
+            case Native.WM_LBUTTONDOWN: return PptInputLeftButtonDown(hWnd, lParam);
+            case Native.WM_LBUTTONUP: return PptInputLeftButtonUp(hWnd, lParam);
+
             default:
-                return IntPtr.Zero;    // 它不画任何东西，别的消息一概不问
+                return Native.DefWindowProc(hWnd, msg, wParam, lParam);
         }
+    }
+
+    /// <summary>指针离开接输入小窗：清掉条上的悬停高亮，别让箭头一直灰着。</summary>
+    private IntPtr PptInputPointerLeave()
+    {
+        if (PptBarHover != -1)
+        {
+            PptBarHover = -1;
+            _dirty = true;
+            ApplyCursor();
+        }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// WM_LBUTTONDOWN 兜底：部分红外一体机首触先来 WM_POINTERUPDATE（只高亮变灰），
+    /// 按下却降级成鼠标左键。最近 150ms 内刚有 WM_POINTERDOWN 就跳过，防同一按翻两次。
+    /// </summary>
+    private IntPtr PptInputLeftButtonDown(IntPtr hWnd, IntPtr lParam)
+    {
+        if (NowMs - _lastPptPointerDownMs < 150) return IntPtr.Zero;
+        ClientLParamToScreen(hWnd, lParam, out float sx, out float sy);
+        if (PptBarPointerDown(sx, sy))
+        {
+            _drawing = false;
+            _pptCapturing = true;
+            Native.SetCapture(hWnd);
+        }
+        _dirty = true;
+        ApplyCursor();
+        return IntPtr.Zero;
+    }
+
+    /// <summary>WM_LBUTTONUP 兜底：只有按下归过条（_pptCapturing）才收尾并放开捕获。</summary>
+    private IntPtr PptInputLeftButtonUp(IntPtr hWnd, IntPtr lParam)
+    {
+        if (!_pptCapturing) return IntPtr.Zero;
+        _pptCapturing = false;
+        ClientLParamToScreen(hWnd, lParam, out float sx, out float sy);
+        PptBarPointerUp(sx, sy);
+        Native.ReleaseCapture();
+        _drawing = false;
+        _dirty = true;
+        ApplyCursor();
+        return IntPtr.Zero;
     }
 
     /// <summary>
