@@ -850,14 +850,29 @@ public partial class InkEngine
 
         var show = PptLaunch.FindShowWindow(out uint showPid);
         if (show == IntPtr.Zero) return;                       // 放映窗还没起，继续等
-        uint dummy;
         var fg = Native.GetForegroundWindow();
-        if (Native.GetWindowThreadProcessId(fg, out dummy) == showPid) { _pptFrontGuardUntilMs = 0; return; }
+        Native.GetWindowThreadProcessId(fg, out uint foregroundPid);
+        if (foregroundPid != 0 && foregroundPid == showPid) { _pptFrontGuardUntilMs = 0; return; }
         _pptFrontGuardPulls++;
         // **不借前台**（2026-12-02 个人版用户报"进放映后界面闪三下"）：借前台会摘掉覆盖层的
         // WS_EX_TOPMOST，回来时再装回去——每提一次就闪一下。TrySetForeground 自己用
         // AttachThreadInput，不碰我们的窗口样式，不会闪。
         PptLaunch.TrySetForeground(show);
+    }
+
+    /// <summary>工具栏收手时，若批注层仍握着前台，把翻页笔的键盘入口还给放映窗。</summary>
+    private void RestorePptForegroundAfterUiInput()
+    {
+        if (SelfCheckMode || !PptMode || BoardOn || UiOverlayOpen || _textBoxEditing
+            || CaptureActive || ColorPickActive || LibraryPlacementMode || UiCapturing || _drawing || _touch.Any)
+            return;
+
+        var foreground = Native.GetForegroundWindow();
+        // 老师已经切到别的应用时不抢前台；只恢复工具栏自己占住或系统暂时丢掉的焦点。
+        if (foreground != IntPtr.Zero && !IsOwnWindow(foreground)) return;
+        var show = PptLaunch.FindShowWindow(out uint pid);
+        if (show != IntPtr.Zero && show != foreground && PptLaunch.IsPptShowProcess(pid))
+            PptLaunch.TrySetForeground(show);
     }
 
     /// <summary>
@@ -1061,6 +1076,8 @@ public partial class InkEngine
     {
         ExitReplayForEdit("进放映");
         PptMode = true;
+        // 从桌面批注进入放映时，上一模式可能摘掉了 NOACTIVATE；第一下拖主条前就归还样式。
+        if (!BoardOn) SetKeyboardMode(KeyboardMode);
         BarTempShown = false;
         PptZoomMenuOpen = false;        // 文档模式的缩放浮层不许跨模式残留（PPT 条没有缩放组）
         SyncPptHotkeys();              // 放映临时全局键：挂上（穿透开着则不挂，见 Engine.PptHotkeys）
@@ -1092,6 +1109,8 @@ public partial class InkEngine
             GotoPage(PageKeyOf(s));
         }
         NotifyUiStateChanged();
+        // 放映轮询认出第一页可能晚于第一次工具栏操作，进入模式时再补一次收尾。
+        RestorePptForegroundAfterUiInput();
         Console.WriteLine($"[PPT] 进入放映：{_pptKey}，第 {s.Slide}/{s.Total} 页");
     }
 

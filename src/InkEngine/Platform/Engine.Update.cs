@@ -903,6 +903,7 @@ public partial class InkEngine
                 _camAnimating = false;
             }
             BoardOn = true;
+            if (PptMode) SetKeyboardMode(KeyboardMode);
             EnsureAnnotationFocus();         // PPT 放映中开白板也允许正常拿回键盘焦点
         }
         else
@@ -912,6 +913,7 @@ public partial class InkEngine
             _boardSavedOffX = ViewOffsetX;
             BoardOn = false;
             LeaveBoardSlot();
+            if (PptMode) SetKeyboardMode(KeyboardMode);
             if (BarSuppressedNow && !PassThrough && !DocView.IsOpen)
                 SetPassThrough(true);
         }
@@ -1046,7 +1048,11 @@ public partial class InkEngine
         _uiPointers.Clear();
         UiCapturing = false;
         _uiHover = false;
-        if (hadCapture) UiGuard("PointerCancel", () => Ui.PointerCancel());
+        if (hadCapture)
+        {
+            UiGuard("PointerCancel", () => Ui.PointerCancel());
+            RestorePptForegroundAfterUiInput();
+        }
         _dirty = true;
     }
 
@@ -1098,7 +1104,11 @@ public partial class InkEngine
         else
             CancelUiPointerCapture();
 
-        if (!UiCapturing && !_drawing && !_touch.Any) Native.ReleaseCapture();
+        if (!UiCapturing && !_drawing && !_touch.Any)
+        {
+            Native.ReleaseCapture();
+            RestorePptForegroundAfterUiInput();
+        }
         _dirty = true;
         ApplyCursor();
         return true;

@@ -55,11 +55,12 @@ public partial class InkEngine
     {
         KeyboardMode = on;
         bool appWindowMain = _windows.Count > 0 && _overlayAppFullscreen;
+        bool showOnly = PptMode && !BoardOn;
         foreach (var w in _windows)
         {
             long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
-            if (on && !PassThrough) ex &= ~Native.WS_EX_NOACTIVATE;
-            else if (!(appWindowMain && w.Hwnd == _windows[0].Hwnd))
+            if (on && !PassThrough && !showOnly) ex &= ~Native.WS_EX_NOACTIVATE;
+            else if (showOnly || !(appWindowMain && w.Hwnd == _windows[0].Hwnd))
                 ex |= Native.WS_EX_NOACTIVATE;
             Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
             Native.SetWindowPos(w.Hwnd, IntPtr.Zero, 0, 0, 0, 0,

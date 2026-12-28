@@ -459,6 +459,10 @@ internal sealed partial class App
         fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; fake.Total = 3;
         Step();
         Check("进放映：进入 PPT 模式", PptMode, $"PptMode={PptMode}");
+        Check("进放映：覆盖窗在第一次拖工具栏前禁止抢焦点",
+              _windows.Count > 0 && _windows.All(w =>
+                  (Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64() & Native.WS_EX_NOACTIVATE) != 0),
+              $"窗口数={_windows.Count}");
         Check("进放映：切到第 1 页（键 = SlideID）", Doc.PageKey == 256, $"页键 {Doc.PageKey}");
         Check("进放映：桌面批注**看不见了**（完全隔离）", Doc.Strokes.Count == 0, $"{Doc.Strokes.Count} 条");
 
@@ -539,6 +543,10 @@ internal sealed partial class App
             Check("关掉穿透（还在放映）：临时全局键收回",
                   !PassThrough && PptHotkeysOnForTest,
                   $"穿透 = {PassThrough}，挂着 = {PptHotkeysOnForTest}");
+            Check("放映关穿透后覆盖窗仍禁止抢焦点",
+                  _windows.All(w =>
+                      (Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64() & Native.WS_EX_NOACTIVATE) != 0),
+                  $"窗口数={_windows.Count}");
         }
 
         // ---- ①.6 悬停提示：页码格 / ◀ / ☰ / 菜单（2026-10-02，2026-11-15 加 ☰）----
