@@ -683,6 +683,13 @@ internal static class UnitTestRunner
             UnitTestsFuncTransform.FuncTransform_UndoRedo_AndSerializerV49),
         (nameof(UnitTestsFuncTransform.FuncTransform_PanelLayout_Overflow_AndNextState),
             UnitTestsFuncTransform.FuncTransform_PanelLayout_Overflow_AndNextState),
+        // 2026-12-28：画笔不透明度 / 笔槽 5-6 字段 / 属性卡精调区几何。
+        (nameof(UnitTestsPenFine.PenOpacity_ComposeClamp_AndSwatchChangeKeeps),
+            UnitTestsPenFine.PenOpacity_ComposeClamp_AndSwatchChangeKeeps),
+        (nameof(UnitTestsPenFine.PenShelf_LegacyFive_AndSixFieldRoundTrip),
+            UnitTestsPenFine.PenShelf_LegacyFive_AndSixFieldRoundTrip),
+        (nameof(UnitTestsPenFine.PenFine_GeometryHeight_NoOverflow),
+            UnitTestsPenFine.PenFine_GeometryHeight_NoOverflow),
     };
 
     public static int Run(string[] args)

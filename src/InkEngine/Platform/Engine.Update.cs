@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using InkLocalization;
 using Vortice.Direct2D1;
@@ -1700,6 +1701,119 @@ public partial class InkEngine
         }
         return Native.DefWindowProc(hWnd, msg, wParam, lParam);
     }
+
+    // =====================================================================
+    //  快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子
+    // =====================================================================
+    //
+    // 问题（2026-12-28）：主覆盖层与 _uiInputHwnd 都带 WS_EX_NOACTIVATE；穿透态 / 焦点在
+    // 别的窗口（微信、浏览器…）时点「设置 → 快捷键」胶囊，按键全发给了背后窗口，
+    // WM_KEYDOWN / WM_SYSKEYDOWN 根本进不了我们的 WndProc，于是“快捷键录不进去”。
+    //
+    // 设计口径：
+    //   · 只在录入态（SetHotkeyCaptureActive(true)）挂 WH_KEYBOARD_LL；完成 / Esc /
+    //     Backspace / Delete / 切设置分类 / 关更多面板 / 退出时立即 Unhook，平时零钩子。
+    //   · 合成输入（LLKHF_INJECTED）与非按下事件不拦，保留原窗口 / 自检合成路径。
+    //   · 纯修饰键放行（不结束录入）；有效主键交回 UI HandleUiKey 同一条录入状态机，
+    //     处理成功返回 (IntPtr)1 吞掉本次按键，防漏到下层程序或触发已注册全局键。
+    private static InkEngine _hotkeyCaptureOwner;
+    private IntPtr _hotkeyCaptureHook;
+
+    internal bool HotkeyCaptureHookInstalledForTest => _hotkeyCaptureHook != IntPtr.Zero;
+
+    internal void SetHotkeyCaptureActiveFromUi(bool active)
+    {
+        if (!active)
+        {
+            UninstallHotkeyCaptureHook();
+            return;
+        }
+        if (_hotkeyCaptureHook != IntPtr.Zero) return;
+        _hotkeyCaptureOwner = this;
+        unsafe
+        {
+            nint proc = (nint)(delegate* unmanaged[Stdcall]<int, IntPtr, IntPtr, IntPtr>)
+                &HotkeyCaptureHookProc;
+            _hotkeyCaptureHook = Native.SetWindowsHookExW(
+                Native.WH_KEYBOARD_LL, proc, Native.GetModuleHandle(null), 0);
+        }
+        if (_hotkeyCaptureHook == IntPtr.Zero)
+        {
+            if (ReferenceEquals(_hotkeyCaptureOwner, this)) _hotkeyCaptureOwner = null;
+            Console.WriteLine("快捷键录入：低级键盘钩子安装失败（错误码 "
+                              + Marshal.GetLastWin32Error() + "），保留窗口内按键路径");
+        }
+    }
+
+    private void UninstallHotkeyCaptureHook()
+    {
+        IntPtr hook = _hotkeyCaptureHook;
+        _hotkeyCaptureHook = IntPtr.Zero;
+        if (hook != IntPtr.Zero)
+        {
+            try { Native.UnhookWindowsHookEx(hook); }
+            catch (Exception ex) { Console.WriteLine("快捷键录入：卸载钩子异常：" + ex.Message); }
+        }
+        if (ReferenceEquals(_hotkeyCaptureOwner, this)) _hotkeyCaptureOwner = null;
+    }
+
+    private static bool IsHotkeyModifierVk(int vk)
+        => vk is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C
+            or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    private static IntPtr HotkeyCaptureHookProc(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode < 0) return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        InkEngine engine = _hotkeyCaptureOwner;
+        if (engine == null || engine._hotkeyCaptureHook == IntPtr.Zero)
+            return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        int msg = wParam.ToInt32();
+        if (msg != Native.WM_KEYDOWN && msg != Native.WM_SYSKEYDOWN)
+            return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        try
+        {
+            var kb = Marshal.PtrToStructure<Native.KBDLLHOOKSTRUCT>(lParam);
+            if ((kb.flags & Native.LLKHF_INJECTED) != 0)
+                return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+            int vk = (int)(kb.vkCode & 0xFF);
+            // 纯修饰键按下放行，不结束录入。
+            if (IsHotkeyModifierVk(vk))
+                return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+            bool ctrl = (Native.GetAsyncKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0;
+            bool shift = (Native.GetAsyncKeyState(0x10 /*VK_SHIFT*/) & 0x8000) != 0;
+            bool alt = (Native.GetAsyncKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0;
+            if (engine.HandleHotkeyCaptureKey(vk, ctrl, shift, alt)) return new IntPtr(1);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("快捷键录入：钩子回调异常：" + ex.Message);
+            engine.UninstallHotkeyCaptureHook();
+        }
+        return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+    }
+
+    /// <summary>
+    /// 低级键盘钩子收到的有效主键 → 界面录入状态机（和窗口内 HandleUiKey 同一条路）。
+    /// 返回 true = 已消费，钩子回调会吞掉这一次按键。
+    /// </summary>
+    private bool HandleHotkeyCaptureKey(int vk, bool ctrl, bool shift, bool alt)
+    {
+        if (_hotkeyCaptureHook == IntPtr.Zero || Ui == null)
+        {
+            UninstallHotkeyCaptureHook();
+            return false;
+        }
+        bool handled = UiGuard("HotkeyCaptureKey",
+            () => Ui.HandleUiKey(vk, ctrl, shift, alt, false), false);
+        // 界面已退出录入态（或不在录入态）：钩子不能挂着不放。
+        if (!handled) UninstallHotkeyCaptureHook();
+        return handled;
+    }
+
+    /// <summary>自检用：等价于低级钩子回调做过修饰键读取之后调用 HandleHotkeyCaptureKey。</summary>
+    internal bool HandleHotkeyCaptureKeyForTest(int vk, bool ctrl, bool shift, bool alt)
+        => HandleHotkeyCaptureKey(vk, ctrl, shift, alt);
 
     /// <summary>控制台用法说明。产品界面不会走这里；**只在 `--help` 时打印**（2026-10-17）。</summary>
     protected virtual void PrintUsageHelp()

@@ -43,6 +43,9 @@ public sealed partial class FullUi
         int pen = CardCell == 3 ? PenSlotHit(x, y) : -1;
         if (pen >= 0) return CardZonePenBase + pen;
 
+        int fine = CardPenFineHitAt(x, y);
+        if (fine >= 0) return fine;
+
         for (int i = 0; i < Tokens.CardWidthCount; i++)
             if (CardSizePresetRect(i).Contains(x, y)) return CardZoneWidthBase + i;
 
@@ -180,6 +183,7 @@ public sealed partial class FullUi
         _cardHoverCell = -1;
         _cardToolChangeFromCard = false;
         _penAssistHelpTapped = false;
+        if (s.Cell == 3) _penFine.Drag = 0;
         ClosePenColorPicker();
         CloseTextFontMenu();
         Invalidate();
@@ -206,6 +210,7 @@ public sealed partial class FullUi
         _cardDragging = false;
         _cardDragCell = -1;
         _penAssistHelpTapped = false;
+        _penFine.Drag = 0;
         ClosePenColorPicker();
         CloseTextFontMenu();
         Invalidate();
@@ -299,6 +304,10 @@ public sealed partial class FullUi
     internal RectF CardCaptureSegRectForTest(int i) => CardCaptureSegRect(i);
     internal RectF CardWidthRowRectForTest => CardWidthRowRect();
     internal RectF CardWidthPresetRectForTest(int i) => CardWidthPresetRect(i);
+    internal RectF CardPenFineToggleRectForTest => CardPenFineToggleRect();
+    internal RectF CardPenFineRowRectForTest(int i) => CardPenFineRowRect(i);
+    internal RectF CardPenFineTrackRectForTest(int i) => CardPenFineTrackRect(i);
+    internal RectF CardPenFineCapsuleRectForTest(int i) => CardPenFineCapsuleRect(i);
     internal float CardWidthPresetValueForTest(int i) => CardWidthPresetValue(i);
     internal int CardWidthPresetActiveForTest => CardWidthPresetActive(_host.State);
     internal RectF CardTitleRectForTest => CardTitleRect();
@@ -313,6 +322,8 @@ public sealed partial class FullUi
         _cardDragging = false;
         _cardToolChangeFromCard = false;
         _penAssistHelpTapped = false;
+        _penFine.Open = false;
+        _penFine.Drag = 0;
         _cardsHiddenLast = false;
         ClosePenColorPicker();
         CloseTextFontMenu();

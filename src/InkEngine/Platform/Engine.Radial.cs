@@ -560,16 +560,16 @@ public partial class InkEngine
         return null;
     }
 
-    private bool HandleKeyDown(IntPtr wParam, bool isRepeat)
+    private bool HandleKeyDown(IntPtr wParam, bool isRepeat, bool sysKey = false)
     {
         // 键位表驱动：按"当前修饰键状态 + 主键"拼成一个和弦，去批注内作用域里查。
         // 查不到就**不吞这个键**（返回 false），交给系统/下层程序——吞掉所有按键
         // 会让批注键盘模式下连输入法都用不了。
         uint mods = 0;
         if ((Native.GetKeyState(0x11 /*VK_CONTROL*/) & 0x8000) != 0) mods |= KeyChord.ModCtrl;
-        if ((Native.GetKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0) mods |= KeyChord.ModAlt;
+        // 传统焦点路径 Alt 组合键以 WM_SYSKEYDOWN 到达；消息类型也计入 Alt，路由到 Ui.HandleUiKey/录入。
+        if ((Native.GetKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0 || sysKey) mods |= KeyChord.ModAlt;
         if ((Native.GetKeyState(0x10 /*VK_SHIFT*/) & 0x8000) != 0) mods |= KeyChord.ModShift;
-
         int vk = wParam.ToInt32();
         // 反馈群 / 赞赏码：Esc = 关掉（在说明页/面板之前，它是最上面那层）。
         if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && FeedbackQrVisible)

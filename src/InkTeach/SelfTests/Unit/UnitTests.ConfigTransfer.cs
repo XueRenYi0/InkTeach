@@ -118,6 +118,7 @@ internal static class UnitTestsConfigTransfer
                 ["cellOrder"] = "bar.ball,tool.pen",
                 ["assistiveDot"] = "1",
                 ["captureBoardSamePage"] = "1",
+                ["penOpacity"] = "0.4",
                 ["radialSectors"] = "color,highlighter,nextColor,marquee,eraser,clear,prevColor,undo",
                 ["backupDir"] = @"C:\private\backup",
                 ["recentDocs"] = "999999|abc",
@@ -142,6 +143,7 @@ internal static class UnitTestsConfigTransfer
             Check.Equal("bar.ball,tool.pen", bundle.UiPrefs.TryGetValue("cellOrder", out var vOrder) ? vOrder : null);
             Check.Equal("1", bundle.UiPrefs.TryGetValue("assistiveDot", out var vDot) ? vDot : null);
             Check.Equal("1", bundle.UiPrefs.TryGetValue("captureBoardSamePage", out var vCapture) ? vCapture : null);
+            Check.Equal("0.4", bundle.UiPrefs.TryGetValue("penOpacity", out var vPenOpacity) ? vPenOpacity : null);
             Check.Equal("None", bundle.Keys.TryGetValue("Global.ToolPen", out var vCleared) ? vCleared : null);
             Check.True(bundle.UiPrefs.TryGetValue("radialSectors", out var vSectors)
                        && vSectors == "color,highlighter,nextColor,marquee,eraser,clear,prevColor,undo",

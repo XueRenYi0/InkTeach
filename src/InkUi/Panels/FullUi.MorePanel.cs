@@ -1958,6 +1958,7 @@ public sealed partial class FullUi
     /// <summary>自检：设置页切到第 i 个左侧分类。</summary>
     internal void SelectSettingsCategoryForTest(int i)
     {
+        CancelHotkeyRecording();
         _settingsCat = (SettingsCategory)Math.Clamp(i, 0, SettingsCatNames.Length - 1);
         SyncPageBarPreview();
         _moreHover = MoreHitNone;

@@ -95,6 +95,8 @@ public sealed partial class FullUi
 
     private float CardH() => CardCell switch
     {
+        // 画笔：基础高 294；展开精调区时在内部粗细行下方多 88（旧用户默认收起外观 100% 不变）
+        3 => CardHForPen + (_penFine.Open ? PenFineH : 0f),
         // 橡皮：无标题栏，只有一行
         6 => Tokens.CardPadY * 2f + Tokens.CardRowH,
         // 截屏：无标题栏，一行（截图 / 隐窗截图 / 全屏截图）
@@ -295,7 +297,9 @@ public sealed partial class FullUi
         var row = CardWidthRowRect();
         const int n = Tokens.CardWidthCount;
         const float gap = 4f;
-        float w = (row.MaxX - row.MinX - gap * (n - 1)) / n;
+        // 画笔卡片：粗细行最右留一颗 ▾/▴ 展开收起按钮，5 个圆点仍保留（只让出右侧按钮位）。
+        float right = CardCell == 3 ? CardPenFineToggleRect().MinX - 4f : row.MaxX;
+        float w = (right - row.MinX - gap * (n - 1)) / n;
         float x = row.MinX + i * (w + gap);
         return new RectF { MinX = x, MinY = row.MinY, MaxX = x + w, MaxY = row.MaxY };
     }
@@ -373,7 +377,8 @@ public sealed partial class FullUi
     {
         var c = CardRect();
         var s = CardWidthRowRect();
-        float y = s.MaxY;
+        // 画笔精调区展开时，线型行与底部画笔模式行整体下移（不重叠）。
+        float y = s.MaxY + (CardCell == 3 && _penFine.Open ? PenFineH : 0f);
         float inner = c.MaxX - c.MinX - Tokens.CardPadX * 2f;
         float gap = 6f;
         float w = (inner - gap * 2f) / 3f;
@@ -443,7 +448,7 @@ public sealed partial class FullUi
             }
             BringToFront(s);
             if (hit < 0 || hit == CardZoneTitle) StartCardDrag(s, x, y);
-            else CardDownControl(hit);
+            else CardDownControl(hit, x);
             return true;
         }
 
@@ -476,11 +481,12 @@ public sealed partial class FullUi
     }
 
     /// <summary>卡片内控件的按下分派（标题栏拖动由 <see cref="CardPointerDown"/> 自己处理）。</summary>
-    private void CardDownControl(int hit)
+    private void CardDownControl(int hit, float x)
     {
         // 点锁定卡里的内容控件：先切回这张卡的工具；图钉 / 关闭不切。
         if (hit != CardZonePin && hit != CardZoneClose && CardCell is 3 or 4 or 5 or 7)
             ActivateCardTool();
+        if (CardPenFineDown(hit, x)) return;
 
         if (hit >= CardZoneSwatchBase && hit < CardZoneSwatchBase + CardSwatchCount)
         {
@@ -597,6 +603,8 @@ public sealed partial class FullUi
     {
         if (CardsHidden || !CardAnyOpen) return false;
 
+        if (CardPenFineMove(x)) return true;
+
         if (_cardDragging && _cardDragCell >= 0)
         {
             var s = CardState(_cardDragCell);
@@ -645,12 +653,34 @@ public sealed partial class FullUi
         return false;
     }
 
+    /// <summary>滚轮落在打开的属性卡片上：精调滑条/读数胶囊上滚 ±1 步，其它卡片内吞掉不漏给画布。</summary>
+    private bool CardWheel(float x, float y, int delta)
+    {
+        if (CardsHidden || !CardAnyOpen || delta == 0) return false;
+        int savedCtx = _cardCtx;
+        try
+        {
+            foreach (var s in OpenCardsByZ(desc: true))
+            {
+                _cardCtx = s.Cell;
+                int hit = CardHit(x, y);
+                if (hit < 0 && !CardRect().Contains(x, y)) continue;
+                PenFineWheelAt(x, y, delta);
+                return true;
+            }
+        }
+        finally { _cardCtx = savedCtx; }
+        return false;
+    }
+
     private bool CardPointerUp()
     {
         bool wasDragging = _cardDragging;
         _cardDragging = false;
         _cardDragCell = -1;
-        if (wasDragging) Invalidate();
+        bool wasFineDrag = _penFine.Drag != 0;
+        _penFine.Drag = 0;
+        if (wasDragging || wasFineDrag) Invalidate();
         return false;   // 抬起不吃：让调用方照常收尾
     }
 
@@ -714,6 +744,8 @@ public sealed partial class FullUi
             DrawBandCardWidth(ctx, st, ink);
             if (CardCell == 3)
             {
+                DrawPenFineToggle(ctx, ink);
+                DrawPenFineArea(ctx, st, ink);
                 DrawBandCardDash(ctx, st, ink);
                 DrawPenAssistRow(ctx, st, ink);
                 DrawPenAssistHelpBubble(ctx, ink);

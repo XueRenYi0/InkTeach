@@ -421,6 +421,26 @@ public partial class InkEngine
     internal const float EraserRadiusMin = 4f, EraserRadiusMax = 48f;
     internal const float PixelEraserMinWidth = 12f, PixelEraserMaxWidth = 160f;
     internal float PenWidthLogical = 3f;
+    /// <summary>画笔连续精调范围（逻辑像素，整数）：1～40。10 月 15 日档表仍是 1～20，供 5 个圆点/热键用。</summary>
+    internal const float PenFineMinWidth = 1f, PenFineMaxWidth = 40f;
+    /// <summary>画笔不透明度范围与默认值（10%～100%）。</summary>
+    internal const float PenOpacityMin = 0.1f, PenOpacityMax = 1f;
+
+    internal static float ClampPenOpacity(float opacity)
+        => float.IsFinite(opacity) ? Math.Clamp(opacity, PenOpacityMin, PenOpacityMax) : 1f;
+
+    internal static float ClampFinePenWidth(float width)
+        => float.IsFinite(width) ? Math.Clamp(MathF.Round(width), PenFineMinWidth, PenFineMaxWidth) : 3f;
+
+    /// <summary>画笔落笔颜色 = RGB 基色 + 独立不透明度（不改其它工具）。</summary>
+    internal static Color4 ComposePenColor(in Color4 baseColor, float opacity)
+        => new(baseColor.R, baseColor.G, baseColor.B, ClampPenOpacity(opacity));
+    /// <summary>
+    /// 画笔不透明度（0.10～1.00，默认 1.00；2026-12-28 用户要求）。只作用于画笔新落下的
+    /// 笔画 alpha；不改荧光笔/激光/文本等其他工具，切换色板颜色也不会把它重置回 100%。
+    /// 落盘 `penOpacity`（默认 1 不写项）。
+    /// </summary>
+    internal float PenOpacity = 1f;
     internal float HighlighterWidthLogical = 18f;
     /// <summary>
     /// 激光笔的粗细。以前激光借的是**笔宽**（`Engine.cs` 里那条

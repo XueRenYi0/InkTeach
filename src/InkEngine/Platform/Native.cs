@@ -55,6 +55,10 @@ internal static class Native
     public const int WM_KEYUP = 0x0101;
     public const int WM_SYSKEYDOWN = 0x0104;
     public const int WM_SYSKEYUP = 0x0105;
+    /// <summary>低级键盘钩子：全局/本线程输入先到本进程回调（快捷键录入用，稳态零钩子）。</summary>
+    public const int WH_KEYBOARD_LL = 13;
+    /// <summary>KBDLLHOOKSTRUCT.flags：事件由 SendInput / 合成输入注入（录入钩子忽略，保留原窗口路径）。</summary>
+    public const uint LLKHF_INJECTED = 0x10;
     public const int WM_LBUTTONDOWN = 0x0201;
     public const int WM_RBUTTONDOWN = 0x0204;
     public const int WM_MOUSEMOVE = 0x0200;
@@ -993,6 +997,26 @@ internal static class Native
     // ---- keyboard/mouse state (used for modifier checks) -----------------
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
+
+    // ---- WH_KEYBOARD_LL（临时快捷键录入钩子；NativeAOT 用函数指针安装）----
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public UIntPtr dwExtraInfo;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetWindowsHookExW(int idHook, IntPtr lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
 
     /// <summary>同步消息态键盘状态（WM_KEYDOWN 产生那一刻的修饰键，手写板 SendInput 突发可用）。</summary>
     [DllImport("user32.dll")]

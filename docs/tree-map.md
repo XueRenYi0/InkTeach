@@ -22,8 +22,8 @@
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 189 行
-      - `Engine.cs` 3,428 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 3,741 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.cs` 3,448 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.Host.cs` 3,749 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 791 行 — 选择手势 / 统一上下文面板交互（开关、下拉、更多溢出、立体面板动作与撤销）。
       - `Engine.Selection.Gesture.cs` 1,611 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -105,7 +105,7 @@
       - `DwellAssist.cs` 137 行
       - `Engine.Capture.cs` 792 行 — 截图状态、确认/取消、手柄与读数。
       - `Engine.Clipboard.cs` 549 行
-      - `Engine.Input.cs` 2,591 行 — 指针输入、停顿成型、动态橡皮。
+      - `Engine.Input.cs` 2,594 行 — 指针输入、停顿成型、动态橡皮。
       - `Engine.TouchGestures.cs` 910 行 — 触摸手势：单指/双指/三指/长按/惯性。
       - `GoogleInkSlidingWindow.cs` 670 行 — Google Ink 滑动窗口输入。
       - `InkModel.cs` 285 行
@@ -132,13 +132,13 @@
       - `AssistiveDot.cs` 307 行 — 常驻半透明悬浮呼出圆点（小白点）几何、停靠吸附、8 扇区配置持有与穿透输入小窗管理。
       - `AutoStart.cs` 196 行
       - `Backup.cs` 455 行
-      - `ConfigTransfer.cs` 477 行 — 轻量配置的导出与导入（.inkconfig.json）：工具栏 Profile、快捷键、外观/书写/呼出盘偏好，不含板书、课件批注、名单与 …
+      - `ConfigTransfer.cs` 479 行 — 轻量配置的导出与导入（.inkconfig.json）：工具栏 Profile、快捷键、外观/书写/呼出盘偏好，不含板书、课件批注、名单与 …
       - `DesktopShortcuts.cs` 245 行 — NativeAOT 零反射创建/移除桌面快捷方式（主程序 / 白板 / 视频展台，纯 COM IShellLinkW + IPersistF…
       - `DiagLog.cs` 1,295 行 — 运行日志、设备卡、日志上传同意。
-      - `Engine.Hotkey.cs` 768 行 — 热键处理：WM_HOTKEY → 动作。
+      - `Engine.Hotkey.cs` 774 行 — 热键处理：WM_HOTKEY → 动作。
       - `Engine.Keyboard.cs` 707 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 800 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
-      - `Engine.Update.cs` 1,718 行 — 自动更新：检查/下载/换壳。
+      - `Engine.Update.cs` 1,832 行 — 自动更新：检查/下载/换壳。
       - `EraserTelemetry.cs` 329 行
       - `FileOpenWith.cs` 139 行 — 把 InkTeach 注册到当前用户的“打开方式”和 PDF/PPT 右键菜单（不抢默认关联）。
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
@@ -147,7 +147,7 @@
       - `KeyBindings.cs` 641 行 — 键位表、作用域、冲突检测、解析。
       - `Latency.cs` 216 行
       - `LogFeedback.cs` 93 行
-      - `Native.cs` 1,777 行 — Win32 P/Invoke 集合。
+      - `Native.cs` 1,801 行 — Win32 P/Invoke 集合。
       - `Privacy.cs` 62 行
       - `ProfileEditorLauncher.cs` 86 行 — 独立界面配置编辑器（InkTeachProfileEditor.exe）的路径解析、--profiles 参数拼装与 fail-soft 启…
       - `RadialCatalog.cs` 183 行 — 8 扇区呼出盘动作目录、自定义配置序列化、盘心防裁切夹取与动作分发。
@@ -192,7 +192,7 @@
       - `ConicGlyphs.cs` 1,247 行 — 统一上下文面板数学区的自绘图标（坐标系 / 渐近线 / 焦点三角形 / 焦点 / 准线 / 方向箭头）：只用 D2D 线段、圆与折线，不依赖…
       - `Cursors.cs` 505 行
       - `Engine.Cursor.cs` 848 行 — 光标形状与滚动条交互。
-      - `Engine.UiBridge.cs` 1,467 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
+      - `Engine.UiBridge.cs` 1,513 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
       - `GlyphFill.cs` 280 行
       - `Icons.Conic.cs` 11 行 — 统一上下文面板自绘图标里需要"面填充"的那几枚（24×24 路径数据，交给 SvgPath 解析；线描的走 ConicGlyphs 直接用 …
       - `Icons.Paths.cs` 142 行
@@ -221,8 +221,8 @@
       - `OverlayLayerRegistration.cs` 265 行
       - `StrokeTaper.cs` 281 行 — 收笔笔锋（速度尖尾）：抬笔前末段快 → 笔画末端渐尖；慢 → 等宽。
       - `SvgPath.cs` 271 行
-      - `Ui.cs` 2,284 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
-      - `UiHost.cs` 399 行
+      - `Ui.cs` 2,303 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
+      - `UiHost.cs` 402 行
       - `UiImageBytes.cs` 40 行
       - `WindowOpacityFx.cs` 96 行 — 窗口整体透明度的 DirectComposition 合成期状态（每个覆盖窗口一份）。
 
@@ -346,7 +346,7 @@
       - `App.Modes.Catalog.cs` 46 行 — 自检模式注册表：总表与查找（ADR-005 D2）。
       - `App.Modes.Dev.cs` 218 行 — 自检模式注册表：Dev 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Doc.cs` 168 行 — 自检模式注册表：Doc 域（ADR-005 D2）。新增模式只改本文件。
-      - `App.Modes.Ink.cs` 623 行 — 自检模式注册表：Ink 域（ADR-005 D2）。新增模式只改本文件。
+      - `App.Modes.Ink.cs` 625 行 — 自检模式注册表：Ink 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Shape.cs` 301 行 — 自检模式注册表：Shape 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Sys.cs` 628 行 — 自检模式注册表：Sys 域（ADR-005 D2）。新增模式只改本文件。
       - `App.Modes.Ui.cs` 507 行 — 自检模式注册表：Ui 域（ADR-005 D2）。新增模式只改本文件。
@@ -392,7 +392,7 @@
         - `NoteIsolation.cs` 406 行 — 笔记隔离专项 E2E：PDF / 白板 / PPT / 展台互不串槽（--notetest）。
         - `OverlayAudit.cs` 218 行
         - `PageAudit.cs` 153 行
-        - `PanelAndKeys.cs` 6,351 行 — 产品界面/键位/穿透 E2E。
+        - `PanelAndKeys.cs` 6,447 行 — 产品界面/键位/穿透 E2E。
         - `PdfExportTest.cs` 794 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
         - `PdfExportTest.Extra.cs` 336 行 — PDF 导出专项 E2E（2026-12-15 回归）：荧光笔缺墨、无批注误报、旋转页、页外墨迹回编/再导出。
         - `PdfExportTest.Flat.cs` 89 行 — 图片模式导出探针（--pdfflat）：真实文件或现造 N 页，打印用时/大小。
@@ -411,7 +411,7 @@
         - `Selection.cs` 3,245 行 — 选择/套索/变换 E2E。
         - `SelfTestTemp.cs` 43 行 — 自检专用临时目录：转调 InkEngine.TempRoot（%TEMP% 不可写时自动退到可写目录）。
         - `SelMenuTest.cs` 341 行
-        - `SettingsAudit.cs` 685 行 — 设置页后台自检：分类/行/宫格/重置顺序的几何与命中（不建窗口、不抢前台）。
+        - `SettingsAudit.cs` 695 行 — 设置页后台自检：分类/行/宫格/重置顺序的几何与命中（不建窗口、不抢前台）。
         - `ShapeAudit.cs` 490 行
         - `ShapeConicVerify.cs` 755 行 — 2026-12-23 第二轮实机复测：圆锥曲线拖动回归（双曲线 a/b 手柄配套、椭圆演示拖 P 本体可见）+ 逐帧录屏验证。
         - `ShapeConicVerify.HighSchool.cs` 323 行 — 2026-12-23 第五轮：抛物线 M 控开口 / 常驻 P、双曲线焦点 c / 渐近线 θ 与辅助线配套的 E2E。
@@ -450,14 +450,14 @@
         - `DocCamDiag.cs` 140 行 — 摄像头后端兼容性诊断（--doccamdiag）：对比 MF 与系统能看到哪些设备，定位"拿不到摄像头"。
         - `DocCamPerf.cs` 73 行 — 视频展台性能基准（--doccamperf）：量化每帧各环节耗时，用于优化前后对比。
         - `DocCamProbe.cs` 62 行 — 视频展台实机探针（--doccamprobe）：验证采集路径与相机属性探测没被改坏。
-        - `UnitTestRunner.cs` 747 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
+        - `UnitTestRunner.cs` 754 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
         - `UnitTests.Algo.cs` 161 行 — L1 纯逻辑测试：空闲瘦身状态机（IdleMemoryTrimmer）。
         - `UnitTests.Args.cs` 288 行 — 启动参数解析的零窗口单测：mode 判定 / 开关白名单 / --lang / --startup / --nosettings。
         - `UnitTests.Axis2.cs` 409 行
         - `UnitTests.BarLayout.cs` 251 行 — 浮动条中性布局契约（锚点/items 映射/旧默认等价/缓存）L1 纯逻辑单测。
         - `UnitTests.Camera.cs` 414 行
         - `UnitTests.CaptureHotkeys.cs` 170 行 — L1 单测：截图贴当前白板页避让布局 + 全局热键默认/清空/落盘 + 两层冲突检测。
-        - `UnitTests.ConfigTransfer.cs` 202 行 — 轻量配置导出/导入（.inkconfig.json）与历史清理默认 1 年的单元测试。
+        - `UnitTests.ConfigTransfer.cs` 204 行 — 轻量配置导出/导入（.inkconfig.json）与历史清理默认 1 年的单元测试。
         - `UnitTests.ConicProperties.cs` 685 行 — 圆锥曲线试点（焦点椭圆 / 双曲线 / 抛物线）阶段 3 扩展回归：默认焦点隐藏、函数隐藏坐标系四向裁剪手柄拖动与撤销。
         - `UnitTests.ConicProperties.FuncClip.cs` 137 行 — 圆锥曲线试点阶段 3 扩展回归（拆分）：全部函数隐藏坐标系四向裁剪手柄、拖动局部裁剪与一步撤销。
         - `UnitTests.Core.cs` 707 行 — L1 纯逻辑单元测试：序列化 / 编辑动作 / 几何包围盒 / 原子写盘。
@@ -474,6 +474,7 @@
         - `UnitTests.FuncTransform.cs` 423 行 — 阶段 2 通用函数图像变换纯逻辑回归：13 类支持范围、6 大变换求值顺序与精度、锐利折点采样、三角 π/4 步进、解析式包装、动切线/区间…
         - `UnitTests.Overlay.cs` 202 行
         - `UnitTests.PageZoomBar.cs` 402 行 — 阶段 3A：合并翻页+缩放条纯几何、8 档位置、拆分独立缩放条、PPT 聚焦阶梯与对侧精简条契约单测。
+        - `UnitTests.PenFine.cs` 100 行 — 画笔不透明度 / 笔槽 5-6 字段兼容 / 属性卡精调区几何的 L1 纯逻辑单测。
         - `UnitTests.Perf.cs` 557 行 — L1 纯逻辑测试：多屏跳帧判定 / 高压保险丝 / 三段式点抽稀 / 熔墨精确折线 / 顶点圆心吸附 + Shift 正比例。
         - `UnitTests.PlaneGeom2.cs` 503 行 — P2 阶段 1 平面几何 2.0 纯逻辑回归：三角形规整 / 三心四线两圆 / 直角判定、圆切线垂直性 / 垂径定理 / 圆周角定理、手柄位…
         - `UnitTests.Plugins.cs` 664 行 — L1 纯逻辑测试：插件 JSON 源生成、双目录优先级、离线包导入与 Zip-Slip 防护、命名管道 IPC、闲置休眠判定。
@@ -526,27 +527,27 @@
     **InkUi/Panels/**
       - `BandCardState.cs` 38 行 — 属性卡片独立状态：每张卡自己的开/锁/绝对位置/Z；位置只记本次进程。
       - `FullUi.BandCard.Capture.cs` 61 行 — 截屏属性卡片：无标题栏，一行「截图 / 隐窗截图 / 全屏截图」。
-      - `FullUi.BandCard.cs` 918 行 — 属性卡片（2026-12-09）：从主条工具格第二次点击弹出的独立浮层，
+      - `FullUi.BandCard.cs` 950 行 — 属性卡片（2026-12-09）：从主条工具格第二次点击弹出的独立浮层，
       - `FullUi.BandCard.Eraser.cs` 109 行 — 橡皮属性卡片：标题栏的实时落点样本 ＋ 一行「类型 2 段 + 5 档大小」。
       - `FullUi.BandCard.Highlighter.cs` 109 行 — 荧光笔属性卡片：8 色 × 5 档粗细 × 5 档浓度的绘制 / 布局。
-      - `FullUi.BandCard.Hit.cs` 595 行 — 属性卡片的命中分区 + 每张卡独立状态（开/锁/位置/Z）+ 画笔三态/ⓘ 帮助/主条 ✦ 角标。
+      - `FullUi.BandCard.Hit.cs` 606 行 — 属性卡片的命中分区 + 每张卡独立状态（开/锁/位置/Z）+ 画笔三态/ⓘ 帮助/主条 ✦ 角标。
       - `FullUi.BandCard.Laser.cs` 37 行 — 激光属性卡片：标题栏的实时激光线样本（颜色 / 粗细）。
       - `FullUi.BandCard.Select.cs` 92 行 — 选择属性卡片：一行模式「矩形 / 套索」＋ 一行动作「全选 / 复制 / 粘贴」。
-      - `FullUi.BandCard.Test.cs` 682 行 — 属性卡片的零输入自检（--cardtest / --cardstacktest）。
+      - `FullUi.BandCard.Test.cs` 800 行 — 属性卡片的零输入自检（--cardtest / --cardstacktest）。
       - `FullUi.BandCard.Text.cs` 81 行 — 文本属性卡片：标题栏的实时文字样本（颜色 / 字号）＋ 5 档字号行。
       - `FullUi.Hide.Test.cs` 185 行 — 贴边隐藏四边自检（--hidetest）：底/顶/左/右四边露头把手与未锁定属性卡防误收。
-      - `FullUi.MorePanel.cs` 3,587 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
+      - `FullUi.MorePanel.cs` 3,588 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
       - `FullUi.Pages.cs` 676 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
-      - `FullUi.PenShelf.cs` 364 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
-      - `FullUi.Settings.cs` 4,233 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
+      - `FullUi.PenShelf.cs` 680 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
+      - `FullUi.Settings.cs` 4,252 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
       - `FullUi.Settings.PenPicker.cs` 698 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 500 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
 
     **InkUi/Shell/**
       - `Anim.cs` 89 行
-      - `FullUi.cs` 3,221 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 3,187 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.cs` 3,222 行 — 工具条/球/上带/色带的主体布局与绘制。
+      - `FullUi.Interaction.cs` 3,196 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Ai/**
       - `AiFormulaRenderer.cs` 49 行 — 独立插件内的 LaTeX 公式高清渲染器（基于 CSharpMath.SkiaSharp）。

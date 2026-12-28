@@ -753,9 +753,12 @@ public partial class InkEngine
         //   所以肉眼看常是"闪一下"（`--trailonly` 下尤其明显），那是结构性表现，不是 bug。
         var wetWin = WindowAt(screenX, screenY);
         bool trailStarted = false;
+        // 画笔：CurrentColor RGB 叠独立不透明度 PenOpacity 合成落笔 alpha（切色板不重置它）；
+        // 荧光笔/激光等其它工具完全沿用原来的颜色，不受影响。
+        var baseTrailColor = tool == Tool.Highlighter ? HighlighterCurrent : CurrentColor;
+        var strokeColor = tool == Tool.Pen ? ComposePenColor(CurrentColor, PenOpacity) : baseTrailColor;
         if (dash == StrokeDash.Solid)
-            trailStarted = wetWin?.BeginInkTrail(
-                tool == Tool.Highlighter ? HighlighterCurrent : CurrentColor, trailW * 0.5f) ?? false;
+            trailStarted = wetWin?.BeginInkTrail(strokeColor, trailW * 0.5f) ?? false;
         _pen.BeginStroke();   // 缺压回填的基准只活在"一笔"之内（见 PenSampleBuffer.BeginStroke）
         InputDeliveryStats.Reset();   // 投递结构遥测：一笔一清零（`[笔画]` 行的 `[投递 …]`）
         ResetPredictTail();   // B4：新的一笔，预测器从零开始
@@ -764,7 +767,7 @@ public partial class InkEngine
         ActiveStroke = new Stroke
         {
             Tool = tool,
-            Color = tool == Tool.Highlighter ? HighlighterCurrent : CurrentColor,
+            Color = strokeColor,
             Width = (tool == Tool.Highlighter ? HighlighterWidthLogical
                                               : tool == Tool.Laser ? LaserWidthLogical
                                               : PenWidthLogical) * DpiScale,

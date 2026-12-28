@@ -823,8 +823,16 @@ public partial class InkEngine
         PageBarIdleFadeOn = GetUiPref("pageBarIdleFade") != "0";
         // **粗细的"数值"版**：滑条拖动现在**吸附在档上**，所以这份数值正常就等于某档；
         // 早期版本存过任意值（如 2.37）——读回来时吸附到最近的档，界面不会显示一个"不存在"的档。
-        if (float.TryParse(GetUiPref("wv.pen"), out float vPen))
-        { PenWidthLogical = Nearest(WidthPresets, vPen); WidthPresetIndex = NearestIndex(WidthPresets, PenWidthLogical); }
+        // 画笔不透明度（2026-12-28）：独立偏好 penOpacity，默认 1.00 不写项；缺失/非法回默认。
+        RestorePenOpacityPref();
+
+        if (float.TryParse(GetUiPref("wv.pen"), NumberStyles.Float, CultureInfo.InvariantCulture, out float vPen))
+        {
+            // 精调滑条可到 1～40px；老值（1～20 以内）继续按整数读，超范围回 3px 默认档。
+            PenWidthLogical = vPen >= PenFineMinWidth && vPen <= PenFineMaxWidth
+                ? ClampFinePenWidth(vPen) : Nearest(WidthPresets, vPen);
+            WidthPresetIndex = NearestIndex(WidthPresets, PenWidthLogical);
+        }
         if (float.TryParse(GetUiPref("wv.hl"), out float vHl))
         { HighlighterWidthLogical = Nearest(HighlighterWidthPresets, vHl); HighlighterWidthIndex = NearestIndex(HighlighterWidthPresets, HighlighterWidthLogical); }
         if (float.TryParse(GetUiPref("wv.laser"), out float vLaser))
@@ -2733,7 +2741,7 @@ public partial class InkEngine
                 return IntPtr.Zero;
             }
             bool repeat = (lParam.ToInt64() & 0x40000000) != 0;
-            if (HandleKeyDown(wParam, repeat)) return IntPtr.Zero;
+            if (HandleKeyDown(wParam, repeat, msg == Native.WM_SYSKEYDOWN)) return IntPtr.Zero;
         }
         if ((msg == Native.WM_KEYUP || msg == Native.WM_SYSKEYUP) && CaptureActive)
             return IntPtr.Zero;                     // 取景期间连同抬手一起吞（键位表别残留半套状态）

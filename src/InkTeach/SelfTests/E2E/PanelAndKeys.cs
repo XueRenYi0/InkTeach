@@ -5549,6 +5549,10 @@ internal sealed partial class App
             // ⑥ 穿透态：全局呼出画笔/橡皮/白板/截图都能立刻退出穿透并执行
             var (pass2, fail2) = KeyTestHotkeyPassThrough();
             pass += pass2; fail += fail2;
+
+            // ⑦ 快捷键录入：临时 WH_KEYBOARD_LL 钩子生命周期（穿透态也能收键，退出必卸钩）
+            var (passHook, failHook) = KeyTestHotkeyCaptureHook();
+            pass += passHook; fail += failHook;
         }
         finally
         {
@@ -5620,6 +5624,98 @@ internal sealed partial class App
             if (passWas) SetPassThroughFromUi(true);
             Host.Commands.SetTool(Tool.Pen);
         }
+        return (pass, fail);
+    }
+
+    /// <summary>
+    /// 自检子段：设置→快捷键录入的低级键盘钩子生命周期。
+    /// 覆盖：进入录入装钩 → 纯修饰键保持 → 穿透态主键完成并卸钩 → Esc 卸钩 →
+    /// Delete 清空并卸钩 → 切换设置分类卸钩 → 关闭更多/设置面板卸钩。
+    /// </summary>
+    private (int Pass, int Fail) KeyTestHotkeyCaptureHook()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail)
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"    {name,-34}{(ok ? "PASS" : "FAIL")}  {detail}");
+        }
+        if (CurrentUi is not InkUi.FullUi ui)
+        {
+            Check("快捷键钩子：产品界面可用", false, CurrentUi?.Name ?? "null");
+            return (pass, fail);
+        }
+        bool passWas = PassThrough;
+        bool moreWas = ui.MoreOpenForTest;
+        try
+        {
+            ui.CancelHotkeyRecording();
+            ui.OpenSettingsPageForTest();
+            ui.SettingsSetCategoryForTest(5);          // 快捷键分类
+            SetPassThroughFromUi(true);
+            SettleFrames(80);
+            bool started = ui.StartHotkeyRecordingForTest(0);
+            Check("穿透/非前台：进入录入态即装 LL 钩子",
+                  started && PassThrough && HotkeyCaptureHookInstalledForTest,
+                  $"录入={ui.HotkeyRecordingActiveForTest} 钩子={HotkeyCaptureHookInstalledForTest} 穿透={PassThrough}");
+
+            bool modHandled = HandleHotkeyCaptureKeyForTest(0x11 /*Ctrl*/, false, false, false);
+            Check("纯修饰键：放行且不结束录入/不卸钩",
+                  modHandled && ui.HotkeyRecordingActiveForTest && HotkeyCaptureHookInstalledForTest,
+                  $"录入={ui.HotkeyRecordingActiveForTest} 钩子={HotkeyCaptureHookInstalledForTest}");
+
+            bool handled = HandleHotkeyCaptureKeyForTest('9', true, true, true);
+            bool bound = Keys.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString()
+                         == "Ctrl+Alt+Shift+9";
+            Check("穿透下主键：完成录入并立即卸钩",
+                  handled && bound && !ui.HotkeyRecordingActiveForTest && !HotkeyCaptureHookInstalledForTest,
+                  $"已消费={handled} 新键={Keys.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord} "
+                  + $"钩子={HotkeyCaptureHookInstalledForTest}");
+            ResetAllHotkeysFromUi();
+            SettleFrames(50);
+
+            ui.StartHotkeyRecordingForTest(1);
+            bool hookEsc = HotkeyCaptureHookInstalledForTest;
+            bool escHandled = HandleHotkeyCaptureKeyForTest(0x1B /*Esc*/, false, false, false);
+            Check("Esc 取消：退出录入并立即卸钩",
+                  hookEsc && escHandled && !ui.HotkeyRecordingActiveForTest && !HotkeyCaptureHookInstalledForTest,
+                  $"钩子装过={hookEsc} 已消费={escHandled} 钩子={HotkeyCaptureHookInstalledForTest}");
+
+            ui.StartHotkeyRecordingForTest(7);          // 批注内「画笔」（非全局，裸 Delete 可清空）
+            bool hookDel = HotkeyCaptureHookInstalledForTest;
+            bool delHandled = HandleHotkeyCaptureKeyForTest(0x2E /*Delete*/, false, false, false);
+            Check("Delete 清空：退出录入并立即卸钩",
+                  hookDel && delHandled && !ui.HotkeyRecordingActiveForTest && !HotkeyCaptureHookInstalledForTest,
+                  $"钩子装过={hookDel} 已消费={delHandled} 钩子={HotkeyCaptureHookInstalledForTest}");
+            ResetAllHotkeysFromUi();
+
+            ui.StartHotkeyRecordingForTest(2);
+            bool hookCat = HotkeyCaptureHookInstalledForTest;
+            ui.SettingsSetCategoryForTest(0);           // 切换设置分类 → ScrollSettingsToCategory
+            Check("切换设置分类：立即卸钩",
+                  hookCat && !ui.HotkeyRecordingActiveForTest && !HotkeyCaptureHookInstalledForTest,
+                  $"钩子装过={hookCat} 钩子={HotkeyCaptureHookInstalledForTest}");
+
+            ui.SettingsSetCategoryForTest(5);
+            ui.StartHotkeyRecordingForTest(3);
+            bool hookClose = HotkeyCaptureHookInstalledForTest;
+            ui.CloseMoreForTest();
+            Check("关闭更多/设置面板：立即卸钩",
+                  hookClose && !ui.HotkeyRecordingActiveForTest && !HotkeyCaptureHookInstalledForTest,
+                  $"钩子装过={hookClose} 钩子={HotkeyCaptureHookInstalledForTest}");
+        }
+        finally
+        {
+            ui.CancelHotkeyRecording();
+            SetHotkeyCaptureActiveFromUi(false);
+            ResetAllHotkeysFromUi();
+            if (ui.MoreOpenForTest) ui.CloseMoreForTest();
+            if (!moreWas && ui.MoreOpenForTest) ui.CloseMoreForTest();
+            if (PassThrough) SetPassThroughFromUi(false);
+            if (passWas) SetPassThroughFromUi(true);
+            SettleFrames(60);
+        }
+        Console.WriteLine($"    快捷键钩子子项：{(fail == 0 ? "PASS" : "FAIL")}（{pass} 通过 / {fail} 失败）");
         return (pass, fail);
     }
 

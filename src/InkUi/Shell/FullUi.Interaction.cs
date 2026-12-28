@@ -635,6 +635,7 @@ public sealed partial class FullUi
     /// <summary>打开面板（入口只有主条「…」那一格）。</summary>
     private void OpenMore()
     {
+        CancelHotkeyRecording();
         _quickDiscOpen = false;
         // 模态互斥：更多面板打开前无条件关掉收藏/图形面板（未开时是空操作）。
         // 放在这里而不是只写在“更多”格里，保证以后从别处打开更多也不会两个模态叠着。
@@ -2301,6 +2302,13 @@ public sealed partial class FullUi
     /// </summary>
     public bool Wheel(float x, float y, int delta)
     {
+        // 打开的属性卡片：精调滑条 / 读数胶囊上滚轮微调（粗细 ±1px、不透明度 ±5%），
+        // 其它卡片区域也吞掉，避免滚轮漏到画布把白板/文档滚走。
+        if (CardAnyOpen && !CardsHidden && !_penPickerOpen)
+        {
+            var sh = Shift();
+            if (CardWheel(x - sh.X, y - sh.Y, delta)) return true;
+        }
         if (_aiOpen) return true;
         if (!_moreOpen) return false;
         if (_langMenuOpen)
@@ -2730,6 +2738,7 @@ public sealed partial class FullUi
             // 面板理论上打不开（它要主条展开才有入口），但状态机收口时一并清掉，
             // 免得以后哪天加了别的入口，缩球时面板还挂在那儿。
             CloseLangMenu();
+            CancelHotkeyRecording();
             _moreOpen = false;
             _more.Jump(0f);
             _moreHover = MoreHitNone;

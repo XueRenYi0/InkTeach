@@ -466,6 +466,16 @@ internal static class SettingsAudit
             ui.SettingsSetCategoryForTest(5);
             Check("快捷键页离屏绘制", RenderSettingsPng(ui, "settings-hotkeys.png"),
                   "reports/settings-hotkeys.png");
+            bool hrStart = ui.StartHotkeyRecordingForTest(0);
+            bool hrActive = ui.HotkeyRecordingActiveForTest;
+            bool escConsumed = ui.HandleUiKey(0x1B /*Esc*/, false, false, false, false);
+            bool escStops = !ui.HotkeyRecordingActiveForTest;
+            bool hrStart2 = ui.StartHotkeyRecordingForTest(1);
+            ui.SettingsSetCategoryForTest(0);       // 切换分类必须退出录入
+            Check("快捷键录入：Esc/切换分类都会退出录入态",
+                  hrStart && hrActive && escConsumed && escStops && hrStart2
+                  && !ui.HotkeyRecordingActiveForTest,
+                  $"start={hrStart} active={hrActive} esc消费={escConsumed} 停录={escStops} 割切停录={!ui.HotkeyRecordingActiveForTest}");
             ui.SettingsSetCategoryForTest(0);
         }
 

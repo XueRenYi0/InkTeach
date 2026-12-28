@@ -170,6 +170,124 @@ public sealed partial class FullUi
 
         var (hlPass, hlFail) = CardHighlighterSelfTest();
         pass += hlPass; fail += hlFail;
+
+        var (pfPass, pfFail) = CardPenFineSelfTest();
+        pass += pfPass; fail += pfFail;
+        return (pass, fail);
+    }
+
+    /// <summary>画笔属性卡精调区：▾/▴ 展开收起、两行滑条、滚轮微调、笔槽不透明度联动。</summary>
+    private (int Pass, int Fail) CardPenFineSelfTest()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-30} {detail}");
+        }
+
+        CardResetForTest();
+        _host.Commands.SetTool(Tool.Pen);
+        SelectBandCellForTest(3);
+        OpenBandCard();
+        SetExpandForTest(1f);
+
+        var r0 = CardRect();
+        Check("画笔卡默认收起：高度=294 老外观不变",
+              MathF.Abs((r0.MaxY - r0.MinY) - CardHForPen) < 0.5f,
+              $"高 {r0.MaxY - r0.MinY:F0}");
+        var toggle = CardPenFineToggleRect();
+        float tx = (toggle.MinX + toggle.MaxX) * 0.5f, ty = (toggle.MinY + toggle.MaxY) * 0.5f;
+        Check("粗细行最右 ▾ 按钮可命中、不压 5 个圆点",
+              CardHit(tx, ty) == CardZonePenFineToggle
+              && CardWidthPresetRect(4).MaxX < toggle.MinX,
+              $"按钮 x={toggle.MinX:F0}..{toggle.MaxX:F0}");
+
+        CardPointerDown(tx, ty, false);
+        var rExp = CardRect();
+        var area = CardPenFineAreaRect();
+        var dash0 = CardDashRect(0);
+        bool controlsInside = !area.IsEmpty && area.MaxY <= dash0.MinY + 0.01f
+            && CardPenFineRowRect(0).MinY >= area.MinY - 0.01f
+            && CardPenFineRowRect(1).MaxY <= area.MaxY + 0.01f
+            && area.MinY >= CardWidthRowRect().MaxY - 0.01f;
+        Check("点 ▾ 展开：高+88、落盘 penFineOpen=1、在卡片内",
+              PenFineOpenForTest && _host.GetPref("penFineOpen") == "1"
+              && MathF.Abs((rExp.MaxY - rExp.MinY) - (CardHForPen + FullUi.PenFineHeightForTest)) < 0.5f
+              && rExp.MinY >= _screen.MinY - 0.5f && rExp.MaxY <= _screen.MaxY + 0.5f
+              && controlsInside,
+              $"高 {rExp.MaxY - rExp.MinY:F0}，y={rExp.MinY:F0}..{rExp.MaxY:F0}");
+        var wtrack = CardPenFineTrackRect(0);
+        var otrack = CardPenFineTrackRect(1);
+        var wcap = CardPenFineCapsuleRect(0);
+        Check("精调区两条滑条/读数胶囊可命中",
+              CardHit((wtrack.MinX + wtrack.MaxX) * 0.5f, (wtrack.MinY + wtrack.MaxY) * 0.5f) == CardZonePenFineWidthTrack
+              && CardHit((otrack.MinX + otrack.MaxX) * 0.5f, (otrack.MinY + otrack.MaxY) * 0.5f) == CardZonePenFineOpacityTrack
+              && CardHit((wcap.MinX + wcap.MaxX) * 0.5f, (wcap.MinY + wcap.MaxY) * 0.5f) == CardZonePenFineWidthCapsule);
+
+        float wy = (wtrack.MinY + wtrack.MaxY) * 0.5f, oy = (otrack.MinY + otrack.MaxY) * 0.5f;
+        float rightX = wtrack.MaxX - Tokens.SliderKnob * 0.5f;
+        float leftX = wtrack.MinX + Tokens.SliderKnob * 0.5f;
+        CardPointerDown((leftX + rightX) * 0.5f, wy, false);
+        CardPointerMove(rightX, wy);
+        bool width40 = MathF.Abs(_host.State.PenWidth - 40f) < 0.01f;
+        CardPointerMove(leftX, wy);
+        bool width1 = MathF.Abs(_host.State.PenWidth - 1f) < 0.01f;
+        Check("拖粗细滑条：实时 1~40px 连续可调", width40 && width1 && PenFineDraggingForTest,
+              $"40={_host.State.PenWidth:F1} 后 1={_host.State.PenWidth:F1}");
+        CardPointerUp();
+
+        float oright = otrack.MaxX - Tokens.SliderKnob * 0.5f;
+        float oleft = otrack.MinX + Tokens.SliderKnob * 0.5f;
+        CardPointerDown(oright, oy, false);
+        CardPointerMove(oleft, oy);
+        Check("拖不透明度滑条：10%~100% 连续可调",
+              MathF.Abs(_host.State.PenOpacity - 0.1f) < 0.011f,
+              $"opacity={_host.State.PenOpacity:F2}");
+        CardPointerUp();
+
+        float wBefore = _host.State.PenWidth;
+        bool wheelW = Wheel(wcap.MaxX - 4f, wy, 120);
+        float opBefore = _host.State.PenOpacity;
+        bool wheelO = Wheel(oleft, oy, 120);
+        Check("滑条/读数胶囊上滚轮：粗细±1px、不透明度±5%",
+              wheelW && MathF.Abs(_host.State.PenWidth - MathF.Min(40f, wBefore + 1f)) < 0.01f
+              && wheelO && MathF.Abs(_host.State.PenOpacity - MathF.Min(1f, opBefore + 0.05f)) < 0.011f,
+              $"宽 {wBefore:F0}→{_host.State.PenWidth:F0}，透明度 {opBefore:F2}→{_host.State.PenOpacity:F2}");
+
+        _host.Commands.SetPenOpacity(0.4f);
+        SyncPenShelf(_host.State, force: true);
+        int active = _penShelfActive;
+        bool synced = MathF.Abs(_penShelf[active].Opacity - 0.4f) < 0.01f;
+        int other = (active + 1) % PenShelfCount;
+        float otherOp = _penShelf[other].Opacity;
+        ApplyPenPreset(other);
+        bool otherApplied = MathF.Abs(_host.State.PenOpacity - otherOp) < 0.011f;
+        ApplyPenPreset(active);
+        bool backApplied = MathF.Abs(_host.State.PenOpacity - 0.4f) < 0.011f;
+        Check("笔槽联动：滑条写回当前槽、切槽套用不透明度",
+              synced && otherApplied && backApplied,
+              $"当前槽 {active}，opacity={_host.State.PenOpacity:F2}");
+
+        var w2 = CardWidthPresetRect(2);
+        CardPointerDown((w2.MinX + w2.MaxX) * 0.5f, (w2.MinY + w2.MaxY) * 0.5f, false);
+        Check("点 5 档圆点：粗细更新并同步滑条读数",
+              MathF.Abs(_host.State.PenWidth - CardWidthPresetValue(2)) < 0.01f,
+              $"宽 {_host.State.PenWidth:F1}");
+
+        var toggleBack = CardPenFineToggleRect();
+        CardPointerDown((toggleBack.MinX + toggleBack.MaxX) * 0.5f,
+                        (toggleBack.MinY + toggleBack.MaxY) * 0.5f, false);
+        var rBack = CardRect();
+        Check("点 ▴ 收起：恢复 294 高、偏好清空",
+              !PenFineOpenForTest && _host.GetPref("penFineOpen") == null
+              && MathF.Abs((rBack.MaxY - rBack.MinY) - CardHForPen) < 0.5f,
+              $"高 {rBack.MaxY - rBack.MinY:F0}");
+        _host.Commands.SetPenOpacity(1f);
+        CloseBandCard();
+        _host.Commands.SetTool(Tool.Pen);
+        SelectBandCellForTest(3);
+        CardResetForTest();
         return (pass, fail);
     }
 

@@ -2327,6 +2327,7 @@ public sealed partial class FullUi
     /// 最后一段很短时，滚到它也只能滚到 max，按"视口顶部"算会跳回上一段（用户点了最后一类却亮"书写"）。</summary>
     private void ScrollSettingsToCategory(SettingsCategory cat)
     {
+        CancelHotkeyRecording();
         CloseLangMenu();
         StopSettingsFling();
         _settingsCat = cat;
@@ -4016,13 +4017,30 @@ public sealed partial class FullUi
 
     private void StopHotkeyRecording(bool clearFeedback)
     {
-        if (_hotkeyRecordIndex < 0) return;
+        bool wasRecording = _hotkeyRecordIndex >= 0;
         _hotkeyRecordIndex = -1;
+        // 录入结束/取消/清空/关闭：立即卸掉低级键盘钩子（稳态零钩子）。
+        _host?.Commands.SetHotkeyCaptureActive(false);
+        if (!wasRecording) return;
         if (clearFeedback) { _hotkeyFeedback = ""; _hotkeyFeedbackIsError = false; }
         Invalidate();
     }
 
     internal void CancelHotkeyRecording() => StopHotkeyRecording(false);
+
+    internal bool HotkeyRecordingActiveForTest => _hotkeyRecordIndex >= 0;
+
+    /// <summary>自检：直接进入第 index 行快捷键录入态（等同于点中胶囊）。</summary>
+    internal bool StartHotkeyRecordingForTest(int index)
+    {
+        if (index < 0 || index >= HotkeyRows.Length) return false;
+        _hotkeyRecordIndex = index;
+        _hotkeyFeedback = "";
+        _hotkeyFeedbackIsError = false;
+        _host?.Commands.SetHotkeyCaptureActive(true);
+        Invalidate();
+        return _hotkeyRecordIndex >= 0;
+    }
 
     private void ActivateHotkeyHit(int hit)
     {
@@ -4038,6 +4056,7 @@ public sealed partial class FullUi
             _hotkeyRecordIndex = hit - MoreHitHotkeyRowBase;
             _hotkeyFeedback = "";
             _hotkeyFeedbackIsError = false;
+            _host?.Commands.SetHotkeyCaptureActive(true);
             Invalidate();
             return;
         }
@@ -4081,7 +4100,7 @@ public sealed partial class FullUi
         var row = HotkeyRows[index];
         bool bare = !ctrl && !alt && !shift;
         if (vk == 0x1B && bare) { StopHotkeyRecording(true); return true; }
-        if (vk == 0x08 && bare) { ClearHotkeyRow(index); return true; }
+        if ((vk == 0x08 || vk == 0x2E) && bare) { ClearHotkeyRow(index); return true; }
         if (row.IsGlobal && !ctrl && !alt)
         {
             SetHotkeyFeedback("全局热键必须包含 Ctrl 或 Alt（避免抢走正常打字）", true);
@@ -4142,7 +4161,7 @@ public sealed partial class FullUi
         var warn = new Color4(0.85f, 0.22f, 0.22f, 1f);
         if (_hotkeyRecordIndex >= 0 && _hotkeyRecordIndex < HotkeyRows.Length)
         {
-            infoText = $"正在录入「{HotkeyRows[_hotkeyRecordIndex].Label}」：请按下组合键… Esc 取消 / Backspace 清空";
+            infoText = $"正在录入「{HotkeyRows[_hotkeyRecordIndex].Label}」：请按下组合键… Esc 取消 / Backspace/Delete 清空";
             infoCol = Tokens.Accent;
         }
         else if (!string.IsNullOrEmpty(_hotkeyFeedback))

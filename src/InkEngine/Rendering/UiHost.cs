@@ -280,6 +280,9 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public bool ResetHotkey(bool isGlobal, KeyAction action, out string error)
         => _engine.ResetHotkeyFromUi(isGlobal, action, out error);
     public void ResetAllHotkeys() => _engine.ResetAllHotkeysFromUi();
+    public void SetHotkeyCaptureActive(bool active) => _engine.SetHotkeyCaptureActiveFromUi(active);
+    public void SetPenWidthFine(float logicalPx) => _engine.SetPenWidthFineFromUi(logicalPx);
+    public void SetPenOpacity(float opacity) => _engine.SetPenOpacityFromUi(opacity);
 
     /// <summary>「设置 → 通用 → 界面配置编辑器…」：拉起同目录独立编辑器并指向产品 profiles 根目录。</summary>
     public void OpenProfileEditor()

@@ -388,6 +388,8 @@ internal sealed partial class App
         {
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;
+            SetUiFactory(() => new InkUi.FullUi());
+            SettleFrames(80);
             KeyTest();
             return null;
         }),

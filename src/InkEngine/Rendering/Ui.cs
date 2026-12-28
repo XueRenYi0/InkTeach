@@ -1131,6 +1131,23 @@ public interface IEngineCommands
     bool ResetHotkey(bool isGlobal, KeyAction action, out string error);
     /// <summary>「设置 → 快捷键」全部恢复默认。</summary>
     void ResetAllHotkeys();
+    /// <summary>
+    /// 设置页「快捷键」进入/退出录入态：true = 安装临时 WH_KEYBOARD_LL 钩子（穿透态 /
+    /// 焦点在下层窗口时也能收到按键）；false = 立即卸载（稳态零钩子）。
+    /// </summary>
+    void SetHotkeyCaptureActive(bool active);
+
+    /// <summary>
+    /// 画笔属性卡精调区：连续笔宽（1～40 逻辑像素，取整）。和 <see cref="SetWidth"/> 的档位吸附不同，
+    /// 只改当前笔宽（不改荧光笔/激光/橡皮）；点 5 个圆点预设仍走 <see cref="SetWidth"/>。
+    /// </summary>
+    void SetPenWidthFine(float logicalPx);
+
+    /// <summary>
+    /// 画笔不透明度（0.10～1.00，默认 1.00）。只作用于画笔新落下的笔画颜色 alpha；
+    /// 不改荧光笔 / 激光笔 / 文本框等其它工具，切色板颜色不会重置它。
+    /// </summary>
+    void SetPenOpacity(float opacity);
 }
 
 /// <summary>课堂常用色。界面直接拿它画色板，保证多套界面配色一致。</summary>
@@ -1743,6 +1760,8 @@ public readonly struct UiState
     public float Width { get; init; }
     /// <summary>下面这几个是"按工具取"的原始值：滑块要用它们，否则切工具时会跳。</summary>
     public float PenWidth { get; init; }
+    /// <summary>画笔不透明度（0.10～1.00，默认 1.00）；纯字段搬运，SnapshotState 零开销。</summary>
+    public float PenOpacity { get; init; } = 1f;
     public float HighlighterWidth { get; init; }
     public Color4 HighlighterColor { get; init; }
     /// <summary>荧光笔 8 个色位的基色（不透明）；实际画的时候按 <see cref="HighlighterSwatchOpacity"/> 加 alpha。</summary>

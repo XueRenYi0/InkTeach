@@ -902,6 +902,7 @@ public sealed partial class FullUi : IOverlayUi
         _hideEnabled = uiPrefs.Hide;
         SyncProfileLegacyPrefs(uiPrefs, useProfilePrefs);
         ApplyUiPrefsToEngine(uiPrefs);
+        LoadPenFinePref();
 
         // 迁移/首启后写一次偏好。**必须放在上面这些"偏好 → 引擎状态"之后**：
         // SavePrefs 读的是 _host.State，早写会把还没推给引擎的白板底纹/间距/透明度/

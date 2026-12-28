@@ -34,6 +34,7 @@ public partial class InkEngine
     /// </param>
     public void SetUi(IOverlayUi ui, bool keepScreen = false)
     {
+        UninstallHotkeyCaptureHook();
         Ui = ui ?? new NullUi();
         // 换了界面就得让各窗口重新布局：覆盖窗口缓存着"上次给 Layout 的屏幕"，
         // 不清的话新界面永远等不到 Layout，QueryBounds 会一直返回空（看不见也点不到）。
@@ -197,7 +198,7 @@ public partial class InkEngine
         RecentPenColors = _recentPenColors.ToArray(),
         Width = CurrentToolWidthLogical,
         // 按工具分开给：只给一个 Width 的话，滑块在切工具时会跳（三个工具各记各的宽度）。
-        PenWidth = PenWidthLogical, HighlighterWidth = HighlighterWidthLogical,
+        PenWidth = PenWidthLogical, PenOpacity = PenOpacity, HighlighterWidth = HighlighterWidthLogical,
         HighlighterColor = HighlighterCurrent,
         HighlighterSwatchColors = (Color4[])HighlighterSwatchColors.Clone(),
         HighlighterSwatchOpacity = (int[])HighlighterSwatchOpacity.Clone(),
@@ -771,6 +772,51 @@ public partial class InkEngine
         }
         _dirty = true;
         NotifyUiStateChanged();
+    }
+
+    /// <summary>
+    /// 画笔属性卡精调区：连续笔宽 1～40px（整数），不吸附 1～20 档表。
+    /// 只改当前笔宽；点 5 个圆点预设仍走 <see cref="SetWidthFromUi"/> 吸附档位。
+    /// </summary>
+    internal void SetPenWidthFineFromUi(float logicalPx)
+    {
+        float v = ClampFinePenWidth(logicalPx);
+        if (MathF.Abs(PenWidthLogical - v) < 0.001f) return;
+        PenWidthLogical = v;
+        WidthPresetIndex = NearestIndex(WidthPresets, PenWidthLogical);
+        SetUiPref("w4.pen", WidthPresetIndex.ToString());
+        SetUiPref("wv.pen", PenWidthLogical.ToString("0.##", CultureInfo.InvariantCulture));
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>
+    /// 画笔不透明度 0.10～1.00（按 1% 取整，默认 1.00 不写项）。只影响画笔新落笔的 alpha；
+    /// 不改荧光笔 / 激光笔 / 文本框；切色板颜色不会动它。
+    /// </summary>
+    internal void SetPenOpacityFromUi(float opacity)
+    {
+        float v = ClampPenOpacity(MathF.Round(opacity * 100f) / 100f);
+        if (MathF.Abs(PenOpacity - v) < 0.0005f) return;
+        PenOpacity = v;
+        PersistPenOpacityPref();
+        _dirty = true;
+        NotifyUiStateChanged();
+    }
+
+    private void PersistPenOpacityPref()
+    {
+        if (PenOpacity >= 0.9995f)
+            SetUiPref("penOpacity", null);
+        else
+            SetUiPref("penOpacity", PenOpacity.ToString("0.###", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>读偏好里的 penOpacity（启动 / 配置导入用）；缺失或非法 = 1.00。</summary>
+    internal void RestorePenOpacityPref()
+    {
+        PenOpacity = float.TryParse(GetUiPref("penOpacity"), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out float op) ? ClampPenOpacity(op) : 1f;
     }
 
     /// <summary>离 v 最近的那个档值（档表都非空）。</summary>

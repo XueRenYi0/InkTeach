@@ -655,12 +655,18 @@ public partial class InkEngine
         _cursorApplied = IntPtr.Zero;
     }
 
+    // =====================================================================
+    //  快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子
+    // =====================================================================
+    // 实现在 Engine.Update.cs（热键分类回归 < --keytest）：进入录入态挂钩，完成 / Esc /
+    // Backspace / Delete / 切设置分类 / 关更多面板 / 退出时立即 Unhook；稳态零钩子。
+
     /// <summary>
     /// 关窗、注销快捷键、释放设备。子类若要覆写，务必先调用 base。
     /// </summary>
     protected virtual void Shutdown()
     {
-        DocCam.Close(this, restorePage: false);
+        UninstallHotkeyCaptureHook();
         DocCam.Dispose();
         PluginHost.Shared.SetUiWakeup(null);
         PluginHost.Shared.SetHostCallbacks(null, null, null, null);
