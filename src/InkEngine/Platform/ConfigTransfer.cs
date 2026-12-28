@@ -99,10 +99,10 @@ internal static class ConfigTransfer
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var b in keys.Bindings)
         {
-            if (b == null || !b.Chord.IsValid) continue;
+            if (b == null) continue;
             string key = $"{b.Scope}.{b.Action}";
             if (!seen.Add(key)) continue;      // 同一动作的别名只写生效的那一条
-            writer.WriteString(key, b.Chord.ToString());
+            writer.WriteString(key, b.Chord.IsValid ? b.Chord.ToString() : KeyChord.ClearToken);
         }
         writer.WriteEndObject();
 
@@ -374,9 +374,14 @@ public partial class InkEngine
                 if (parts.Length != 2
                     || !Enum.TryParse<KeyScope>(parts[0], true, out var scope)
                     || !Enum.TryParse<KeyAction>(parts[1], true, out var action)
-                    || Keys.Find(scope, action) == null
-                    || !KeyChord.TryParse(kv.Value, out var chord, out _))
+                    || Keys.Find(scope, action) == null)
                 { ignored++; continue; }
+                if (KeyChord.IsClearToken(kv.Value))
+                {
+                    if (!Keys.TryClear(scope, action)) ignored++;
+                    continue;
+                }
+                if (!KeyChord.TryParse(kv.Value, out var chord, out _)) { ignored++; continue; }
                 if (!Keys.TrySet(scope, action, chord, out _)) ignored++;
             }
         }
@@ -446,6 +451,7 @@ public partial class InkEngine
         BarIdleMode = ParseBarIdleMode(GetUiPref("barOnlyPpt"));
         if (GetUiPref("selMode") == "lasso") SelMode = SelectMode.Lasso;
         RestoreCaptureModePref();
+        RestoreCaptureBoardSamePagePref();
         // 白板 / PDF 窗口置顶：导入后立刻按新值归位（以前不重读，导入的值要重开软件才生效）。
         bool pinCanvas = GetUiPref("canvasTopmost") != "0";
         if (pinCanvas != CanvasTopmostOn) SetCanvasTopmostFromUi(pinCanvas);
@@ -465,5 +471,7 @@ public partial class InkEngine
         _hotkeysRegistered = 0;
         RegisterHotkeys();
         SyncPptHotkeys();
+        HotkeyVersion++;
+        NotifyUiStateChanged();
     }
 }

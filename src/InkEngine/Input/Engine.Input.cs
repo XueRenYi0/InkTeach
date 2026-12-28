@@ -1708,6 +1708,7 @@ public partial class InkEngine
             UpdateEngineTooltip();                 // 引擎侧悬停提示（操作条 / PPT 条）
             ApplyCursor();
             if (DrawnCursor != ToolCursorShape.None) _dirty = true;
+            if (CaptureBoardMenuOpen) _dirty = true;
             return;
         }
 
@@ -2397,6 +2398,194 @@ public partial class InkEngine
         }
         _lastEraseX = x;
         _lastEraseY = y;
+    }
+
+    // ---- 截屏确认条「贴到白板 ▾」与同页避让（2026-12-28；从 Engine.Capture.cs 移入，保持文件 ≤800 行）----
+
+    /// <summary>收集当前白板屏内已有对象的包围盒（裁到当前视口 / 本屏页带内；纯给同页避让用）。</summary>
+    private List<RectF> CollectBoardScreenBounds(RectF vp)
+    {
+        var list = new List<RectF>();
+        float h = PageHeightCanvas;
+        float screenTop = _virtualY + (Math.Max(1, ScreenIndex) - 1) * h;
+        float bandMinY = MathF.Max(screenTop + 2f, vp.MinY);
+        float bandMaxY = MathF.Min(screenTop + h - 2f, vp.MaxY);
+        if (bandMaxY <= bandMinY) return list;
+        foreach (var s in Doc.Strokes)
+        {
+            var b = s.PaddedBounds;
+            if (b.IsEmpty) continue;
+            if (b.MaxY < bandMinY || b.MinY > bandMaxY) continue;
+            float minX = MathF.Max(b.MinX, vp.MinX), maxX = MathF.Min(b.MaxX, vp.MaxX);
+            float minY = MathF.Max(b.MinY, bandMinY), maxY = MathF.Min(b.MaxY, bandMaxY);
+            if (maxX > minX && maxY > minY)
+                list.Add(new RectF { MinX = minX, MinY = minY, MaxX = maxX, MaxY = maxY });
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// 贴到**当前白板页**时的落图位置（纯函数，L1 单测直接调）：
+    ///   · 当前屏没内容 → 与 <see cref="ComputeBoardCapturePlacement"/> 同位置；
+    ///   · 有内容 → 优先放在已有内容下方（留 24*dpi/vs 间距）；放不下试右侧空白；
+    ///     仍放不下从候选空位里选重叠面积最小的；满屏则居中轻微阶梯错开并夹进视口。
+    /// </summary>
+    internal static (float X, float Y, float Scale) ComputeBoardSamePagePlacement(
+        RectF vp, IReadOnlyList<RectF> existingBounds, float imgW, float imgH, float dpiScale, float viewScale)
+    {
+        var basePlace = ComputeBoardCapturePlacement(vp, imgW, imgH, dpiScale, viewScale);
+        if (existingBounds == null || existingBounds.Count == 0) return basePlace;
+        var valid = new List<RectF>(existingBounds.Count);
+        foreach (var b in existingBounds)
+            if (b.MaxX > b.MinX && b.MaxY > b.MinY && !float.IsNaN(b.MinX) && !float.IsNaN(b.MaxY))
+                valid.Add(b);
+        if (valid.Count == 0) return basePlace;
+
+        float vs = Math.Max(0.1f, viewScale);
+        float gap = 24f * dpiScale / vs;
+        float margin = 12f * dpiScale / vs;
+        float scale = basePlace.Scale;
+        float dw = MathF.Max(1f, imgW * scale), dh = MathF.Max(1f, imgH * scale);
+        float minX = vp.MinX + margin, maxX = MathF.Max(minX, vp.MaxX - margin - dw);
+        float minY = vp.MinY + margin, maxY = MathF.Max(minY, vp.MaxY - margin - dh);
+        float ClampX(float x) => Math.Clamp(x, minX, maxX);
+        float ClampY(float y) => Math.Clamp(y, minY, maxY);
+        float Overlap(float x, float y)
+        {
+            float rX = x + dw, rY = y + dh, area = 0f;
+            foreach (var b in valid)
+            {
+                float ix = MathF.Min(rX, b.MaxX) - MathF.Max(x, b.MinX);
+                float iy = MathF.Min(rY, b.MaxY) - MathF.Max(y, b.MinY);
+                if (ix > 0f && iy > 0f) area += ix * iy;
+            }
+            return area;
+        }
+        float minBx = valid[0].MinX, maxBx = valid[0].MaxX, minBy = valid[0].MinY, maxBy = valid[0].MaxY;
+        foreach (var b in valid)
+        {
+            if (b.MinX < minBx) minBx = b.MinX;
+            if (b.MaxX > maxBx) maxBx = b.MaxX;
+            if (b.MinY < minBy) minBy = b.MinY;
+            if (b.MaxY > maxBy) maxBy = b.MaxY;
+        }
+
+        // ① 顺着已有内容下方留 gap 放置
+        float bestX = ClampX(basePlace.X), bestY = maxBy + gap;
+        if (bestY <= maxY + 0.01f && Overlap(bestX, bestY) <= 0.01f) return (bestX, bestY, scale);
+        // ② 右侧空白
+        bestX = maxBx + gap; bestY = ClampY(basePlace.Y);
+        if (bestX <= maxX + 0.01f && Overlap(bestX, bestY) <= 0.01f) return (bestX, bestY, scale);
+
+        // ③ 候选空位：取重叠面积最小
+        var xs = new List<float> { minX, maxX, ClampX(basePlace.X), ClampX(maxBx + gap), ClampX(minBx - gap - dw) };
+        var ys = new List<float> { minY, maxY, ClampY(basePlace.Y), ClampY(maxBy + gap) };
+        foreach (var b in valid)
+        {
+            xs.Add(ClampX(b.MaxX + gap)); xs.Add(ClampX(b.MinX - gap - dw));
+            ys.Add(ClampY(b.MaxY + gap)); ys.Add(ClampY(b.MinY - gap - dh));
+        }
+        float pickX = ClampX(basePlace.X), pickY = ClampY(basePlace.Y), pickArea = Overlap(pickX, pickY);
+        foreach (float x in xs)
+            foreach (float y in ys)
+            {
+                float area = Overlap(x, y);
+                if (area < pickArea - 0.01f) { pickArea = area; pickX = x; pickY = y; }
+            }
+        if (pickArea <= 0.01f) return (pickX, pickY, scale);
+
+        // ④ 满屏：居中做轻微阶梯错开并夹进视口
+        float step = ((valid.Count % 5) + 1) * 12f * dpiScale / vs;
+        float cx = vp.MinX + ((vp.MaxX - vp.MinX) - dw) * 0.5f;
+        float cy = vp.MinY + ((vp.MaxY - vp.MinY) - dh) * 0.5f;
+        return (ClampX(cx + step), ClampY(cy + step), scale);
+    }
+
+    /// <summary>「贴到白板 ▾」第三颗按钮拆成主区与右侧下拉箭头区（纯计算，单测直接调）。</summary>
+    internal static void SplitCaptureBoardButton(
+        RectF toBoard, float dpiScale, out RectF main, out RectF arrow)
+    {
+        float aw = MathF.Min(CaptureBoardArrowWLogical * dpiScale,
+                             MathF.Max(0f, (toBoard.MaxX - toBoard.MinX) * 0.4f));
+        arrow = new RectF
+        {
+            MinX = toBoard.MaxX - aw, MinY = toBoard.MinY,
+            MaxX = toBoard.MaxX, MaxY = toBoard.MaxY,
+        };
+        main = new RectF
+        {
+            MinX = toBoard.MinX, MinY = toBoard.MinY,
+            MaxX = arrow.MinX, MaxY = toBoard.MaxY,
+        };
+    }
+
+    internal RectF CaptureBoardArrowRect()
+    {
+        CaptureButtons(out _, out _, out var toBoard, out _);
+        SplitCaptureBoardButton(toBoard, DpiScale, out _, out var arrow);
+        return arrow;
+    }
+
+    /// <summary>下拉浮层矩形：贴在第三颗按钮下方，下方放不下翻到上方，夹进视口（纯函数）。</summary>
+    internal static RectF ComputeCaptureBoardMenuRect(RectF toBoard, RectF vp, float dpiScale)
+    {
+        float w = MathF.Max(toBoard.MaxX - toBoard.MinX, CaptureBoardMenuWLogical * dpiScale);
+        float h = (2f * CaptureBoardMenuItemHLogical + 2f * CaptureBoardMenuPadLogical) * dpiScale;
+        float gap = 6f * dpiScale;
+        float edge = 4f * dpiScale;
+        float x = Math.Clamp(toBoard.MaxX - w, vp.MinX + edge,
+                             MathF.Max(vp.MinX + edge, vp.MaxX - w - edge));
+        float y = toBoard.MaxY + gap;
+        if (y + h > vp.MaxY - edge) y = toBoard.MinY - gap - h;
+        y = Math.Clamp(y, vp.MinY + edge,
+                       MathF.Max(vp.MinY + edge, vp.MaxY - h - edge));
+        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
+    /// <summary>浮层两项（上=贴到新白板页，下=贴到当前白板页）。</summary>
+    internal static void ComputeCaptureBoardMenuItems(
+        RectF menu, float dpiScale, out RectF newPageItem, out RectF samePageItem)
+    {
+        float pad = CaptureBoardMenuPadLogical * dpiScale;
+        float itemH = CaptureBoardMenuItemHLogical * dpiScale;
+        newPageItem = new RectF
+        {
+            MinX = menu.MinX + pad, MinY = menu.MinY + pad,
+            MaxX = menu.MaxX - pad, MaxY = menu.MinY + pad + itemH,
+        };
+        samePageItem = new RectF
+        {
+            MinX = menu.MinX + pad, MinY = newPageItem.MaxY,
+            MaxX = menu.MaxX - pad, MaxY = newPageItem.MaxY + itemH,
+        };
+    }
+
+    internal RectF CaptureBoardMenuRect()
+    {
+        CaptureButtons(out _, out _, out var toBoard, out _);
+        return ComputeCaptureBoardMenuRect(toBoard, ViewportCanvas, DpiScale);
+    }
+
+    internal RectF CaptureBoardMenuItemRect(bool samePageItem)
+    {
+        ComputeCaptureBoardMenuItems(CaptureBoardMenuRect(), DpiScale, out var newItem, out var sameItem);
+        return samePageItem ? sameItem : newItem;
+    }
+
+    /// <summary>指针压在哪一项菜单上：0=新白板页 / 1=当前白板页 / -1=不在。</summary>
+    internal int CaptureBoardMenuItemAt(float x, float y)
+    {
+        if (!CaptureBoardMenuOpen) return -1;
+        return CaptureBoardMenuItemRect(false).Contains(x, y) ? 0
+             : CaptureBoardMenuItemRect(true).Contains(x, y) ? 1 : -1;
+    }
+
+    /// <summary>从下拉菜单里选了一项：立即记住偏好并执行该贴图动作。</summary>
+    private void ChooseCaptureBoardTarget(bool samePage)
+    {
+        CaptureBoardMenuOpen = false;
+        SetCaptureBoardSamePagePref(samePage);
+        ConfirmCaptureToBoard(samePage);
     }
 
 }

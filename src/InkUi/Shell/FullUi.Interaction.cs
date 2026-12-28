@@ -507,6 +507,9 @@ public sealed partial class FullUi
             return new HitTarget(HitKind.SettingsRow, RowActionId(Rows[i].Kind), i);
         }
 
+        if (_morePage == MorePage.Settings && IsHotkeySettingsHit(hit))
+            return new HitTarget(HitKind.SettingsRow, HotkeyActionId(hit), hit);
+
         if (hit >= MoreHitTile && hit < MoreHitTile + HubTileTotal)
         {
             int code = hit - MoreHitTile;
@@ -664,6 +667,7 @@ public sealed partial class FullUi
     {
         if (!_moreOpen) return;
         CloseLangMenu();
+        CancelHotkeyRecording();
         _host?.TextInput?.Commit();
         if (_host?.State.LogNoteEditing == true) _host.Commands.EndLogNoteEdit(true);
         _moreOpen = false;
@@ -1777,6 +1781,9 @@ public sealed partial class FullUi
         // 点面板外 = 关闭，而且这一下**不落墨**（消费掉；这也是自检要钉的一条）。
         if (_moreOpen)
         {
+            // 录入快捷键时点面板别处：先退出录入态（点另一个胶囊会重新进入）。
+            if (_morePage == MorePage.Settings && _hotkeyRecordIndex >= 0)
+                CancelHotkeyRecording();
             // 语言下拉先吃：选项按下只记候选，抬起还在同一项才选中；
             // 点下拉外面 = 只收起（不顺手执行下面那一行）。
             if (_langMenuOpen)
@@ -1878,6 +1885,12 @@ public sealed partial class FullUi
                 return true;
             }
             if (_morePage == MorePage.Settings && IsToolbarSettingsHit(hit))
+            {
+                _morePress = hit;
+                Invalidate();
+                return true;
+            }
+            if (_morePage == MorePage.Settings && IsHotkeySettingsHit(hit))
             {
                 _morePress = hit;
                 Invalidate();
@@ -2575,6 +2588,12 @@ public sealed partial class FullUi
             if (IsToolbarSettingsHit(pressed))
             {
                 if (hit == pressed) ActivateToolbarSettingsControl(pressed);
+                Invalidate();
+                return true;
+            }
+            if (IsHotkeySettingsHit(pressed))
+            {
+                if (hit == pressed) ActivateHotkeyHit(pressed);
                 Invalidate();
                 return true;
             }

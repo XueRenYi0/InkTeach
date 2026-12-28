@@ -42,7 +42,7 @@ internal static class SettingsAudit
 
         int cats = ui.SettingsCategoryCountForTest;
         int rows = ui.SettingsRowCountForTest;
-        Check("分类数", cats == 7, $"实际 {cats}");
+        Check("分类数", cats == 8, $"实际 {cats}");
         Check("行数", rows > 0, $"实际 {rows}");
         Check("「定格当前画面」动作行已从设置撤除",
               ui.RowRectByLabelForTest("定格当前画面").IsEmpty
@@ -462,6 +462,10 @@ internal static class SettingsAudit
                   ui.IsToggleRowByLabelForTest("白板 / PDF 窗口置顶"), "开关应为开");
             Check("课件与白板页离屏绘制", RenderSettingsPng(ui, "settings-courseware.png"),
                   "reports/settings-courseware.png");
+
+            ui.SettingsSetCategoryForTest(5);
+            Check("快捷键页离屏绘制", RenderSettingsPng(ui, "settings-hotkeys.png"),
+                  "reports/settings-hotkeys.png");
             ui.SettingsSetCategoryForTest(0);
         }
 

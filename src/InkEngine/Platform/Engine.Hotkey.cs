@@ -32,7 +32,19 @@ public partial class InkEngine
         // id 是"注册顺序"，动作由键位表决定（见 RegisterHotkeys）。
         var action = ActionForHotkeyId(id);
         if (action == KeyAction.None) return;
-        RunAction(action);
+        // 设置页正在录入快捷键：当前已注册的全局热键会以 WM_HOTKEY 到达（不是 WM_KEYDOWN），
+        // 先交给界面录入处理器当候选组合，不能直接触发原动作。
+        if (Ui != null)
+        {
+            var gb = Keys.Find(KeyScope.Global, action);
+            if (gb != null && gb.Chord.IsValid && Ui.HandleUiHotkey(gb.Chord.Modifiers, gb.Chord.Vk))
+            {
+                ApplyCursor();
+                _dirty = true;
+                return;
+            }
+        }
+        RunAction(action, fromGlobalHotkey: true);
         // 换工具/换模式之后指针形状立刻要跟着变。
         ApplyCursor();
         _dirty = true;
@@ -74,7 +86,7 @@ public partial class InkEngine
     /// 执行一个动作。**全局热键和批注内快捷键走同一个入口**——否则同一个动作
     /// 会有两份实现，早晚会不一致（"按 Ctrl+Alt+1 换笔换得好好的，按 Ctrl+1 却少清了激光"）。
     /// </summary>
-    private void RunAction(KeyAction action)
+    private void RunAction(KeyAction action, bool fromGlobalHotkey = false)
     {
         // 手测台：事件流水。撤销尤其重要——"擦完马上撤销"就是"这一擦不是我想要的"。
         if (EraserTelemetry != null && action != KeyAction.None)
@@ -110,10 +122,22 @@ public partial class InkEngine
             // 工具键统一走 ToolKeyPress：**不管是应用内键还是"放映时的临时全局热键"**，
             // 都要有"已经是它 → 换色/换档"这条逻辑（用户 2026-09-30 实测：放映里 Ctrl+P
             // 能切到笔了，但已经是笔时再按不换色——就是因为这条热键路径漏了 ToolKeyPress）。
-            case KeyAction.ToolPen: ToolKeyPress(KeyAction.ToolPen); break;
+            // 2026-12-28：全局呼出画笔/橡皮在穿透态下可立刻退出穿透并切到对应工具。
+            case KeyAction.ToolPen:
+            case KeyAction.ToolEraser:
+                if (fromGlobalHotkey && PassThrough && !BarSuppressedNow)
+                {
+                    var woke = action == KeyAction.ToolPen ? Tool.Pen : _eraserKind;
+                    SetPassThrough(false);
+                    if (Tool != woke || DocPanMode) SwitchTool(woke);
+                    ApplyCursor();
+                    NotifyUiStateChanged();
+                    break;
+                }
+                ToolKeyPress(action);
+                break;
             case KeyAction.ToolHighlighter: ToolKeyPress(KeyAction.ToolHighlighter); break;
             case KeyAction.ToolLaser: ToolKeyPress(KeyAction.ToolLaser); break;
-            case KeyAction.ToolEraser: ToolKeyPress(KeyAction.ToolEraser); break;
             case KeyAction.ToolPixelEraser: ToolKeyPress(KeyAction.ToolPixelEraser); break;
             case KeyAction.SplitErased:
             {
@@ -123,7 +147,10 @@ public partial class InkEngine
                     : "拆开擦断的笔迹：选中的里面没有被擦断的（先用框选选中它）");
                 break;
             }
-            case KeyAction.ToolCapture: SwitchTool(Tool.Capture); BeginCaptureMode(); break;
+            case KeyAction.ToolCapture:
+                if (fromGlobalHotkey && BarSuppressedNow) break;
+                if (fromGlobalHotkey && PassThrough) SetPassThrough(false);
+                SwitchTool(Tool.Capture); BeginCaptureMode(); break;
             case KeyAction.ToolMarquee: SwitchTool(Tool.Marquee); break;
             // 图形**没有键位动作**（用户 2026-09-19 定：图形通通不要快捷键），
             // 换种类只有面板上带那一条路（`FullUi.ActivateSegment` → `SwitchTool`）。
@@ -136,7 +163,10 @@ public partial class InkEngine
             // 键盘这一条 = 橡皮带那个「清空墨迹」：只清当前页；
             // 整份文档/演示文稿的清空在翻页条菜单（2026-10-25 拆开）。
             case KeyAction.Clear: ClearCurrentPageFromUi(); break;
-            case KeyAction.ToggleBoard: SetBoardFromUi(!BoardOn); break;
+            case KeyAction.ToggleBoard:
+                if (fromGlobalHotkey && BarSuppressedNow) break;
+                SetBoardFromUi(!BoardOn);
+                break;
             case KeyAction.ToggleFreeze: ToggleFreezeFromUi(); break;
             case KeyAction.ToggleHud: ShowHud = !ShowHud; break;
             case KeyAction.CycleWidth: CycleWidth(); break;

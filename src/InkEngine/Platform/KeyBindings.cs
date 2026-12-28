@@ -142,6 +142,14 @@ internal readonly struct KeyChord : IEquatable<KeyChord>
     public override bool Equals(object obj) => obj is KeyChord k && Equals(k);
     public override int GetHashCode() => (int)(Modifiers * 397 ^ Vk);
 
+    /// <summary>配置里显式清空（未绑定）的记号：写盘写 "None"，读盘空串 / None 都认。</summary>
+    public const string ClearToken = "None";
+
+    /// <summary>这个配置值是不是“用户主动清空”（空串或 "None"，大小写不敏感）。</summary>
+    public static bool IsClearToken(string text)
+        => string.IsNullOrWhiteSpace(text)
+           || string.Equals(text.Trim(), ClearToken, StringComparison.OrdinalIgnoreCase);
+
     public override string ToString()
     {
         var sb = new StringBuilder();
@@ -280,15 +288,54 @@ internal sealed class KeyMap
     /// </summary>
     public string KeyText(KeyAction action)
     {
-        var parts = new List<string>();
-        foreach (var b in Bindings)
-            if (b.Action == action && b.Chord.IsValid) parts.Add(b.Chord.ToString());
-        return parts.Count == 0 ? null : string.Join(" / ", parts);
+        // 批注内优先（工具条悬停提示显示的是批注内快捷键）；批注内没有才回退全局。
+        foreach (var scope in new[] { KeyScope.Annotation, KeyScope.Global })
+        {
+            var parts = new List<string>();
+            foreach (var b in Bindings)
+                if (b.Scope == scope && b.Action == action && b.Chord.IsValid) parts.Add(b.Chord.ToString());
+            if (parts.Count > 0) return string.Join(" / ", parts);
+        }
+        return null;
     }
 
     /// <summary>这个组合在这个作用域里被谁占着（null = 没人占）。</summary>
     public Binding OccupiedBy(KeyScope scope, KeyChord chord, KeyAction except)
         => Bindings.FirstOrDefault(b => b.Scope == scope && b.Action != except && b.Chord.Equals(chord));
+
+    /// <summary>同作用域内被谁占了的一句中文说明（null = 没冲突）。</summary>
+    public string ConflictFor(KeyScope scope, KeyAction action, KeyChord chord)
+    {
+        var other = OccupiedBy(scope, chord, action);
+        return other == null ? null : $"{chord} 已被「{Describe(other.Action)}」占用";
+    }
+
+    /// <summary>
+    /// 实时两层冲突检测（纯逻辑，供 UI 改键与 L1 单测共用）：
+    ///   ① 先查 InkTeach 内部同作用域占用/合法性；
+    ///   ② 全局键再交给 <paramref name="systemProbe"/> 做系统级注册探测（外部程序占用）。
+    /// </summary>
+    internal static bool ValidateHotkeyCandidate(KeyMap map, KeyScope scope, KeyAction action,
+        KeyChord chord, Func<KeyChord, bool> systemProbe, out string error)
+    {
+        error = null;
+        var b = map.Find(scope, action);
+        if (b == null) { error = $"{scope} 作用域里没有 {action} 这个动作"; return false; }
+        if (!chord.IsValid) { error = "请按下组合键（不能是空键）"; return false; }
+        if (scope == KeyScope.Global && !chord.HasModifier)
+        {
+            error = $"全局热键 {chord} 没有修饰键：那会把正常打字抢走，拒绝";
+            return false;
+        }
+        string conflict = map.ConflictFor(scope, action, chord);
+        if (conflict != null) { error = conflict; return false; }
+        if (scope == KeyScope.Global && systemProbe != null && !systemProbe(chord))
+        {
+            error = $"{chord} 已被其他程序占用，请换组合键";
+            return false;
+        }
+        return true;
+    }
 
     /// <summary>这个组合在**批注内**作用域被谁占着——全局键和批注键不能互相盖。</summary>
     public bool AnyScopeOccupied(KeyChord chord, KeyAction except)
@@ -316,7 +363,7 @@ internal sealed class KeyMap
             : null);
         if (other != null)
         {
-            error = $"{chord} 已经是“{Describe(other.Action)}”（{other.Scope}）的键";
+            error = $"{chord} 已被「{Describe(other.Action)}」占用（{other.Scope}）";
             return false;
         }
 
@@ -325,16 +372,42 @@ internal sealed class KeyMap
         return true;
     }
 
+    /// <summary>清空一个动作在某个作用域下的全部绑定（显式未绑定，落盘写 "None"）。</summary>
+    public bool TryClear(KeyScope scope, KeyAction action)
+    {
+        bool found = false;
+        foreach (var b in Bindings)
+        {
+            if (b.Scope != scope || b.Action != action) continue;
+            b.Chord = default;
+            Dirty = true;
+            found = true;
+        }
+        return found;
+    }
+
     public void ResetToDefault(KeyScope scope, KeyAction action)
     {
-        var b = Find(scope, action);
-        if (b == null) return;
-        b.Chord = b.DefaultChord;
+        bool found = false;
+        foreach (var b in Bindings)
+        {
+            if (b.Scope != scope || b.Action != action) continue;
+            b.Chord = b.DefaultChord;
+            found = true;
+        }
+        if (found) Dirty = true;
+    }
+
+    /// <summary>整张表恢复到出厂默认键位（设置页「全部恢复默认」）。</summary>
+    public void ResetAllToDefault()
+    {
+        foreach (var b in Bindings) b.Chord = b.DefaultChord;
         Dirty = true;
     }
 
     /// <summary>
     /// 自检用：整张表有没有内部矛盾。返回空列表 = 干净。
+    /// 显式清空（未绑定）是合法项，不报错。
     /// </summary>
     public List<string> Validate()
     {
@@ -344,7 +417,7 @@ internal sealed class KeyMap
             var seen = new Dictionary<KeyChord, KeyAction>();
             foreach (var b in For(scope))
             {
-                if (!b.Chord.IsValid) { problems.Add($"{scope}/{b.Action} 没有键"); continue; }
+                if (!b.Chord.IsValid) continue;             // 主动清空 = 合法未绑定
                 if (seen.TryGetValue(b.Chord, out var prev))
                     problems.Add($"{scope} 里 {b.Chord} 同时是 {prev} 和 {b.Action}");
                 else seen[b.Chord] = b.Action;
@@ -401,7 +474,9 @@ internal sealed class KeyMap
 
     private void Add(KeyScope scope, KeyAction action, string chord, string note)
     {
-        KeyChord.TryParse(chord, out var c, out _);
+        KeyChord c = default;
+        if (!KeyChord.IsClearToken(chord))
+            KeyChord.TryParse(chord, out c, out _);
         Bindings.Add(new Binding
         {
             Scope = scope, Action = action, Chord = c, DefaultChord = c, Note = note,
@@ -439,48 +514,35 @@ internal sealed class KeyMap
     {
         KeyAction.TogglePassThrough, KeyAction.ToggleKeyboardMode, KeyAction.RadialPalette,
         KeyAction.Quit,
+        KeyAction.ToolPen, KeyAction.ToolEraser, KeyAction.ToggleBoard, KeyAction.ToolCapture,
     };
 
     /// <summary>自检用：全局作用域允许出现哪些动作（见上面的说明）。</summary>
     internal static IReadOnlyList<KeyAction> GlobalAllowedActions => GlobalAllowed;
 
+    /// <summary>全局热键默认表（提取出来，避免 Default 超过 120 行结构基线）。</summary>
+    private static void AddGlobalDefaults(KeyMap m)
+    {
+        const KeyScope G = KeyScope.Global;
+        // ⚠ 2026-10-04（用户定）：三条基础全局键统一加 Shift（Ctrl+Alt+Shift+…）。
+        m.Add(G, KeyAction.TogglePassThrough, "Ctrl+Alt+Shift+T", "全屏批注：能画 / 不能画（穿透给下层）");
+        // 键盘模式全局键 2026-09-30 取消，入口注释见历次记录；恢复时加回 KeyAction.ToggleKeyboardMode。
+        m.Add(G, KeyAction.Quit, "Ctrl+Alt+Shift+X", "退出");
+        m.Add(G, KeyAction.RadialPalette, "Ctrl+Alt+Shift+Q",
+              "呼出盘：按住 → 划向扇区 → 松手（笔/黑/红/蓝/荧光笔/橡皮/框选/激光）");
+        // 2026-12-28：全局呼出画笔/橡皮 + 可选的全局白板/截图；批注内默认键位保持不变。
+        m.Add(G, KeyAction.ToolPen, "Ctrl+Alt+Shift+P", "全局呼出画笔（穿透中也生效）");
+        m.Add(G, KeyAction.ToolEraser, "Ctrl+Alt+Shift+E", "全局呼出橡皮（穿透中也生效）");
+        m.Add(G, KeyAction.ToggleBoard, "", "全局开关白板（默认未绑定，可在 设置→快捷键 录入）");
+        m.Add(G, KeyAction.ToolCapture, "", "全局截图（默认未绑定，可在 设置→快捷键 录入）");
+    }
+
     public static KeyMap Default()
     {
         var m = new KeyMap();
-        const KeyScope G = KeyScope.Global, A = KeyScope.Annotation;
+        const KeyScope A = KeyScope.Annotation;
 
-        // ---- 全局：最最常用的 3 条（见 GlobalAllowed 的说明）----
-        // ⚠ 2026-10-04（用户定）：**三条全局键统一加 `Shift`**——`Ctrl+Alt+T` / `Ctrl+Alt+X`
-        // 这类两修饰键组合在别的软件里也常被占/容易误触，`Ctrl+Alt+Shift+…` 是三层修饰，
-        // 几乎不撞车。历史：穿透 2026-09-30 从 `Ctrl+Alt+P` 换成 `Ctrl+Alt+T`（用户报
-        // "P 容易和笔的 `Ctrl+P` 撞"）；这次再整体抬一层，形状不变、只是多按一个 Shift。
-        m.Add(G, KeyAction.TogglePassThrough, "Ctrl+Alt+Shift+T", "全屏批注：能画 / 不能画（穿透给下层）");
-        // **键盘模式（键盘归批注层）这条全局键 2026-09-30 暂时取消**（用户："我暂时没有
-        // 需求，可不可以取消这个快捷键，防止误触，然后你留好注释，默认就行"）。
-        //
-        // 取消的理由与现状：
-        //   · 功能本身**还在**（`SetKeyboardMode` / `KeyAction.ToggleKeyboardMode` 都没删），
-        //     默认就是**开**（键盘归批注、应用内快捷键生效）——正好是老师要的状态；
-        //   · 唯一的代价：现在**没法把它关掉**（关掉之后键盘还给下层程序打字）。
-        //     用户明确说暂时不需要，所以把这唯一的入口先撤了，顺手消掉误触（Ctrl+Alt+K 挨着
-        //     Ctrl+Alt+P，课堂上容易碰）。
-        //   · **以后要恢复**：把下面这行加回来即可；做抽屉开关的话见 README 的"8.1.3 清单"
-        //     （命令通道 + Row + 勾选渲染 + 白名单，四件一起做才动它）。
-        // m.Add(G, KeyAction.ToggleKeyboardMode, "Ctrl+Alt+Shift+K", "键盘归批注层（编辑与工具快捷键生效）");
-        m.Add(G, KeyAction.Quit, "Ctrl+Alt+Shift+X", "退出");
-        // 呼出盘（用户 2026-09-30 定 `Ctrl+Q`、2026-10-04 升级为全局 `Ctrl+Alt+Shift+Q`）：
-        // 按住 → 光标处出八扇区 → 划向扇区 → 松手。扇区 = 笔 / 黑 / 红 / 蓝 / 荧光笔 /
-        // 橡皮 / 框选 / 激光（黑红蓝 = 色带前三）。用户原话："把轮盘的 Ctrl+Q 也变成
-        // 全局快捷键，即变成 Ctrl+Alt+Shift+Q，这样好一些"。
-        // 设计稿、理论、和其它快捷键的对应关系见《调研-笔键方案.md》附录 C/D；
-        // 行为要点：**穿透里照样能呼出**（选扇区 = 退出穿透 + 换工具，与工具键那条
-        // "穿透下不响应"刻意相反——它是把笔从下层抢回来的入口）、前台是 PPT/WPS 也照样出盘、
-        // 扇区里全是现有命令（工具 = 按 Ctrl+P/I/L/E/M 同一条路，颜色 = "给我这支颜色的笔"）。
-        // ⚠ 全局热键只送按下（WM_HOTKEY）、没有松手消息，松手靠 PumpRadialPalette 轮询。
-        m.Add(G, KeyAction.RadialPalette, "Ctrl+Alt+Shift+Q",
-              "呼出盘：按住 → 划向扇区 → 松手（笔/黑/红/蓝/荧光笔/橡皮/框选/激光）");
-        // （预测算法切换 `Ctrl+Alt+Shift+P`：2026-10-14 加、2026-10-15 随预测收口撤除——
-        //   只留 v6 一份，没有可切的了。详见 `记录归档/已停用-预测算法收口.md`。）
+        AddGlobalDefaults(m);
 
         // ---- 应用内：原有那一批（编辑类 + 翻页 + 微调）----
         m.Add(A, KeyAction.Undo, "Ctrl+Z", "撤销一步");
@@ -572,7 +634,7 @@ internal sealed class KeyMap
                 ? "全局热键（任何程序在前台都生效）："
                 : "批注内快捷键（批注键盘模式打开时生效）：");
             foreach (var b in For(scope))
-                sb.AppendLine($"  {b.Chord,-16} {Describe(b.Action),-14} {b.Note}");
+                sb.AppendLine($"  {(b.Chord.IsValid ? b.Chord.ToString() : "（未绑定）"),-16} {Describe(b.Action),-14} {b.Note}");
         }
         return sb.ToString();
     }

@@ -158,6 +158,12 @@ internal static class InkSettings
             }
             var b = map.Find(scope, action);
             if (b == null) { warnings.Add($"“{key}”这个动作已经不存在了，忽略"); continue; }
+            if (KeyChord.IsClearToken(value))
+            {
+                map.TryClear(scope, action);
+                map.Dirty = false;      // 从文件读进来的不算"改动"
+                continue;
+            }
             if (!KeyChord.TryParse(value, out var chord, out string err))
             {
                 warnings.Add($"“{key}”的按键“{value}”读不懂：{err}（这一项用默认值）");
@@ -273,11 +279,23 @@ internal static class InkSettings
             sb.AppendLine("  \"note\": \"只写改过的键位；删掉某一项 = 恢复默认。改坏了也能启动。\",");
             sb.AppendLine("  \"keys\": {");
             var changed = map.Bindings.Where(b => !b.IsDefault).ToList();
+            var written = new HashSet<string>(StringComparer.Ordinal);
+            int writtenCount = 0;
             for (int i = 0; i < changed.Count; i++)
             {
-                var b = changed[i];
-                sb.Append($"    \"{b.Scope}.{b.Action}\": \"{b.Chord}\"");
-                sb.AppendLine(i == changed.Count - 1 ? "" : ",");
+                string key = $"{changed[i].Scope}.{changed[i].Action}";
+                if (!written.Add(key)) continue;
+                writtenCount++;
+            }
+            int writtenIndex = 0;
+            foreach (var b in changed)
+            {
+                string key = $"{b.Scope}.{b.Action}";
+                if (!written.Remove(key)) continue;
+                writtenIndex++;
+                string value = b.Chord.IsValid ? b.Chord.ToString() : KeyChord.ClearToken;
+                sb.Append($"    \"{key}\": \"{value}\"");
+                sb.AppendLine(writtenIndex == writtenCount ? "" : ",");
             }
             sb.AppendLine("  }");
 

@@ -1589,6 +1589,7 @@ public partial class InkEngine
         if (Tool != Tool.Capture) SwitchTool(Tool.Capture);   // 记录 _toolBeforeCapture 在里面
         CaptureActive = true;
         CaptureAdjusting = false;
+        CloseCaptureBoardMenu();
         _capDrag = CaptureDrag.None;
         _capturePressHandled = false;
         _capLastClickMs = double.NegativeInfinity;

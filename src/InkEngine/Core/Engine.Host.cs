@@ -859,7 +859,11 @@ public partial class InkEngine
         // 上次用的选择方式（矩形 / 套索）
         if (GetUiPref("selMode") == "lasso") SelMode = SelectMode.Lasso;
         // 上次用的截图模式（跨重启记忆）：自检模式不读盘、保持默认「隐窗截图（无框）」，不污染既有用例。
-        if (!SelfCheckMode) RestoreCaptureModePref();
+        if (!SelfCheckMode)
+        {
+            RestoreCaptureModePref();
+            RestoreCaptureBoardSamePagePref();
+        }
         // **文档「深色护眼」**（2026-11-23）：跨文档记住（"1" = 开；关就不写键）。
         // 在偏好这一层读、不在"进文档"时读——开了护眼的老师下次直接打开 PDF 就该是深色。
         DocDarkEye = GetUiPref("docDarkEye") == "1";
@@ -1401,17 +1405,23 @@ public partial class InkEngine
         // 而引擎里不认识"Ctrl+Alt+P"这种东西。
         IntPtr h = _windows[0].Hwnd;
         _hotkeyActions.Clear();
+        _registeredHotkeyIds.Clear();
+        _hotkeysRegistered = 0;
         Keys.GlobalFailures.Clear();
 
         foreach (var b in Keys.For(KeyScope.Global))
         {
+            // **一个全局绑定占一个 id 槽**（即使未绑定也占位）：ActionForHotkeyId 按注册顺序反查，
+            // 改键/清空只改变这一条槽的组合，不会让别的动作的 WM_HOTKEY id 漂移。
             int id = _hotkeyActions.Count + 1;
+            _hotkeyActions.Add(b.Action);
+            if (!b.Chord.IsValid) continue;      // 主动清空/默认未绑定：不注册也不记失败
+
             uint mod = Native.MOD_NOREPEAT;
             if ((b.Chord.Modifiers & KeyChord.ModCtrl) != 0) mod |= Native.MOD_CONTROL;
             if ((b.Chord.Modifiers & KeyChord.ModAlt) != 0) mod |= Native.MOD_ALT;
             if ((b.Chord.Modifiers & KeyChord.ModShift) != 0) mod |= Native.MOD_SHIFT;
 
-            _hotkeyActions.Add(b.Action);
             if (!Native.RegisterHotKey(h, id, mod, b.Chord.Vk))
             {
                 // **注册失败要留痕**：教室机上微信 / QQ / 输入法 / 教学软件都会抢键
@@ -1423,9 +1433,13 @@ public partial class InkEngine
                 Keys.GlobalFailures.Add(msg);
                 Console.WriteLine("hotkey " + msg);
             }
-            else _hotkeysRegistered++;
+            else
+            {
+                _registeredHotkeyIds.Add(id);
+                _hotkeysRegistered++;
+            }
         }
-        Console.WriteLine($"registered {_hotkeysRegistered}/{Keys.Bindings.Count(b => b.Scope == KeyScope.Global)} global hotkeys");
+        Console.WriteLine($"registered {_hotkeysRegistered}/{Keys.Bindings.Count(b => b.Scope == KeyScope.Global && b.Chord.IsValid)} global hotkeys");
     }
 
     // ---- 放映期间的"临时全局热键"（2026-09-30 用户定方案①）-----------------
@@ -1544,6 +1558,8 @@ public partial class InkEngine
 
     /// <summary>注册顺序 → 动作。按这个顺序 RegisterHotKey，WM_HOTKEY 的 id 就是它。</summary>
     private readonly List<KeyAction> _hotkeyActions = new();
+    /// <summary>当前真正注册成功的全局热键 id 槽（改键/清空时增量维护，供 HotkeysRegistered 与恢复判断）。</summary>
+    private readonly HashSet<int> _registeredHotkeyIds = new();
 
     internal KeyAction ActionForHotkeyId(int id)
         => id >= 1 && id <= _hotkeyActions.Count ? _hotkeyActions[id - 1]
@@ -2692,6 +2708,8 @@ public partial class InkEngine
             if (CaptureActive)
             {
                 int vk = wParam.ToInt32();
+                if (vk == 0x1B /*VK_ESCAPE*/ && CaptureBoardMenuOpen)
+                { CaptureBoardMenuOpen = false; _dirty = true; return IntPtr.Zero; }
                 if (vk == 0x1B /*VK_ESCAPE*/) { CancelCapture(); return IntPtr.Zero; }
                 if (CaptureAdjusting && (vk == 0x0D || vk == 0x0A) /*VK_RETURN*/)
                 { ConfirmCapture(); return IntPtr.Zero; }

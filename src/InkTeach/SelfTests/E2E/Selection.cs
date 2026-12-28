@@ -3055,6 +3055,188 @@ internal sealed partial class App
             }
         }
 
+        // ---- ④ 截屏确认条「贴到白板 ▾」下拉记忆 + 贴当前页不翻页 + 默认选中（2026-12-28）----
+        {
+            string prevSamePref = GetUiPref("captureBoardSamePage");
+            bool boardWas2 = BoardOn;
+            bool passWas2 = PassThrough;
+            int strokesSnapshot = Doc.Strokes.Count;
+            try
+            {
+                if (PassThrough) SetPassThroughFromUi(false);
+                SetBoardFromUi(true);
+                SettleFrames(250);
+                ViewOffsetY = _virtualY;
+                foreach (var w in _windows) w.ViewOffsetY = ViewOffsetY;
+                SettleFrames(200);
+
+                // 当前白板页放一个上方已有对象，验证同页避让 + 不翻页。
+                var content = new Stroke
+                {
+                    Tool = Tool.Pen, Kind = StrokeKind.Freehand,
+                    Color = new Color4(0f, 0.2f, 1f, 1f), Width = 6f * dpi,
+                };
+                for (int i = 0; i <= 10; i++)
+                    content.AddPoint(cx - 300 + i * 20, cy - 300, 0.9f, i);
+                Doc.AddStroke(content);
+                Doc.InvalidateAll();
+                SettleFrames(250);
+                int pageStart = ScreenIndex;
+
+                void ClickCanvas(float x, float y)
+                {
+                    int px = (int)x, py = (int)(y + ViewOffsetY);
+                    SendMouse(px, py, 0); SettleFrames(50);
+                    SendMouse(px, py, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
+                    SendMouse(px, py, Native.MOUSEEVENTF_LEFTUP); SettleFrames(220);
+                }
+
+                // 默认记忆 = 贴新白板页；按钮拆成主区 + ▾ 下拉区
+                SetCaptureBoardSamePagePref(false);
+                Host.Commands.SetTool(Tool.Pen);
+                DragCapture();
+                CaptureButtons(out _, out _, out var b0, out _);
+                InkEngine.InkEngine.SplitCaptureBoardButton(b0, DpiScale, out var main0, out var arrow0);
+                Check("贴到白板按钮：主区 + 右侧 ▾ 区拆分正确",
+                      arrow0.MinX > main0.MinX && MathF.Abs(arrow0.MaxX - b0.MaxX) < 0.01f
+                      && MathF.Abs(main0.MinX - b0.MinX) < 0.01f && arrow0.MinX > b0.MinX + 40f,
+                      $"主区 {main0.MinX:F0}..{main0.MaxX:F0}，箭头 {arrow0.MinX:F0}..{arrow0.MaxX:F0}");
+
+                // 点 ▾ 展开浮层：不退出截屏
+                ClickCanvas((arrow0.MinX + arrow0.MaxX) * 0.5f, (arrow0.MinY + arrow0.MaxY) * 0.5f);
+                Check("下拉：点 ▾ 弹出 2 项浮层、仍停在截屏调整态",
+                      CaptureBoardMenuOpen && CaptureActive && CaptureAdjusting,
+                      $"菜单={CaptureBoardMenuOpen}，取景={CaptureActive}，调整={CaptureAdjusting}");
+
+                // 点菜单外部（仍在截屏框内）：只收起菜单，不退出截屏
+                ClickCanvas(cx, cy);
+                Check("下拉：点菜单外部只收起菜单、不退出截屏",
+                      !CaptureBoardMenuOpen && CaptureActive && CaptureAdjusting,
+                      $"菜单={CaptureBoardMenuOpen}，取景={CaptureActive}，调整={CaptureAdjusting}");
+
+                // 重新展开并选「贴到当前白板页」
+                ClickCanvas((arrow0.MinX + arrow0.MaxX) * 0.5f, (arrow0.MinY + arrow0.MaxY) * 0.5f);
+                var sameItem = CaptureBoardMenuItemRect(true);
+                ClickCanvas((sameItem.MinX + sameItem.MaxX) * 0.5f, (sameItem.MinY + sameItem.MaxY) * 0.5f);
+                SettleFrames(600);
+                var imgSame = Doc.Strokes.FindLast(s => s.IsImage);
+                Check("下拉：选「贴到当前白板页」→ 记住偏好并贴当前页（不翻页、默认选中）",
+                      GetUiPref("captureBoardSamePage") == "1" && CaptureBoardSamePage
+                      && ScreenIndex == pageStart && BoardOn && !CaptureActive && !CaptureBoardMenuOpen
+                      && imgSame != null && Doc.Selected.Count == 1
+                      && ReferenceEquals(Doc.Selected[0], imgSame) && Tool == Tool.Marquee,
+                      $"偏好={GetUiPref("captureBoardSamePage")}，屏 {pageStart}→{ScreenIndex}，"
+                      + $"选中 {Doc.Selected.Count}，工具 {Tool}");
+                {
+                    bool oldAllow = SettingsGate.AllowInSelfCheckForTest;
+                    SettingsGate.AllowInSelfCheckForTest = true;
+                    try
+                    {
+                        SetCaptureBoardSamePagePref(true);
+                        string cfgText = File.Exists(InkSettings.FilePath)
+                            ? File.ReadAllText(InkSettings.FilePath) : "";
+                        Check("下拉记忆：captureBoardSamePage=\"1\" 立即落盘 settings.json",
+                              cfgText.Contains("\"captureBoardSamePage\": \"1\""),
+                              $"{Path.GetFileName(InkSettings.FilePath)}（{cfgText.Length} 字节）");
+                    }
+                    finally { SettingsGate.AllowInSelfCheckForTest = oldAllow; }
+                }
+                Check("贴当前页：新图避让已有内容（落在它下方/侧边空白，不重叠）",
+                      imgSame != null && content.PaddedBounds.MaxY <= cy + 400f
+                      && (imgSame.WorldBounds.MinY >= content.PaddedBounds.MaxY - 1f
+                          || imgSame.WorldBounds.MinX >= content.PaddedBounds.MaxX - 1f),
+                      imgSame == null ? "没有图"
+                      : $"内容底 {content.PaddedBounds.MaxY:F0} / 右 {content.PaddedBounds.MaxX:F0}，"
+                        + $"新图顶 {imgSame.WorldBounds.MinY:F0} / 左 {imgSame.WorldBounds.MinX:F0}");
+
+                // 主区点击 = 直接执行当前记忆（贴当前页）
+                int imgsBeforeMain = Doc.Strokes.Count(s => s.IsImage);
+                Host.Commands.SetTool(Tool.Pen);
+                DragCapture();
+                CaptureButtons(out _, out _, out var bMain, out _);
+                InkEngine.InkEngine.SplitCaptureBoardButton(bMain, DpiScale, out var mainBtn, out _);
+                ClickCanvas((mainBtn.MinX + mainBtn.MaxX) * 0.5f, (mainBtn.MinY + mainBtn.MaxY) * 0.5f);
+                SettleFrames(600);
+                var imgMain = Doc.Strokes.FindLast(s => s.IsImage);
+                Check("主区：点击直接执行记忆目标（贴当前页 + 默认选中）",
+                      GetUiPref("captureBoardSamePage") == "1" && ScreenIndex == pageStart
+                      && Doc.Strokes.Count(s => s.IsImage) == imgsBeforeMain + 1
+                      && imgMain != null && Doc.Selected.Count == 1
+                      && ReferenceEquals(Doc.Selected[0], imgMain) && Tool == Tool.Marquee,
+                      $"图数 {imgsBeforeMain}→{Doc.Strokes.Count(s => s.IsImage)}，"
+                      + $"屏 {pageStart}→{ScreenIndex}，选中 {Doc.Selected.Count}");
+
+                // 快捷键 B = 当前记忆目标（贴当前页）
+                int imgsBeforeB = Doc.Strokes.Count(s => s.IsImage);
+                Host.Commands.SetTool(Tool.Pen);
+                DragCapture();
+                PostKey(0x42);
+                SettleFrames(600);
+                var imgB = Doc.Strokes.FindLast(s => s.IsImage);
+                Check("快捷键 B：执行当前记忆目标（贴当前页 + 默认选中）",
+                      ScreenIndex == pageStart && Doc.Strokes.Count(s => s.IsImage) == imgsBeforeB + 1
+                      && imgB != null && Doc.Selected.Count == 1
+                      && ReferenceEquals(Doc.Selected[0], imgB) && Tool == Tool.Marquee,
+                      $"图数 {imgsBeforeB}→{Doc.Strokes.Count(s => s.IsImage)}，"
+                      + $"屏 {pageStart}→{ScreenIndex}，选中 {Doc.Selected.Count}");
+
+                // 下拉里改选「贴到新白板页」：清掉偏好并恢复新页老行为（不选中、切回画笔）
+                int imgsBeforeNew = Doc.Strokes.Count(s => s.IsImage);
+                int pageBeforeNew = ScreenIndex;
+                Host.Commands.SetTool(Tool.Pen);
+                DragCapture();
+                CaptureButtons(out _, out _, out var bNew, out _);
+                InkEngine.InkEngine.SplitCaptureBoardButton(bNew, DpiScale, out _, out var arrowNew);
+                ClickCanvas((arrowNew.MinX + arrowNew.MaxX) * 0.5f, (arrowNew.MinY + arrowNew.MaxY) * 0.5f);
+                var newItem = CaptureBoardMenuItemRect(false);
+                ClickCanvas((newItem.MinX + newItem.MaxX) * 0.5f, (newItem.MinY + newItem.MaxY) * 0.5f);
+                SettleFrames(600);
+                Check("下拉：选「贴到新白板页」→ 清偏好并走新页（不选中、切回画笔）",
+                      GetUiPref("captureBoardSamePage") == null && !CaptureBoardSamePage
+                      && !CaptureBoardMenuOpen && Doc.Strokes.Count(s => s.IsImage) == imgsBeforeNew + 1
+                      && Doc.Selected.Count == 0 && Tool is Tool.Pen or Tool.Highlighter
+                      && ScreenIndex > pageBeforeNew,
+                      $"偏好={GetUiPref("captureBoardSamePage") ?? "空"}，"
+                      + $"屏 {pageBeforeNew}→{ScreenIndex}，选中 {Doc.Selected.Count}，工具 {Tool}");
+
+                // 退出截屏自动清理菜单状态（Esc 先收菜单再取消取景）
+                Host.Commands.SetTool(Tool.Pen);
+                DragCapture();
+                CaptureButtons(out _, out _, out var bEsc, out _);
+                InkEngine.InkEngine.SplitCaptureBoardButton(bEsc, DpiScale, out _, out var arrowEsc);
+                ClickCanvas((arrowEsc.MinX + arrowEsc.MaxX) * 0.5f, (arrowEsc.MinY + arrowEsc.MaxY) * 0.5f);
+                PostKey(0x1B); SettleFrames(150);
+                bool menuClosedByEsc = !CaptureBoardMenuOpen;
+                if (CaptureActive) { PostKey(0x1B); SettleFrames(200); }
+                Check("退出截屏：下拉菜单状态自动清理（Esc 先收菜单再取消）",
+                      menuClosedByEsc && !CaptureActive && !CaptureBoardMenuOpen,
+                      $"Esc收菜单={menuClosedByEsc}，取景={CaptureActive}，菜单={CaptureBoardMenuOpen}");
+            }
+            finally
+            {
+                if (CaptureActive) CancelCapture();
+                CaptureBoardMenuOpen = false;
+                var added = new List<Stroke>();
+                for (int i = strokesSnapshot; i < Doc.Strokes.Count; i++) added.Add(Doc.Strokes[i]);
+                if (added.Count > 0)
+                {
+                    Doc.Selected.Clear();
+                    foreach (var s in added) Doc.Selected.Add(s);
+                    Doc.DeleteSelected();
+                }
+                Doc.Selected.Clear();
+                ViewOffsetY = _virtualY;
+                foreach (var w in _windows) w.ViewOffsetY = ViewOffsetY;
+                SetUiPref("captureBoardSamePage", prevSamePref);
+                RestoreCaptureBoardSamePagePref();
+                if (!boardWas2 && BoardOn) SetBoardFromUi(false);
+                if (passWas2) SetPassThroughFromUi(true);
+                Doc.InvalidateAll();
+                NotifyUiStateForTest();
+                SettleFrames(150);
+            }
+        }
+
         Console.WriteLine();
         Console.WriteLine(fail == 0 ? $"  PASS: 截图全通（{pass} 项）" : $"  FAIL: {fail} 项不对");
         _quit = true;

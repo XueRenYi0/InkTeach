@@ -185,6 +185,12 @@ public interface IOverlayUi
     bool HandlePickerKey(int vk, bool ctrl) => false;
 
     /// <summary>
+    /// 设置页「快捷键」正在录入时，已注册的全局热键会以 WM_HOTKEY 到达（没有 WM_KEYDOWN）：
+    /// 交给界面按候选组合处理。返回 true = 已消费，引擎不触发原动作。默认 false。
+    /// </summary>
+    bool HandleUiHotkey(uint modifiers, uint vk) => false;
+
+    /// <summary>
     /// 页面级键盘（Tab/方向键/Enter/Space 等）。只在页面打开时接管；
     /// 返回 true = 这次按键已被页面消费，引擎不再往画布/键位表传。默认 false。
     /// <paramref name="repeat"/> = 按住产生的自动重复（Enter/Space 不应重复执行）。
@@ -360,6 +366,12 @@ bool FocusActive => false;
     /// 用户改了 `settings.json`（甚至把某个键取消掉）之后，提示跟着变。
     /// </summary>
     string KeyText(KeyAction action);
+
+    /// <summary>
+    /// 设置页「快捷键」按作用域查一项键位只读视图（含是否绑定/是否默认/启动注册失败原因）。
+    /// 默认返回未绑定；产品宿主转发引擎的 KeyBindings，不进 SnapshotState。
+    /// </summary>
+    HotkeyView GetHotkeyView(bool isGlobal, KeyAction action) => default;
 
     /// <summary>
     /// 界面把自己的**浮层主题**推给引擎：选中操作条、颜色/粗细/层级面板、导出格式面板、
@@ -1110,6 +1122,15 @@ public interface IEngineCommands
     void OpenDocCam() { }
     /// <summary>切换内嵌视频展台「手掌拖动画面」模式。</summary>
     void ToggleDocCamHand() { }
+
+    /// <summary>「设置 → 快捷键」录入：两层冲突检测通过才生效、注册并写盘。</summary>
+    bool TrySetHotkey(bool isGlobal, KeyAction action, uint modifiers, uint vk, out string error);
+    /// <summary>「设置 → 快捷键」清空一项（显式未绑定，落盘 "None"）。</summary>
+    bool ClearHotkey(bool isGlobal, KeyAction action, out string error);
+    /// <summary>「设置 → 快捷键」恢复某项默认（全局键走真实占用探测）。</summary>
+    bool ResetHotkey(bool isGlobal, KeyAction action, out string error);
+    /// <summary>「设置 → 快捷键」全部恢复默认。</summary>
+    void ResetAllHotkeys();
 }
 
 /// <summary>课堂常用色。界面直接拿它画色板，保证多套界面配色一致。</summary>
@@ -1591,6 +1612,28 @@ public static class ShapeSpec
 }
 
 /// <summary>
+/// 「设置 → 快捷键」一项键位的只读视图（每次按需查询，不进 UiState 每帧快照）。
+/// </summary>
+public readonly struct HotkeyView
+{
+    public bool IsGlobal { get; init; }
+    public KeyAction Action { get; init; }
+    public bool IsBound { get; init; }
+    public string ChordText { get; init; }
+    public bool IsDefault { get; init; }
+    public bool HasFailure { get; init; }
+    public string Failure { get; init; }
+}
+
+/// <summary>界面录键时传给引擎的修饰键位（与 Windows / KeyChord 的 0x0001/0x0002/0x0004 对齐）。</summary>
+public static class HotkeyMods
+{
+    public const uint Alt = 0x0001;
+    public const uint Ctrl = 0x0002;
+    public const uint Shift = 0x0004;
+}
+
+/// <summary>
 /// 收藏分类的只读快照（界面画分类片/下拉用）。
 /// `Id` 用 `"all"` 表示虚拟的「全部」；其他是 `ShapeLibrary` 的分类 id。
 /// </summary>
@@ -2037,6 +2080,9 @@ public readonly struct UiState
     /// <summary>内嵌视频展台是否已打开（打开时主工具条固定贴底、不可拖动并切换为展台专属固定图标）。</summary>
     public bool DocCamActive { get; init; }
     public bool DocCamHandMode { get; init; }
+
+    /// <summary>键位表版本号（改键/清空/重置/导入时递增；界面据此刷新快捷键页，不含列表对象）。</summary>
+    public int HotkeyVersion { get; init; }
 }
 
 /// <summary>「更多 → 插件」页展示的单条插件/组件只读视图。</summary>

@@ -233,6 +233,7 @@ public partial class InkEngine
         CaptureAdjusting = false;
         CaptureFullScreen = false;      // 全屏只对这一次生效
         CaptureAutoSaveAtMs = -1;
+        CloseCaptureBoardMenu();
         _capDrag = CaptureDrag.None;
         _capturePressHandled = false;
         ReleaseCaptureFrozen();
@@ -258,9 +259,10 @@ public partial class InkEngine
     ///   4. 落图（顶部居中、超高自动缩到 55% 视口高，下面留出作答区）；
     ///   5. **不选中**、切回书写工具、刷新焦点。
     /// </summary>
-    internal bool ConfirmCaptureToBoard()
+    internal bool ConfirmCaptureToBoard(bool? samePageOverride = null)
     {
         if (!CaptureActive) return false;
+        bool samePage = samePageOverride ?? CaptureBoardSamePage;
         var img = GrabAndCloseCapture();
         if (img == null) return false;
 
@@ -281,10 +283,36 @@ public partial class InkEngine
             if (penLuma < 0.25f) SetColorFromUi(new Color4(1f, 1f, 1f, 1f));
         }
 
+        if (samePage)
+        {
+            // 贴到当前白板页：留在当前页（不翻页/不自动找空屏），只停掉相机动画。
+            StopCameraAnimation();
+            var vp = ViewportCanvas;
+            var bounds = CollectBoardScreenBounds(vp);
+            var placeSame = ComputeBoardSamePagePlacement(
+                vp, bounds, img.Width, img.Height, DpiScale, ViewScaleSafe);
+            var placedSame = Doc.AddImage(img, placeSame.X, placeSame.Y, placeSame.Scale);
+            SwitchTool(Tool.Marquee);                 // 露出选择手柄，可直接拖挪缩放
+            if (placedSame != null)
+            {
+                Doc.Selected.Clear();
+                Doc.Selected.Add(placedSame);
+            }
+            Doc.InvalidateAll();
+            _dirty = true;
+            ApplyCursor();
+            NotifyUiStateChanged();
+            SetInkStatus(Loc.T("已贴到白板第 {0} 页（已选中，可直接拖挪缩放）", ScreenIndex));
+            Console.WriteLine($"截图贴到当前白板页：第 {ScreenIndex} 页，落在画布 ({placeSame.X:F0},{placeSame.Y:F0})，"
+                              + $"缩放 {placeSame.Scale:F2}，工具 {Tool}，已选中");
+            RegainKeyboardFocus();
+            return placedSame != null;
+        }
+
         AdvanceToCleanBoardScreen();
 
-        var vp = ViewportCanvas;
-        var place = ComputeBoardCapturePlacement(vp, img.Width, img.Height, DpiScale, ViewScaleSafe);
+        var place = ComputeBoardCapturePlacement(
+            ViewportCanvas, img.Width, img.Height, DpiScale, ViewScaleSafe);
         var placed = Doc.AddImage(img, place.X, place.Y, place.Scale);
 
         // **不选中**：8 个手柄会挡住刚贴上来的题目，老师下一步是写字不是摆图。
@@ -409,6 +437,7 @@ public partial class InkEngine
         CaptureAdjusting = false;
         CaptureFullScreen = false;      // 全屏只对这一次生效
         CaptureAutoSaveAtMs = -1;
+        CloseCaptureBoardMenu();
         _capDrag = CaptureDrag.None;
         _capturePressHandled = false;
         ReleaseCaptureFrozen();
@@ -482,6 +511,12 @@ public partial class InkEngine
         };
     }
 
+    /// <summary>清空下拉菜单状态（取消/确认/退出截屏都必须走这一句，别把浮层状态带到下一次）。</summary>
+    private void CloseCaptureBoardMenu()
+    {
+        CaptureBoardMenuOpen = false;
+    }
+
     /// <summary>指针压在哪颗按钮上（✓ / 保存 / 贴到白板 / ✕）——光标形状要用。</summary>
     internal bool CaptureButtonHit(float x, float y)
     {
@@ -521,9 +556,25 @@ public partial class InkEngine
         }
 
         // ---- 调整阶段 ----
+        // 下拉菜单开着时先处理菜单：点菜单项 = 记住并执行；点菜单外 = 只收起菜单、不退出截屏。
+        if (CaptureBoardMenuOpen)
+        {
+            int item = CaptureBoardMenuItemAt(x, y);
+            if (item >= 0) { ChooseCaptureBoardTarget(item == 1); return true; }
+            if (!CaptureBoardMenuRect().Contains(x, y))
+            {
+                CaptureBoardMenuOpen = false;
+                _dirty = true;
+                return true;
+            }
+            return true;
+        }
+
         CaptureButtons(out var cancel, out var save, out var toBoard, out var ok);
+        SplitCaptureBoardButton(toBoard, DpiScale, out var boardMain, out var boardArrow);
+        if (boardArrow.Contains(x, y)) { CaptureBoardMenuOpen = true; _dirty = true; return true; }
         if (ok.Contains(x, y)) { ConfirmCapture(); return true; }
-        if (toBoard.Contains(x, y)) { ConfirmCaptureToBoard(); return true; }
+        if (boardMain.Contains(x, y)) { ConfirmCaptureToBoard(); return true; }
         if (save.Contains(x, y)) { ConfirmCaptureToFile(); return true; }
         if (cancel.Contains(x, y)) { CancelCapture(); return true; }
 

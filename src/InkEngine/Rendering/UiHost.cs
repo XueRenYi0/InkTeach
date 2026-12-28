@@ -161,6 +161,10 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     /// <summary>某个动作当前的键位文本（悬停提示用；唯一起源见 KeyBindings）。</summary>
     public string KeyText(KeyAction action) => _engine.KeyTextFor(action);
 
+    /// <summary>设置页「快捷键」按作用域查询只读视图（进 SnapshotState 的只有版本号，列表按需取）。</summary>
+    public HotkeyView GetHotkeyView(bool isGlobal, KeyAction action)
+        => _engine.GetHotkeyViewForUi(isGlobal, action);
+
     /// <summary>界面把自己的浮层主题推给引擎（见 IOverlayUi / IUiHost 的说明）。</summary>
     public void SetFloatingTheme(UiTheme theme) => _engine.SetFloatingThemeFromUi(theme);
 
@@ -269,6 +273,13 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void RestoreFromBackup() => _engine.RestoreAllDataFromUi();
     public void ExportConfig() => _engine.ExportConfigFromUi();
     public void ImportConfig() => _engine.ImportConfigFromUi();
+    public bool TrySetHotkey(bool isGlobal, KeyAction action, uint modifiers, uint vk, out string error)
+        => _engine.TrySetHotkeyFromUi(isGlobal, action, modifiers, vk, out error);
+    public bool ClearHotkey(bool isGlobal, KeyAction action, out string error)
+        => _engine.ClearHotkeyFromUi(isGlobal, action, out error);
+    public bool ResetHotkey(bool isGlobal, KeyAction action, out string error)
+        => _engine.ResetHotkeyFromUi(isGlobal, action, out error);
+    public void ResetAllHotkeys() => _engine.ResetAllHotkeysFromUi();
 
     /// <summary>「设置 → 通用 → 界面配置编辑器…」：拉起同目录独立编辑器并指向产品 profiles 根目录。</summary>
     public void OpenProfileEditor()

@@ -5178,11 +5178,11 @@ internal sealed partial class App
         // （"22 项通过、1 项不对"里那一项就是它）。真正的不变量是下面两条：
         // 全局一律带修饰键、编辑类动作不在全局。这里只保证两档都非空、
         // 且每一条都真的绑上了键。
-        Check("作用域划分：两档都非空且每条都有键",
-              nGlobal > 0 && nAnno > 0 && map.Bindings.All(b => b.Chord.IsValid),
+        Check("作用域划分：两档都非空且每条都有键或显式未绑定",
+              nGlobal > 0 && nAnno > 0 && map.Bindings.All(b => b.Chord.IsValid || b.IsDefault),
               $"全局 {nGlobal} 条，批注内 {nAnno} 条");
         Check("全局键一律带修饰键（不会抢走正常打字）",
-              map.For(KeyScope.Global).All(b => b.Chord.HasModifier), "");
+              map.For(KeyScope.Global).All(b => !b.Chord.IsValid || b.Chord.HasModifier), "");
         Check("编辑类动作只在批注内（没有全局 Ctrl+Z 这种）",
               !map.For(KeyScope.Global).Any(b => b.Action == KeyAction.Redo
                     || b.Action == KeyAction.SelectAll || b.Action == KeyAction.DeleteSelected
@@ -5251,12 +5251,20 @@ internal sealed partial class App
         Check("穿透默认键 = Ctrl+Alt+Shift+T（2026-10-04 起统一加 Shift）",
               map.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString() == "Ctrl+Alt+Shift+T",
               map.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString());
-        // 预测算法切换 `Ctrl+Alt+Shift+P`：2026-10-14 加、2026-10-15 随预测收口撤除
-        // （只剩 v6 一份，没有可切的了）——对着组合查，别再回来。
+        // 2026-12-28：全局新增呼出画笔/橡皮 + 可选的全局白板/截图；批注内默认键位保持不变。
         {
-            var cP = new KeyChord(KeyChord.ModCtrl | KeyChord.ModAlt | KeyChord.ModShift, 'P');
-            Check("已撤的预测算法键 Ctrl+Alt+Shift+P 不在任何作用域里",
-                  map.Bindings.All(b => !b.Chord.Equals(cP)), "");
+            string gPen = map.Find(KeyScope.Global, KeyAction.ToolPen)?.Chord.ToString() ?? "×";
+            string gEraser = map.Find(KeyScope.Global, KeyAction.ToolEraser)?.Chord.ToString() ?? "×";
+            bool gBoardUnbound = !map.Find(KeyScope.Global, KeyAction.ToggleBoard).Chord.IsValid;
+            bool gCapUnbound = !map.Find(KeyScope.Global, KeyAction.ToolCapture).Chord.IsValid;
+            string aPen = map.Find(KeyScope.Annotation, KeyAction.ToolPen)?.Chord.ToString() ?? "×";
+            string aEraser = map.Find(KeyScope.Annotation, KeyAction.ToolEraser)?.Chord.ToString() ?? "×";
+            Check("全局热键新增：画笔 Ctrl+Alt+Shift+P / 橡皮 Ctrl+Alt+Shift+E；白板/截图默认未绑定",
+                  gPen == "Ctrl+Alt+Shift+P" && gEraser == "Ctrl+Alt+Shift+E"
+                  && gBoardUnbound && gCapUnbound,
+                  $"全局画笔={gPen}，全局橡皮={gEraser}，全局白板={gBoardUnbound}，全局截图={gCapUnbound}");
+            Check("批注内默认键位保持不变（画笔 Ctrl+P / 橡皮 Ctrl+E）",
+                  aPen == "Ctrl+P" && aEraser == "Ctrl+E", $"批注画笔={aPen}，批注橡皮={aEraser}");
         }
         Check("呼出盘已升为全局键 Ctrl+Alt+Shift+Q，批注内不再留副本",
               map.Find(KeyScope.Global, KeyAction.RadialPalette)?.Chord.ToString() == "Ctrl+Alt+Shift+Q"
@@ -5342,8 +5350,9 @@ internal sealed partial class App
         }
 
         // ---- 5. 真机注册结果 ----
-        Check("全局热键注册数量与表一致", HotkeysRegistered == nGlobal,
-              $"{HotkeysRegistered}/{nGlobal} 注册成功"
+        int nGlobalBound = map.For(KeyScope.Global).Count(b => b.Chord.IsValid);
+        Check("全局热键注册数量与已绑定条数一致", HotkeysRegistered == nGlobalBound,
+              $"{HotkeysRegistered}/{nGlobalBound} 注册成功（默认未绑定 {nGlobal - nGlobalBound} 条）"
               + (Keys.GlobalFailures.Count > 0 ? "；失败：" + string.Join("；", Keys.GlobalFailures) : ""));
 
         // ---- 6. 快捷键总表：文档不许落后于代码 ----
@@ -5437,6 +5446,10 @@ internal sealed partial class App
             SettleFrames(100);
         }
 
+        // ---- 9. 设置→快捷键：可视化改键 / 两层冲突检测 / 清空落盘 / 穿透态全局唤醒 ----
+        int uiHotkeyFail = KeyTestUiHotkeys();
+        Check("设置→快捷键：改键/冲突/清空/穿透唤醒", uiHotkeyFail == 0, $"{uiHotkeyFail} 项失败");
+
         Console.WriteLine();
         Console.WriteLine("  当前键位表：");
         Console.Write(Keys.ToText());
@@ -5451,6 +5464,163 @@ internal sealed partial class App
         Doc.Clear();
         Doc.ClearHistory();
         _quit = true;
+    }
+
+    /// <summary>
+    /// 设置→快捷键：内部冲突 / 系统外部占用实时探测（失败恢复原键）/ 清空写 "None" 往返 /
+    /// 穿透态下全局热键唤醒画笔、橡皮、白板、截图。
+    /// </summary>
+    private int KeyTestUiHotkeys()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail)
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"    {name,-34}{(ok ? "PASS" : "FAIL")}  {detail}");
+        }
+        string oldPath = InkSettings.PathOverride;
+        string cfg = Path.Combine(SelfTestTemp.Root, "inkteach-ui-hotkeys.json");
+        InkSettings.PathOverride = cfg;
+        bool oldAllow = SettingsGate.AllowInSelfCheckForTest;
+        SettingsGate.AllowInSelfCheckForTest = true;
+        IntPtr h = _windows.Count > 0 ? _windows[0].Hwnd : IntPtr.Zero;
+        const int occupyId = 987;
+        const uint mods3 = KeyChord.ModCtrl | KeyChord.ModAlt | KeyChord.ModShift;
+        try
+        {
+            // ① 默认视图 + 内部冲突拒绝（提示占用者）
+            bool conflictOk = TrySetHotkeyFromUi(true, KeyAction.TogglePassThrough,
+                KeyChord.ModCtrl | KeyChord.ModAlt | KeyChord.ModShift, 'X', out string errConflict);
+            Check("改键：内部冲突拒绝并说清占用者",
+                  !conflictOk && (errConflict ?? "").Contains("退出")
+                  && Keys.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString() == "Ctrl+Alt+Shift+T",
+                  errConflict ?? "null");
+            bool noMod = TrySetHotkeyFromUi(true, KeyAction.TogglePassThrough,
+                KeyChord.ModShift, 'Y', out string errNoMod);
+            Check("改键：全局热键缺 Ctrl/Alt 拒绝",
+                  !noMod && (errNoMod ?? "").Contains("没有修饰键") && Keys.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString() == "Ctrl+Alt+Shift+T",
+                  errNoMod ?? "null");
+
+            // ② 合法改键 → 立刻生效、真实注册、写盘
+            bool setOk = TrySetHotkeyFromUi(true, KeyAction.TogglePassThrough, mods3, '9', out string errSet);
+            bool saved = File.Exists(cfg) && File.ReadAllText(cfg).Contains("Global.TogglePassThrough");
+            Check("改键：无冲突全局键立即生效并落盘",
+                  setOk && Keys.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString() == "Ctrl+Alt+Shift+9"
+                  && GlobalHotkeyRegisteredForTest(KeyAction.TogglePassThrough) && saved,
+                  setOk ? $"新键={Keys.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord} 已保存={saved}" : errSet);
+
+            // ③ 系统级外部占用实时探测：另一句柄先占用 Ctrl+Alt+Shift+0 → 必须拒绝并恢复原键注册
+            bool occupied = h != IntPtr.Zero &&
+                            Native.RegisterHotKey(h, occupyId, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_SHIFT | Native.MOD_NOREPEAT, '0');
+            if (occupied)
+            {
+                bool extOk = TrySetHotkeyFromUi(true, KeyAction.TogglePassThrough, mods3, '0', out string errExt);
+                Check("改键：系统外部占用实时探测拒绝",
+                      !extOk && (errExt ?? "").Contains("已被其他程序占用，请换组合键")
+                      && Keys.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString() == "Ctrl+Alt+Shift+9",
+                      errExt ?? "null");
+                Check("改键：外部占用失败后恢复原热键注册",
+                      GlobalHotkeyRegisteredForTest(KeyAction.TogglePassThrough), "");
+                Native.UnregisterHotKey(h, occupyId);
+            }
+            else Check("改键：外部占用探测准备（临时注册 Ctrl+Alt+Shift+0）", false, "RegisterHotKey 失败");
+
+            // ④ 清空显式落盘 "None" → 重启读回仍保持清空、批注内同名动作不受影响
+            bool cleared = ClearHotkeyFromUi(true, KeyAction.ToolPen, out string errClear);
+            string rawClear = File.Exists(cfg) ? File.ReadAllText(cfg) : "";
+            var reloaded = KeyMap.Default();
+            var warns = InkSettings.Load(reloaded);
+            bool clearedPersist = cleared && rawClear.Contains("\"Global.ToolPen\": \"None\"")
+                                  && reloaded.Find(KeyScope.Global, KeyAction.ToolPen) is { Chord.IsValid: false }
+                                  && reloaded.Find(KeyScope.Annotation, KeyAction.ToolPen).Chord.ToString() == "Ctrl+P"
+                                  && warns.Count == 0;
+            Check("清空：写盘 None、读回保持未绑定、批注内键不变",
+                  clearedPersist, cleared ? $"读回警告={warns.Count}" : errClear);
+
+            // ⑤ 恢复默认（单项 + 全部）
+            bool resetOne = ResetHotkeyFromUi(true, KeyAction.ToolPen, out string errReset);
+            ResetAllHotkeysFromUi();
+            bool allDefault = Keys.Bindings.All(b => b.IsDefault);
+            Check("恢复默认：单项恢复 Ctrl+Alt+Shift+P、全部恢复整表默认",
+                  resetOne && allDefault && GlobalHotkeyRegisteredForTest(KeyAction.ToolPen)
+                  && Keys.Find(KeyScope.Global, KeyAction.TogglePassThrough).Chord.ToString() == "Ctrl+Alt+Shift+T",
+                  resetOne ? $"整表默认={allDefault}" : errReset);
+
+            // ⑥ 穿透态：全局呼出画笔/橡皮/白板/截图都能立刻退出穿透并执行
+            var (pass2, fail2) = KeyTestHotkeyPassThrough();
+            pass += pass2; fail += fail2;
+        }
+        finally
+        {
+            if (h != IntPtr.Zero) Native.UnregisterHotKey(h, occupyId);
+            ResetAllHotkeysFromUi();
+            if (BoardOn) SetBoardFromUi(false);
+            if (PassThrough) SetPassThroughFromUi(false);
+            SettingsGate.AllowInSelfCheckForTest = oldAllow;
+            InkSettings.PathOverride = oldPath;
+            try { if (File.Exists(cfg)) File.Delete(cfg); }
+            catch { /* 清理测试配置失败不影响断言结果 */ }
+        }
+        Console.WriteLine($"    快捷键设置子项：{(fail == 0 ? "PASS" : "FAIL")}（{pass} 通过 / {fail} 失败）");
+        return fail;
+    }
+
+    /// <summary>自检子段：穿透态下收到全局热键 ToolPen/ToolEraser/ToggleBoard/ToolCapture 的唤醒行为。</summary>
+    private (int Pass, int Fail) KeyTestHotkeyPassThrough()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail)
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"    {name,-34}{(ok ? "PASS" : "FAIL")}  {detail}");
+        }
+        bool passWas = PassThrough;
+        try
+        {
+            SetPassThroughFromUi(false); SetBoardFromUi(false); Host.Commands.SetTool(Tool.Highlighter);
+            SettleFrames(100);
+            SetPassThroughFromUi(true); SettleFrames(100);
+            RunGlobalHotkeyActionForTest(KeyAction.ToolPen);
+            SettleFrames(100);
+            Check("穿透态：全局呼出画笔 → 退穿透并切回笔",
+                  !PassThrough && Tool == Tool.Pen, $"穿透={PassThrough} 工具={Tool}");
+
+            Host.Commands.SetTool(Tool.Highlighter);
+            SetPassThroughFromUi(true); SettleFrames(100);
+            RunGlobalHotkeyActionForTest(KeyAction.ToolEraser);
+            SettleFrames(100);
+            Check("穿透态：全局呼出橡皮 → 退穿透并切到橡皮",
+                  !PassThrough && Tool is Tool.Eraser or Tool.PixelEraser, $"穿透={PassThrough} 工具={Tool}");
+
+            Host.Commands.SetTool(Tool.Pen);
+            SetPassThroughFromUi(true); SettleFrames(100);
+            RunGlobalHotkeyActionForTest(KeyAction.ToggleBoard);
+            SettleFrames(150);
+            Check("穿透态：全局开关白板 → 退穿透并开白板",
+                  BoardOn && !PassThrough, $"白板={BoardOn} 穿透={PassThrough}");
+            SetBoardFromUi(false); SettleFrames(100);
+
+            Host.Commands.SetTool(Tool.Pen);
+            SetPassThroughFromUi(true); SettleFrames(100);
+            RunGlobalHotkeyActionForTest(KeyAction.ToolCapture);
+            SettleFrames(200);
+            Check("穿透态：全局截图 → 退穿透并进入取景",
+                  !PassThrough && CaptureActive && Tool == Tool.Capture,
+                  $"穿透={PassThrough} 取景={CaptureActive} 工具={Tool}");
+            if (CaptureActive) CancelCapture();
+            SettleFrames(100);
+            if (passWas) SetPassThroughFromUi(true);
+            Host.Commands.SetTool(Tool.Pen);
+        }
+        finally
+        {
+            if (CaptureActive) CancelCapture();
+            if (BoardOn) SetBoardFromUi(false);
+            if (PassThrough) SetPassThroughFromUi(false);
+            if (passWas) SetPassThroughFromUi(true);
+            Host.Commands.SetTool(Tool.Pen);
+        }
+        return (pass, fail);
     }
 
     /// <summary>

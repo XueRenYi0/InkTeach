@@ -819,6 +819,9 @@ public sealed partial class FullUi
 
     public bool HandleUiKey(int vk, bool ctrl, bool shift, bool alt, bool repeat)
     {
+        // 「设置 → 快捷键」录入态优先吃所有按键（包括 Ctrl/Alt 组合）：Esc 取消 / Backspace 清空。
+        if (_moreOpen && _morePage == MorePage.Settings && _hotkeyRecordIndex >= 0)
+            return HandleHotkeyRecordingKey(vk, ctrl, shift, alt, repeat);
         if (!_moreOpen || _morePage != MorePage.Settings || ctrl || alt) return false;
         EnsureUiActions();
         BuildSettingsFocusTargets();
@@ -1656,8 +1659,49 @@ public sealed partial class FullUi
 
     private enum SettingsCategory
     {
-        Toolbar = 0, QuickRadial = 1, Courseware = 2, Writing = 3, General = 4, Ai = 5, Backup = 6
+        Toolbar = 0, QuickRadial = 1, Courseware = 2, Writing = 3, General = 4,
+        Hotkeys = 5, Ai = 6, Backup = 7
     }
+
+    // ---- 设置 → 快捷键（可视化改键）-----------------------------------------
+    private static readonly (bool IsGlobal, KeyAction Action, string Label)[] HotkeyRows =
+    {
+        (true, KeyAction.TogglePassThrough, "穿透开关"),
+        (true, KeyAction.RadialPalette, "呼出盘"),
+        (true, KeyAction.ToolPen, "全局呼出画笔"),
+        (true, KeyAction.ToolEraser, "全局呼出橡皮"),
+        (true, KeyAction.ToggleBoard, "全局开关白板"),
+        (true, KeyAction.ToolCapture, "全局截图"),
+        (true, KeyAction.Quit, "退出"),
+        (false, KeyAction.ToolPen, "画笔"),
+        (false, KeyAction.ToolHighlighter, "荧光笔"),
+        (false, KeyAction.ToolLaser, "激光笔"),
+        (false, KeyAction.ToolEraser, "橡皮擦"),
+        (false, KeyAction.ToolMarquee, "选择"),
+        (false, KeyAction.ToolCapture, "截图"),
+        (false, KeyAction.ToggleBoard, "白板"),
+        (false, KeyAction.ToggleFreeze, "定格"),
+        (false, KeyAction.Clear, "清空当前页"),
+        (false, KeyAction.Undo, "撤销"),
+        (false, KeyAction.Redo, "重做"),
+        (false, KeyAction.Copy, "复制"),
+        (false, KeyAction.Paste, "粘贴"),
+    };
+    private const int HotkeyGlobalCount = 7;
+    private const float HotkeyRowH = 40f;
+    private const float HotkeyGroupHeadH = 26f;
+    private const float HotkeyInfoH = 26f;
+    private const float HotkeyGroupGap = 8f;
+    private const float HotkeyBtnSize = 28f;
+    private const float HotkeyBtnGap = 6f;
+    private const int MoreHitHotkeyRowBase = 600;
+    private const int MoreHitHotkeyClearBase = 640;
+    private const int MoreHitHotkeyResetBase = 680;
+    private const int MoreHitHotkeysResetAll = 720;
+
+    private int _hotkeyRecordIndex = -1;
+    private string _hotkeyFeedback = "";
+    private bool _hotkeyFeedbackIsError;
 
     /// <summary>设置页右侧是**一整页连续内容**（不是一分类一页）：滚轮/拖动上下滑，
     /// 左侧分类只是"跳到哪一段"。所以滚动位置是页面级状态，不是分类级。</summary>
@@ -1695,7 +1739,7 @@ public sealed partial class FullUi
     internal static float SettingsBodyHeightOverrideForTest = 0f;
 
     private static readonly string[] SettingsCatNames =
-        { "工具栏", "快捷呼出", "课件与白板", "书写", "外观与常规", "AI 服务", "数据与隐私" };
+        { "工具栏", "快捷呼出", "课件与白板", "书写", "外观与常规", "快捷键", "AI 服务", "数据与隐私" };
 
     private static readonly Row[] SettingsCoursewareRows =
         { Row.BarOnlyPpt, Row.PageBarIdleFade, Row.CanvasTopmost, Row.PptAutoSave, Row.RestoreInk, Row.HistoryDays };
@@ -1890,6 +1934,7 @@ public sealed partial class FullUi
         CloseLangMenu();          // 换页/返回一律收起下拉（它属于“语言”行）
         if (_morePage == MorePage.Settings && page != MorePage.Settings)
         {
+            CancelHotkeyRecording();
             _host?.Commands.SetPageBarPreview(false);
             _host?.Commands.SetRadialPreview(false, -1);
         }
@@ -1932,6 +1977,7 @@ public sealed partial class FullUi
     private void GoBackMorePage()
     {
         CloseLangMenu();
+        CancelHotkeyRecording();
         EnsurePageHost();
         _host?.TextInput?.Commit();       // 返回前先把正在编辑的字段提交
         if (_pageHost != null && _pageHost.Count > 1)
@@ -2131,6 +2177,8 @@ public sealed partial class FullUi
         if (cat == SettingsCategory.Courseware)
             return MoreGroupHeadH + EnsureCoursewarePageBarGeometry().ContentHeight
                    + SettingsCoursewareRows.Length * MoreRowH + MoreGroupGap;
+        if (cat == SettingsCategory.Hotkeys)
+            return MoreGroupHeadH + HotkeysSectionContentH() + MoreGroupGap;
         return MoreGroupHeadH + SettingsRows(cat).Length * MoreRowH + MoreGroupGap;
     }
 
@@ -3861,5 +3909,325 @@ public sealed partial class FullUi
     internal float QuickRadialSectionHeightForTest => EnsureQuickRadialGeometry().ContentHeight;
     internal float CoursewarePageBarHeightForTest => EnsureCoursewarePageBarGeometry().ContentHeight;
     internal void SetSettingsScrollForTest(float y) => ScrollSettingsTo(y);
+
+    // =====================================================================
+    //  设置 → 快捷键（可视化自定义 + 实时双层冲突检测 + 录入态）
+    // =====================================================================
+
+    private float HotkeysContentTop() => SettingsSectionTop(SettingsCategory.Hotkeys) + MoreGroupHeadH;
+
+    private float HotkeysSectionContentH()
+    {
+        int anno = HotkeyRows.Length - HotkeyGlobalCount;
+        return HotkeyInfoH + HotkeyGroupHeadH + HotkeyGlobalCount * HotkeyRowH
+               + HotkeyGroupGap + HotkeyGroupHeadH + anno * HotkeyRowH + 8f;
+    }
+
+    private float HotkeyRowContentY(int i)
+    {
+        float top = HotkeysContentTop();
+        float firstRowsTop = top + HotkeyInfoH + HotkeyGroupHeadH;
+        if (i < HotkeyGlobalCount) return firstRowsTop + i * HotkeyRowH;
+        float secondRowsTop = firstRowsTop + HotkeyGlobalCount * HotkeyRowH
+                              + HotkeyGroupGap + HotkeyGroupHeadH;
+        return secondRowsTop + (i - HotkeyGlobalCount) * HotkeyRowH;
+    }
+
+    private RectF HotkeyRowRect(int i) => new()
+    {
+        MinX = SettingsContentLeft(), MinY = SettingsY(HotkeyRowContentY(i)),
+        MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = SettingsY(HotkeyRowContentY(i)) + HotkeyRowH,
+    };
+
+    private RectF HotkeysResetAllRect()
+    {
+        const float w = 96f, h = 20f;
+        float y = SettingsY(SettingsSectionTop(SettingsCategory.Hotkeys)) + (MoreGroupHeadH - h) * 0.5f;
+        float x = SettingsContentLeft() + SettingsContentW() - w;
+        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
+    private void HotkeyRowRects(int i, out RectF capsule, out RectF clear, out RectF reset)
+    {
+        var row = HotkeyRowRect(i);
+        float cy = (row.MinY + row.MaxY) * 0.5f;
+        float half = HotkeyBtnSize * 0.5f;
+        reset = new RectF
+        {
+            MinX = row.MaxX - 4f - HotkeyBtnSize, MinY = cy - half,
+            MaxX = row.MaxX - 4f, MaxY = cy + half,
+        };
+        clear = new RectF
+        {
+            MinX = reset.MinX - HotkeyBtnGap - HotkeyBtnSize, MinY = cy - half,
+            MaxX = reset.MinX - HotkeyBtnGap, MaxY = cy + half,
+        };
+        float avail = clear.MinX - HotkeyBtnGap - (row.MinX + 4f);
+        float capW = MathF.Min(172f, MathF.Max(96f, avail - 110f));
+        capsule = new RectF
+        {
+            MinX = clear.MinX - HotkeyBtnGap - capW, MinY = cy - 15f,
+            MaxX = clear.MinX - HotkeyBtnGap, MaxY = cy + 15f,
+        };
+    }
+
+    private static bool IsHotkeySettingsHit(int hit)
+        => hit == MoreHitHotkeysResetAll
+           || (hit >= MoreHitHotkeyRowBase && hit < MoreHitHotkeyRowBase + HotkeyRows.Length)
+           || (hit >= MoreHitHotkeyClearBase && hit < MoreHitHotkeyClearBase + HotkeyRows.Length)
+           || (hit >= MoreHitHotkeyResetBase && hit < MoreHitHotkeyResetBase + HotkeyRows.Length);
+
+    private static string HotkeyActionId(int hit)
+    {
+        if (hit == MoreHitHotkeysResetAll) return "settings.hotkeys.resetAll";
+        int index = hit >= MoreHitHotkeyClearBase ? hit - (hit >= MoreHitHotkeyResetBase
+            ? MoreHitHotkeyResetBase : MoreHitHotkeyClearBase) : hit - MoreHitHotkeyRowBase;
+        string op = hit >= MoreHitHotkeyResetBase ? "reset" : hit >= MoreHitHotkeyClearBase ? "clear" : "record";
+        var row = HotkeyRows[Math.Clamp(index, 0, HotkeyRows.Length - 1)];
+        return $"settings.hotkeys.{op}.{(row.IsGlobal ? "g" : "a")}.{row.Action}";
+    }
+
+    private int HotkeysHitAt(float x, float y)
+    {
+        if (HotkeysResetAllRect().Contains(x, y)) return MoreHitHotkeysResetAll;
+        for (int i = 0; i < HotkeyRows.Length; i++)
+        {
+            HotkeyRowRects(i, out var capsule, out var clear, out var reset);
+            if (capsule.Contains(x, y)) return MoreHitHotkeyRowBase + i;
+            if (clear.Contains(x, y)) return MoreHitHotkeyClearBase + i;
+            if (reset.Contains(x, y)) return MoreHitHotkeyResetBase + i;
+        }
+        return MoreHitNone;
+    }
+
+    private HotkeyView HotkeyRowView(int i)
+    {
+        if (_host == null || i < 0 || i >= HotkeyRows.Length) return default;
+        var row = HotkeyRows[i];
+        return _host.GetHotkeyView(row.IsGlobal, row.Action);
+    }
+
+    private void SetHotkeyFeedback(string text, bool isError)
+    {
+        _hotkeyFeedback = text ?? "";
+        _hotkeyFeedbackIsError = isError;
+        Invalidate();
+    }
+
+    private void StopHotkeyRecording(bool clearFeedback)
+    {
+        if (_hotkeyRecordIndex < 0) return;
+        _hotkeyRecordIndex = -1;
+        if (clearFeedback) { _hotkeyFeedback = ""; _hotkeyFeedbackIsError = false; }
+        Invalidate();
+    }
+
+    internal void CancelHotkeyRecording() => StopHotkeyRecording(false);
+
+    private void ActivateHotkeyHit(int hit)
+    {
+        if (hit == MoreHitHotkeysResetAll)
+        {
+            _host?.Commands.ResetAllHotkeys();
+            StopHotkeyRecording(false);
+            SetHotkeyFeedback("已全部恢复默认键位", false);
+            return;
+        }
+        if (hit >= MoreHitHotkeyRowBase && hit < MoreHitHotkeyRowBase + HotkeyRows.Length)
+        {
+            _hotkeyRecordIndex = hit - MoreHitHotkeyRowBase;
+            _hotkeyFeedback = "";
+            _hotkeyFeedbackIsError = false;
+            Invalidate();
+            return;
+        }
+        if (hit >= MoreHitHotkeyClearBase && hit < MoreHitHotkeyClearBase + HotkeyRows.Length)
+            ClearHotkeyRow(hit - MoreHitHotkeyClearBase);
+        else if (hit >= MoreHitHotkeyResetBase && hit < MoreHitHotkeyResetBase + HotkeyRows.Length)
+            ResetHotkeyRow(hit - MoreHitHotkeyResetBase);
+    }
+
+    private void ClearHotkeyRow(int index)
+    {
+        if (index < 0 || index >= HotkeyRows.Length) return;
+        var row = HotkeyRows[index];
+        string err = "";
+        bool ok = _host != null && _host.Commands.ClearHotkey(row.IsGlobal, row.Action, out err);
+        if (!ok) { SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "清空键位失败" : err, true); return; }
+        StopHotkeyRecording(false);
+        SetHotkeyFeedback($"已清空「{row.Label}」", false);
+    }
+
+    private void ResetHotkeyRow(int index)
+    {
+        if (index < 0 || index >= HotkeyRows.Length) return;
+        var row = HotkeyRows[index];
+        string err = "";
+        bool ok = _host != null && _host.Commands.ResetHotkey(row.IsGlobal, row.Action, out err);
+        if (!ok) { SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "恢复默认失败" : err, true); return; }
+        StopHotkeyRecording(false);
+        SetHotkeyFeedback($"已恢复默认「{row.Label}」", false);
+    }
+
+    private bool HandleHotkeyRecordingKey(int vk, bool ctrl, bool shift, bool alt, bool repeat)
+    {
+        if (repeat) return true;
+        // 单独修饰键忽略（等主键到来）
+        if (vk is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5)
+            return true;
+        if (_hotkeyRecordIndex < 0 || _hotkeyRecordIndex >= HotkeyRows.Length)
+        { StopHotkeyRecording(true); return true; }
+        int index = _hotkeyRecordIndex;
+        var row = HotkeyRows[index];
+        bool bare = !ctrl && !alt && !shift;
+        if (vk == 0x1B && bare) { StopHotkeyRecording(true); return true; }
+        if (vk == 0x08 && bare) { ClearHotkeyRow(index); return true; }
+        if (row.IsGlobal && !ctrl && !alt)
+        {
+            SetHotkeyFeedback("全局热键必须包含 Ctrl 或 Alt（避免抢走正常打字）", true);
+            return true;
+        }
+        uint mods = 0;
+        if (ctrl) mods |= HotkeyMods.Ctrl;
+        if (alt) mods |= HotkeyMods.Alt;
+        if (shift) mods |= HotkeyMods.Shift;
+        string err = "";
+        bool ok = _host != null && _host.Commands.TrySetHotkey(row.IsGlobal, row.Action, mods, (uint)vk, out err);
+        if (!ok)
+        {
+            SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "设置快捷键失败" : err, true);
+            return true;
+        }
+        StopHotkeyRecording(false);
+        var view = HotkeyRowView(index);
+        SetHotkeyFeedback($"已设置「{row.Label}」：{(view.IsBound ? view.ChordText : "未绑定")}", false);
+        return true;
+    }
+
+    /// <summary>设置页录入态：已注册的全局热键以 WM_HOTKEY 到达时也交给录入处理器。</summary>
+    public bool HandleUiHotkey(uint modifiers, uint vk)
+    {
+        if (!_moreOpen || _morePage != MorePage.Settings || _hotkeyRecordIndex < 0) return false;
+        bool ctrl = (modifiers & HotkeyMods.Ctrl) != 0;
+        bool alt = (modifiers & HotkeyMods.Alt) != 0;
+        bool shift = (modifiers & HotkeyMods.Shift) != 0;
+        return HandleHotkeyRecordingKey((int)vk, ctrl, shift, alt, false);
+    }
+
+    private void DrawHotkeysResetAllLink(ID2D1DeviceContext ctx)
+    {
+        var r = HotkeysResetAllRect();
+        const string text = "全部恢复默认";
+        float tw = _widgets.Measure(text, 11.5f);
+        var box = new RectF
+        {
+            MinX = r.MaxX - tw - 2f, MinY = r.MinY, MaxX = r.MaxX - 2f, MaxY = r.MaxY,
+        };
+        bool hot = _moreHover == MoreHitHotkeysResetAll;
+        _widgets.Text(ctx, text, box, 11.5f,
+            Brush(ctx, hot ? Tokens.Accent : Tokens.Accent), center: false);
+    }
+
+    private void DrawHotkeysSettingsSection(ID2D1DeviceContext ctx)
+    {
+        DrawHotkeysResetAllLink(ctx);
+        float top = SettingsY(HotkeysContentTop());
+        var info = new RectF
+        {
+            MinX = SettingsContentLeft(), MinY = top,
+            MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = top + HotkeyInfoH,
+        };
+        string infoText;
+        Color4 infoCol = MutedCol;
+        var warn = new Color4(0.85f, 0.22f, 0.22f, 1f);
+        if (_hotkeyRecordIndex >= 0 && _hotkeyRecordIndex < HotkeyRows.Length)
+        {
+            infoText = $"正在录入「{HotkeyRows[_hotkeyRecordIndex].Label}」：请按下组合键… Esc 取消 / Backspace 清空";
+            infoCol = Tokens.Accent;
+        }
+        else if (!string.IsNullOrEmpty(_hotkeyFeedback))
+        {
+            infoText = _hotkeyFeedback;
+            infoCol = _hotkeyFeedbackIsError ? warn : Tokens.Accent;
+        }
+        else
+        {
+            string failure = "";
+            for (int i = 0; i < HotkeyGlobalCount; i++)
+            {
+                var v = HotkeyRowView(i);
+                if (v.HasFailure) { failure = v.Failure; break; }
+            }
+            if (!string.IsNullOrEmpty(failure))
+            {
+                infoText = "⚠ " + failure + "（可在下方重新录入或恢复默认）";
+                infoCol = warn;
+            }
+            else infoText = "点击键位胶囊录入组合键；✕ 清空此键；↺ 恢复默认";
+        }
+        _widgets.TextLeftMiddle(ctx, infoText, info, 11.5f, Brush(ctx, infoCol));
+
+        float g1Top = SettingsY(HotkeysContentTop() + HotkeyInfoH);
+        DrawMoreGroupHead(ctx, new RectF
+        {
+            MinX = SettingsContentLeft(), MinY = g1Top,
+            MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = g1Top + HotkeyGroupHeadH,
+        }, "全局热键（穿透 / 任意程序可用）");
+        for (int i = 0; i < HotkeyRows.Length; i++) DrawHotkeyRow(ctx, i);
+        float g2ContentY = HotkeyRowContentY(HotkeyGlobalCount) - HotkeyGroupHeadH;
+        float g2Top = SettingsY(g2ContentY);
+        DrawMoreGroupHead(ctx, new RectF
+        {
+            MinX = SettingsContentLeft(), MinY = g2Top,
+            MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = g2Top + HotkeyGroupHeadH,
+        }, "批注内快捷键");
+    }
+
+    private void DrawHotkeySmallButton(ID2D1DeviceContext ctx, RectF r, string glyph, bool enabled, bool hover)
+    {
+        var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 6f, 6f);
+        if (hover && enabled)
+            ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
+        Color4 col = enabled ? (hover ? Tokens.Accent : InkCol) : new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.45f);
+        _widgets.Text(ctx, glyph, r, 12f, Brush(ctx, col), center: true);
+    }
+
+    private void DrawHotkeyRow(ID2D1DeviceContext ctx, int i)
+    {
+        var row = HotkeyRowRect(i);
+        if (row.MinY > SettingsViewportBottom() + HotkeyRowH || row.MaxY < SettingsViewportTop() - HotkeyRowH)
+            return;                                  // 视口外跳过绘制，减少无谓文字排版
+        var rk = HotkeyRows[i];
+        var view = HotkeyRowView(i);
+        HotkeyRowRects(i, out var cap, out var clear, out var reset);
+        bool recording = _hotkeyRecordIndex == i;
+        bool rowHot = _moreHover == MoreHitHotkeyRowBase + i
+                      || _moreHover == MoreHitHotkeyClearBase + i
+                      || _moreHover == MoreHitHotkeyResetBase + i;
+        if (rowHot)
+            ctx.FillRoundedRectangle(
+                new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
+                Brush(ctx, HoverCol));
+
+        _widgets.TextLeftMiddle(ctx, rk.Label,
+            new RectF { MinX = row.MinX + 4f, MinY = row.MinY, MaxX = cap.MinX - 10f, MaxY = row.MaxY },
+            13f, Brush(ctx, InkCol));
+
+        var cr = new RoundedRectangle(new Vortice.RawRectF(cap.MinX, cap.MinY, cap.MaxX, cap.MaxY), 8f, 8f);
+        Color4 capFill = recording
+            ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.12f)
+            : new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.10f);
+        ctx.FillRoundedRectangle(cr, Brush(ctx, capFill));
+        Color4 border = recording ? Tokens.Accent
+                       : view.HasFailure ? new Color4(0.85f, 0.22f, 0.22f, 1f)
+                       : _moreHover == MoreHitHotkeyRowBase + i ? Tokens.Accent : BorderCol;
+        ctx.DrawRoundedRectangle(cr, Brush(ctx, border), recording ? 1.8f : 1f);
+        string text = recording ? "请按组合键…" : view.IsBound ? (view.ChordText ?? "") : "未绑定";
+        Color4 textCol = recording ? Tokens.Accent : view.IsBound ? InkCol : MutedCol;
+        _widgets.Text(ctx, text, cap, 11.5f, Brush(ctx, textCol), center: true);
+
+        DrawHotkeySmallButton(ctx, clear, "✕", enabled: view.IsBound, hover: _moreHover == MoreHitHotkeyClearBase + i);
+        DrawHotkeySmallButton(ctx, reset, "↺", enabled: !view.IsDefault, hover: _moreHover == MoreHitHotkeyResetBase + i);
+    }
 }
 

@@ -321,6 +321,7 @@ internal sealed partial class App
         var missing = new List<string>();
         foreach (var b in map.Bindings)
         {
+            if (!b.Chord.IsValid) continue;          // 显式未绑定：无键可查，文档写“未绑定”即可
             string chord = b.Chord.ToString();
             string name = KeyMap.Describe(b.Action);
             bool found = lines.Any(l => l.Contains(chord) && l.Contains(name));

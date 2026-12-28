@@ -121,6 +121,24 @@ internal sealed partial class OverlayWindow
                                         : new Color4(1f, 1f, 1f, 1f)));
         }
 
+        // 第三颗按钮：主区（执行当前记忆）+ 右侧 ▾ 下拉区（展开两项浮层）
+        void BoardSplitButton(in RectF rc, in RectF main, in RectF arrow, string label)
+        {
+            var r3 = new Vortice.RawRectF(rc.MinX, rc.MinY, rc.MaxX, rc.MaxY);
+            _scratch.Color = new Color4(0.16f, 0.17f, 0.20f, 0.86f);
+            _ctx.FillRoundedRectangle(new RoundedRectangle(r3, 8f * s, 8f * s), _scratch);
+            _ctx.DrawRoundedRectangle(new RoundedRectangle(r3, 8f * s, 8f * s), Brush(white), 1.2f * s);
+            _scratch.Color = new Color4(1f, 1f, 1f, 0.30f);
+            _ctx.DrawLine(new Vector2(arrow.MinX, rc.MinY + 5f * s),
+                          new Vector2(arrow.MinX, rc.MaxY - 5f * s), _scratch, 1f * s);
+            _ctx.DrawText(label, CaptureInfoFormat(),
+                          new Rect(main.MinX, main.MinY, main.MaxX - main.MinX, main.MaxY - main.MinY),
+                          Brush(new Color4(1f, 1f, 1f, 1f)));
+            _ctx.DrawText("▾", CaptureInfoFormat(),
+                          new Rect(arrow.MinX, arrow.MinY, arrow.MaxX - arrow.MinX, arrow.MaxY - arrow.MinY),
+                          Brush(new Color4(1f, 1f, 1f, 0.92f)));
+        }
+
         // ---- ③ 取景框：白垫 + 琥珀线 + 四角小方块（有框才画）----
         if (hasHole)
         {
@@ -170,8 +188,9 @@ internal sealed partial class OverlayWindow
 
         // ---- ⑤ 顶部提示（模式名 + 怎么操作）----
         {
+            string boardHint = app.CaptureBoardSamePage ? "贴当前页" : "贴新白板";
             string hint = app.CaptureAdjusting
-                ? $"{modeName} · 拖动边角调整 · Enter/双击 原位完成 · B 贴到白板 · Esc/右键 取消"
+                ? $"{modeName} · 拖动边角调整 · Enter/双击 原位完成 · B {boardHint} · Esc/右键 取消"
                 : $"{modeName} · 拖动框选截图区域 · Ctrl+Shift+A 换模式 · Esc / 右键 取消";
             float cx = (screen.MinX + screen.MaxX) * 0.5f;
             var pill = new Vortice.RawRectF(cx - 280f * s, screen.MinY + 40f * s,
@@ -202,8 +221,35 @@ internal sealed partial class OverlayWindow
             app.CaptureButtons(out var cancelBtn, out var saveBtn, out var boardBtn, out var okBtn);
             PillButton(cancelBtn, "✕ 取消", primary: false);
             PillButton(saveBtn, "保存…", primary: false);
-            PillButton(boardBtn, "贴到白板", primary: false);
+            InkEngine.SplitCaptureBoardButton(boardBtn, app.DpiScale, out var boardMain, out var boardArrow);
+            BoardSplitButton(boardBtn, boardMain, boardArrow,
+                             app.CaptureBoardSamePage ? "贴当前页" : "贴新白板");
             PillButton(okBtn, "✓ 完成", primary: true);
+
+            if (app.CaptureBoardMenuOpen)
+            {
+                var menu = app.CaptureBoardMenuRect();
+                var mr = new Vortice.RawRectF(menu.MinX, menu.MinY, menu.MaxX, menu.MaxY);
+                _scratch.Color = new Color4(0.11f, 0.12f, 0.15f, 0.96f);
+                _ctx.FillRoundedRectangle(new RoundedRectangle(mr, 8f * s, 8f * s), _scratch);
+                _ctx.DrawRoundedRectangle(new RoundedRectangle(mr, 8f * s, 8f * s),
+                                          Brush(new Color4(1f, 1f, 1f, 0.28f)), 1f * s);
+                InkEngine.ComputeCaptureBoardMenuItems(menu, app.DpiScale, out var newItem, out var sameItem);
+                void MenuItem(RectF r, string label, bool current)
+                {
+                    var rr = new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY);
+                    if (r.Contains(app.PointerX, app.PointerY))
+                    {
+                        _scratch.Color = new Color4(amber.R, amber.G, amber.B, 0.22f);
+                        _ctx.FillRoundedRectangle(new RoundedRectangle(rr, 6f * s, 6f * s), _scratch);
+                    }
+                    _ctx.DrawText(current ? "✓ " + label : label, CaptureInfoFormat(),
+                                  new Rect(r.MinX, r.MinY, r.MaxX - r.MinX, r.MaxY - r.MinY),
+                                  Brush(new Color4(1f, 1f, 1f, current ? 0.98f : 0.86f)));
+                }
+                MenuItem(newItem, "贴到新白板页", !app.CaptureBoardSamePage);
+                MenuItem(sameItem, "贴到当前白板页", app.CaptureBoardSamePage);
+            }
         }
         else
         {

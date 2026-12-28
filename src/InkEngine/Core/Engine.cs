@@ -661,6 +661,12 @@ public partial class InkEngine
     private double _capLastClickMs = double.NegativeInfinity;
     private float _capLastClickX, _capLastClickY;
 
+    /// <summary>截屏确认条「贴到白板 ▾」下拉菜单是否展开（退出截屏/确认时自动清理）。</summary>
+    internal bool CaptureBoardMenuOpen;
+
+    /// <summary>记住的「贴到白板」目标：false/未写 = 贴到新白板页（老行为），true = 贴到当前白板页。</summary>
+    internal bool CaptureBoardSamePage;
+
     /// <summary>框的最小边长（逻辑像素）：比这还小当成误点/取消。</summary>
     internal const float CaptureMinSizeLogical = 10f;
 
@@ -669,6 +675,11 @@ public partial class InkEngine
 
     /// <summary>「✓ 完成 / ✕ 取消」两颗按钮的尺寸与间距（逻辑像素）。</summary>
     internal const float CaptureBtnWLogical = 96f, CaptureBtnHLogical = 30f, CaptureBtnGapLogical = 8f;
+    /// <summary>「贴到白板 ▾」右侧下拉箭头区宽度 / 浮层菜单尺寸（逻辑像素）。</summary>
+    internal const float CaptureBoardArrowWLogical = 22f;
+    internal const float CaptureBoardMenuWLogical = 176f;
+    internal const float CaptureBoardMenuItemHLogical = 34f;
+    internal const float CaptureBoardMenuPadLogical = 6f;
 
     /// <summary>
     /// 截图模式（用户 2026-09-17 要的"对接"，参考 InkClass 的两项菜单）：
@@ -852,6 +863,7 @@ public partial class InkEngine
     /// <summary>截图模式取值：<see cref="CaptureModeShoot"/> = 截图（连批注一起拍）；<see cref="CaptureModeHideWindow"/> = 隐窗截图（无框，缺省）。</summary>
     internal const string CaptureModeShoot = "0";
     internal const string CaptureModeHideWindow = "1";
+    internal const string CaptureBoardSamePagePrefKey = "captureBoardSamePage";
 
     /// <summary>
     /// 把当前截图模式写进偏好并立即落盘（用户切换模式时调用；全屏标志不落盘——「全屏只对这一次生效」）。
@@ -870,6 +882,20 @@ public partial class InkEngine
     {
         CaptureFullScreen = false;      // 全屏只对这一次生效：任何恢复都不把它带回来
         CaptureHideInk = GetUiPref(CaptureModePrefKey) != CaptureModeShoot;
+    }
+
+    /// <summary>按已保存的「贴到白板」目标恢复（缺省 / "0" / 非法 = 贴新白板页；"1" = 贴当前白板页）。</summary>
+    internal void RestoreCaptureBoardSamePagePref()
+    {
+        CaptureBoardSamePage = GetUiPref(CaptureBoardSamePagePrefKey) == "1";
+    }
+
+    /// <summary>切换并立即落盘「贴到白板」目标记忆（新白板页为默认：不写项）。</summary>
+    internal void SetCaptureBoardSamePagePref(bool samePage)
+    {
+        CaptureBoardSamePage = samePage;
+        SetUiPref(CaptureBoardSamePagePrefKey, samePage ? "1" : null);
+        FlushSettings();
     }
 
     internal void SetCaptureHideInkFromUi(bool hideInk)
@@ -3056,6 +3082,8 @@ public partial class InkEngine
     /// 启动时先读用户配置的覆盖项，退出时把改动写回去。
     /// </summary>
     internal KeyMap Keys = KeyMap.Default();
+    /// <summary>键位表版本号：只在改键/导入/重置时递增；进 UiState 让设置页知道要刷新（O(1)，不进 SnapshotState 循环）。</summary>
+    internal int HotkeyVersion;
 
     /// <summary>某个动作当前的键位文本（界面悬停提示用；键位表的唯一起源见 KeyBindings.cs）。</summary>
     internal string KeyTextFor(KeyAction action) => Keys.KeyText(action);

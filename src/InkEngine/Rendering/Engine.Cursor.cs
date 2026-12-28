@@ -242,6 +242,8 @@ public partial class InkEngine
                 case CaptureDrag.TR or CaptureDrag.BL: return CursorKind.ResizeNESW;
             }
             if (CaptureButtonHit(PointerX, PointerY)) return CursorKind.Default;
+            if (CaptureBoardMenuOpen && CaptureBoardMenuRect().Contains(PointerX, PointerY))
+                return CursorKind.Default;
         }
         else if (CaptureCancelHit(PointerX, PointerY)) return CursorKind.Default;
         return CursorKind.Cross;

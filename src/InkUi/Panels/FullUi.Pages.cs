@@ -184,6 +184,10 @@ public sealed partial class FullUi
                 {
                     Ui.DrawQuickRadialSettingsSection(ctx);
                 }
+                else if (cat == SettingsCategory.Hotkeys)
+                {
+                    Ui.DrawHotkeysSettingsSection(ctx);
+                }
                 else
                 {
                     if (cat == SettingsCategory.Courseware)
@@ -219,6 +223,8 @@ public sealed partial class FullUi
             if (toolbarHit != MoreHitNone) return toolbarHit;
             int chip = Ui.ToolbarChipAt(x, y);
             if (chip > 0) return MoreHitChip + chip;
+            int hotkeyHit = Ui.HotkeysHitAt(x, y);
+            if (hotkeyHit != MoreHitNone) return hotkeyHit;
 
             for (int i = 0; i < Rows.Length; i++)
             {

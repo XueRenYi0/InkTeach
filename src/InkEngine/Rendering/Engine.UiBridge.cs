@@ -277,6 +277,7 @@ public partial class InkEngine
         DocCamActive = DocCam.Active, DocCamHandMode = DocCam.HandMode,
         CanvasTopmostOn = CanvasTopmostOn,
         PageBarIdleFadeOn = PageBarIdleFadeOn,
+        HotkeyVersion = HotkeyVersion,
     };
 
     private void NotifyUiStateChanged()
@@ -316,6 +317,8 @@ public partial class InkEngine
 
     /// <summary>自检用：执行一个键位动作（换工具、撤销……都从同一个入口进）。</summary>
     internal void RunActionForTest(KeyAction a) => RunAction(a);
+    /// <summary>自检用：按“全局热键来源”执行一个动作（穿透态下可唤醒工具/白板/截图）。</summary>
+    internal void RunGlobalHotkeyActionForTest(KeyAction a) => RunAction(a, fromGlobalHotkey: true);
 
     /// <summary>自检用：点操作条第 index 个按钮。</summary>
     internal void RunBarActionForTest(int index)
@@ -1267,4 +1270,198 @@ public partial class InkEngine
     ///     屏幕上是干净白板，但那份板书还在盘上，需要时能找回来（体感像电脑重启：
     ///     桌面是干净的，硬盘上的文件还在）。
     /// </summary>
+
+    // =====================================================================
+    //  「设置 → 快捷键」：可视化改键 / 清空 / 恢复默认 + 实时双层冲突检测
+    // =====================================================================
+
+    /// <summary>全局键位槽 id（注册顺序）；找不到 / 没有窗口注册表返回 0。</summary>
+    private int HotkeyIdFor(KeyAction action)
+    {
+        for (int i = 0; i < _hotkeyActions.Count; i++)
+            if (_hotkeyActions[i] == action) return i + 1;
+        return 0;
+    }
+
+    private static uint HotkeyModifiers(KeyChord chord)
+    {
+        uint mod = Native.MOD_NOREPEAT;
+        if ((chord.Modifiers & KeyChord.ModCtrl) != 0) mod |= Native.MOD_CONTROL;
+        if ((chord.Modifiers & KeyChord.ModAlt) != 0) mod |= Native.MOD_ALT;
+        if ((chord.Modifiers & KeyChord.ModShift) != 0) mod |= Native.MOD_SHIFT;
+        return mod;
+    }
+
+    private static string GlobalFailureTag(KeyAction action) => $"（{KeyMap.Describe(action)}）";
+
+    private void RemoveGlobalFailure(KeyAction action)
+    {
+        string tag = GlobalFailureTag(action);
+        Keys.GlobalFailures.RemoveAll(f => f.Contains(tag, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 系统级外部占用实时探测（全局热键）：先释放该动作旧热键，再真实 RegisterHotKey；
+    /// 失败就立刻把旧热键注册回去（绝不静默失效）。
+    /// </summary>
+    private bool ProbeGlobalHotkeyChange(KeyAction action, KeyChord oldChord, KeyChord newChord)
+    {
+        if (_windows.Count == 0) return true;      // 自检无窗口/无头态：只测内部逻辑
+        int id = HotkeyIdFor(action);
+        if (id <= 0) return true;                  // 没走 RegisterHotkeys（无头审计）不碰系统
+        IntPtr h = _windows[0].Hwnd;
+        Native.UnregisterHotKey(h, id);
+        _registeredHotkeyIds.Remove(id);
+
+        if (Native.RegisterHotKey(h, id, HotkeyModifiers(newChord), newChord.Vk))
+        {
+            _registeredHotkeyIds.Add(id);
+            _hotkeysRegistered = _registeredHotkeyIds.Count;
+            return true;
+        }
+        int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+        Console.WriteLine($"hotkey 改键探测失败：{newChord}（{KeyMap.Describe(action)}）错误 {err}");
+        if (oldChord.IsValid && Native.RegisterHotKey(h, id, HotkeyModifiers(oldChord), oldChord.Vk))
+            _registeredHotkeyIds.Add(id);
+        _hotkeysRegistered = _registeredHotkeyIds.Count;
+        return false;
+    }
+
+    private void RefreshPptHotkeysAfterKeyChange()
+    {
+        if (!_pptHotkeysOn || _windows.Count == 0) return;
+        RegisterPptHotkeys(false);
+        if (PptHotkeysWanted) RegisterPptHotkeys(true);
+    }
+
+    private void PersistHotkeySettings()
+    {
+        if (!FlushSettings())
+            Console.WriteLine($"快捷键已生效，但写入设置失败：{SettingsGate.LastError}");
+    }
+
+    /// <summary>
+    /// 设置页改键：① 内部冲突/合法性；② 全局键再真实探测系统占用；成功才落表、注册并写盘。
+    /// </summary>
+    internal bool TrySetHotkeyFromUi(bool isGlobal, KeyAction action, uint modifiers, uint vk, out string error)
+    {
+        error = "";
+        var scope = isGlobal ? KeyScope.Global : KeyScope.Annotation;
+        var b = Keys.Find(scope, action);
+        if (b == null) { error = "这个动作没有可设置的键位"; return false; }
+        var chord = new KeyChord(modifiers, vk);
+        var old = b.Chord;
+        Func<KeyChord, bool> probe = isGlobal ? c => ProbeGlobalHotkeyChange(action, old, c) : null;
+        if (!KeyMap.ValidateHotkeyCandidate(Keys, scope, action, chord, probe, out error)) return false;
+
+        b.Chord = chord;
+        Keys.Dirty = true;
+        if (isGlobal) RemoveGlobalFailure(action);
+        else RefreshPptHotkeysAfterKeyChange();
+        HotkeyVersion++;
+        PersistHotkeySettings();
+        NotifyUiStateChanged();
+        return true;
+    }
+
+    /// <summary>设置页清空某项快捷键（显式未绑定，写盘为 "None"）。</summary>
+    internal bool ClearHotkeyFromUi(bool isGlobal, KeyAction action, out string error)
+    {
+        error = "";
+        var scope = isGlobal ? KeyScope.Global : KeyScope.Annotation;
+        if (Keys.Find(scope, action) == null) { error = "这个动作没有可清空的键位"; return false; }
+        if (isGlobal)
+        {
+            if (_windows.Count > 0)
+            {
+                int id = HotkeyIdFor(action);
+                if (id > 0)
+                {
+                    Native.UnregisterHotKey(_windows[0].Hwnd, id);
+                    _registeredHotkeyIds.Remove(id);
+                    _hotkeysRegistered = _registeredHotkeyIds.Count;
+                }
+            }
+            RemoveGlobalFailure(action);
+        }
+        if (!Keys.TryClear(scope, action)) { error = "这个动作没有可清空的键位"; return false; }
+        Keys.Dirty = true;
+        if (!isGlobal) RefreshPptHotkeysAfterKeyChange();
+        HotkeyVersion++;
+        PersistHotkeySettings();
+        NotifyUiStateChanged();
+        return true;
+    }
+
+    /// <summary>设置页恢复默认：全局键走真实系统探测（默认未绑定则等同清空），批注键直接恢复全部别名。</summary>
+    internal bool ResetHotkeyFromUi(bool isGlobal, KeyAction action, out string error)
+    {
+        error = "";
+        var scope = isGlobal ? KeyScope.Global : KeyScope.Annotation;
+        var b = Keys.Find(scope, action);
+        if (b == null) { error = "这个动作没有可恢复的键位"; return false; }
+        if (!isGlobal)
+        {
+            Keys.ResetToDefault(scope, action);
+            Keys.Dirty = true;
+            RefreshPptHotkeysAfterKeyChange();
+            HotkeyVersion++;
+            PersistHotkeySettings();
+            NotifyUiStateChanged();
+            return true;
+        }
+        var target = b.DefaultChord;
+        if (!target.IsValid) return ClearHotkeyFromUi(true, action, out error);
+        return TrySetHotkeyFromUi(true, action, target.Modifiers, target.Vk, out error);
+    }
+
+    /// <summary>设置页「全部恢复默认」：整张表恢复出厂并重新注册全部全局热键。</summary>
+    internal void ResetAllHotkeysFromUi()
+    {
+        Keys.ResetAllToDefault();
+        Keys.Dirty = true;
+        if (_windows.Count > 0)
+            ReRegisterHotkeysAfterConfig();
+        else
+        {
+            _hotkeyActions.Clear();
+            _registeredHotkeyIds.Clear();
+            _hotkeysRegistered = 0;
+            Keys.GlobalFailures.Clear();
+        }
+        RefreshPptHotkeysAfterKeyChange();
+        HotkeyVersion++;
+        PersistHotkeySettings();
+        NotifyUiStateChanged();
+    }
+
+    /// <summary>自检用：某个全局动作当前是否真的处在“已注册”状态（键位改键/失败恢复后核对）。</summary>
+    internal bool GlobalHotkeyRegisteredForTest(KeyAction action)
+    {
+        int id = HotkeyIdFor(action);
+        return id > 0 && _registeredHotkeyIds.Contains(id);
+    }
+
+    /// <summary>界面只读视图：按作用域查一项键位（O(1) 级小表查找，不进 SnapshotState）。</summary>
+    internal HotkeyView GetHotkeyViewForUi(bool isGlobal, KeyAction action)
+    {
+        var scope = isGlobal ? KeyScope.Global : KeyScope.Annotation;
+        var b = Keys.Find(scope, action);
+        if (b == null) return new HotkeyView { IsGlobal = isGlobal, Action = action };
+        string failure = "";
+        if (isGlobal)
+        {
+            string tag = GlobalFailureTag(action);
+            foreach (var f in Keys.GlobalFailures)
+                if (f.Contains(tag, StringComparison.Ordinal)) { failure = f; break; }
+        }
+        bool bound = b.Chord.IsValid;
+        return new HotkeyView
+        {
+            IsGlobal = isGlobal, Action = action, IsBound = bound,
+            ChordText = bound ? b.Chord.ToString() : "",
+            IsDefault = b.IsDefault,
+            HasFailure = failure.Length > 0, Failure = failure,
+        };
+    }
 }
