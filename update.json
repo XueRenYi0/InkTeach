@@ -1,13 +1,13 @@
 ﻿{
-  "version": "11.2.4",
-  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.2.4/InkTeach-11.2.4-win-x64.zip",
-  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.2.4/InkTeach-11.2.4-win-x64.zip",
-  "sha256": "2204ee623fbec2e5b498038de1b72a15d83dd27306ee514e589adfcbe15eef22",
+  "version": "11.2.5",
+  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.2.5/InkTeach-11.2.5-win-x64.zip",
+  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.2.5/InkTeach-11.2.5-win-x64.zip",
+  "sha256": "0617d78d8512e6bd369c292dbce5c5fbed6957dc8a6a242b8fc5af0df8bc2f16",
   "notes": "",
   "minVersion": "",
-  "stableVersion": "11.2.3",
-  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.2.3/InkTeach-11.2.3-win-x64.zip",
-  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.2.3/InkTeach-11.2.3-win-x64.zip",
-  "stableSha256": "aa9852b7507fb9ac2dc590ba8c0eb31148ac30a6bf2e90fca145471a5e8b8933",
+  "stableVersion": "11.2.4",
+  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.2.4/InkTeach-11.2.4-win-x64.zip",
+  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.2.4/InkTeach-11.2.4-win-x64.zip",
+  "stableSha256": "2204ee623fbec2e5b498038de1b72a15d83dd27306ee514e589adfcbe15eef22",
   "stableNotes": ""
 }
