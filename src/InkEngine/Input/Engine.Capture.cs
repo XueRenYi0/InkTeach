@@ -99,7 +99,7 @@ public partial class InkEngine
         // **不再默认写系统剪贴板**（2026-11-03 用户："截图可能也会默认进剪贴板，
         // 这样就不用进剪贴板了"）：截图只落图、选中，要外发走「导出」或选中后 Ctrl+C。
         var img = GrabAndCloseCapture();
-        SyncFreezeHotkeys();
+        SyncModeHotkeys();
         if (img == null) return false;
 
         // **原位落**（8.3.0，用户定的）：画布坐标 = 屏幕坐标 − 相机纵向偏移（x 不滚）。
@@ -179,7 +179,7 @@ public partial class InkEngine
         catch { /* 记住偏好失败不影响保存本身 */ }
 
         var img = GrabAndCloseCapture();
-        SyncFreezeHotkeys();
+        SyncModeHotkeys();
         if (img == null) return false;
         bool ok = WriteExport(img.Bgra, img.Width, img.Height, path, chosen);
         var back = _toolBeforeCapture;
@@ -200,7 +200,7 @@ public partial class InkEngine
     {
         if (!CaptureActive) return false;
         var img = GrabAndCloseCapture();
-        SyncFreezeHotkeys();
+        SyncModeHotkeys();
         if (img == null) return false;
         bool ok = WriteExport(img.Bgra, img.Width, img.Height, path, filterIndex);
         var back = _toolBeforeCapture;
@@ -267,7 +267,7 @@ public partial class InkEngine
         if (!CaptureActive) return false;
         bool samePage = samePageOverride ?? CaptureBoardSamePage;
         var img = GrabAndCloseCapture();
-        SyncFreezeHotkeys();
+        SyncModeHotkeys();
         if (img == null) return false;
 
         bool wasBoard = BoardOn && Doc.PageKey == InkDocument.BoardPageKey;
@@ -445,7 +445,7 @@ public partial class InkEngine
         _capDrag = CaptureDrag.None;
         _capturePressHandled = false;
         ReleaseCaptureFrozen();
-        SyncFreezeHotkeys();
+        SyncModeHotkeys();
         var back = _toolBeforeCapture;
         if (back == Tool.Capture) back = Tool.Pen;      // 兜底，正常走不到
         SwitchTool(back);
@@ -746,7 +746,7 @@ public partial class InkEngine
         _dirty = true;
         NotifyUiStateChanged();
         // 立刻注销桌面翻页键全局接管；此后翻页键 / 滚轮改由底层窗口接收。
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
+        SyncModeHotkeys();
 
         SetInkStatus("已锁住笔迹，底下文件可翻页；再点取消");
         ShowToast("已锁住笔迹，底下文件可翻页", 3000);
@@ -765,7 +765,7 @@ public partial class InkEngine
         _dirty = true;
         NotifyUiStateChanged();
         // 已离开定格：回到桌面批注则恢复桌面翻页键全局接管。
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
+        SyncModeHotkeys();
         SetInkStatus("已解锁笔迹");
         Console.WriteLine("[定格] 已解锁笔迹（保持当前工具不变）");
     }

@@ -1619,7 +1619,7 @@ public partial class InkEngine
         }
 
         if (freeze) BeginCaptureFreeze();
-        SyncFreezeHotkeys();
+        SyncModeHotkeys();
         _dirty = true;
         ApplyCursor();
         NotifyUiStateChanged();

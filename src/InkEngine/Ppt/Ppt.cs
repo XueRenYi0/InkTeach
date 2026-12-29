@@ -327,7 +327,7 @@ public partial class InkEngine
     {
         if (on) { if (FreezeOn) ExitFreeze(); }
         PptMode = on;
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
+        SyncModeHotkeys();
     }
     /// <summary>放映到第几页（1 起；0 = 没在放映）。</summary>
     internal int PptSlide { get; private set; }
@@ -1117,8 +1117,7 @@ public partial class InkEngine
         if (!BoardOn) SetKeyboardMode(KeyboardMode);
         BarTempShown = false;
         PptZoomMenuOpen = false;        // 文档模式的缩放浮层不许跨模式残留（PPT 条没有缩放组）
-        SyncPptHotkeys();              // 放映临时全局键：挂上（穿透开着则不挂，见 Engine.PptHotkeys）
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();       // 桌面导航键：放映由临时全局键接管，这里注销
+        SyncModeHotkeys();              // 放映临时全局键：挂上（穿透开着则不挂，见 Engine.PptHotkeys）
         _pptKey = s.Key ?? "";
         PptSlide = s.Slide;
         PptTotal = s.Total;
@@ -1163,8 +1162,7 @@ public partial class InkEngine
     {
         PptMode = false;
         ExitFocus("退出放映");
-        SyncPptHotkeys();              // 放映临时全局键：注销（平时一个键都不多占）
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();       // 桌面导航键：回桌面批注则恢复全局接管
+        SyncModeHotkeys();              // 放映临时全局键：注销（平时一个键都不多占）
         // **把键盘/前台要回来**：放映时前台是 WPS，退出后如果不管，我们的窗口还是非前台，
         // 应用内快捷键（Ctrl+P 等）就一直是死的（用户 2026-09-30 实测："退出放映后 Ctrl+P
         // 也没用了"）。`SetKeyboardMode` 里那句 SetForegroundWindow 正是干这个的，

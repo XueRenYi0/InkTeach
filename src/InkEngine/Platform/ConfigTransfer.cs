@@ -478,9 +478,7 @@ public partial class InkEngine
         }
         _hotkeysRegistered = 0;
         RegisterHotkeys();
-        SyncPptHotkeys();
-        SyncDesktopNavHotkeys();
-        SyncFreezeHotkeys();
+        SyncModeHotkeys();
         HotkeyVersion++;
         NotifyUiStateChanged();
     }

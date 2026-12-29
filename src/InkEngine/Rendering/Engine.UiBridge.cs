@@ -1174,7 +1174,7 @@ public partial class InkEngine
     internal void NotifyDocCamStateChanged()
     {
         if (FreezeOn && DocCam.Active) ExitFreeze();
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
+        SyncModeHotkeys();
         NotifyUiStateChanged();
     }
 

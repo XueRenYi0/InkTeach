@@ -555,7 +555,7 @@ public partial class InkEngine
         _dirty = true;                 // 藏 / 恢复收藏弹窗都要立刻重画
         // 穿透 = "键盘让给下层"：放映临时全局键跟着挂/摘（用户 2026-09-30 定，
         // 见 PptHotkeys 那段注释）。不在放映时这一句是空操作。
-        SyncPptHotkeys(); SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
+        SyncModeHotkeys();
         // 穿透打开/关掉时把激光轨迹清掉（原来是把 `Visible` 置假，等价于"立刻全没"）。
         // ⚠ 别只隐藏不清：轨迹会一直留在集合里，`Laser.Visible` 仍为真 →
         //    每一帧都出一帧（白烧 CPU），而且下次一进来它们又冒出来。

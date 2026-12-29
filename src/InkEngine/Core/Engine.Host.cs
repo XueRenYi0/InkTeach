@@ -946,7 +946,7 @@ public partial class InkEngine
             SetPassThrough(true, restoreBoard: false);
             NotifyUiStateChanged();
         }
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
+        SyncModeHotkeys();
 
         // 走到这里说明是**交互模式**（2026-10-17 用户："这里好多命令，能不能精简一些"）。
         // 原来每次启动都把**完整参数表 + 键位表**（三四十行）打到控制台：老师双击时
@@ -1470,7 +1470,7 @@ public partial class InkEngine
     // **例外：穿透开着时整体让路**（用户 2026-09-30 定："穿透模式下，PPT 的键起作用、
     // 我们的键不起作用"）——穿透 = "这一段键盘归下层程序"，所以这几个键临时注销，
     // PPT/WPS 自己的 Ctrl+P/E/L/Z、←→ 等恢复可用；退出穿透时若还在放映，立刻收回
-    // （统一走 SyncPptHotkeys，见 SetPassThrough）。
+    // （统一走 SyncModeHotkeys，见 SetPassThrough）。
     private const int PptHotkeyBase = 81;          // 一小段专用 id（常规热键是 1..N，别撞）
 
     /// <summary>
@@ -1531,9 +1531,24 @@ public partial class InkEngine
     /// 我们的键不起作用"），所以穿透期间让路，退出穿透立刻收回。</summary>
     private bool PptHotkeysWanted => PptMode && !PassThrough;
 
-    /// <summary>按当前状态挂/摘放映临时全局键。进/退放映（Ppt.cs）与开/关穿透
-    /// （SetPassThrough）都调它；`RegisterPptHotkeys` 幂等，重复调不做事。</summary>
-    private void SyncPptHotkeys() => RegisterPptHotkeys(PptHotkeysWanted);
+    /// <summary>
+    /// **模式变了就调这一个**（进/退放映、穿透、白板、文档、展台、回放、定格、文本编辑、整页界面…）：
+    /// 放映 / 桌面导航 / 定格三组临时全局键按当前状态一起挂或摘。幂等，状态没变就只是几次字段比较；
+    /// 主循环每圈也兜底调一次。
+    ///
+    /// 先摘后挂：三组里有相同的键（↑ ↓ PageUp PageDown），旧的那组没放掉时，
+    /// 同一个键再注册会失败，而失败后不会重试。
+    /// </summary>
+    private void SyncModeHotkeys()
+    {
+        bool ppt = PptHotkeysWanted, nav = DesktopNavHotkeysWanted, freeze = FreezeHotkeysWanted;
+        if (!ppt) RegisterPptHotkeys(false);
+        if (!nav) RegisterDesktopNavHotkeys(false);
+        if (!freeze) RegisterFreezeHotkeys(false);
+        if (ppt) RegisterPptHotkeys(true);
+        if (nav) RegisterDesktopNavHotkeys(true);
+        if (freeze) RegisterFreezeHotkeys(true);
+    }
 
     /// <summary>挂/摘放映临时全局键（真正碰系统的那一层）。</summary>
     private void RegisterPptHotkeys(bool on)
@@ -1592,10 +1607,6 @@ public partial class InkEngine
 
     /// <summary>自检用：桌面导航键全局接管当前是否挂着。</summary>
     internal bool DesktopNavHotkeysOnForTest => _desktopNavHotkeysOn;
-
-    /// <summary>按当前状态挂/摘桌面导航键全局接管（幂等）。进/出定格、穿白板、穿透、
-    /// 放映、文档、展台、回放、文本编辑、整页界面等所有状态切换处都调它。</summary>
-    private void SyncDesktopNavHotkeys() => RegisterDesktopNavHotkeys(DesktopNavHotkeysWanted);
 
     private void RegisterDesktopNavHotkeys(bool on)
     {
@@ -1722,10 +1733,6 @@ public partial class InkEngine
 
     /// <summary>自检用：定格临时全局热键当前是否挂着。</summary>
     internal bool FreezeHotkeysOnForTest => _freezeHotkeysOn;
-
-    /// <summary>按当前状态挂/摘定格临时全局键（幂等）。进/出定格、穿透、文本框编辑、
-    /// 整页界面等所有状态切换处都调它。</summary>
-    private void SyncFreezeHotkeys() => RegisterFreezeHotkeys(FreezeHotkeysWanted);
 
     private void RegisterFreezeHotkeys(bool on)
     {
@@ -1902,7 +1909,7 @@ public partial class InkEngine
             if (_rawRegistered && ActiveStroke == null) SetRawCapture(false);
 
             NowMs = _clock.Elapsed.TotalMilliseconds;
-            SyncDesktopNavHotkeys(); SyncFreezeHotkeys();      // 桌面导航键接管兜底同步（稳态幂等，纯字段判断）
+            SyncModeHotkeys();      // 桌面导航键接管兜底同步（稳态幂等，纯字段判断）
             PumpProfileSwitch();          // 单实例 Profile 切换请求：安全时切 UI，否则暂缓/拒绝并记日志
             MaybeAutoCheckUpdate();       // 静默查更新：气泡 / 更多上的红点靠它出现
             PumpKeyGestures();            // 工具键的手势：长按判定 + 连按换色的延迟结算

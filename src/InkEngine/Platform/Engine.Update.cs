@@ -918,7 +918,7 @@ public partial class InkEngine
         Doc.InvalidateAll();
         _dirty = true;
         SyncOverlayZOrder();
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();            // 白板 / 桌面切换时同步桌面导航键全局接管
+        SyncModeHotkeys();            // 白板 / 桌面切换时同步桌面导航键全局接管
         NotifyUiStateChanged();
         // 退出白板且当前不在文档/展台 = 离开重模式，回到空桌面：1.5s 后延迟归还内存。
         if (!on && !DocView.IsOpen && !DocCam.Active)

@@ -338,7 +338,7 @@ public partial class InkEngine
         _replayScrubbing = false;
         foreach (var w in _windows) w.ForceContentRebuild();
         _dirty = true;
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();                 // 进回放：桌面导航键注销
+        SyncModeHotkeys();                 // 进回放：桌面导航键注销
         Console.WriteLine($"[回放] 开始：{(PptMode ? "当前页" : "当前一屏")} {_replayStrokes.Count} 条，"
                           + $"总长 {ReplayBar.TimeText(_replay.Total)}");
         NotifyUiStateChanged();
@@ -355,7 +355,7 @@ public partial class InkEngine
         _replayScrubbing = false;
         foreach (var w in _windows) w.ForceContentRebuild();
         _dirty = true;
-        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();                 // 退出回放：回桌面批注则恢复桌面导航键
+        SyncModeHotkeys();                 // 退出回放：回桌面批注则恢复桌面导航键
         Console.WriteLine($"[回放] 结束（{why}）");
         NotifyUiStateChanged();
     }
