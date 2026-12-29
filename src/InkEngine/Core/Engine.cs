@@ -304,7 +304,7 @@ public partial class InkEngine
     /// </summary>
     private void MaybeAutoSave()
     {
-        if (PptMode ? !PptAutoSaveOn : !RestoreInkOnStartup) return;
+        if (PptMode ? !NotesAutoSaveOn : !RestoreInkOnStartup) return;
         if (NowMs < _nextAutoSaveAtMs) return;
 
         // 2026-10-15（低配机"书写偶尔迟缓"）：**只挑书写间隙写**——到点时手还在写、

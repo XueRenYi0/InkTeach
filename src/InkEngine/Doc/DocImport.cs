@@ -251,10 +251,10 @@ public partial class InkEngine
 
         try
         {
-            if (PptAutoSaveOn)
+            if (NotesAutoSaveOn)
             {
-                var blob = DocStore.Load(storeKey);
-                if (blob != null)
+                var read = DocStore.Read(storeKey, out var blob);
+                if (read == NoteRead.Loaded)
                 {
                     List<Stroke> strokes = null;
                     int maxId = 0;
@@ -263,6 +263,7 @@ public partial class InkEngine
                     {
                         Console.WriteLine("[文档] 批注文件解析失败（原文件保留）：" + ex.Message);
                         DocStore.MarkUnreadable(storeKey);
+                        read = NoteRead.Unreadable;
                     }
                     if (strokes != null)
                     {
@@ -271,7 +272,7 @@ public partial class InkEngine
                         return;
                     }
                 }
-                if (DocStore.IsUnreadable(storeKey))
+                if (read == NoteRead.Unreadable)
                 {
                     ShowToast("这份文档以前的批注没读出来，原文件已保留", 5000);
                     return;
@@ -312,7 +313,7 @@ public partial class InkEngine
     internal void SaveDocInk(bool force = false)
     {
         if (DocStoreKey.Length == 0) return;
-        if (!force && !PptAutoSaveOn) return;
+        if (!force && !NotesAutoSaveOn) return;
         try
         {
             // **按这份文档自己的页槽取内容**，不能取 `Doc.Strokes`（那是当前显示页）。
@@ -336,7 +337,7 @@ public partial class InkEngine
     /// </summary>
     internal void StepDocAutoSave()
     {
-        if (DocStoreKey.Length == 0 || !PptAutoSaveOn) return;
+        if (DocStoreKey.Length == 0 || !NotesAutoSaveOn) return;
         if (!IsOnDocumentPage) return;
         if (NowMs < _nextDocAutoSaveAtMs) return;
         _nextDocAutoSaveAtMs = NowMs + _autoSaveEveryMs;

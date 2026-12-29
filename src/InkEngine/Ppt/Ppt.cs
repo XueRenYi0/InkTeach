@@ -45,169 +45,67 @@ internal static class PptStore
     /// <summary>自检用：把根目录指到临时目录，**别动用户真实的 PPT 批注**（同 Recovery 的套路）。</summary>
     public static string RootOverride;
 
-    public static string Root => RootOverride ?? Path.Combine(
-        UserDataPaths.LocalRoot, "Ppt");
+    public static string Root => RootOverride ?? Path.Combine(UserDataPaths.LocalRoot, "Ppt");
 
-    private static string DirOf(string key) => Path.Combine(Root, SafeName(key));
+    private static readonly NoteStore Store = new(() => Root, "PPT");
 
-    /// <summary>把演示文稿标识洗成一个合法目录名（路径里那些 <c>\/:*?"&lt;&gt;|</c> 全换掉）。</summary>
-    private static string SafeName(string key)
-    {
-        if (string.IsNullOrEmpty(key)) return "unnamed";
-        var invalid = Path.GetInvalidFileNameChars();
-        var sb = new StringBuilder(key.Length);
-        foreach (char c in key) sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
-        return sb.ToString();
-    }
+    /// <summary>页文件名 = 八位页键。</summary>
+    private static string NameOf(int pageKey) => pageKey.ToString("D8", CultureInfo.InvariantCulture);
 
-    private static string FileOf(string key, int pageKey)
-        => Path.Combine(DirOf(key), pageKey.ToString("D8", CultureInfo.InvariantCulture) + ".inkb");
-
-    private static string IdentityFileOf(string key) => Path.Combine(DirOf(key), "identity.txt");
-
-    /// <summary>
-    /// 进入演示文稿前核对“同路径换文件”。返回 true = 旧稿页已归档，这次从空白开始。
-    ///
-    /// 内容指纹变了不等于换了课件：PowerPoint/WPS 正常保存就会重写字节。所以再用
-    /// <see cref="NoteSourceIdentity.SameDocument"/> 认一次，改过再保存的同一份课件保留笔记。
-    /// 旧版本目录没有 identity.txt 时，用“源文件创建时间晚于页文件最后写入”做保守迁移。
-    /// </summary>
+    /// <summary>进入演示文稿前核对“同路径换文件”。返回 true = 旧稿页已归档，这次从空白开始。</summary>
     public static bool Prepare(string key, string sourcePath)
-    {
-        if (string.IsNullOrEmpty(key) || string.IsNullOrWhiteSpace(sourcePath)) return false;
-        try
-        {
-            if (!File.Exists(sourcePath)) return false;
-            string current = NoteSourceIdentity.Of(new[] { sourcePath });
-            if (current.Length == 0) return false;
-
-            string dir = DirOf(key);
-            string idPath = IdentityFileOf(key);
-            bool changed = false, rebind = false;
-            if (File.Exists(idPath))
-            {
-                changed = !string.Equals(File.ReadAllText(idPath), current, StringComparison.Ordinal);
-                if (changed && NoteSourceIdentity.SameDocument(dir, new[] { sourcePath }))
-                {
-                    changed = false;
-                    rebind = true;
-                    Console.WriteLine("[PPT] 演示文稿改过、仍是同一份：批注保留");
-                }
-            }
-            else if (Directory.Exists(dir))
-            {
-                var pages = Directory.GetFiles(dir, "*.inkb");
-                if (pages.Length > 0)
-                {
-                    DateTime newest = DateTime.MinValue;
-                    foreach (var f in pages)
-                    {
-                        var t = File.GetLastWriteTimeUtc(f);
-                        if (t > newest) newest = t;
-                    }
-                    changed = NoteSourceIdentity.AnySourceCreatedAfter(new[] { sourcePath }, newest);
-                }
-            }
-
-            if (changed)
-            {
-                ArchivePages(key);
-                Console.WriteLine("[PPT] 检测到同路径演示文稿已更换：旧稿批注已归档，不自动加载");
-            }
-
-            rebind |= changed || !File.Exists(idPath);
-            if (rebind)
-            {
-                Directory.CreateDirectory(dir);
-                BackgroundSaver.WriteTextAtomic(idPath, current);
-            }
-            NoteSourceIdentity.SaveLineage(dir, new[] { sourcePath }, force: rebind);
-            return changed;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("[PPT] 源文件身份核对失败（继续放映）：" + ex.Message);
-            return false;
-        }
-    }
-
-    /// <summary>把旧稿的页文件 + Position 移到 stale-时间戳 子目录；根目录不再被 ListPageKeys 看见。</summary>
-    private static void ArchivePages(string key)
-    {
-        string dir = DirOf(key);
-        if (!Directory.Exists(dir)) return;
-        var files = Directory.GetFiles(dir, "*.inkb");
-        string pos = Path.Combine(dir, "Position");
-        if (files.Length == 0 && !File.Exists(pos)) return;
-
-        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        string stale = Path.Combine(dir, "stale-" + stamp);
-        Directory.CreateDirectory(stale);
-        foreach (var f in files)
-        {
-            try { File.Move(f, Path.Combine(stale, Path.GetFileName(f))); }
-            catch (Exception ex) { Console.WriteLine("[PPT] 归档旧稿页失败：" + ex.Message); }
-        }
-        try { if (File.Exists(pos)) File.Move(pos, Path.Combine(stale, "Position")); }
-        catch (Exception ex) { Console.WriteLine("[PPT] 归档旧稿位置失败：" + ex.Message); }
-    }
+        => !string.IsNullOrWhiteSpace(sourcePath) && File.Exists(sourcePath)
+           && Store.Prepare(key, new[] { sourcePath });
 
     /// <summary>这一页在盘上到底有没有文件（空页翻页据此**一次磁盘 IO 都不做**，2026-11-23）。</summary>
-    public static bool HasPageFile(string key, int pageKey)
-    {
-        try { return File.Exists(FileOf(key, pageKey)); }
-        catch { return false; }
-    }
+    public static bool HasPageFile(string key, int pageKey) => Store.Exists(key, NameOf(pageKey));
 
     /// <summary>自检用：真正排进写盘队列的次数（证明空页翻页没触发写/删）。</summary>
     private static int _diskOps;
     internal static int DiskOpsForTest => _diskOps;
     internal static void ResetDiskOpsForTest() => _diskOps = 0;
 
-    /// <summary>写一页（同步：排入统一写盘队列并等它落完——顺序与"周期后台写"有保证）。
-    /// 先写 .tmp 再换名：写一半断电不能留下一个坏文件（同 Recovery）。</summary>
-    public static void SavePage(string key, int pageKey, byte[] blob)
+    private static void Write(string key, int pageKey, byte[] blob, bool wait)
     {
-        if (blob == null || blob.Length == 0) { DeletePage(key, pageKey); return; }
-        if (!UnreadableNotes.SetAside(FileOf(key, pageKey))) return;
-        _diskOps++;
-        BackgroundSaver.WriteBlocking("PPT 批注", FileOf(key, pageKey), blob);
+        try { if (Store.WriteQueued(key, NameOf(pageKey), blob, wait)) _diskOps++; }
+        catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
     }
 
-    /// <summary>后台写一页（2026-10-15 加；PPT 模式下"周期自动保存"那条路用——
-    /// 慢盘/杀软扫描下的一次落盘顿挫就此消掉）。翻页 / 退出放映 / 关软件仍走同步
-    /// <see cref="SavePage"/>——那几处必须"当场落完才算数"。</summary>
+    /// <summary>写一页，等它落完（翻页 / 退出放映 / 关软件：必须“当场落完才算数”）。空内容 = 删掉这一页。</summary>
+    public static void SavePage(string key, int pageKey, byte[] blob)
+        => Write(key, pageKey, blob is { Length: > 0 } ? blob : null, wait: true);
+
+    /// <summary>后台写一页（周期自动保存用：慢盘 / 杀软扫描不能卡住画面）。空内容什么都不做。</summary>
     public static void SavePageDeferred(string key, int pageKey, byte[] blob)
     {
-        if (blob == null || blob.Length == 0) return;
-        if (!UnreadableNotes.SetAside(FileOf(key, pageKey))) return;
-        _diskOps++;
-        BackgroundSaver.Post("PPT 批注", FileOf(key, pageKey), blob);
+        if (blob is { Length: > 0 }) Write(key, pageKey, blob, wait: false);
     }
 
-    /// <summary>读一页。没有文件返回 null；**有文件但读不出来**也返回 null，并登记进
-    /// <see cref="UnreadableNotes"/>（之后不许删、不许直接覆盖）。</summary>
+    /// <summary>删掉某一页的文件（那一页被清空了；没有就算）。走统一写盘队列，
+    /// 不会出现“删完之后，在途的旧快照又把它写回来”。</summary>
+    public static void DeletePage(string key, int pageKey) => Write(key, pageKey, null, wait: true);
+
+    /// <summary>后台删一页（翻页时“曾经画过、后来整页清空”那条路用；空页没文件时不调）。</summary>
+    public static void DeletePageDeferred(string key, int pageKey) => Write(key, pageKey, null, wait: false);
+
+    /// <summary>把这份演示文稿的批注从盘上删掉（“墨迹清空”用；见 <see cref="NoteStore.DeleteAll"/>）。</summary>
+    public static void DeleteAll(string key) => Store.DeleteAll(key);
+
+    /// <summary>读一页。</summary>
+    public static NoteRead ReadPage(string key, int pageKey, out byte[] blob)
+        => Store.Read(key, NameOf(pageKey), out blob);
+
+    /// <summary>读一页，只要字节：没有、读不出来都是 null（自检和不关心原因的地方用）。</summary>
     public static byte[] LoadPage(string key, int pageKey)
     {
-        var path = FileOf(key, pageKey);
-        try
-        {
-            var blob = BackgroundSaver.ReadBytesWithRetry(path);
-            UnreadableNotes.Clear(path);
-            return blob;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[PPT] 第 {pageKey} 页批注读不出来（原文件保留）：{ex.Message}");
-            UnreadableNotes.Mark(path);
-            return null;
-        }
+        ReadPage(key, pageKey, out var blob);
+        return blob;
     }
 
-    /// <summary>字节读到了、但解析失败（更新版本写的 / 已损坏）：同样按“读不出来”保护。</summary>
-    public static void MarkUnreadable(string key, int pageKey) => UnreadableNotes.Mark(FileOf(key, pageKey));
+    /// <summary>这一页没读进内存（解析失败、或自动保存关着没去读）：原文件不许删、不许覆盖。</summary>
+    public static void MarkUnreadable(string key, int pageKey) => Store.Protect(key, NameOf(pageKey));
 
-    public static bool IsUnreadable(string key, int pageKey) => UnreadableNotes.Contains(FileOf(key, pageKey));
+    public static bool IsUnreadable(string key, int pageKey) => Store.IsProtected(key, NameOf(pageKey));
 
     /// <summary>这份演示文稿已经存了哪几页（文件名就是页键）。</summary>
     public static List<int> ListPageKeys(string key)
@@ -215,7 +113,7 @@ internal static class PptStore
         var list = new List<int>();
         try
         {
-            var dir = DirOf(key);
+            var dir = Store.DirOf(key);
             if (!Directory.Exists(dir)) return list;
             foreach (var f in Directory.GetFiles(dir, "*.inkb"))
             {
@@ -233,7 +131,7 @@ internal static class PptStore
     {
         try
         {
-            var dir = DirOf(key);
+            var dir = Store.DirOf(key);
             BackgroundSaver.WriteTextAtomic(Path.Combine(dir, "Position"),
                 slide.ToString(CultureInfo.InvariantCulture));
         }
@@ -244,58 +142,12 @@ internal static class PptStore
     {
         try
         {
-            string path = Path.Combine(DirOf(key), "Position");
+            string path = Path.Combine(Store.DirOf(key), "Position");
             if (!File.Exists(path)) return 0;
             return int.TryParse(File.ReadAllText(path), NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out int v) ? v : 0;
         }
         catch { return 0; }
-    }
-
-    /// <summary>删掉某一页的文件（那一页被清空了；没有就算）。走统一写盘队列
-    /// （阻塞模式）——保证不会出现"删完之后，在途的旧快照又把它写回来"。</summary>
-    public static void DeletePage(string key, int pageKey)
-    {
-        if (IsUnreadable(key, pageKey)) { UnreadableNotes.SetAside(FileOf(key, pageKey)); return; }
-        try
-        {
-            _diskOps++;
-            BackgroundSaver.WriteBlocking("PPT 批注", FileOf(key, pageKey), null);
-        }
-        catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
-    }
-
-    /// <summary>后台删一页（翻页时"曾经画过、后来整页清空"那条路用；空页没文件时不调）。</summary>
-    public static void DeletePageDeferred(string key, int pageKey)
-    {
-        if (IsUnreadable(key, pageKey)) { UnreadableNotes.SetAside(FileOf(key, pageKey)); return; }
-        try
-        {
-            _diskOps++;
-            BackgroundSaver.Post("PPT 批注", FileOf(key, pageKey), null);
-        }
-        catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
-    }
-
-    /// <summary>
-    /// 把这份演示文稿的批注**从盘上删掉**（"墨迹清空"用）。
-    ///
-    /// 产品里**只有这一条删盘的路**：清空必须真的把文件删了，不能指望"退出时写一份空内容"
-    /// 那条间接路——那条要依赖"自动保存开着"，关着的时候老师会发现"我清了啊，怎么还有"。
-    ///
-    /// 只删页文件：`Position`、`stale-*` / `unreadable-*` 归档都留着；没读进来的页只挪开。
-    /// </summary>
-    public static void DeleteAll(string key)
-    {
-        try
-        {
-            var dir = DirOf(key);
-            if (!Directory.Exists(dir)) return;
-            foreach (var f in Directory.GetFiles(dir, "*.inkb"))
-                if (!UnreadableNotes.Contains(f)) File.Delete(f);
-                else UnreadableNotes.SetAside(f);
-        }
-        catch (Exception ex) { Console.WriteLine("删 PPT 批注失败：" + ex.Message); }
     }
 }
 
@@ -1124,7 +976,7 @@ public partial class InkEngine
         PptTotal = s.Total;
 
         // 开关：每次进放映读一次（默认开）——"关"时下面的读盘 / 写盘全跳过。
-        PptAutoSaveOn = GetUiPref(PptAutoSavePref) != "0";
+        NotesAutoSaveOn = GetUiPref(NotesAutoSavePref) != "0";
         PptClearConfirm = false;
         bool identityChanged = PptStore.Prepare(_pptKey, s.FullName);
         PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页（懒加载，见方法注释）
@@ -1258,7 +1110,7 @@ public partial class InkEngine
     private void PreparePptPagesForEntry(int currentKey)
     {
         ClearPptPageSlots();
-        if (!PptAutoSaveOn)
+        if (!NotesAutoSaveOn)
         {
             Console.WriteLine("[PPT] 自动保存关着：这次不读盘上的墨迹（盘上原样留着）");
         }
@@ -1270,7 +1122,7 @@ public partial class InkEngine
     {
         if (_pptKey.Length == 0 || !InkDocument.IsPptPageKey(key)) return;
         if (_pptLoadedPages.Contains(key)) return;
-        if (!PptAutoSaveOn)
+        if (!NotesAutoSaveOn)
         {
             // 不读，但记住盘上有：放映中途再打开开关时，空页不许把它顶掉。
             if (PptStore.HasPageFile(_pptKey, key)) PptStore.MarkUnreadable(_pptKey, key);
@@ -1281,8 +1133,7 @@ public partial class InkEngine
 
         try
         {
-            var blob = PptStore.LoadPage(_pptKey, key);
-            if (PptStore.IsUnreadable(_pptKey, key))
+            if (PptStore.ReadPage(_pptKey, key, out var blob) == NoteRead.Unreadable)
             {
                 // 不记进 _pptLoadedPages：下次翻到这一页再试一次（多半只是临时被占用）。
                 ShowToast("这一页以前的批注没读出来，原文件已保留", 4000);
@@ -1312,7 +1163,7 @@ public partial class InkEngine
         // 尤其是 `MaybeAutoSave` 的 PPT 分支在“白板盖在 PPT 上”时当前页是
         // BoardPageKey——少了这一句就会把白板笔迹写成 PPT 页文件。
         if (!InkDocument.IsPptPageKey(key) || _pptKey.Length == 0) return;
-        if (!PptAutoSaveOn) return;              // 关着就一个字都不写（"不碰盘"的语义在这里兑现）
+        if (!NotesAutoSaveOn) return;              // 关着就一个字都不写（"不碰盘"的语义在这里兑现）
         var strokes = Doc.StrokesOf(key);
         if (strokes == null) return;
         try
@@ -1687,8 +1538,8 @@ public partial class InkEngine
     /// "加载关 + 保存开"会把这节课的墨迹**按页覆盖**掉上节课的（键是 SlideID，同页就覆盖同页），
     /// 老师上节课的板书就没了。想永久清掉用「墨迹清空」，两件事各管各的。
     /// </summary>
-    internal bool PptAutoSaveOn { get; private set; } = true;
-    private const string PptAutoSavePref = "pptAutoSave";
+    internal bool NotesAutoSaveOn { get; private set; } = true;
+    private const string NotesAutoSavePref = "pptAutoSave";
 
     /// <summary>"墨迹清空"点过一次、正等着确认（3 秒内再点才真清）。</summary>
     internal bool PptClearConfirm { get; private set; }
@@ -1872,13 +1723,13 @@ public partial class InkEngine
         if (!PptMode && DocView.IsOpen)
             return i switch
             {
-                0 => PptAutoSaveOn ? "开" : "关",
+                0 => NotesAutoSaveOn ? "开" : "关",
                 1 => DocDarkEye ? "开" : "关",
                 2 => $"{Doc.Strokes.Count} 笔",
                 3 when DocMenuHasPdfExport => $"{DocView.Count} 页",
                 _ => null,
             };
-        return i == 0 ? (PptAutoSaveOn ? "开" : "关")
+        return i == 0 ? (NotesAutoSaveOn ? "开" : "关")
              : i == 1 ? $"{Doc.Strokes.Count} 笔"
              : null;
     }
@@ -3260,7 +3111,7 @@ public partial class InkEngine
         switch (index)
         {
             case 0:                                  // 墨迹保存（开关）
-                TogglePptAutoSave();
+                ToggleNotesAutoSave();
                 return;                              // 菜单留着，让老师看见"开 → 关"
             case 1:                                  // 回放本页墨迹（收起菜单，起当前页回放）
                 PptMenuOpen = false;
@@ -3291,12 +3142,12 @@ public partial class InkEngine
 
     /// <summary>「墨迹保存」开关：翻了就存偏好（**开是默认值，所以"开"就不记**——配置里只留和默认不一样的）。
     /// PPT 和文档**共用一个开关**：老师心里"自动保存"就是一件事。</summary>
-    private void TogglePptAutoSave()
+    private void ToggleNotesAutoSave()
     {
-        PptAutoSaveOn = !PptAutoSaveOn;
-        SetUiPref(PptAutoSavePref, PptAutoSaveOn ? null : "0");
+        NotesAutoSaveOn = !NotesAutoSaveOn;
+        SetUiPref(NotesAutoSavePref, NotesAutoSaveOn ? null : "0");
         _dirty = true;
-        Console.WriteLine($"[{(PptMode ? "PPT" : "文档")}] 自动保存墨迹 → {(PptAutoSaveOn ? "开" : "关")}");
+        Console.WriteLine($"[{(PptMode ? "PPT" : "文档")}] 自动保存墨迹 → {(NotesAutoSaveOn ? "开" : "关")}");
     }
 
     /// <summary>
@@ -3360,7 +3211,7 @@ public partial class InkEngine
     {
         if (index == 0)
         {
-            TogglePptAutoSave();
+            ToggleNotesAutoSave();
             return;                                  // 菜单留着，让老师看见"开 → 关"
         }
         if (index == 1)

@@ -5,10 +5,8 @@ namespace InkEngine;
 /// <summary>
 /// 文档批注的落盘：**一份文档一个目录、一个文件**（`%LOCALAPPDATA%\InkTeach\Doc\{键}\0.inkb`）。
 ///
-/// 与 <see cref="PptStore"/> 的关系：**同构但故意分开**——
-///   · 那边"一页一个文件"（每张幻灯片一套墨迹），这边墨迹**整套**，一个文件就够；
-///   · 目录分开的理由是生命周期不同（文档 ≠ 演示文稿），将来单独清理/迁移都方便。
-/// 原子写（先 .tmp 再换名）；读不出来**不当没有**（见 <see cref="UnreadableNotes"/>）。
+/// 落盘规则和 <see cref="PptStore"/> 共用一份（见 <see cref="NoteStore"/>）；
+/// 差别只有：那边一页一个文件，这边整份文档一个文件，根目录也各用各的。
 ///
 /// 键：把"打开时那批文件的完整路径"排序拼接后过 FNV-1a，取 8 位十六进制——
 /// 同一批文件（无论点选顺序）永远同一个键；目录名就是它（不含文件名，避免
@@ -54,150 +52,58 @@ internal static class DocStore
         return int.MinValue + (int)(h & 0x3FFFFFFF);
     }
 
-    private static string FileOf(string key) => Path.Combine(Root, key, "0.inkb");
+    private static readonly NoteStore Store = new(() => Root, "文档");
 
-    /// <summary>绑定文件：记录“这份笔记属于哪一份源文件”。</summary>
-    private static string IdentityFileOf(string key) => Path.Combine(Root, key, "identity.txt");
+    /// <summary>整份文档的墨迹就一个文件。</summary>
+    private const string Name = "0";
 
-    /// <summary>
-    /// 打开前核对源文件身份。返回 true = 检测到**同路径换了一份文件**，
-    /// 旧笔记已归档到 `stale-*`，本次应当从空白开始。
-    ///
-    /// 兼容旧版本：没有 identity.txt 时，用“源文件创建时间是否晚于笔记文件最后写入”
-    /// 做一次保守判断；正常同一份文件（先有文件、后有笔记）一定不会被误判。
-    /// </summary>
-    public static bool Prepare(string key, IReadOnlyList<string> sourcePaths)
-    {
-        if (string.IsNullOrEmpty(key) || sourcePaths == null || sourcePaths.Count == 0) return false;
+    /// <summary>打开前核对源文件。返回 true = 同路径换了一份文件，旧笔记已归档，本次从空白开始。</summary>
+    public static bool Prepare(string key, IReadOnlyList<string> sourcePaths) => Store.Prepare(key, sourcePaths);
 
-        string current = NoteSourceIdentity.Of(sourcePaths);
-        if (current.Length == 0) return false;
-
-        string identityPath = IdentityFileOf(key);
-        bool changed = false, rebind = false;
-        try
-        {
-            if (File.Exists(identityPath))
-            {
-                string bound = File.ReadAllText(identityPath);
-                changed = !string.Equals(bound, current, StringComparison.Ordinal);
-                // 内容变了但还是同一份文档（改过再保存）：笔记留着，只把身份重新绑一遍。
-                if (changed && NoteSourceIdentity.SameDocument(Path.Combine(Root, key), sourcePaths))
-                {
-                    changed = false;
-                    rebind = true;
-                    Console.WriteLine("[文档] 源文件改过、仍是同一份：笔记保留");
-                }
-            }
-            else if (File.Exists(FileOf(key)))
-            {
-                // 老缓存没有绑定：源文件创建时间晚于笔记最后写入 = 很像“后换进来的另一份”。
-                changed = NoteSourceIdentity.AnySourceCreatedAfter(
-                    sourcePaths, File.GetLastWriteTimeUtc(FileOf(key)));
-            }
-
-            if (changed)
-            {
-                ArchiveNotes(key);
-                Console.WriteLine($"[文档] 检测到同路径文件已更换（{NoteSourceIdentity.Describe(sourcePaths)}）："
-                                + "旧笔记已归档，不自动加载");
-            }
-
-            // 首次打开 / 换过文件才写；同一份文件反复打开不产生无意义的 IO。
-            rebind |= changed || !File.Exists(identityPath);
-            if (rebind)
-            {
-                Directory.CreateDirectory(Path.Combine(Root, key));
-                BackgroundSaver.WriteTextAtomic(identityPath, current);
-            }
-            NoteSourceIdentity.SaveLineage(Path.Combine(Root, key), sourcePaths, force: rebind);
-        }
-        catch (Exception ex)
-        {
-            // 读不到 / 写不了身份不能阻止老师打开文档；只是失去这一道保险。
-            Console.WriteLine("[文档] 源文件身份核对失败（继续打开）：" + ex.Message);
-        }
-        return changed;
-    }
-
-    /// <summary>把当前 0.inkb（以及写到一半的旧文件）移到同目录的 stale-时间戳 子目录。</summary>
-    private static void ArchiveNotes(string key)
-    {
-        string dir = Path.Combine(Root, key);
-        if (!Directory.Exists(dir)) return;
-        var files = Directory.GetFiles(dir, "*.inkb");
-        if (files.Length == 0) return;
-
-        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        string stale = Path.Combine(dir, "stale-" + stamp);
-        Directory.CreateDirectory(stale);
-        foreach (var f in files)
-        {
-            try { File.Move(f, Path.Combine(stale, Path.GetFileName(f))); }
-            catch (Exception ex) { Console.WriteLine("[文档] 归档旧笔记失败：" + ex.Message); }
-        }
-    }
-
-    /// <summary>写。先写 .tmp 再换名——写一半断电不能留下一个坏文件。</summary>
+    /// <summary>写。失败抛异常。</summary>
     public static void Save(string key, byte[] blob)
     {
-        if (string.IsNullOrEmpty(key)) return;
-        var path = FileOf(key);
-        if (!UnreadableNotes.SetAside(path)) throw new IOException("旧批注文件被占用，暂不覆盖");
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        string tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, blob);
-        File.Move(tmp, path, overwrite: true);
+        if (!string.IsNullOrEmpty(key)) Store.WriteNow(key, Name, blob);
     }
 
-    /// <summary>读。没有文件返回 null；**有文件但读不出来**也返回 null，并登记进
-    /// <see cref="UnreadableNotes"/>（之后不许删、不许直接覆盖）。</summary>
+    public static NoteRead Read(string key, out byte[] blob)
+    {
+        blob = null;
+        return string.IsNullOrEmpty(key) ? NoteRead.Missing : Store.Read(key, Name, out blob);
+    }
+
+    /// <summary>读，只要字节：没有、读不出来都是 null（自检和不关心原因的地方用）。</summary>
     public static byte[] Load(string key)
     {
-        if (string.IsNullOrEmpty(key)) return null;
-        var path = FileOf(key);
-        try
-        {
-            var blob = BackgroundSaver.ReadBytesWithRetry(path);
-            UnreadableNotes.Clear(path);
-            return blob;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("[文档] 批注文件读不出来（原文件保留）：" + ex.Message);
-            UnreadableNotes.Mark(path);
-            return null;
-        }
+        Read(key, out var blob);
+        return blob;
     }
 
     /// <summary>字节读到了、但解析失败（更新版本写的 / 已损坏）：同样按“读不出来”保护。</summary>
-    public static void MarkUnreadable(string key) => UnreadableNotes.Mark(FileOf(key));
+    public static void MarkUnreadable(string key) => Store.Protect(key, Name);
 
     /// <summary>自动保存关着、这次不读：盘上若有批注就登记，免得之后打开开关时被空内容顶掉。</summary>
     public static void MarkNotLoaded(string key)
     {
-        if (!string.IsNullOrEmpty(key) && File.Exists(FileOf(key))) MarkUnreadable(key);
+        if (!string.IsNullOrEmpty(key) && Store.Exists(key, Name)) MarkUnreadable(key);
     }
 
-    public static bool IsUnreadable(string key)
-        => !string.IsNullOrEmpty(key) && UnreadableNotes.Contains(FileOf(key));
+    public static bool IsUnreadable(string key) => !string.IsNullOrEmpty(key) && Store.IsProtected(key, Name);
 
-    /// <summary>把这份文档的批注从盘上删掉（"清空文档墨迹"用——必须真的删文件，
-    /// 不能指望"写一份空内容"那条间接路，理由同 PptStore.DeleteAll）。
-    /// **不碰** `stale-*` / `unreadable-*` 归档；没读进来的文件只挪开、不删。</summary>
+    /// <summary>把这份文档的批注从盘上删掉（“清空文档墨迹”用；见 <see cref="NoteStore.DeleteAll"/>）。
+    /// 没有归档就整个目录收掉，不留空壳。</summary>
     public static void Delete(string key)
     {
-        if (string.IsNullOrEmpty(key) || !UnreadableNotes.SetAside(FileOf(key))) return;
+        if (string.IsNullOrEmpty(key)) return;
+        Store.DeleteAll(key);
         try
         {
-            var dir = Path.Combine(Root, key);
-            if (!Directory.Exists(dir)) return;
-            foreach (var f in Directory.GetFiles(dir, "*.inkb*")) File.Delete(f);
-            // 没有归档就整个目录收掉（和以前一样不留空壳）；有归档就只删批注本身。
-            if (Directory.GetDirectories(dir).Length == 0) Directory.Delete(dir, recursive: true);
+            var dir = Store.DirOf(key);
+            if (Directory.Exists(dir) && Directory.GetDirectories(dir).Length == 0
+                && Directory.GetFiles(dir, "*.inkb").Length == 0)
+                Directory.Delete(dir, recursive: true);
         }
-        catch (Exception ex) { Console.WriteLine("删文档批注失败：" + ex.Message); }
+        catch (Exception ex) { Console.WriteLine("删文档批注目录失败：" + ex.Message); }
     }
 }
 

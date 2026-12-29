@@ -755,8 +755,8 @@ internal sealed partial class OverlayWindow
                 // 文档菜单多一个「深色护眼」开关（第 2 项）。
                 bool docMode = !app.BoardOn && !app.PptMode && app.DocView.IsOpen;
                 bool on = docMode
-                    ? (i == 0 && app.PptAutoSaveOn) || (i == 1 && app.DocDarkEye)
-                    : i == 0 && !app.BoardOn && app.PptAutoSaveOn;
+                    ? (i == 0 && app.NotesAutoSaveOn) || (i == 1 && app.DocDarkEye)
+                    : i == 0 && !app.BoardOn && app.NotesAutoSaveOn;
                 _scratch.Color = on ? theme.ActiveBg : theme.TextMuted;
                 _ctx.DrawText(st, fmt,
                               new Rect(item.MaxX - padX - sw, item.MinY, sw, item.MaxY - item.MinY),

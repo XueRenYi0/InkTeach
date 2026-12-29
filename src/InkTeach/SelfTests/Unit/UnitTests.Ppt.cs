@@ -163,6 +163,28 @@ internal static class UnitTestsPpt
         }
     }
 
+    /// <summary>读一份笔记要分清三种结果：没有、读到、读不出来（文件被独占）。</summary>
+    [UnitTest]
+    internal static void NoteStore_Read_TellsMissingFromUnreadable()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ut-notestore-" + Guid.NewGuid().ToString("N"));
+        var store = new NoteStore(() => root, "自检");
+        try
+        {
+            Check.True(store.Read("k", "0", out _) == NoteRead.Missing, "没有文件应当是 Missing");
+            store.WriteNow("k", "0", new byte[] { 7 });
+            Check.True(store.Read("k", "0", out var blob) == NoteRead.Loaded && blob.Length == 1, "读不回刚写的");
+            using (new FileStream(store.FileOf("k", "0"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Check.True(store.Read("k", "0", out blob) == NoteRead.Unreadable && blob == null, "被独占应当是 Unreadable");
+            Check.True(store.IsProtected("k", "0"), "读不出来却没受保护");
+            Check.True(store.Read("k", "0", out _) == NoteRead.Loaded && !store.IsProtected("k", "0"), "能读了却没解除保护");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { /* 有意忽略：清理失败不影响结论 */ }
+        }
+    }
+
     /// <summary>PDF：增量保存 /ID 第一个值不变 → 同一份；换了 ID → 另一份；没有 ID → 认不出。</summary>
     [UnitTest]
     internal static void NoteLineage_Pdf_UsesPermanentId()

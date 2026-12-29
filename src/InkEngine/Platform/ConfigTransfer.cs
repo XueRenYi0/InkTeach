@@ -447,7 +447,7 @@ public partial class InkEngine
         if (!_pageEdge.Enabled) _pageEdge.HideInputWindows();
         // 画笔不透明度：导入配置后立刻生效（默认 1.00 = 不透明）。
         RestorePenOpacityPref();
-        PptAutoSaveOn = GetUiPref(PptAutoSavePref) != "0";
+        NotesAutoSaveOn = GetUiPref(NotesAutoSavePref) != "0";
         DocDarkEye = GetUiPref("docDarkEye") == "1";
         ArrowAction = ArrowActionModePrefs.Parse(GetUiPref(ArrowActionModePrefs.PrefKey));
         BarIdleMode = ParseBarIdleMode(GetUiPref("barOnlyPpt"));

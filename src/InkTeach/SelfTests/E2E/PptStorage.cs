@@ -1454,14 +1454,14 @@ internal sealed partial class App
             Check("（准备）菜单已打开", PptMenuOpen, $"菜单={PptMenuOpen}");
 
             // ③ 「自动保存墨迹」（开关，索引 0）：点一下翻状态、**菜单留着**（要让老师看见"开 → 关"）
-            bool saveBefore = PptAutoSaveOn;
+            bool saveBefore = NotesAutoSaveOn;
             PptMenuItemRectAt(0, out var mi0);
             PptBarPointerDown((mi0.MinX + mi0.MaxX) * 0.5f, (mi0.MinY + mi0.MaxY) * 0.5f);
             Check("点「自动保存墨迹」：状态翻过来、菜单留着",
-                  PptAutoSaveOn == !saveBefore && PptMenuOpen,
-                  $"{saveBefore} → {PptAutoSaveOn}，菜单={PptMenuOpen}");
+                  NotesAutoSaveOn == !saveBefore && PptMenuOpen,
+                  $"{saveBefore} → {NotesAutoSaveOn}，菜单={PptMenuOpen}");
             Check("关掉后偏好里记的是 \"0\"（默认开 → 只记差异）",
-                  PptAutoSaveOn || GetUiPref("pptAutoSave") == "0",
+                  NotesAutoSaveOn || GetUiPref("pptAutoSave") == "0",
                   $"pptAutoSave={GetUiPref("pptAutoSave") ?? "(空 = 开)"}");
 
             // ④ 「清除全部墨迹」（索引 2，两段确认）：**第一下不执行**

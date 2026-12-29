@@ -307,6 +307,7 @@ internal static class UnitTestRunner
         (nameof(UnitTestsPpt.PptStore_HasPageFile_TracksDisk), UnitTestsPpt.PptStore_HasPageFile_TracksDisk),
         (nameof(UnitTestsPpt.PptStore_Prepare_KeepsNotesWhenDeckIsEdited), UnitTestsPpt.PptStore_Prepare_KeepsNotesWhenDeckIsEdited),
         (nameof(UnitTestsPpt.UnreadableNotes_AreNeverDeletedOrOverwritten), UnitTestsPpt.UnreadableNotes_AreNeverDeletedOrOverwritten),
+        (nameof(UnitTestsPpt.NoteStore_Read_TellsMissingFromUnreadable), UnitTestsPpt.NoteStore_Read_TellsMissingFromUnreadable),
         (nameof(UnitTestsPpt.NoteLineage_Pdf_UsesPermanentId), UnitTestsPpt.NoteLineage_Pdf_UsesPermanentId),
         (nameof(UnitTestsPpt.PptFocus_ClampAxis_CentersSmallImage_ClampsZoomedImage),
             UnitTestsPpt.PptFocus_ClampAxis_CentersSmallImage_ClampsZoomedImage),
