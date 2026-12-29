@@ -482,7 +482,7 @@ public partial class InkEngine
     {
         if (UiOverlayOpen == open) return;
         UiOverlayOpen = open;
-        SyncDesktopNavHotkeys();          // 整页界面打开时桌面导航键让路，关闭后恢复
+        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();          // 整页界面打开时桌面导航键让路，关闭后恢复
         if (open)
         {
             HideLibraryRenameWindow();

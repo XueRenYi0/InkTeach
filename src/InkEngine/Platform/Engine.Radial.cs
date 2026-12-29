@@ -552,14 +552,6 @@ public partial class InkEngine
     internal void RadialCommitForTest() => CommitRadialPalette();
     internal void RadialCancelForTest(string why) => CancelRadialPalette(why);
 
-    /// <summary>自检：放映临时全局键表里有没有某个动作（以及它的键）。</summary>
-    internal static (uint Mod, uint Vk)? PptHotkeyEntryForTest(KeyAction a)
-    {
-        foreach (var (mod, vk, act, _) in BuildPptHotkeys(KeyMap.Default()))
-            if (act == a) return (mod, vk);
-        return null;
-    }
-
     private bool HandleKeyDown(IntPtr wParam, bool isRepeat, bool sysKey = false)
     {
         // 键位表驱动：按"当前修饰键状态 + 主键"拼成一个和弦，去批注内作用域里查。
@@ -570,7 +562,11 @@ public partial class InkEngine
         // 传统焦点路径 Alt 组合键以 WM_SYSKEYDOWN 到达；消息类型也计入 Alt，路由到 Ui.HandleUiKey/录入。
         if ((Native.GetKeyState(0x12 /*VK_MENU*/) & 0x8000) != 0 || sysKey) mods |= KeyChord.ModAlt;
         if ((Native.GetKeyState(0x10 /*VK_SHIFT*/) & 0x8000) != 0) mods |= KeyChord.ModShift;
-        int vk = wParam.ToInt32(); if (TryForwardDesktopLockKey(vk, isRepeat)) return true;
+        return HandleKeyDownCore(wParam.ToInt32(), mods, isRepeat);
+    }
+
+    private bool HandleKeyDownCore(int vk, uint mods, bool isRepeat)
+    {
         // 反馈群 / 赞赏码：Esc = 关掉（在说明页/面板之前，它是最上面那层）。
         if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && FeedbackQrVisible)
         {
@@ -588,6 +584,10 @@ public partial class InkEngine
                 (mods & KeyChord.ModShift) != 0,
                 (mods & KeyChord.ModAlt) != 0,
                 isRepeat)) return true;
+        // 定格（钉住笔迹）中：UI 浮层已优先；剩下先查用户当前批注键位表：
+        // 命中的是非画布导航批注快捷键（如自定义 Ctrl+Up 清屏）→ 交回下面正常路径归 InkTeach；
+        // 否则裸方向/翻页键（或命中被冻结画布导航动作且无修饰键）→ 转发底层窗口，画布保持锁死。
+        if (TryConsumeFreezeKey(vk, mods)) return true;
         // 聚焦放大：Esc 退出（界面层开着时先让界面关自己，见上面的 HandleUiKey/HandleEscape）。
         if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && FocusActive && !UiOverlayOpen)
         {
@@ -698,7 +698,7 @@ public partial class InkEngine
             return true;
         }
 
-        var chord = new KeyChord(mods, (uint)wParam.ToInt32());
+        var chord = new KeyChord(mods, (uint)vk);
 
         // 呼出盘开着时，Esc = 取消。
         // ⚠ 这条只在"修饰键已经先松开"之后才真能收到——**Ctrl+Esc 是系统保留的
@@ -707,7 +707,7 @@ public partial class InkEngine
         //    呼出键多了 Alt/Shift，一样要全部松开之后 Esc 才送得到）。
         //    所以提交只认 Q 松手（见 HandleKeyUp），先松 Ctrl/Alt/Shift 盘还留着，
         //    这时 Esc 才有效；主取消路径是"松在死区 / 划回中心 / 落笔"。
-        if (RadialPaletteActive && wParam.ToInt32() == 0x1B /*VK_ESCAPE*/)
+        if (RadialPaletteActive && vk == 0x1B /*VK_ESCAPE*/)
         {
             CancelRadialPalette("Esc");
             _dirty = true;

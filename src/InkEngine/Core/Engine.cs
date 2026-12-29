@@ -850,7 +850,7 @@ public partial class InkEngine
         if (BarSuppressedNow && !PassThrough && !BoardOn && !DocView.IsOpen)
             SetPassThrough(true);
         _dirty = true;
-        SyncDesktopNavHotkeys();
+        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
         NotifyUiStateChanged();
     }
 

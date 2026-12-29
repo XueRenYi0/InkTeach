@@ -137,7 +137,7 @@
 | 3202 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
 | 3290 | 延时探针（见 Latency.cs） |
 
-## src/InkEngine/Core/Engine.Host.cs（3,965 行）
+## src/InkEngine/Core/Engine.Host.cs（4,137 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -164,9 +164,10 @@
 | 1204 | "到底有没有中间点可捞"的自适应判据（2026-10-07 加） |
 | 1454 | 放映期间的"临时全局热键"（2026-09-30 用户定方案①） |
 | 1568 | 桌面批注导航键（独立 id 段 121–124：↑ ↓ PageUp PageDown） |
-| 1669 | Message loop |
-| 2037 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
-| 2651 | Window procedure |
+| 1644 | 定格（钉住笔迹）期间的"临时全局热键"（独立 id 段 141 起） |
+| 1841 | Message loop |
+| 2209 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
+| 2823 | Window procedure |
 
 ## src/InkEngine/Core/Engine.Selection.cs（791 行）
 
@@ -767,7 +768,7 @@
 | 1000 | 异步上传（2026-10-17）：点「日志」时界面绝不能被网络卡住 |
 | 1066 | 日志上云（2026-10-17 用户定） |
 
-## src/InkEngine/Platform/Engine.Hotkey.cs（790 行）
+## src/InkEngine/Platform/Engine.Hotkey.cs（800 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -776,9 +777,9 @@
 | 行 | 段落 |
 | --- | --- |
 | 18 | Hotkeys |
-| 265 | 连续微调会话（2026-10-05） |
-| 671 | 快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子 |
-| 673 | 实现在 Engine.Update.cs（热键分类回归 < --keytest）：进入录入态挂钩，完成 / Esc / |
+| 271 | 连续微调会话（2026-10-05） |
+| 677 | 快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子 |
+| 679 | 实现在 Engine.Update.cs（热键分类回归 < --keytest）：进入录入态挂钩，完成 / Esc / |
 
 ## src/InkEngine/Platform/Engine.Keyboard.cs（759 行）
 
@@ -823,7 +824,7 @@
 | 1732 | 快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子 |
 | 1734 | 问题（2026-12-28）：主覆盖层与 _uiInputHwnd 都带 WS_EX_NOACTIVATE；穿透态 / 焦点在 |
 
-## src/InkEngine/Platform/KeyBindings.cs（642 行）
+## src/InkEngine/Platform/KeyBindings.cs（646 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -834,9 +835,9 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 548 | 应用内：原有那一批（编辑类 + 翻页 + 微调） |
-| 582 | 应用内：2026-09-19 从全局**降下来**的那一批 |
-| 597 | 五个主工具键：对齐 PowerPoint 放映那一套（用户 2026-09-29 定） |
+| 552 | 应用内：原有那一批（编辑类 + 翻页 + 微调） |
+| 586 | 应用内：2026-09-19 从全局**降下来**的那一批 |
+| 601 | 五个主工具键：对齐 PowerPoint 放映那一套（用户 2026-09-29 定） |
 
 ## src/InkEngine/Platform/Native.cs（1,842 行）
 
@@ -1066,7 +1067,7 @@
 | 531 | 滚动条（拖动 + 悬停） |
 | 582 | 整屏翻页（"一屏 = 一页"） |
 
-## src/InkEngine/Rendering/Engine.UiBridge.cs（1,529 行）
+## src/InkEngine/Rendering/Engine.UiBridge.cs（1,533 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2315,7 +2316,7 @@
 | 310 | J 组：高清补丁（PDF >100% 的可见区设备分辨率小图） |
 | 556 | J2 组：驱动窗口 / 换倍率不闪 / 渲到一半关文档（2026-11-16 评审 P0/P1） |
 
-## src/InkTeach/SelfTests/Unit/UnitTestRunner.cs（762 行）
+## src/InkTeach/SelfTests/Unit/UnitTestRunner.cs（766 行）
 
 | 行 | 顶层类型 |
 | --- | --- |

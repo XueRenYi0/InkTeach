@@ -281,6 +281,10 @@ internal sealed class KeyMap
     public Binding Find(KeyScope scope, KeyAction action)
         => Bindings.FirstOrDefault(b => b.Scope == scope && b.Action == action);
 
+    /// <summary>按作用域 + 和弦查当前绑定的动作（null = 没绑）。定格 WM_KEYDOWN 分发与界面优先判断用。</summary>
+    public Binding Match(KeyScope scope, KeyChord chord)
+        => Bindings.FirstOrDefault(b => b.Scope == scope && b.Chord.Equals(chord));
+
     /// <summary>
     /// 某个动作**当前生效的键位文本**（如 `Ctrl+P`；一个动作挂了多处绑定就用 ` / ` 连起来；
     /// 没有任何绑定返回 null）。悬停提示用它——键位的唯一起源就是这张表，

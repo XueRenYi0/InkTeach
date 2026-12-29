@@ -941,7 +941,7 @@ public partial class InkEngine
             SetPassThrough(true, restoreBoard: false);
             NotifyUiStateChanged();
         }
-        SyncDesktopNavHotkeys();
+        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
 
         // 走到这里说明是**交互模式**（2026-10-17 用户："这里好多命令，能不能精简一些"）。
         // 原来每次启动都把**完整参数表 + 键位表**（三四十行）打到控制台：老师双击时
@@ -1641,14 +1641,185 @@ public partial class InkEngine
         }
     }
 
-    /// <summary>定格（钉住笔迹）中窗口 WM_KEYDOWN 的 ↑↓←→/PageUp/PageDown：非文本框编辑时
-    /// 不滚画布、不微调选中、不触发批注快捷键，直接转发给底层窗口。返回 true = 已消费（键归底层）。</summary>
-    private bool TryForwardDesktopLockKey(int vk, bool isRepeat)
+    // ---- 定格（钉住笔迹）期间的"临时全局热键"（独立 id 段 141 起）------------
+    //
+    // 定格时覆盖层把键盘焦点让给底层 WPS/Excel（WS_EX_NOACTIVATE），应用内快捷键
+    // 收不到键。这里把用户当前的批注快捷键临时升级为全局热键：命中即走与鼠标/普通
+    // 批注快捷键同一条 RunAction 入口，键被我们吞掉、不落到下层文件；裸方向键/翻页键
+    // 和滚轮仍由 HandleKeyDown / HandleWheel 透传底层（画布偏移保持锁死）。
+    // 键位实时来自 Keys（改键立即反映）；退出定格、穿透、文本框编辑、整页界面时注销。
+    private const int FreezeHotkeyBase = 141;
+
+    /// <summary>定格期间属于底层翻页/画布导航的动作：不纳入临时热键表、也不触发，
+    /// 让裸方向键/翻页键 100% 透传给底层窗口（画布偏移锁死）。</summary>
+    internal static bool IsFreezeUnderlyingNavAction(KeyAction action) => action is
+        KeyAction.NudgeLeft or KeyAction.NudgeRight or KeyAction.NudgeUp or KeyAction.NudgeDown
+        or KeyAction.NudgeLeftFar or KeyAction.NudgeRightFar or KeyAction.NudgeUpFar or KeyAction.NudgeDownFar
+        or KeyAction.FlipPageUp or KeyAction.FlipPageDown
+        or KeyAction.PptPrev or KeyAction.PptNext
+        or KeyAction.PanUp or KeyAction.PanDown;
+
+    private static uint ChordMod(in KeyChord c)
+    {
+        uint mod = 0;
+        if ((c.Modifiers & KeyChord.ModCtrl) != 0) mod |= Native.MOD_CONTROL;
+        if ((c.Modifiers & KeyChord.ModAlt) != 0) mod |= Native.MOD_ALT;
+        if ((c.Modifiers & KeyChord.ModShift) != 0) mod |= Native.MOD_SHIFT;
+        return mod;
+    }
+
+    /// <summary>
+    /// 动态构建定格期间临时全局热键表（纯逻辑，供 RegisterFreezeHotkeys 与 --unittest 共用）：
+    /// 实时读取批注键位表中所有非画布导航类的用户绑定（清屏、工具、橡皮擦、激光、截图、
+    /// 选择、白板、定格切换、撤销/重做、复制/粘贴/全选/删除选中、缩放等），自动避开
+    /// 常驻全局热键已占用组合；跳过无效和弦、裸字母/数字/方向键/翻页键（防抢底层打字与翻页），
+    /// 仅保留带 Ctrl/Alt 修饰或 F1–F24 的绑定；撤销/重做不设 MOD_NOREPEAT 支持连按。
+    /// </summary>
+    internal static (uint Mod, uint Vk, KeyAction Act, bool NoRepeat)[] BuildFreezeHotkeys(KeyMap keys)
+    {
+        var list = new List<(uint Mod, uint Vk, KeyAction Act, bool NoRepeat)>();
+        var seen = new HashSet<(uint Mod, uint Vk)>();
+        foreach (var gb in keys.For(KeyScope.Global))
+        {
+            var gc = gb.Chord;
+            if (gc.IsValid) seen.Add((ChordMod(gc), gc.Vk));
+        }
+        foreach (var b in keys.For(KeyScope.Annotation))
+        {
+            if (IsFreezeUnderlyingNavAction(b.Action)) continue;
+            var c = b.Chord;
+            if (!c.IsValid) continue;
+            if (!c.HasModifier && !(c.Vk >= 0x70 && c.Vk <= 0x87)) continue;
+            uint mod = ChordMod(c);
+            if (!seen.Add((mod, c.Vk))) continue;
+            bool noRepeat = b.Action != KeyAction.Undo && b.Action != KeyAction.Redo;
+            list.Add((mod, c.Vk, b.Action, noRepeat));
+        }
+        return list.ToArray();
+    }
+
+    private bool _freezeHotkeysOn;
+    private List<(uint Mod, uint Vk, KeyAction Act, bool NoRepeat)> _freezeActiveHotkeys = new();
+
+    /// <summary>此刻是否满足定格临时全局键的挂载条件（自检读它；不含 SelfCheckMode 禁令）。</summary>
+    internal bool FreezeHotkeysWantedNow =>
+        FreezeOn && !PassThrough && !_textBoxEditing && !UiOverlayOpen;
+
+    private bool FreezeHotkeysWanted =>
+        !SelfCheckMode && FreezeHotkeysWantedNow && _windows.Count > 0;
+
+    /// <summary>自检用：定格临时全局热键当前是否挂着。</summary>
+    internal bool FreezeHotkeysOnForTest => _freezeHotkeysOn;
+
+    /// <summary>按当前状态挂/摘定格临时全局键（幂等）。进/出定格、穿透、文本框编辑、
+    /// 整页界面等所有状态切换处都调它。</summary>
+    private void SyncFreezeHotkeys() => RegisterFreezeHotkeys(FreezeHotkeysWanted);
+
+    private void RegisterFreezeHotkeys(bool on)
+    {
+        if (_freezeHotkeysOn == on || _windows.Count == 0) return;
+        IntPtr h = _windows[0].Hwnd;
+        int failed = 0;
+        if (on)
+        {
+            _freezeActiveHotkeys = BuildFreezeHotkeys(Keys).ToList();
+            for (int i = 0; i < _freezeActiveHotkeys.Count; i++)
+            {
+                int id = FreezeHotkeyBase + i;
+                var (mod, vk, act, noRepeat) = _freezeActiveHotkeys[i];
+                if (!Native.RegisterHotKey(h, id, mod | (noRepeat ? Native.MOD_NOREPEAT : 0u), vk))
+                {
+                    failed++;
+                    Console.WriteLine($"hotkey 定格临时键 #{i}（{KeyMap.Describe(act)}，vk=0x{vk:X2}）注册失败，"
+                                      + $"错误 {Marshal.GetLastWin32Error()}");
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < _freezeActiveHotkeys.Count; i++)
+                Native.UnregisterHotKey(h, FreezeHotkeyBase + i);
+            _freezeActiveHotkeys.Clear();
+        }
+        _freezeHotkeysOn = on;
+        Console.WriteLine(on
+            ? $"定格批注：批注快捷键（{_freezeActiveHotkeys.Count} 条）已临时升级为全局热键"
+              + (failed > 0 ? $"（{failed} 个未注册上，见上）" : "")
+            : "定格临时全局热键已注销");
+    }
+
+    /// <summary>设置页改键/清空/恢复默认后同步刷新：挂着时先注销再按最新 Keys 重新注册。</summary>
+    private void RefreshFreezeHotkeysAfterKeyChange()
+    {
+        if (!_freezeHotkeysOn || _windows.Count == 0) return;
+        RegisterFreezeHotkeys(false);
+        if (FreezeHotkeysWanted) RegisterFreezeHotkeys(true);
+    }
+
+    /// <summary>自检用（自检模式不实际注册系统热键）：按真实表种子填充槽位，走 HandleHotkey 验证分发。</summary>
+    internal void SeedFreezeHotkeysForTest()
+    {
+        _freezeActiveHotkeys = BuildFreezeHotkeys(Keys).ToList();
+        _freezeHotkeysOn = true;
+    }
+
+    internal void ClearFreezeHotkeysForTest()
+    {
+        _freezeActiveHotkeys.Clear();
+        _freezeHotkeysOn = false;
+    }
+
+    internal int FreezeHotkeyIdForTest(KeyAction action)
+    {
+        for (int i = 0; i < _freezeActiveHotkeys.Count; i++)
+            if (_freezeActiveHotkeys[i].Act == action) return FreezeHotkeyBase + i;
+        return 0;
+    }
+
+    internal void HandleHotkeyForTest(int id) => HandleHotkey(id);
+
+    /// <summary>自检：放映临时全局键表里有没有某个动作（以及它的键）。</summary>
+    internal static (uint Mod, uint Vk)? PptHotkeyEntryForTest(KeyAction a)
+    {
+        foreach (var (mod, vk, act, _) in BuildPptHotkeys(KeyMap.Default()))
+            if (act == a) return (mod, vk);
+        return null;
+    }
+
+    /// <summary>自检用：直接指定主键与修饰键，走同一条 WM_KEYDOWN 分发（不依赖真实键盘状态）。</summary>
+    internal bool HandleKeyDownForTest(int vk, uint mods, bool isRepeat = false)
+        => HandleKeyDownCore(vk, mods, isRepeat);
+
+    /// <summary>定格临时全局键槽 → 执行（与普通批注快捷键 / 鼠标点击同一条 RunAction）。</summary>
+    private void HandleFreezeHotkey(int slot)
+    {
+        if (!FreezeHotkeysWantedNow) return;              // 状态切换后的滞后消息兜底忽略
+        if (slot < 0 || slot >= _freezeActiveHotkeys.Count) return;
+        var (fmod, fvk, fact, _) = _freezeActiveHotkeys[slot];
+        if (fact == KeyAction.None) return;
+        // 设置页正在录入快捷键：与全局热键同一套，先交给界面录入处理器。
+        if (Ui != null && Ui.HandleUiHotkey(fmod, fvk))
+        {
+            ApplyCursor();
+            _dirty = true;
+            return;
+        }
+        RunAction(fact, fromGlobalHotkey: false);
+        ApplyCursor();
+        _dirty = true;
+    }
+
+    /// <summary>定格（钉住笔迹）中窗口 WM_KEYDOWN 的分发：先查用户当前批注键位表；
+    /// 命中非画布导航类批注动作（如自定义 Ctrl+Up 清屏）交回正常路径（不转发底层）；
+    /// 否则裸方向/翻页键或命中被冻结画布导航动作且无修饰键时转发底层并消费。</summary>
+    private bool TryConsumeFreezeKey(int vk, uint mods)
     {
         if (!FreezeOn || _textBoxEditing) return false;
-        if (vk is not (0x21 or 0x22 or 0x25 or 0x26 or 0x27 or 0x28)) return false;
-        // 自动重复也照转：按住 ←→ / ↑↓ / 翻页键时底层文件要连续响应。
-        _ = isRepeat;
+        var hit = Keys.Match(KeyScope.Annotation, new KeyChord(mods, (uint)vk));
+        if (hit != null && !IsFreezeUnderlyingNavAction(hit.Action)) return false;
+        if (mods != 0) return false;
+        if (vk is not (0x21 or 0x22 or 0x25 or 0x26 or 0x27 or 0x28)
+            && (hit == null || !IsFreezeUnderlyingNavAction(hit.Action))) return false;
         ForwardKeyToUnderlyingWindow(vk);
         return true;
     }
@@ -1661,6 +1832,7 @@ public partial class InkEngine
     internal KeyAction ActionForHotkeyId(int id)
         => id >= 1 && id <= _hotkeyActions.Count ? _hotkeyActions[id - 1]
          : id >= PptHotkeyBase && id < PptHotkeyBase + _pptActiveHotkeys.Count ? _pptActiveHotkeys[id - PptHotkeyBase].Act
+         : id >= FreezeHotkeyBase && id < FreezeHotkeyBase + _freezeActiveHotkeys.Count ? _freezeActiveHotkeys[id - FreezeHotkeyBase].Act
          : KeyAction.None;
 
     /// <summary>自检用：这批全局热键实际注册成功了几个。</summary>
@@ -1718,7 +1890,7 @@ public partial class InkEngine
             if (_rawRegistered && ActiveStroke == null) SetRawCapture(false);
 
             NowMs = _clock.Elapsed.TotalMilliseconds;
-            SyncDesktopNavHotkeys();      // 桌面导航键接管兜底同步（稳态幂等，纯字段判断）
+            SyncDesktopNavHotkeys(); SyncFreezeHotkeys();      // 桌面导航键接管兜底同步（稳态幂等，纯字段判断）
             PumpProfileSwitch();          // 单实例 Profile 切换请求：安全时切 UI，否则暂缓/拒绝并记日志
             MaybeAutoCheckUpdate();       // 静默查更新：气泡 / 更多上的红点靠它出现
             PumpKeyGestures();            // 工具键的手势：长按判定 + 连按换色的延迟结算

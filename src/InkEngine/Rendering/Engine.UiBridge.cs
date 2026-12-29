@@ -1174,7 +1174,7 @@ public partial class InkEngine
     internal void NotifyDocCamStateChanged()
     {
         if (FreezeOn && DocCam.Active) ExitFreeze();
-        SyncDesktopNavHotkeys();
+        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
         NotifyUiStateChanged();
     }
 
@@ -1420,6 +1420,7 @@ public partial class InkEngine
         Keys.Dirty = true;
         if (isGlobal) RemoveGlobalFailure(action);
         else RefreshPptHotkeysAfterKeyChange();
+        RefreshFreezeHotkeysAfterKeyChange();
         HotkeyVersion++;
         PersistHotkeySettings();
         NotifyUiStateChanged();
@@ -1449,6 +1450,7 @@ public partial class InkEngine
         if (!Keys.TryClear(scope, action)) { error = "这个动作没有可清空的键位"; return false; }
         Keys.Dirty = true;
         if (!isGlobal) RefreshPptHotkeysAfterKeyChange();
+        RefreshFreezeHotkeysAfterKeyChange();
         HotkeyVersion++;
         PersistHotkeySettings();
         NotifyUiStateChanged();
@@ -1467,6 +1469,7 @@ public partial class InkEngine
             Keys.ResetToDefault(scope, action);
             Keys.Dirty = true;
             RefreshPptHotkeysAfterKeyChange();
+            RefreshFreezeHotkeysAfterKeyChange();
             HotkeyVersion++;
             PersistHotkeySettings();
             NotifyUiStateChanged();
@@ -1492,6 +1495,7 @@ public partial class InkEngine
             Keys.GlobalFailures.Clear();
         }
         RefreshPptHotkeysAfterKeyChange();
+        RefreshFreezeHotkeysAfterKeyChange();
         HotkeyVersion++;
         PersistHotkeySettings();
         NotifyUiStateChanged();

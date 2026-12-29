@@ -741,7 +741,7 @@ public partial class InkEngine
         _dirty = true;
         NotifyUiStateChanged();
         // 立刻注销桌面翻页键全局接管；此后翻页键 / 滚轮改由底层窗口接收。
-        SyncDesktopNavHotkeys();
+        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
 
         SetInkStatus("已锁住笔迹，底下文件可翻页；再点取消");
         ShowToast("已锁住笔迹，底下文件可翻页", 3000);
@@ -760,7 +760,7 @@ public partial class InkEngine
         _dirty = true;
         NotifyUiStateChanged();
         // 已离开定格：回到桌面批注则恢复桌面翻页键全局接管。
-        SyncDesktopNavHotkeys();
+        SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
         SetInkStatus("已解锁笔迹");
         Console.WriteLine("[定格] 已解锁笔迹（保持当前工具不变）");
     }

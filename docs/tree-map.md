@@ -23,7 +23,7 @@
       - `BackgroundSaver.cs` 200 行
       - `BoardHistory.cs` 189 行
       - `Engine.cs` 3,444 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 3,965 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.Host.cs` 4,137 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 791 行 — 选择手势 / 统一上下文面板交互（开关、下拉、更多溢出、立体面板动作与撤销）。
       - `Engine.Selection.Gesture.cs` 1,611 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -132,10 +132,10 @@
       - `AssistiveDot.cs` 307 行 — 常驻半透明悬浮呼出圆点（小白点）几何、停靠吸附、8 扇区配置持有与穿透输入小窗管理。
       - `AutoStart.cs` 196 行
       - `Backup.cs` 455 行
-      - `ConfigTransfer.cs` 480 行 — 轻量配置的导出与导入（.inkconfig.json）：工具栏 Profile、快捷键、外观/书写/呼出盘偏好，不含板书、课件批注、名单与 …
+      - `ConfigTransfer.cs` 487 行 — 轻量配置的导出与导入（.inkconfig.json）：工具栏 Profile、快捷键、外观/书写/呼出盘偏好，不含板书、课件批注、名单与 …
       - `DesktopShortcuts.cs` 245 行 — NativeAOT 零反射创建/移除桌面快捷方式（主程序 / 白板 / 视频展台，纯 COM IShellLinkW + IPersistF…
       - `DiagLog.cs` 1,295 行 — 运行日志、设备卡、日志上传同意。
-      - `Engine.Hotkey.cs` 790 行 — 热键处理：WM_HOTKEY → 动作。
+      - `Engine.Hotkey.cs` 800 行 — 热键处理：WM_HOTKEY → 动作。
       - `Engine.Keyboard.cs` 759 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 800 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
       - `Engine.Update.cs` 1,859 行 — 自动更新：检查/下载/换壳。
@@ -144,7 +144,7 @@
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
       - `GcLatency.cs` 123 行
       - `IdleMemoryTrimmer.cs` 168 行 — 空闲内存瘦身的时间驱动状态机（30s 轻度 / 穿透 5s / 90s 深度；任何活动重置）。
-      - `KeyBindings.cs` 642 行 — 键位表、作用域、冲突检测、解析。
+      - `KeyBindings.cs` 646 行 — 键位表、作用域、冲突检测、解析。
       - `Latency.cs` 216 行
       - `LogFeedback.cs` 93 行
       - `Native.cs` 1,842 行 — Win32 P/Invoke 集合。
@@ -192,7 +192,7 @@
       - `ConicGlyphs.cs` 1,247 行 — 统一上下文面板数学区的自绘图标（坐标系 / 渐近线 / 焦点三角形 / 焦点 / 准线 / 方向箭头）：只用 D2D 线段、圆与折线，不依赖…
       - `Cursors.cs` 505 行
       - `Engine.Cursor.cs` 869 行 — 光标形状与滚动条交互。
-      - `Engine.UiBridge.cs` 1,529 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
+      - `Engine.UiBridge.cs` 1,533 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
       - `GlyphFill.cs` 280 行
       - `Icons.Conic.cs` 11 行 — 统一上下文面板自绘图标里需要"面填充"的那几枚（24×24 路径数据，交给 SvgPath 解析；线描的走 ConicGlyphs 直接用 …
       - `Icons.Paths.cs` 142 行
@@ -368,7 +368,7 @@
         - `Documents.cs` 1,587 行 — 文档导入 E2E。
         - `Erasers.cs` 1,004 行 — 橡皮擦 E2E（整笔/像素/动态）。
         - `FacesProbe.cs` 282 行
-        - `FreezeTest.cs` 400 行 — 定格（钉住笔迹）自检：桌面进入/退出不换工具、锁死画布并转发滚轮/翻页键、非桌面拒绝、模式切换自动退出、非定格桌面导航。
+        - `FreezeTest.cs` 555 行 — 定格（钉住笔迹）自检：桌面进入/退出不换工具、锁死画布并转发滚轮/翻页键、非桌面拒绝、模式切换自动退出、非定格桌面导航。
         - `GestureWheelAudit.cs` 308 行 — 「设置 → 手势与滚轮」后台自检测试块：新分类导航 / 13 行命中 / 胶囊循环 / 灰显联动 / 恢复默认与出图。
         - `GlyphEraseTest.cs` 59 行
         - `GlyphInkTest.cs` 213 行
@@ -452,7 +452,7 @@
         - `DocCamDiag.cs` 140 行 — 摄像头后端兼容性诊断（--doccamdiag）：对比 MF 与系统能看到哪些设备，定位"拿不到摄像头"。
         - `DocCamPerf.cs` 73 行 — 视频展台性能基准（--doccamperf）：量化每帧各环节耗时，用于优化前后对比。
         - `DocCamProbe.cs` 62 行 — 视频展台实机探针（--doccamprobe）：验证采集路径与相机属性探测没被改坏。
-        - `UnitTestRunner.cs` 762 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
+        - `UnitTestRunner.cs` 766 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
         - `UnitTests.Algo.cs` 161 行 — L1 纯逻辑测试：空闲瘦身状态机（IdleMemoryTrimmer）。
         - `UnitTests.Args.cs` 288 行 — 启动参数解析的零窗口单测：mode 判定 / 开关白名单 / --lang / --startup / --nosettings。
         - `UnitTests.Axis2.cs` 409 行
@@ -473,6 +473,7 @@
         - `UnitTests.ElemFuncStageB.cs` 289 行 — 统一架构收口·阶段 B 单元测试：7 类初等函数 + 正弦/余弦统一演示口径、幂函数五线对比采样/共点/面板撤销。
         - `UnitTests.ElemFuncWave.cs` 382 行 — 统一架构收口·阶段 C 单元测试：正弦型函数 y = A sin(ωx + φ) + B 的参数有效值、四向窗口采样精确裁剪、原图 y = …
         - `UnitTests.FocalChordAndVector.cs` 565 行 — P2 阶段 3 纯逻辑回归：圆锥曲线焦点弦（椭圆 / 双曲线 / 抛物线解析求交、通径、中点、吸附、存档与撤销）＋ 平面向量（共起点识别、平…
+        - `UnitTests.FreezeHotkeys.cs` 116 行 — 定格临时全局热键表纯逻辑回归：默认批注快捷键纳入、改键实时反映、排除导航/裸键/全局冲突。
         - `UnitTests.FuncTransform.cs` 423 行 — 阶段 2 通用函数图像变换纯逻辑回归：13 类支持范围、6 大变换求值顺序与精度、锐利折点采样、三角 π/4 步进、解析式包装、动切线/区间…
         - `UnitTests.Overlay.cs` 202 行
         - `UnitTests.PageZoomBar.cs` 402 行 — 阶段 3A：合并翻页+缩放条纯几何、8 档位置、拆分独立缩放条、PPT 聚焦阶梯与对侧精简条契约单测。

@@ -37,6 +37,12 @@ public partial class InkEngine
             _dirty = true;
             return;
         }
+        // 定格临时全局键（141 起）：走与普通批注快捷键同一条命令入口。
+        if (id >= FreezeHotkeyBase && id < FreezeHotkeyBase + _freezeActiveHotkeys.Count)
+        {
+            HandleFreezeHotkey(id - FreezeHotkeyBase);
+            return;
+        }
         // id 是"注册顺序"，动作由键位表决定（见 RegisterHotkeys）。
         var action = ActionForHotkeyId(id);
         if (action == KeyAction.None) return;
@@ -553,7 +559,7 @@ public partial class InkEngine
         _dirty = true;                 // 藏 / 恢复收藏弹窗都要立刻重画
         // 穿透 = "键盘让给下层"：放映临时全局键跟着挂/摘（用户 2026-09-30 定，
         // 见 PptHotkeys 那段注释）。不在放映时这一句是空操作。
-        SyncPptHotkeys(); SyncDesktopNavHotkeys();
+        SyncPptHotkeys(); SyncDesktopNavHotkeys(); SyncFreezeHotkeys();
         // 穿透打开/关掉时把激光轨迹清掉（原来是把 `Visible` 置假，等价于"立刻全没"）。
         // ⚠ 别只隐藏不清：轨迹会一直留在集合里，`Laser.Visible` 仍为真 →
         //    每一帧都出一帧（白烧 CPU），而且下次一进来它们又冒出来。
@@ -700,9 +706,13 @@ public partial class InkEngine
                 Native.UnregisterHotKey(w.Hwnd, PptHotkeyBase + i);
             for (int i = 0; i < DesktopNavHotkeysVks.Length; i++)
                 Native.UnregisterHotKey(w.Hwnd, DesktopNavHotkeyBase + i);
+            for (int i = 0; i < _freezeActiveHotkeys.Count; i++)
+                Native.UnregisterHotKey(w.Hwnd, FreezeHotkeyBase + i);
             w.Dispose();
         }
         _desktopNavHotkeysOn = false;
+        _freezeHotkeysOn = false;
+        _freezeActiveHotkeys.Clear();
         TaskbarFullscreen.Dispose();
         // 只写"改过的"键位和"界面改过的"偏好；都没动过就不碰用户的配置文件。
         // 2026-12-16：退出时写失败不能再静默（之前只 Console.WriteLine）。

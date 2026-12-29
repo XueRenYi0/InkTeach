@@ -31,6 +31,8 @@ internal sealed partial class App
         {
             FreezeResetDesktopState();
             FreezeDesktopChecks(Check);
+            FreezeHotkeyStateChecks(Check);
+            FreezeHotkeyDispatchChecks(Check);
             FreezeRejectChecks(Check, dir);
             FreezeAutoExitChecks(Check, dir);
             FreezeDocCamChecks(Check);
@@ -55,6 +57,8 @@ internal sealed partial class App
 
     private void FreezeResetDesktopState()
     {
+        ClearFreezeHotkeysForTest();
+        if (TextBoxEditing) EndTextBoxEditFromUi(false);
         if (FreezeOn) ExitFreeze();
         if (ReplayActive) StopReplayForTest("freezetest-reset");
         if (DocCam.Active) DocCam.Close(this, restorePage: false);
@@ -141,6 +145,117 @@ internal sealed partial class App
               FreezeOn && !PassThrough && Tool == Tool.Highlighter,
               $"Freeze={FreezeOn} Pass={PassThrough} Tool={Tool}");
         if (FreezeOn) ToggleFreezeFromUi();
+        FreezeResetDesktopState();
+    }
+
+    private void FreezeHotkeyStateChecks(Action<string, bool, string> check)
+    {
+        FreezeResetDesktopState();
+        ToggleFreezeFromUi();
+        check("① 定格态：临时热键条件成立、桌面导航键让路",
+              FreezeOn && FreezeHotkeysWantedNow && !DesktopNavHotkeysWantedNow,
+              $"Freeze={FreezeOn} freezeKeys={FreezeHotkeysWantedNow} nav={DesktopNavHotkeysWantedNow}");
+        check("② 自检模式不实际注册系统全局热键",
+              !FreezeHotkeysOnForTest, $"on={FreezeHotkeysOnForTest}");
+
+        SetUiOverlayFromUi(true);
+        check("③ 打开设置/AI 浮层：定格热键让路",
+              FreezeOn && !FreezeHotkeysWantedNow,
+              $"ui={UiOverlayOpen} wanted={FreezeHotkeysWantedNow}");
+        SetUiOverlayFromUi(false);
+        check("④ 关闭浮层：定格热键条件恢复",
+              FreezeOn && FreezeHotkeysWantedNow,
+              $"ui={UiOverlayOpen} wanted={FreezeHotkeysWantedNow}");
+
+        InsertPlainTextBoxForTest("定格热键文本框让路");
+        var tb = Doc.Selected.Count == 1 ? Doc.Selected[0] : null;
+        bool editing = false, wantedWhileEdit = true;
+        if (tb != null)
+        {
+            BeginTextBoxEdit(tb);
+            editing = TextBoxEditing;
+            wantedWhileEdit = FreezeHotkeysWantedNow;
+            EndTextBoxEditFromUi(false);
+        }
+        check("⑤ 编辑文本框：定格热键让路，结束后恢复",
+              tb != null && editing && !wantedWhileEdit && FreezeHotkeysWantedNow,
+              $"编辑={editing} 编辑中wanted={wantedWhileEdit} 结束后={FreezeHotkeysWantedNow}");
+
+        ToggleFreezeFromUi();
+        check("⑥ 退出定格：定格热键条件关闭",
+              !FreezeOn && !FreezeHotkeysWantedNow,
+              $"Freeze={FreezeOn} wanted={FreezeHotkeysWantedNow}");
+
+        ToggleFreezeFromUi();
+        bool inFreeze = FreezeOn && FreezeHotkeysWantedNow;
+        SetPassThroughFromUi(true, toPen: false);
+        check("⑦ 进穿透自动退出定格：定格热键条件关闭",
+              inFreeze && !FreezeOn && PassThrough && !FreezeHotkeysWantedNow,
+              $"进入={inFreeze} Freeze={FreezeOn} Pass={PassThrough} wanted={FreezeHotkeysWantedNow}");
+        SetPassThroughFromUi(false);
+        FreezeResetDesktopState();
+    }
+
+    private void FreezeHotkeyDispatchChecks(Action<string, bool, string> check)
+    {
+        FreezeResetDesktopState();
+        EraserKindForTest = Tool.Eraser;
+        Tool = Tool.Highlighter;
+        ToggleFreezeFromUi();
+        SeedFreezeHotkeysForTest();
+        int clearId = FreezeHotkeyIdForTest(KeyAction.Clear);
+        int penId = FreezeHotkeyIdForTest(KeyAction.ToolPen);
+        int eraserId = FreezeHotkeyIdForTest(KeyAction.ToolEraser);
+        int undoId = FreezeHotkeyIdForTest(KeyAction.Undo);
+        int redoId = FreezeHotkeyIdForTest(KeyAction.Redo);
+        int freezeId = FreezeHotkeyIdForTest(KeyAction.ToggleFreeze);
+        check("① 定格热键槽含清屏/画笔/橡皮/撤销/重做/定格",
+              clearId > 0 && penId > 0 && eraserId > 0 && undoId > 0 && redoId > 0 && freezeId > 0,
+              $"Clear={clearId} Pen={penId} Eraser={eraserId} Undo={undoId} Redo={redoId} Freeze={freezeId}");
+
+        HandleHotkeyForTest(eraserId);
+        bool toEraser = Tool == Tool.Eraser;
+        HandleHotkeyForTest(penId);
+        bool toPen = Tool == Tool.Pen;
+        check("② 定格热键切橡皮/画笔（与鼠标点击同一命令入口）",
+              FreezeOn && toEraser && toPen, $"橡皮={toEraser} 画笔={toPen} Tool={Tool}");
+
+        Doc.AddStroke(PdfTestPen(260, 260, new Color4(1f, 0f, 0f, 1f)));
+        Doc.AddStroke(PdfTestPen(300, 300, new Color4(0f, 0f, 1f, 1f)));
+        int before = Doc.Strokes.Count;
+        HandleHotkeyForTest(clearId);
+        int afterClear = Doc.Strokes.Count;
+        HandleHotkeyForTest(undoId);
+        int afterUndo = Doc.Strokes.Count;
+        HandleHotkeyForTest(redoId);
+        int afterRedo = Doc.Strokes.Count;
+        check("③ 定格热键清屏→撤销→重做（可撤销、可连用）",
+              before >= 2 && afterClear == 0 && afterUndo >= before && afterRedo == 0,
+              $"{before}→{afterClear}→{afterUndo}→{afterRedo}");
+
+        SetUiOverlayFromUi(true);
+        SeedFreezeHotkeysForTest();        // 模拟注销/状态切换前已发出的滞后 WM_HOTKEY 槽位仍在
+        Tool = Tool.Highlighter;
+        HandleHotkeyForTest(eraserId);
+        bool staleIgnored = Tool == Tool.Highlighter;
+        SetUiOverlayFromUi(false);
+        SeedFreezeHotkeysForTest();
+        check("④ 滞后定格热键消息在浮层态被兜底忽略", staleIgnored, $"Tool={Tool}");
+
+        HandleHotkeyForTest(freezeId);
+        bool exited = !FreezeOn && !FreezeHotkeysWantedNow && !FreezeHotkeysOnForTest;
+        Tool = Tool.Highlighter;
+        HandleHotkeyForTest(eraserId);
+        check("⑤ 定格热键退出定格，退出后滞后 id 不再生效",
+              exited && Tool == Tool.Highlighter, $"exited={exited} Freeze={FreezeOn} Tool={Tool}");
+        FreezeResetDesktopState();
+
+        // 未定格态：原有批注快捷键路径保持可用（Ctrl+P 切笔）。
+        Tool = Tool.Highlighter;
+        bool handled = HandleKeyDownForTest(0x50, KeyChord.ModCtrl);
+        check("⑥ 未定格原有批注快捷键路径不变（Ctrl+P 切笔）",
+              handled && !FreezeOn && Tool == Tool.Pen && !FreezeHotkeysWantedNow,
+              $"handled={handled} Tool={Tool} Freeze={FreezeOn} wanted={FreezeHotkeysWantedNow}");
         FreezeResetDesktopState();
     }
 
@@ -374,6 +489,25 @@ internal sealed partial class App
                   $"cam=({ViewOffsetX:F1},{ViewOffsetY:F1}) ←→转发={lrKeys}");
             Doc.Selected.Clear();
 
+            var clearBinding = Keys.Find(KeyScope.Annotation, KeyAction.Clear);
+            var oldClear = clearBinding.Chord;
+            bool oldDirty = Keys.Dirty;
+            bool ctrlUpSet = Keys.TrySet(KeyScope.Annotation, KeyAction.Clear,
+                new KeyChord(KeyChord.ModCtrl, 0x26 /*Up*/), out string ctrlUpErr);
+            int upBefore = FreezeCountOf(ReadTextShared(log, 200), "keydown:38");
+            int strokesBefore = Doc.Strokes.Count;
+            bool ctrlUpHandled = ctrlUpSet && HandleKeyDownForTest(0x26, KeyChord.ModCtrl);
+            bool ctrlUpCleared = Doc.Strokes.Count == 0;
+            SettleFrames(80);
+            Thread.Sleep(150);
+            int upAfter = FreezeCountOf(ReadTextShared(log, 200), "keydown:38");
+            check("④c 定格态 Ctrl+Up 自定义清屏：归批注快捷键不转发底层",
+                  ctrlUpSet && ctrlUpHandled && ctrlUpCleared && upAfter == upBefore
+                  && Math.Abs(ViewOffsetX - x0) < 0.01f && Math.Abs(ViewOffsetY - y0) < 0.01f,
+                  $"绑定={ctrlUpSet}({ctrlUpErr}) 处理={ctrlUpHandled} 清屏={ctrlUpCleared}({strokesBefore}→{Doc.Strokes.Count}) 转发增量={upAfter - upBefore}");
+            if (oldClear.IsValid) Keys.TrySet(KeyScope.Annotation, KeyAction.Clear, oldClear, out _);
+            Keys.Dirty = oldDirty;
+
             ToggleFreezeFromUi();
             check("⑤ 退出定格保持画布不动", !FreezeOn && Math.Abs(ViewOffsetY - y0) < 0.01f,
                   $"FreezeOn={FreezeOn} cam={ViewOffsetY:F1}");
@@ -382,6 +516,16 @@ internal sealed partial class App
             check("⑥ 解锁后滚轮回到桌面挪画布",
                   Math.Abs(ViewOffsetY - (beforeWheel - 72f * DpiScale)) < 2f,
                   $"{beforeWheel:F1} → {ViewOffsetY:F1}");
+            int pgBefore = FreezeCountOf(ReadTextShared(log, 200), "keydown:33");
+            float yAfterWheel = ViewOffsetY;
+            Native.PostMessage(_windows[0].Hwnd, (uint)Native.WM_KEYDOWN, new IntPtr(0x21), IntPtr.Zero);
+            SettleFrames(80);
+            Thread.Sleep(150);
+            int pgAfter = FreezeCountOf(ReadTextShared(log, 200), "keydown:33");
+            check("⑦ 非定格 PageUp 仍挪画布且不转发底层",
+                  Math.Abs(ViewOffsetY - (yAfterWheel + _windows[0].Height * 0.85f)) < 2f
+                  && pgAfter == pgBefore,
+                  $"{yAfterWheel:F1} → {ViewOffsetY:F1} 转发增量={pgAfter - pgBefore}");
             FreezeResetDesktopState();
         }
         finally
@@ -396,5 +540,16 @@ internal sealed partial class App
                 catch { /* 清理点击目标进程失败不影响判据 */ }
             }
         }
+    }
+
+    private static int FreezeCountOf(string text, string needle)
+    {
+        int n = 0, i = 0;
+        while (!string.IsNullOrEmpty(text) && (i = text.IndexOf(needle, i, StringComparison.Ordinal)) >= 0)
+        {
+            n++;
+            i += needle.Length;
+        }
+        return n;
     }
 }

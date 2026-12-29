@@ -470,10 +470,17 @@ public partial class InkEngine
             _pptActiveHotkeys.Clear();
             _pptHotkeysOn = false;
         }
+        if (_freezeHotkeysOn)
+        {
+            for (int i = 0; i < _freezeActiveHotkeys.Count; i++) Native.UnregisterHotKey(h, FreezeHotkeyBase + i);
+            _freezeActiveHotkeys.Clear();
+            _freezeHotkeysOn = false;
+        }
         _hotkeysRegistered = 0;
         RegisterHotkeys();
         SyncPptHotkeys();
         SyncDesktopNavHotkeys();
+        SyncFreezeHotkeys();
         HotkeyVersion++;
         NotifyUiStateChanged();
     }
