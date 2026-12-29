@@ -555,6 +555,19 @@ internal sealed partial class OverlayWindow
             : RectF.Empty;
     }
 
+    /// <summary>
+    /// 这一帧有没有浮动图元落在这扇窗里（多屏跳帧判据）。和脏区读同一张表，
+    /// 所以"会重画"和"要不要画"不会对不上。单屏走不到这里。
+    /// </summary>
+    internal bool HasFloatingLayerInWindow(InkEngine app)
+    {
+        // 借用 `_transientNow`：真要画的话，RenderFrame 会先清空再收一遍。
+        FloatingLayers.CollectAll(app, this, _transientNow);
+        foreach (var r in _transientNow.Items)
+            if (!ClipToWindow(r).IsEmpty) return true;
+        return false;
+    }
+
     /// <summary>汇总这一帧要上屏的矩形交给 Present1。</summary>
     private bool _docCamWasActive;
 

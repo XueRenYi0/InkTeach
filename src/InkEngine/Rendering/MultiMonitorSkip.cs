@@ -139,15 +139,6 @@ internal struct SkipScene
     public bool HasActiveStroke;
     public RectF ActiveStrokeBounds;
 
-    /// <summary>画布坐标的浮层并集（选中框 / 激光 / 图库面板 / 框选 / 吸附…）。逐窗和可见画布相交。</summary>
-    public RectF CanvasOverlay;
-
-    /// <summary>屏幕坐标的浮层并集（页码条 / 回放条 / 计时卡 / 点名卡 / 恢复卡）。逐窗和窗口屏幕矩形相交。</summary>
-    public RectF ScreenOverlay;
-
-    /// <summary>左右边缘翻页条各自物理矩形（不能合成跨屏横带，逐窗各自判交）。</summary>
-    public RectF PageEdgeLeft, PageEdgeRight;
-
     /// <summary>界面的**逻辑**矩形（逻辑屏幕坐标，即 UiQueryBoundsNow 的口径）；空 = 界面这一帧不画。</summary>
     public RectF UiLogicalRect;
 
@@ -201,10 +192,6 @@ internal static class WindowSkipScheduler
         s.DocPagesChanged = pagesPending || patchPending;
 
         s.HasGlobalOverlay = HasScreenWideOverlay(app);
-        s.CanvasOverlay = CanvasOverlayBounds(app);
-        s.ScreenOverlay = ScreenOverlayBounds(app);
-        s.PageEdgeLeft = app.PageEdgeVisible ? app.PageEdgeGroupRect(left: true) : RectF.Empty;
-        s.PageEdgeRight = app.PageEdgeVisible ? app.PageEdgeGroupRect(left: false) : RectF.Empty;
         s.UiLogicalRect = UiLogicalRect(app);
         return s;
     }
@@ -235,51 +222,6 @@ internal static class WindowSkipScheduler
         return false;
     }
 
-    /// <summary>
-    /// **画布坐标**的浮层并集（选中框 / 选中操作条 / 跳动的高亮）。逐窗和可见画布相交判断——
-    /// 选中框在主屏上时，副屏不用为它重画。
-    /// </summary>
-    private static RectF CanvasOverlayBounds(InkEngine app)
-    {
-        var r = RectF.Empty;
-        // 关键点吸附的小圆环（2026-11-25 阶段 2）：**画布坐标、跟着指针**，逐窗判相交即可。
-        // （"关掉那一帧还要再擦一次"由 HadDynamicOverlayLastFrame 兜，见 HasDynamicOverlay。）
-        if (ShapeAnchorSnap.Active)
-        {
-            float d = 10f * app.FurnitureDpi;
-            var p = ShapeAnchorSnap.Point;
-            r.Add(p.X - d, p.Y - d);
-            r.Add(p.X + d, p.Y + d);
-        }
-        // 几何关系吸附反馈（2026-12-25）：方框 / 切点环 / 半径虚线 / 双斜杠 / 延长虚线都可能
-        // 伸出正在画的那一笔之外，同样按画布坐标并入逐窗判定。
-        if (ShapeRelationSnap.Active && ShapeRelationSnap.Kind != ShapeRelationKind.None)
-        {
-            var rb = ShapeRelationSnap.BoundsCanvas(app.FurnitureDpi);
-            if (!rb.IsEmpty) r.Add(rb);
-        }
-        if (app.Doc.Selected.Count == 0) return r;
-        var aabb = app.LiveSelectionFrame.CanvasAabb;
-        if (aabb.IsEmpty) return r;
-        // 外扩量取"手柄 ＋ 操作条 ＋ 面板 ＋ 投影"的量级：宁可多画一扇窗，也别把操作条切掉一半。
-        float pad = 360f * app.UiUnit;
-        r.Add(aabb.Inflate(pad));      // 并进去，不是覆盖（否则吸附环被丢掉）
-        return r;
-    }
-
-    /// <summary>**屏幕坐标**的浮层并集（页码条 / 回放条 / 计时卡 / 点名卡 / 文档恢复卡）。</summary>
-    private static RectF ScreenOverlayBounds(InkEngine app)
-    {
-        var r = RectF.Empty;
-        if (app.PageBarVisible) r.Add(app.PptBarRect());
-        if (app.ReplayActive) r.Add(app.ReplayBarRect());
-        if (app.TimerCardOpen) r.Add(app.TimerCardRect());
-        if (app.RollCardOpen) r.Add(app.RollCardRect());
-        if (app.NoiseMeter.Open) r.Add(app.NoiseMeter.BoundsScreenRect(app));
-        if (app.DocResumeVisible && app.DocView.IsOpen) r.Add(app.DocResumeCardRect());
-        return r;
-    }
-
     /// <summary>界面这一帧的逻辑矩形（`UiQueryBoundsNow` 口径）；空 = 界面不画。</summary>
     private static RectF UiLogicalRect(InkEngine app)
         => app.UiVisibleNow ? app.UiQueryBoundsNow() : RectF.Empty;
@@ -289,11 +231,9 @@ internal static class WindowSkipScheduler
     {
         var mem = WindowRenderMemory.For(w);
         var vis = w.VisibleCanvasRect;
-        bool globalOverlay = scene.HasGlobalOverlay
-            || (!scene.CanvasOverlay.IsEmpty && scene.CanvasOverlay.Intersects(vis))
-            || ScreenTouches(w, scene.ScreenOverlay)
-            || ScreenTouches(w, scene.PageEdgeLeft)
-            || ScreenTouches(w, scene.PageEdgeRight);
+        // 哪些浮层、各占哪几块，和脏区读同一张登记表（FloatingLayers）：
+        // 以前这里另写一份清单，漏了小白点、页码条弹出的菜单，副屏上就停在旧画面。
+        bool globalOverlay = scene.HasGlobalOverlay || w.HasFloatingLayerInWindow(app);
         // 界面的逻辑矩形 → 这扇窗的物理像素（和 `PrepareUi` 同一条换算：Dpi/96 × UiScale）。
         RectF uiPhys = RectF.Empty;
         if (!scene.UiLogicalRect.IsEmpty)
