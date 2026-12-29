@@ -422,7 +422,7 @@ public partial class InkEngine
         // 要穿透就先退出文档（页条菜单「退出文档」）。
         if (on && !force && BlockUserPassThroughInDoc()) return;
         // 开穿透 = 键盘/点击归下层：回放中开它就点不到控制条了，先收掉回放。
-        if (on) ExitReplayForEdit("开穿透");
+        if (on) Replay.Stop("开穿透");
         // 界面那格只发"切换"（`!st.PassThrough`），所以这就是"穿透开关"这条路：
         // 退出时恢复进穿透前的板态（用户 2026-09-30 拍板）。
         // `toPen` 只由**用户主动退出**的路径传（面板穿透格 / 全局热键）：退回来直接是画笔。
@@ -697,7 +697,7 @@ public partial class InkEngine
             CaptureActive = CaptureActive,
             ColorPickActive = ColorPickActive,
             LibraryPlacement = LibraryPlacementMode,
-            ReplayPlaying = ReplayPlaying,
+            ReplayPlaying = Replay.Playing,
         };
         if (!ProfileSwitchGate.CanSwitchNow(cond, out string reason))
         {
@@ -866,7 +866,7 @@ public partial class InkEngine
         if (PolylineActive) PolylineFinish();
 
         // 切槽 = 整页内容换了：回放是"当前这一页的只读重演"，先收掉（同 Ppt.GotoPage 的"翻页"）。
-        ExitReplayForEdit("切白板");
+        Replay.Stop("切白板");
 
         // 白板菜单和文档/PPT 菜单共用页码条；无论开还是关，都先把上一套
         // 菜单/页号面板/等确认收掉，避免切换后留下“看不见但吃输入”的层。
@@ -1006,7 +1006,7 @@ public partial class InkEngine
     /// <summary>界面上的"全选"。<see cref="SelectAll"/> 自己会把工具切成框选，免得用户以为没生效。</summary>
     internal void SelectAllFromUi()
     {
-        ExitReplayForEdit("全选");
+        Replay.Stop("全选");
         SelectAll();
         _dirty = true;
     }
@@ -1015,7 +1015,7 @@ public partial class InkEngine
     internal void FlipPageFromUi(bool down)
     {
         if (FreezeOn) return;               // 定格（钉住笔迹）中画布视野锁死
-        ExitReplayForEdit("翻页");
+        Replay.Stop("翻页");
         if (!FlipPage(down)) return;
         NotifyUiStateChanged();
     }

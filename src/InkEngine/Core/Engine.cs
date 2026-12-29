@@ -48,7 +48,11 @@ public partial class InkEngine
     internal readonly InkDocument Doc = new();
     internal readonly LaserTrail Laser = new();
 
-    public InkEngine() => Doc.BeforePageSwitch = FinishGestureBeforePageSwitch;
+    public InkEngine()
+    {
+        Doc.BeforePageSwitch = FinishGestureBeforePageSwitch;
+        Replay = new ReplaySession(this);
+    }
 
     /// <summary>
     /// 文档页底层（图片 / PDF 导入后"一叠页"的那一层）。**不是笔迹**：
@@ -942,7 +946,7 @@ public partial class InkEngine
     /// <summary>引擎入口：进入截图取景（面板上点模式段走它，见 IEngineCommands.EnterCapture）。</summary>
     internal void BeginCaptureModeFromUi()
     {
-        ExitReplayForEdit("截图");
+        Replay.Stop("截图");
         BeginCaptureMode();
         // 全屏截图（2026-12-11 用户定）：点一下就已经截好，不再停在调整阶段；
         // 下一拍直接弹「另存为」，选路径 → 保存。

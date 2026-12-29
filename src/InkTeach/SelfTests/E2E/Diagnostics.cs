@@ -866,7 +866,7 @@ internal sealed partial class App
             Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-34} {detail}");
         }
 
-        if (ReplayActive) StopReplay("自检起手");
+        if (Replay.Active) Replay.Stop("自检起手");
         Doc.ResetToSinglePage();
         Doc.ClearHistory();
         ViewOffsetY = 0f;
@@ -929,48 +929,48 @@ internal sealed partial class App
         }
 
         // ---- ① 时间轴：开始 / 各时刻的"出完条数 + 前缀进度" ----
-        Check("开始回放", StartReplayForTest() && ReplayActive, "");
+        Check("开始回放", StartReplay() && Replay.Active, "");
         Check("时间轴：总长 = 1000＋500＋200＋300＋120 = 2120ms",
-              MathF.Abs(ReplayTotalForTest - 2120f) < 1f, $"{ReplayTotalForTest:F0} ms");
-        ReplaySeekForTest(500f);
+              MathF.Abs(Replay.TotalMs - 2120f) < 1f, $"{Replay.TotalMs:F0} ms");
+        Replay.Seek(500f);
         Check("t=500：一条都没出完、正在长第 1 条（param≈0.5）",
-              ReplayDoneForTest == 0 && ReplayCurrentIndexForTest == 0
-              && MathF.Abs(ReplayCurrentParamForTest - 0.5f) < 0.02f,
-              $"done={ReplayDoneForTest}，idx={ReplayCurrentIndexForTest}，param={ReplayCurrentParamForTest:F2}");
-        ReplaySeekForTest(1000f);
+              Replay.DoneCount == 0 && Replay.CurrentIndex == 0
+              && MathF.Abs(Replay.CurrentParam - 0.5f) < 0.02f,
+              $"done={Replay.DoneCount}，idx={Replay.CurrentIndex}，param={Replay.CurrentParam:F2}");
+        Replay.Seek(1000f);
         Check("t=1000：第 1 条出完、正在停顿",
-              ReplayDoneForTest == 1 && ReplayCurrentIndexForTest == -1
-              && ReplayScratchCountForTest == 1,
-              $"done={ReplayDoneForTest}，idx={ReplayCurrentIndexForTest}，影子={ReplayScratchCountForTest}");
-        ReplaySeekForTest(1600f);
+              Replay.DoneCount == 1 && Replay.CurrentIndex == -1
+              && (Replay.ShadowDoc?.Strokes.Count ?? -1) == 1,
+              $"done={Replay.DoneCount}，idx={Replay.CurrentIndex}，影子={(Replay.ShadowDoc?.Strokes.Count ?? -1)}");
+        Replay.Seek(1600f);
         Check("t=1600：第 2 条长了一半",
-              ReplayDoneForTest == 1 && ReplayCurrentIndexForTest == 1
-              && MathF.Abs(ReplayCurrentParamForTest - 0.5f) < 0.02f,
-              $"idx={ReplayCurrentIndexForTest}，param={ReplayCurrentParamForTest:F2}");
-        ReplaySeekForTest(2120f);
+              Replay.DoneCount == 1 && Replay.CurrentIndex == 1
+              && MathF.Abs(Replay.CurrentParam - 0.5f) < 0.02f,
+              $"idx={Replay.CurrentIndex}，param={Replay.CurrentParam:F2}");
+        Replay.Seek(2120f);
         Check("t=总长：三条全部出完（影子文档 = 3）",
-              ReplayDoneForTest == 3 && ReplayScratchCountForTest == 3,
-              $"done={ReplayDoneForTest}，影子={ReplayScratchCountForTest}");
-        ReplaySeekForTest(400f);
+              Replay.DoneCount == 3 && (Replay.ShadowDoc?.Strokes.Count ?? -1) == 3,
+              $"done={Replay.DoneCount}，影子={(Replay.ShadowDoc?.Strokes.Count ?? -1)}");
+        Replay.Seek(400f);
         Check("往回拖：影子文档回造到 0（不会残留后面的笔迹）",
-              ReplayDoneForTest == 0 && ReplayScratchCountForTest == 0,
-              $"done={ReplayDoneForTest}，影子={ReplayScratchCountForTest}");
-        ReplaySeekForTest(2120f);
-        Check("再往前：又全部出完", ReplayDoneForTest == 3 && ReplayScratchCountForTest == 3, "");
+              Replay.DoneCount == 0 && (Replay.ShadowDoc?.Strokes.Count ?? -1) == 0,
+              $"done={Replay.DoneCount}，影子={(Replay.ShadowDoc?.Strokes.Count ?? -1)}");
+        Replay.Seek(2120f);
+        Check("再往前：又全部出完", Replay.DoneCount == 3 && (Replay.ShadowDoc?.Strokes.Count ?? -1) == 3, "");
         // 出完一条必须走**补画快路径**（只往分块里补那一条）；走成"整层重铺"就是
         // 用户报的"写完一个字闪一下"那个 bug 的根因（影子文档的脏区没被清）。
         // 判据：先回造到 900ms、稳一帧（脏区清干净），再往前跨过第 1 条的结尾 1000ms。
         {
-            if (ReplayPlaying) ReplayTogglePauseForTest();   // 先暂停：位置不会被"播着播着"带走
-            ReplaySeekForTest(900f);
+            if (Replay.Playing) Replay.TogglePause();   // 先暂停：位置不会被"播着播着"带走
+            Replay.Seek(900f);
             SettleFrames(200);
             long appBefore = _windows.Count > 0 ? _windows[0].TotalAppendedTiles : 0;
-            ReplaySeekForTest(1050f);
+            Replay.Seek(1050f);
             SettleFrames(200);
             long appAfter = _windows.Count > 0 ? _windows[0].TotalAppendedTiles : 0;
             Check("出完一条走补画快路径（不是整层重铺——'闪一下'的根因）",
                   appAfter > appBefore, $"累计补画块数 {appBefore} → {appAfter}");
-            if (!ReplayPlaying) ReplayTogglePauseForTest();  // 恢复播放给下面的倍速用例
+            if (!Replay.Playing) Replay.TogglePause();  // 恢复播放给下面的倍速用例
         }
 
         // 完成那一帧墨不能缺席：**前缀撤掉与"补进分块"必须同一帧**（用户 2026-10-01：
@@ -985,10 +985,10 @@ internal sealed partial class App
                     if (px[i + 2] > px[i + 1] + 30) n++;
                 return n;
             }
-            if (ReplayPlaying) ReplayTogglePauseForTest();   // 先冻结在 995ms（差 5ms 完成）
-            ReplaySeekForTest(995f);
+            if (Replay.Playing) Replay.TogglePause();   // 先冻结在 995ms（差 5ms 完成）
+            Replay.Seek(995f);
             SettleFrames(150);
-            ReplayTogglePauseForTest();                      // 恢复：让"完成"落在接下来的帧里
+            Replay.TogglePause();                      // 恢复：让"完成"落在接下来的帧里
             int minInk = int.MaxValue;
             for (int f = 0; f < 6; f++)
             {
@@ -999,58 +999,58 @@ internal sealed partial class App
             }
             Check("完成那一帧墨不缺席（前缀撤掉＋分块补上同一帧）",
                   minInk > 0, $"连续帧里最少的红像素 = {minInk}");
-            if (!ReplayPlaying) ReplayTogglePauseForTest();   // 恢复播放，给下面的倍速/播完用例
+            if (!Replay.Playing) Replay.TogglePause();   // 恢复播放，给下面的倍速/播完用例
         }
 
         // ---- ② 暂停 / 倍速 / 播完自动停 ----
         Check("倍速公式（纯函数）：2× 走过的是 1× 的两倍",
               MathF.Abs((ReplayTimeline.PositionAt(100f, 0, 1000, 2f) - 100f)
                         - 2f * (ReplayTimeline.PositionAt(100f, 0, 1000, 1f) - 100f)) < 1e-3f, "");
-        ReplaySeekForTest(0f);
-        ReplaySetSpeedForTest(1f);
+        Replay.Seek(0f);
+        Replay.SetSpeed(1f);
         SettleFrames(220);
-        float pos1 = ReplayPosForTest;
-        ReplaySeekForTest(0f);
-        ReplaySetSpeedForTest(2f);
+        float pos1 = Replay.PositionMs;
+        Replay.Seek(0f);
+        Replay.SetSpeed(2f);
         SettleFrames(220);
-        float pos2 = ReplayPosForTest;
+        float pos2 = Replay.PositionMs;
         Check("倍速：同样播 220ms，2× 走的大约是 1× 的两倍",
               pos1 > 40f && pos2 > pos1 * 1.3f && pos2 < pos1 * 2.7f,
               $"1×={pos1:F0}ms，2×={pos2:F0}ms");
-        ReplayTogglePauseForTest();
-        float frozen = ReplayPosForTest;
+        Replay.TogglePause();
+        float frozen = Replay.PositionMs;
         SettleFrames(300);
-        Check("暂停：过 300ms 位置一点不动", !ReplayPlaying && MathF.Abs(ReplayPosForTest - frozen) < 1f,
-              $"{frozen:F0} → {ReplayPosForTest:F0}");
-        ReplayTogglePauseForTest();
+        Check("暂停：过 300ms 位置一点不动", !Replay.Playing && MathF.Abs(Replay.PositionMs - frozen) < 1f,
+              $"{frozen:F0} → {Replay.PositionMs:F0}");
+        Replay.TogglePause();
         SettleFrames(180);
-        Check("继续：又开始走了", ReplayPlaying && ReplayPosForTest > frozen + 50f,
-              $"{frozen:F0} → {ReplayPosForTest:F0}");
-        ReplaySeekForTest(ReplayTotalForTest - 80f);
+        Check("继续：又开始走了", Replay.Playing && Replay.PositionMs > frozen + 50f,
+              $"{frozen:F0} → {Replay.PositionMs:F0}");
+        Replay.Seek(Replay.TotalMs - 80f);
         SettleFrames(350);
         Check("播到结尾：自动停住、全部出完",
-              !ReplayPlaying && ReplayDoneForTest == 3
-              && MathF.Abs(ReplayPosForTest - ReplayTotalForTest) < 2f,
-              $"playing={ReplayPlaying}，pos={ReplayPosForTest:F0}/{ReplayTotalForTest:F0}");
+              !Replay.Playing && Replay.DoneCount == 3
+              && MathF.Abs(Replay.PositionMs - Replay.TotalMs) < 2f,
+              $"playing={Replay.Playing}，pos={Replay.PositionMs:F0}/{Replay.TotalMs:F0}");
 
         // ---- ③ 只读 ＋ 点画布 = 暂停/继续（不落墨） ----
         int nStrokes = Doc.Strokes.Count, nUndo = Doc.UndoDepth, nVer = Doc.Version;
-        ReplaySeekForTest(0f);
-        if (!ReplayPlaying) ReplayTogglePauseForTest();
+        Replay.Seek(0f);
+        if (!Replay.Playing) Replay.TogglePause();
         float cx = _virtualX + _virtualW * 0.5f;
         float cyc = _virtualY + _virtualH * 0.4f;      // 画布中部（控制条在底部）
         SendMouse((int)cx, (int)cyc, 0);                          SettleFrames(60);
         SendMouse((int)cx, (int)cyc, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(60);
         SendMouse((int)cx, (int)cyc, Native.MOUSEEVENTF_LEFTUP);   SettleFrames(150);
         Check("点画布：只暂停/继续、不落墨",
-              !ReplayPlaying && !Host.State.IsDrawing && Doc.Strokes.Count == nStrokes,
-              $"playing={ReplayPlaying}，drawing={Host.State.IsDrawing}，笔画={Doc.Strokes.Count}");
+              !Replay.Playing && !Host.State.IsDrawing && Doc.Strokes.Count == nStrokes,
+              $"playing={Replay.Playing}，drawing={Host.State.IsDrawing}，笔画={Doc.Strokes.Count}");
         Check("回放只读：笔画数 / 撤销栈 / 文档版本都不变",
               Doc.Strokes.Count == nStrokes && Doc.UndoDepth == nUndo && Doc.Version == nVer,
               $"笔画 {nStrokes}，撤销栈 {nUndo}，版本 {nVer}");
 
         // ---- ④ 控制条：逐热区 ----
-        var bar = ReplayBarRectForTest;
+        var bar = Replay.BarRect();
         Check("控制条：贴在屏幕**下边**、整条在屏幕里（够得着；本自检没挂界面所以不抬）",
               bar.MaxY <= _virtualY + _virtualH && bar.MinY > _virtualY + _virtualH * 0.5f
               && bar.MaxX <= _virtualX + _virtualW && bar.MinX >= _virtualX,
@@ -1064,36 +1064,36 @@ internal sealed partial class App
             Check($"[控制条] 命中判定：{zone} 落在这块里",
                   ReplayBar.ZoneAt(bar, x, y, DpiScale) == zone,
                   $"点在 ({x:F0},{y:F0})");
-            ReplayPointerDownForTest(x, y);
-            ReplayPointerUpForTest(x, y);
+            Replay.PointerDown(x, y);
+            Replay.PointerUp(x, y);
             SettleFrames(120);
         }
 
-        bool wasPlaying = ReplayPlaying;
+        bool wasPlaying = Replay.Playing;
         TapBar(ReplayBarZone.PlayPause);
-        Check("控制条：播放/暂停按钮可点", ReplayPlaying != wasPlaying,
-              $"playing={ReplayPlaying}");
+        Check("控制条：播放/暂停按钮可点", Replay.Playing != wasPlaying,
+              $"playing={Replay.Playing}");
         TapBar(ReplayBarZone.Speed2);
-        Check("控制条：2× 可点", MathF.Abs(ReplaySpeedForTest - 2f) < 0.01f,
-              $"倍速 {ReplaySpeedForTest}");
+        Check("控制条：2× 可点", MathF.Abs(Replay.Speed - 2f) < 0.01f,
+              $"倍速 {Replay.Speed}");
         {
             var track = ReplayBar.ProgressTrack(bar, DpiScale);
             float x25 = track.MinX + (track.MaxX - track.MinX) * 0.25f;
             float yMid = (track.MinY + track.MaxY) * 0.5f;
-            ReplayPointerDownForTest(x25, yMid);
-            ReplayPointerUpForTest(x25, yMid);
+            Replay.PointerDown(x25, yMid);
+            Replay.PointerUp(x25, yMid);
             SettleFrames(150);
             Check("控制条：点进度 25% → 位置≈25%（并暂停）",
-                  MathF.Abs(ReplayPosForTest / ReplayTotalForTest - 0.25f) < 0.03f && !ReplayPlaying,
-                  $"pos={ReplayPosForTest:F0}/{ReplayTotalForTest:F0}");
+                  MathF.Abs(Replay.PositionMs / Replay.TotalMs - 0.25f) < 0.03f && !Replay.Playing,
+                  $"pos={Replay.PositionMs:F0}/{Replay.TotalMs:F0}");
         }
         TapBar(ReplayBarZone.Close);
-        Check("控制条：✕ 关掉回放", !ReplayActive, $"active={ReplayActive}");
+        Check("控制条：✕ 关掉回放", !Replay.Active, $"active={Replay.Active}");
 
         // ---- ⑤ 编辑动作 / 翻页：先退出回放 ----
-        Check("再开始（为翻页用例）", StartReplayForTest() && ReplayActive, "");
+        Check("再开始（为翻页用例）", StartReplay() && Replay.Active, "");
         FlipPageFromUi(true);
-        Check("翻页：自动退出回放", !ReplayActive, $"active={ReplayActive}");
+        Check("翻页：自动退出回放", !Replay.Active, $"active={Replay.Active}");
         FlipPageFromUi(false);
 
         // ---- ⑥ PPT 回放（当前页）＋ 与 PPT 条/菜单的冲突 ----
@@ -1118,24 +1118,24 @@ internal sealed partial class App
             AddInk(300f, 500f, 400f, 1200f, 1800f);
             SettleFrames(150);
             Check("开始回放：放映中演**当前页**",
-                  StartReplayForTest() && ReplayActive && ReplayCountForTest == 2,
-                  $"active={ReplayActive}，条数={ReplayCountForTest}");
-            ReplaySeekForTest(ReplayTotalForTest);
+                  StartReplay() && Replay.Active && Replay.Strokes.Count == 2,
+                  $"active={Replay.Active}，条数={Replay.Strokes.Count}");
+            Replay.Seek(Replay.TotalMs);
             Check("放映中回放：能 seek 到结尾（两条都出完）",
-                  ReplayDoneForTest == 2 && ReplayScratchCountForTest == 2,
-                  $"done={ReplayDoneForTest}，影子={ReplayScratchCountForTest}");
+                  Replay.DoneCount == 2 && (Replay.ShadowDoc?.Strokes.Count ?? -1) == 2,
+                  $"done={Replay.DoneCount}，影子={(Replay.ShadowDoc?.Strokes.Count ?? -1)}");
 
             // 翻页（假源换了一张）→ 回放自动停
             fake.Slide = 2; fake.SlideId = 257;
             StepPpt();
             SettleFrames(200);
-            Check("放映中翻页：回放自动停", !ReplayActive && Doc.PageKey == 257,
-                  $"active={ReplayActive}，页键 {Doc.PageKey}");
+            Check("放映中翻页：回放自动停", !Replay.Active && Doc.PageKey == 257,
+                  $"active={Replay.Active}，页键 {Doc.PageKey}");
 
             // 再回放，然后**点 PPT 条的 ▶**：回放先退场，翻页命令照发
             AddInk(300f, 400f, 400f, 0f, 600f);
             SettleFrames(120);
-            Check("（准备）第 2 页能起回放", StartReplayForTest(), "");
+            Check("（准备）第 2 页能起回放", StartReplay(), "");
             {
                 var pptBar = PptBarRect();
                 var ar = PptBar.ArrowCell(pptBar, left: false, DpiScale);
@@ -1148,8 +1148,8 @@ internal sealed partial class App
                 StepPpt();
                 SettleFrames(120);
                 Check("点 PPT 条 ▶：先退出回放，翻页命令照发",
-                      !ReplayActive && fake.NextCalls > nextBefore,
-                      $"active={ReplayActive}，NextCalls {nextBefore} → {fake.NextCalls}");
+                      !Replay.Active && fake.NextCalls > nextBefore,
+                      $"active={Replay.Active}，NextCalls {nextBefore} → {fake.NextCalls}");
             }
 
             // 再回放，然后**点页码**：回放先退场、页号面板照开（互不打架）
@@ -1158,7 +1158,7 @@ internal sealed partial class App
             SettleFrames(150);
             AddInk(300f, 400f, 400f, 0f, 600f);
             SettleFrames(120);
-            Check("（准备）第 3 页能起回放", StartReplayForTest(), "");
+            Check("（准备）第 3 页能起回放", StartReplay(), "");
             {
                 var pptBar2 = PptBarRect();
                 var mid = PptBar.MidCell(pptBar2, DpiScale);
@@ -1168,8 +1168,8 @@ internal sealed partial class App
                 SendMouse((int)mx, (int)my, Native.MOUSEEVENTF_LEFTDOWN);  SettleFrames(60);
                 SendMouse((int)mx, (int)my, Native.MOUSEEVENTF_LEFTUP);    SettleFrames(150);
                 Check("点页码：回放先退场、页号面板照开（不打架）",
-                      !ReplayActive && PptPagePanelOpen,
-                      $"active={ReplayActive}，面板={PptPagePanelOpen}");
+                      !Replay.Active && PptPagePanelOpen,
+                      $"active={Replay.Active}，面板={PptPagePanelOpen}");
                 // 点 ☰：面板收起、菜单打开（两颗键各管一层）
                 var mc = PptBar.MenuCell(pptBar2, DpiScale);
                 float cxx = (mc.MinX + mc.MaxX) * 0.5f;
@@ -1189,23 +1189,23 @@ internal sealed partial class App
                 SendMouse((int)rix, (int)riy, Native.MOUSEEVENTF_LEFTDOWN);  SettleFrames(60);
                 SendMouse((int)rix, (int)riy, Native.MOUSEEVENTF_LEFTUP);    SettleFrames(120);
                 Check("点菜单「回放本页墨迹」：起回放、菜单收起",
-                      ReplayActive && !PptMenuOpen,
-                      $"active={ReplayActive}，菜单={PptMenuOpen}");
-                StopReplayForTest("自检收尾");
+                      Replay.Active && !PptMenuOpen,
+                      $"active={Replay.Active}，菜单={PptMenuOpen}");
+                Replay.Stop("自检收尾");
                 SettleFrames(120);
-                Check("（收尾）回放已停", !ReplayActive, $"active={ReplayActive}");
+                Check("（收尾）回放已停", !Replay.Active, $"active={Replay.Active}");
             }
 
             // 退出放映 → 回放自动停；桌面那一页的笔迹原样
             AddInk(300f, 400f, 400f, 0f, 600f);
             SettleFrames(120);
-            Check("（准备）退出放映前能起回放", StartReplayForTest(), "");
+            Check("（准备）退出放映前能起回放", StartReplay(), "");
             fake.Showing = false;
             StepPpt();
             SettleFrames(200);
             Check("退出放映：回放自动停、回到桌面页",
-                  !ReplayActive && !PptMode && Doc.PageKey == 0,
-                  $"active={ReplayActive}，Ppt={PptMode}，页键 {Doc.PageKey}");
+                  !Replay.Active && !PptMode && Doc.PageKey == 0,
+                  $"active={Replay.Active}，Ppt={PptMode}，页键 {Doc.PageKey}");
             Check("退出放映：桌面板书原样（回放没动过真文档）",
                   Doc.Strokes.Count == desktopStrokes, $"{Doc.Strokes.Count} / {desktopStrokes}");
         }
@@ -1214,16 +1214,16 @@ internal sealed partial class App
         {
             AddInk(300f, 400f, 400f, 0f, 600f);
             SettleFrames(120);
-            Check("（准备）桌面上能起回放", StartReplayForTest(), "");
+            Check("（准备）桌面上能起回放", StartReplay(), "");
             SetBoardFromUi(true);
             SettleFrames(150);
-            Check("切白板：回放自动停（内容整页换掉）", !ReplayActive && BoardOn,
-                  $"active={ReplayActive}，板 = {BoardOn}");
+            Check("切白板：回放自动停（内容整页换掉）", !Replay.Active && BoardOn,
+                  $"active={Replay.Active}，板 = {BoardOn}");
             SetBoardFromUi(false);
             SettleFrames(120);
         }
 
-        if (ReplayActive) StopReplay("自检收尾");
+        if (Replay.Active) Replay.Stop("自检收尾");
         Doc.ResetToSinglePage();
         Doc.ClearHistory();
 

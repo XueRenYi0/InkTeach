@@ -625,7 +625,7 @@ public partial class InkEngine
                 : (BoardOn || (PptMode && !DocView.IsOpen));
             return _pageEdge.Enabled
                 && modeOk
-                && !ReplayActive && !CaptureActive && !ColorPickActive
+                && !Replay.Active && !CaptureActive && !ColorPickActive
                 && !LibraryPlacementMode && !FeedbackQrVisible && !_textBoxEditing
                 && (PptMode || !PassThrough)
                 && !UiLooksFullscreen(UiRectPhysical(), ScreenRectPhysical());

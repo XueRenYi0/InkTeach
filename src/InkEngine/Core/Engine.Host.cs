@@ -2035,7 +2035,7 @@ public partial class InkEngine
     /// </summary>
     private bool IdleTrimBusy
         => _drawing || ActiveStroke != null || CaptureActive
-           || _camAnimating || _replayPlaying || ColorPickActive || _textBoxEditing
+           || _camAnimating || Replay.Playing || ColorPickActive || _textBoxEditing
            || _g2FlingActive || Laser.Visible;
 
     /// <summary>
@@ -3087,7 +3087,7 @@ public partial class InkEngine
                 // 就是"点了一下 PPT 自己翻页 / 误操作"。
                 bool mine = UiContains(hitX, hitY) || PptBarContains(hitX, hitY)
                          || PageEdgeContains(hitX, hitY)
-                         || ReplayBarContains(hitX, hitY)
+                         || Replay.BarContains(hitX, hitY)
                          || TimerCardContains(hitX, hitY) || RollCardContains(hitX, hitY)
                          || FuncExprEditorContainsScreen(hitX, hitY);
                 if (mine) _cntNcHitClient++;
@@ -4128,7 +4128,7 @@ public partial class InkEngine
         if (LibraryFeedbackActive) d |= FrameDrive.Selection;
         if (UiIsAnimatingNow) d |= FrameDrive.UiAnim;
         if (_camAnimating) d |= FrameDrive.Camera;
-        if (_replayPlaying) d |= FrameDrive.Replay;
+        if (Replay.Playing) d |= FrameDrive.Replay;
         if (TimerWantsFrame) d |= FrameDrive.Timer;
         if (RollWantsFrame) d |= FrameDrive.Roll;
         if (NoiseMeter.WantsFrame) d |= FrameDrive.Timer;

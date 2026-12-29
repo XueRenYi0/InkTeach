@@ -461,6 +461,7 @@ internal static class UnitTestRunner
             UnitTestsAlgo.TileSyncCatchUp_Transitions_And_HasTileCatchUpWindow),
         (nameof(UnitTestsPerf.InkDocument_MarkChanged_SetsEverythingTogether), UnitTestsPerf.InkDocument_MarkChanged_SetsEverythingTogether),
         (nameof(UnitTestsPerf.InkDocument_PageSwitchMidErase_KeepsUndoOnOldPage), UnitTestsPerf.InkDocument_PageSwitchMidErase_KeepsUndoOnOldPage),
+        (nameof(UnitTestsPerf.ReplaySession_PlaysSeeksAndStops), UnitTestsPerf.ReplaySession_PlaysSeeksAndStops),
         (nameof(UnitTestsPerf.FloatingLayers_CoverEveryInputLayer), UnitTestsPerf.FloatingLayers_CoverEveryInputLayer),
         (nameof(UnitTestsPerf.MultiMonitorSkip_SkipsCleanSecondary_And_CleansUpLeavingPointer), UnitTestsPerf.MultiMonitorSkip_SkipsCleanSecondary_And_CleansUpLeavingPointer),
         (nameof(UnitTestsPerf.FramePressureValve_EntersOnSustainedSlow_RecoversOnFast), UnitTestsPerf.FramePressureValve_EntersOnSustainedSlow_RecoversOnFast),

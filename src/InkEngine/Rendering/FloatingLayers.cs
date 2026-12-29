@@ -304,11 +304,11 @@ internal static class FloatingLayers
     /// <summary>回放控制条 + 正在“长”的那一条笔迹。</summary>
     private static void Replay(InkEngine app, OverlayWindow w, FloatingRects r)
     {
-        if (!app.ReplayActive) return;
-        AddScreenCard(app, w, r, app.ReplayBarRect());
-        int idx = app.ReplayCurrentIndexNow;
-        if (idx >= 0 && idx < app.ReplayStrokesNow.Count)
-            r.Add(w.CanvasRectToWindow(app.ReplayStrokesNow[idx].PaddedBounds.Inflate(4f * w.Dpi / 96f)));
+        if (!app.Replay.Active) return;
+        AddScreenCard(app, w, r, app.Replay.BarRect());
+        int idx = app.Replay.CurrentIndex;
+        if (idx >= 0 && idx < app.Replay.Strokes.Count)
+            r.Add(w.CanvasRectToWindow(app.Replay.Strokes[idx].PaddedBounds.Inflate(4f * w.Dpi / 96f)));
     }
 
     /// <summary>课堂计时卡片。</summary>

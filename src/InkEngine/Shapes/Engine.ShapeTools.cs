@@ -483,12 +483,12 @@ public partial class InkEngine
     /// <summary>此刻点箭头会不会真的清屏（ClearInk + 桌面批注，不在白板/PPT/文档/回放）。</summary>
     internal bool ClearOnArrowActiveNow
         => ArrowAction == ArrowActionMode.ClearInk
-           && !BoardOn && !PptMode && !DocView.IsOpen && _replay == null;
+           && !BoardOn && !PptMode && !DocView.IsOpen && !Replay.Active;
 
     /// <summary>此刻穿透是否保留桌面墨迹（KeepInk + 桌面批注；白板/PPT/文档仍全让开）。</summary>
     internal bool KeepInkInPassThroughNow
         => ArrowAction == ArrowActionMode.KeepInk
-           && !BoardOn && !PptMode && !DocView.IsOpen && _replay == null;
+           && !BoardOn && !PptMode && !DocView.IsOpen && !Replay.Active;
 
     internal void SetArrowActionModeFromUi(ArrowActionMode mode)
     {

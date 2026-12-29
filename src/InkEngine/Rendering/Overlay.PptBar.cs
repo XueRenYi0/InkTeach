@@ -382,10 +382,10 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawReplayCurrent(InkEngine app)
     {
-        int idx = app.ReplayCurrentIndexNow;
-        if (idx < 0 || idx >= app.ReplayStrokesNow.Count) return;
-        var s = app.ReplayStrokesNow[idx];
-        float param = app.ReplayCurrentParamNow;
+        int idx = app.Replay.CurrentIndex;
+        if (idx < 0 || idx >= app.Replay.Strokes.Count) return;
+        var s = app.Replay.Strokes[idx];
+        float param = app.Replay.CurrentParam;
 
         if (s.Kind != StrokeKind.Freehand || s.IsImage)
         {
@@ -450,14 +450,14 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawReplayBar(InkEngine app)
     {
-        if (!app.ReplayActive) return;
+        if (!app.Replay.Active) return;
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
-        var bar = app.ReplayBarRect();
+        var bar = app.Replay.BarRect();
         float radius = MathF.Min(theme.CornerRadius * dpi, (bar.MaxY - bar.MinY) * 0.5f);
         DrawPanelCard(app, bar, radius);
 
-        bool Hot(ReplayBarZone z) => app.ReplayHoverZone == z;
+        bool Hot(ReplayBarZone z) => app.Replay.Hover == z;
         void FillZone(in RectF r, Color4 color)
         {
             _scratch.Color = color;
@@ -471,7 +471,7 @@ internal sealed partial class OverlayWindow
         if (Hot(ReplayBarZone.PlayPause)) FillZone(pr, theme.Hover);
         _scratch.Color = theme.Text;
         var pc = new Vector2((pr.MinX + pr.MaxX) * 0.5f, (pr.MinY + pr.MaxY) * 0.5f);
-        if (app.ReplayPlaying)
+        if (app.Replay.Playing)
         {
             float w = 4f * dpi, h = 15f * dpi, gap = 5f * dpi;
             _ctx.FillRectangle(new Vortice.RawRectF(pc.X - gap * 0.5f - w, pc.Y - h * 0.5f,
@@ -500,7 +500,7 @@ internal sealed partial class OverlayWindow
             var zone = (ReplayBarZone)(ReplayBarZone.SpeedHalf + i);
             var zr = ReplayBar.ZoneRect(bar, zone, dpi);
             float speed = ReplayBar.SpeedOfZone(zone);
-            bool on = MathF.Abs(speed - app.ReplaySpeed) < 0.01f;
+            bool on = MathF.Abs(speed - app.Replay.Speed) < 0.01f;
             var rr = new RoundedRectangle(new Vortice.RawRectF(zr.MinX, zr.MinY + 5f * dpi,
                                                               zr.MaxX, zr.MaxY - 5f * dpi), 6f * dpi, 6f * dpi);
             if (on) { _scratch.Color = theme.ActiveBg; _ctx.FillRoundedRectangle(rr, _scratch); }
@@ -512,8 +512,8 @@ internal sealed partial class OverlayWindow
 
         // 进度：轨道 ＋ 已播 ＋ 滑钮
         var track = ReplayBar.ProgressTrack(bar, dpi);
-        float totalMs = MathF.Max(1f, app.ReplayTotalMsNow);
-        float frac = Math.Clamp(app.ReplayPosMsNow / totalMs, 0f, 1f);
+        float totalMs = MathF.Max(1f, app.Replay.TotalMs);
+        float frac = Math.Clamp(app.Replay.PositionMs / totalMs, 0f, 1f);
         float cy = (track.MinY + track.MaxY) * 0.5f;
         float knobR = 5f * dpi;
         float x0 = track.MinX + knobR, x1 = track.MaxX - knobR;
@@ -536,7 +536,7 @@ internal sealed partial class OverlayWindow
         float timeL = track.MaxX + 6f * dpi;
         float timeR = bar.MaxX - (ReplayBar.Pad + ReplayBar.CloseW + ReplayBar.Gap) * dpi;
         _scratch.Color = theme.TextMuted;
-        _ctx.DrawText($"{ReplayBar.TimeText(app.ReplayPosMsNow)} / {ReplayBar.TimeText(totalMs)}",
+        _ctx.DrawText($"{ReplayBar.TimeText(app.Replay.PositionMs)} / {ReplayBar.TimeText(totalMs)}",
                       ReadoutFormatSmall(dpi),
                       new Rect(timeL, bar.MinY, MathF.Max(1f, timeR - timeL), bar.MaxY - bar.MinY), _scratch);
 

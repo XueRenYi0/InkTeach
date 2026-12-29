@@ -704,7 +704,7 @@ public partial class InkEngine
 
     /// <summary>纯桌面批注（非白板 / 文档 / 放映 / 展台 / 回放）——定格与桌面导航键的唯一适用场景。</summary>
     internal bool PureDesktopAnnotation =>
-        !BoardOn && !DocView.IsOpen && !PptMode && !DocCam.Active && _replay == null;
+        !BoardOn && !DocView.IsOpen && !PptMode && !DocCam.Active && !Replay.Active;
 
     /// <summary>工具栏“定格”格 / Ctrl+Q 的同一条路。</summary>
     internal void ToggleFreezeFromUi()
@@ -727,7 +727,7 @@ public partial class InkEngine
         if (!PureDesktopAnnotation)
         {
             SetInkStatus("仅桌面批注可用");
-            Console.WriteLine($"[定格] 仅桌面批注可用（白板={BoardOn} 放映={PptMode} 文档={DocView.IsOpen} 回放={_replay != null}）");
+            Console.WriteLine($"[定格] 仅桌面批注可用（白板={BoardOn} 放映={PptMode} 文档={DocView.IsOpen} 回放={Replay.Active}）");
             return;
         }
 

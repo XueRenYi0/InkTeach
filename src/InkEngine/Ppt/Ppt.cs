@@ -278,7 +278,7 @@ public partial class InkEngine
         if (FocusActive || _drawing || ActiveStroke != null) return;
         // 截图 / 吸管 / 图库落点这些整屏模态期间不进聚焦（它们的取景/落点还在跑）。
         if (CaptureActive || ColorPickActive || LibraryPlacementMode) return;
-        if (ReplayActive) return;                  // 回放是"当前这页的只读重演"，别冻在半路
+        if (Replay.Active) return;                  // 回放是"当前这页的只读重演"，别冻在半路
 
         // 条上的浮层先收（它们跟着条走，聚焦时不该悬在放大画面上）。
         PptMenuOpen = false;
@@ -964,7 +964,7 @@ public partial class InkEngine
     private void EnterPptMode(in PptSnapshot s)
     {
         if (FreezeOn) ExitFreeze();        // 进入放映自动解锁笔迹
-        ExitReplayForEdit("进放映");
+        Replay.Stop("进放映");
         PptMode = true;
         // 从桌面批注进入放映时，上一模式可能摘掉了 NOACTIVATE；第一下拖主条前就归还样式。
         if (!BoardOn) SetKeyboardMode(KeyboardMode);
@@ -1081,7 +1081,7 @@ public partial class InkEngine
         if (PolylineActive) PolylineFinish();
         // 任何换页（翻页键 / 点箭头 / 页号面板 / 进退出放映）都先让回放退场：
         // 回放是"当前这一页的只读重演"，页一换它就失去意义（用户 2026-10-01 拍板）。
-        ExitReplayForEdit("翻页");
+        Replay.Stop("翻页");
         int from = Doc.PageKey;
         if (key != from) SaveDocIfOnOwnPage();   // 离开 PDF 页槽前先保存这份文档
         if (PptMode && InkDocument.IsPptPageKey(key)) LoadPptPage(key);   // 懒加载：翻到哪页读哪页

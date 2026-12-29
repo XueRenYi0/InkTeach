@@ -33,6 +33,55 @@ internal static class UnitTestsPerf
         Check.True(doc.Version == version + 1, "版本号没变：这一帧不会重画");
     }
 
+    /// <summary>回放会话不靠引擎就能跑：放完停住、往回拖重来、退出清干净。</summary>
+    [UnitTest]
+    internal static void ReplaySession_PlaysSeeksAndStops()
+    {
+        var host = new FakeReplayHost();
+        var replay = new ReplaySession(host);
+        replay.Tick();                                   // 不在回放：什么都不做
+        replay.Stop("没开始");
+        Check.True(host.Rebuilds == 0, "没开始就收场，不该重铺内容层");
+
+        var strokes = new List<Stroke>();
+        for (int i = 0; i < 2; i++)
+        {
+            var s = new Stroke { Tool = Tool.Pen, Width = 4f };
+            s.AddPoint(0f, i * 50f, 0.5f, i * 1000);
+            s.AddPoint(100f, i * 50f, 0.5f, i * 1000 + 400);
+            strokes.Add(s);
+        }
+        replay.Begin(strokes);
+        Check.True(replay.Active && replay.Playing && replay.DoneCount == 0, "开始后应当从头播放");
+
+        host.NowMs += replay.TotalMs + 1000;
+        replay.Tick();
+        Check.True(!replay.Playing && replay.DoneCount == 2, "播到头应当停住，两条都出完");
+        Check.True(replay.ShadowDoc.Strokes.Count == 2, "影子文档里应当有两条");
+
+        replay.Seek(0f);
+        Check.True(replay.DoneCount == 0 && replay.ShadowDoc.Strokes.Count == 0, "拖回开头应当清空重来");
+        replay.TogglePause();
+        Check.True(replay.Playing, "暂停状态点一下应当继续播");
+
+        replay.Stop("自检");
+        Check.True(!replay.Active && replay.ShadowDoc == null, "退出后不该留下影子文档");
+        Check.True(host.ModeChanges == 2, "进和退各通知一次快捷键");
+    }
+
+    private sealed class FakeReplayHost : IReplayHost
+    {
+        public int Rebuilds, ModeChanges;
+        public double NowMs { get; set; }
+        public float UiUnit => 1f;
+        public RectF ScreenRect => new() { MinX = 0, MinY = 0, MaxX = 1920, MaxY = 1080 };
+        public RectF UiRect => RectF.Empty;
+        public void RebuildContent() => Rebuilds++;
+        public void RequestFrame() { }
+        public void ReplayChanged() { }
+        public void ReplayModeChanged() => ModeChanges++;
+    }
+
     /// <summary>擦到一半翻页：擦除记在原来那一页；在新页按撤销，不许把旧页的线搬过来。</summary>
     [UnitTest]
     internal static void InkDocument_PageSwitchMidErase_KeepsUndoOnOldPage()

@@ -329,7 +329,7 @@ internal sealed partial class OverlayWindow
     private static bool IsEmptyTransparentCanvas(InkEngine app, InkDocument doc) =>
         !app.BoardOn && !app.DocView.IsOpen && !app.DocCam.Active
         && !app.BoardFrozenDocActive
-        && doc.Strokes.Count == 0 && !app.ReplayPlaying;
+        && doc.Strokes.Count == 0 && !app.Replay.Playing;
 
     /// <summary>视口外一圈还有没有欠着的块（引擎据此排空闲预取拍）。</summary>
     public bool PrefetchNeeded() => _tiles.PrefetchNeeded(VisibleCanvasRect);

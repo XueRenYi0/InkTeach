@@ -90,16 +90,16 @@ internal sealed partial class App
         for (int i = 0; i < 6; i++) AddInk(300f + i * 40f, 260f + i * 70f, 420f, i * 700f, i * 700f + 600f);
         SettleFrames(200);
 
-        if (!StartReplayForTest())
+        if (!StartReplay())
         {
             Console.WriteLine("  摆样失败：回放没起来（没有可见笔迹？）");
             ExitCode = 1; _quit = true; return;
         }
-        ReplaySeekForTest(ReplayTotalForTest * 0.45f);   // 停在"正在长"那儿
-        ReplaySetSpeedForTest(2f);
+        Replay.Seek(Replay.TotalMs * 0.45f);   // 停在"正在长"那儿
+        Replay.SetSpeed(2f);
         SettleFrames(300);
 
-        var bar = ReplayBarRectForTest;
+        var bar = Replay.BarRect();
         int sx, sy, sw, sh;
         if (Environment.GetCommandLineArgs().Contains("--full"))
         {
@@ -115,7 +115,7 @@ internal sealed partial class App
         }
         bool ok = ScreenProbe.SaveBmp(path, sx, sy, sw, sh);
         Console.WriteLine(ok ? $"  已保存 {path}（{sw}×{sh}）" : "  截屏失败");
-        StopReplay("摆样收尾");
+        Replay.Stop("摆样收尾");
         ExitCode = ok ? 0 : 1;
         _quit = true;
     }

@@ -464,7 +464,7 @@ public partial class InkEngine
     /// </summary>
     internal bool PasteFromClipboard()
     {
-        ExitReplayForEdit("粘贴");
+        Replay.Stop("粘贴");
         if (ClipboardInk.TryGetObjectsWithRaw(out var objs, out var rawBytes) && objs.Count > 0)
         {
             var vp = ViewportCanvas;

@@ -1309,10 +1309,10 @@ internal sealed partial class App
             PptBarPointerDown((miReplay.MinX + miReplay.MaxX) * 0.5f, (miReplay.MinY + miReplay.MaxY) * 0.5f);
             Step();
             Check("点「回放本页墨迹」：起回放、菜单收起",
-                  ReplayActive && !PptMenuOpen, $"回放={ReplayActive}，菜单={PptMenuOpen}");
-            StopReplayForTest("自检收尾");
+                  Replay.Active && !PptMenuOpen, $"回放={Replay.Active}，菜单={PptMenuOpen}");
+            Replay.Stop("自检收尾");
             Step();
-            Check("（收尾）回放已停", !ReplayActive, $"回放={ReplayActive}");
+            Check("（收尾）回放已停", !Replay.Active, $"回放={Replay.Active}");
 
             // 菜单再开一次，给 ② 用
             PptBarPointerDown(menuX, midY);
@@ -1520,7 +1520,7 @@ internal sealed partial class App
             PptMenuItemRectAt(1, out var miReplay0);
             PptBarPointerDown((miReplay0.MinX + miReplay0.MaxX) * 0.5f, (miReplay0.MinY + miReplay0.MaxY) * 0.5f);
             Check("清空后点置灰的回放项：菜单留着、没有起回放",
-                  PptMenuOpen && !ReplayActive, $"菜单={PptMenuOpen}，回放={ReplayActive}");
+                  PptMenuOpen && !Replay.Active, $"菜单={PptMenuOpen}，回放={Replay.Active}");
 
             int exitBefore = fake.ExitCalls;
             PptMenuItemRectAt(3, out var mi2);            // 结束放映（索引 3）

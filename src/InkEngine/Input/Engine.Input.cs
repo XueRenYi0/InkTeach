@@ -197,11 +197,11 @@ public partial class InkEngine
         //   · 控制条上 → 归它（播放/暂停、倍速、拖进度、关闭）；
         //   · 界面上 → **先退出回放**，这一下照常给界面（换工具/开面板 = 老师要接管了）；
         //   · 画布上 → **暂停/继续，不落墨**（讲课时最顺手的动作，用户已拍板）。
-        if (_replay != null)
+        if (Replay.Active)
         {
             // A4.8：回放条完全由 OverlayLayerManager 路由（范围只限 replay）。
             // 按下 → 捕获；移动/松手由管理器转给适配器，旧 fallback 已删。
-            if (ReplayBarContains(screenX, screenY))
+            if (Replay.BarContains(screenX, screenY))
             {
                 if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 700, 700))
                 {
@@ -217,12 +217,12 @@ public partial class InkEngine
             if (UiContains(screenX, screenY) || PptBarContains(screenX, screenY)
                 || TimerCardContains(screenX, screenY) || RollCardContains(screenX, screenY))
             {
-                StopReplay("点界面或 PPT 条");
+                Replay.Stop("点界面或 PPT 条");
                 // 不 return：这一下照常给下面的界面 / PPT 条处理
             }
             else
             {
-                ReplayTogglePause();
+                Replay.TogglePause();
                 _dirty = true;
                 return;
             }
@@ -1508,7 +1508,7 @@ public partial class InkEngine
 
         // 回放：控制条悬停 / 拖进度（屏幕坐标，和条自己的坐标系一致）。
         // 拖进度时不再往下走——这一串移动归控制条。
-        if (OverlayLayers.CaptureLayer?.Id == "replay" && ReplayScrubbing)
+        if (OverlayLayers.CaptureLayer?.Id == "replay" && Replay.Scrubbing)
         {
             if (OverlayLayers.PointerMove(screenX, screenY, id))
             {
@@ -1517,10 +1517,10 @@ public partial class InkEngine
                 return;
             }
         }
-        if (_replay != null)
+        if (Replay.Active)
         {
-            ReplayPointerMove(screenX, screenY);
-            if (_replayScrubbing) return;
+            Replay.PointerMove(screenX, screenY);
+            if (Replay.Scrubbing) return;
         }
 
         // A4.9：library 被管理器捕获时，移动也先走管理器（含卡片拖动/抽屉拖动）；

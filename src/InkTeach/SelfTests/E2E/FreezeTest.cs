@@ -60,7 +60,7 @@ internal sealed partial class App
         ClearFreezeHotkeysForTest();
         if (TextBoxEditing) EndTextBoxEditFromUi(false);
         if (FreezeOn) ExitFreeze();
-        if (ReplayActive) StopReplayForTest("freezetest-reset");
+        if (Replay.Active) Replay.Stop("freezetest-reset");
         if (DocCam.Active) DocCam.Close(this, restorePage: false);
         if (DocView.IsOpen) CloseDocument(false);
         if (BoardOn) SetBoardFromUi(false);
@@ -290,12 +290,12 @@ internal sealed partial class App
 
         FreezeResetDesktopState();
         Doc.AddStroke(PdfTestPen(300, 300, new Color4(0f, 0f, 0f, 1f)));
-        bool started = StartReplayForTest();
+        bool started = StartReplay();
         ToggleFreezeFromUi();
         check("⑤ 回放中拒绝进入定格",
-              started && ReplayActive && !FreezeOn && InkStatus == "仅桌面批注可用",
-              $"replay={ReplayActive} freeze={FreezeOn} status={InkStatus}");
-        StopReplayForTest("freezetest");
+              started && Replay.Active && !FreezeOn && InkStatus == "仅桌面批注可用",
+              $"replay={Replay.Active} freeze={FreezeOn} status={InkStatus}");
+        Replay.Stop("freezetest");
         FreezeResetDesktopState();
     }
 
@@ -338,11 +338,11 @@ internal sealed partial class App
         Doc.AddStroke(PdfTestPen(320, 320, new Color4(0f, 0f, 0f, 1f)));
         ToggleFreezeFromUi();
         bool inReplay = FreezeOn;
-        bool started = StartReplayForTest();
+        bool started = StartReplay();
         check("⑤ 进回放自动解锁笔迹",
-              inReplay && started && !FreezeOn && ReplayActive,
-              $"进入={inReplay} replay={ReplayActive} Freeze={FreezeOn}");
-        StopReplayForTest("freezetest");
+              inReplay && started && !FreezeOn && Replay.Active,
+              $"进入={inReplay} replay={Replay.Active} Freeze={FreezeOn}");
+        Replay.Stop("freezetest");
         FreezeResetDesktopState();
     }
 

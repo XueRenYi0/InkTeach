@@ -91,7 +91,7 @@ public partial class InkEngine
         if (DocCam.Active && DocCam.HandMode) return CursorKind.Hand;
 
         // 回放中一律箭头：画布那一下只是"暂停/继续"，不该顶着笔尖圈/橡皮圈。
-        if (_replay != null) return CursorKind.Default;
+        if (Replay.Active) return CursorKind.Default;
 
         if (PassThrough) return CursorKind.Leave;                 // 谁来接管由系统决定
         if (LastPointerType == Native.PT_TOUCH) return CursorKind.Hidden;

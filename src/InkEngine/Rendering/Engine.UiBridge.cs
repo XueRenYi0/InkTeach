@@ -264,8 +264,8 @@ public partial class InkEngine
         ArrowAction = ArrowAction,
         ClearOnArrowActive = ClearOnArrowActiveNow,
         KeepInkInPassThrough = KeepInkInPassThroughNow,
-        ReplayActive = ReplayActive,
-        ReplayPlaying = ReplayPlaying, ReplaySpeed = ReplaySpeed,
+        ReplayActive = Replay.Active,
+        ReplayPlaying = Replay.Playing, ReplaySpeed = Replay.Speed,
         // 「课堂」页：计时器状态 + 点名名单（点名全在界面层做，引擎只读盘/推状态）
         TimerActive = TimerActive, TimerPaused = TimerPaused, TimerFinished = TimerFinished,
         TimerMode = TimerKind, TimerValueMs = TimerValueMs, TimerCardOpen = TimerCardOpen,
@@ -306,7 +306,7 @@ public partial class InkEngine
     {
         if (tool == Tool.Text) EnsureTextPrefs();
         if (_textBoxEditing && tool != Tool.Text) EndTextBoxEditFromUi(true);
-        ExitReplayForEdit("换工具");
+        Replay.Stop("换工具");
         SwitchTool(tool);
         EraserTelemetry?.Note($"界面换工具 → {ToolName(tool)}", NowMs);
         ApplyCursor();
@@ -318,7 +318,7 @@ public partial class InkEngine
     /// [2026-10-05 用户定] 橡皮子类型不再由"再点一次"切换，面板这一格固定进橡皮、类型看上带。</summary>
     internal void SetEraserPreferredFromUi()
     {
-        ExitReplayForEdit("换工具");
+        Replay.Stop("换工具");
         SwitchTool(_eraserKind);
         ApplyCursor();
         _dirty = true;
@@ -855,7 +855,7 @@ public partial class InkEngine
 
     internal void UndoFromUi()
     {
-        ExitReplayForEdit("撤销");
+        Replay.Stop("撤销");
         if (PolylineActive) PolylineBackspace();
         else Doc.Undo();
         Laser.Clear();
@@ -866,7 +866,7 @@ public partial class InkEngine
     internal void RedoFromUi()
     {
         if (PolylineActive) return;
-        ExitReplayForEdit("重做");
+        Replay.Stop("重做");
         Doc.Redo();
         _dirty = true;
         NotifyUiStateChanged();
@@ -882,7 +882,7 @@ public partial class InkEngine
     /// </summary>
     internal void ClearAllInkFromUi()
     {
-        ExitReplayForEdit("清除全部墨迹");
+        Replay.Stop("清除全部墨迹");
 
         // **白板优先**：白板盖在文档 / PPT 上时，清空仍然只能清白板槽。
         // 以前这里先看 PptMode / DocView，结果白板清屏会清到底下的文档或 PPT。
@@ -941,7 +941,7 @@ public partial class InkEngine
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
         // 折线草稿也先收进文档：清空连它一起清，撤销一步就一起回来。
         if (PolylineActive) PolylineFinish();
-        ExitReplayForEdit("清空墨迹");
+        Replay.Stop("清空墨迹");
 
         int n = 0;
         if (BoardOn)

@@ -51,23 +51,23 @@ public partial class InkEngine
 
         m.Register(new LegacyOverlayLayer(
             "replay", 700,
-            visible: () => ReplayActive,
-            bounds: ReplayBarRect,
-            hit: (x, y) => ReplayActive && ReplayBarRect().Contains(x, y),
-            down: (x, y, id, type) => ReplayActive && ReplayPointerDown(x, y),
+            visible: () => Replay.Active,
+            bounds: () => Replay.BarRect(),
+            hit: (x, y) => Replay.Active && Replay.BarRect().Contains(x, y),
+            down: (x, y, id, type) => Replay.Active && Replay.PointerDown(x, y),
             move: (x, y, id) =>
             {
-                if (!ReplayActive) return false;
-                ReplayPointerMove(x, y);
-                return ReplayScrubbing;
+                if (!Replay.Active) return false;
+                Replay.PointerMove(x, y);
+                return Replay.Scrubbing;
             },
             up: (x, y, id) =>
             {
-                if (!ReplayActive) return false;
-                ReplayPointerUp(x, y);
+                if (!Replay.Active) return false;
+                Replay.PointerUp(x, y);
                 return true;
             },
-            dismiss: StopReplayFromUi,
+            dismiss: () => Replay.Stop("界面"),
             dismissPolicy: OverlayDismissPolicy.Escape));
 
         m.Register(new LegacyOverlayLayer(

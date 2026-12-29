@@ -217,8 +217,8 @@ internal static class WindowSkipScheduler
         if (app.PredictTailActive) return true;
         if (app.DragPreviewActive) return true;
         // 回放：正在"长"的那条前缀画在画布坐标里，可能落在那扇不动的屏上；
-        // 同时 TickReplay 是每窗各调一次的，跳帧会让两扇屏演到不同的位置。
-        if (app.ReplayActive) return true;
+        // 同时 Replay.Tick 是每窗各调一次的，跳帧会让两扇屏演到不同的位置。
+        if (app.Replay.Active) return true;
         return false;
     }
 

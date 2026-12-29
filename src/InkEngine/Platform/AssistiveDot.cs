@@ -48,7 +48,7 @@ internal sealed class AssistiveDotBar : IDisposable
     /// 「呼出盘」总开关关着时也藏（2026-12-20）。</summary>
     internal bool IsVisible(InkEngine app)
         => app.RadialPaletteEnabled && Enabled && !app.RadialPaletteActive && !app.CaptureActive && !app.ColorPickActive
-           && !app.LibraryPlacementMode && !app.FeedbackQrVisible && !app.ReplayActive;
+           && !app.LibraryPlacementMode && !app.FeedbackQrVisible && !app.Replay.Active;
 
     /// <summary>按下小白点：命中才吃；记下起始位置与圆心。</summary>
     internal bool PointerDown(InkEngine app, float sx, float sy)

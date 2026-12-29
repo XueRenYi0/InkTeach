@@ -168,9 +168,9 @@ internal sealed partial class OverlayWindow
         //
         // 为什么（用户 2026-10-01 报"每写完一笔还是会闪一下"的根因）：一条笔迹
         // 出完那一帧要做两件事——把前缀撤掉、把这条墨补进内容层分块。两件事必须
-        // **同一帧**完成：TickReplay 排在 SyncTiles 后面时，这一帧分块里还没有这条墨，
+        // **同一帧**完成：Replay.Tick 排在 SyncTiles 后面时，这一帧分块里还没有这条墨，
         // 而前缀已经不再画——屏幕上整整缺一帧（就是那个"闪一下"）。
-        app.TickReplay();
+        app.Replay.Tick();
 
         // 双曲线三步式的第一步：**只画渐近线、先不画曲线**（见 _auxOnlyStroke 那段说明）。
         // 每帧在这里设一次——**只有真机渲染这条路会设**，导出/出图那条路不设，
@@ -281,7 +281,7 @@ internal sealed partial class OverlayWindow
                 DrawPredictTail(app.ActiveStroke.Color, app.PredictTailWidth);
 
             // 回放：正在"长"的那一条（前缀几何；已经出完的都在内容层里了）
-            if (app.ReplayActive) DrawReplayCurrent(app);
+            if (app.Replay.Active) DrawReplayCurrent(app);
 
             DrawDragPreview(app);
             DrawVertexPreview(app);
