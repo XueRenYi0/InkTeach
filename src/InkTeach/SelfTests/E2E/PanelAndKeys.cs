@@ -2266,42 +2266,77 @@ internal sealed partial class App
                   $"宽 {moreRect.MaxX - moreRect.MinX:F0}，期望 {settingsWantW:F0}");
         }
 
-        // 六行都在面板里、互不重叠（"加一行漏一处"的老毛病用这条兜住）
+        // 各分类页各自的行都在面板里、互不重叠（"加一行漏一处"的老毛病用这条兜住）
         {
             bool rowsOk = true;
-            var seenRows = new List<RectF>();
+            int visibleChecked = 0;
             var viewport = ui.SettingsViewportRectForTest;
-            for (int i = 0; i < ui.MoreRowCountForTest; i++)
+            for (int c = 0; c < ui.SettingsCategoryCountForTest; c++)
             {
-                var r = ui.MoreRowRectForTest(i);
-                bool horizontal = !r.IsEmpty && r.MinX >= moreRect.MinX && r.MaxX <= moreRect.MaxX;
-                if (!horizontal) { rowsOk = false; break; }
-                // 设置页是**连续滚动**：视口外的行本来就不在面板里，不能按旧版"一页一行"判。
-                if (r.MaxY <= viewport.MinY || r.MinY >= viewport.MaxY) continue;
-                foreach (var s in seenRows)
-                    if (s.MinX < r.MaxX && r.MinX < s.MaxX && s.MinY < r.MaxY && r.MinY < s.MaxY)
-                    { rowsOk = false; break; }
-                seenRows.Add(r);
+                ui.SettingsSetCategoryForTest(c);
+                var seenRows = new List<RectF>();
+                for (int i = 0; i < ui.MoreRowCountForTest; i++)
+                {
+                    var r = ui.MoreRowRectForTest(i);
+                    if (r.IsEmpty) continue;
+                    bool horizontal = r.MinX >= moreRect.MinX && r.MaxX <= moreRect.MaxX;
+                    if (!horizontal) { rowsOk = false; break; }
+                    if (r.MaxY <= viewport.MinY || r.MinY >= viewport.MaxY) continue;
+                    visibleChecked++;
+                    foreach (var s in seenRows)
+                        if (s.MinX < r.MaxX && r.MinX < s.MaxX && s.MinY < r.MaxY && r.MinY < s.MaxY)
+                        { rowsOk = false; break; }
+                    seenRows.Add(r);
+                }
+                if (!rowsOk) break;
             }
-            Check("可见行都在面板内、互不重叠", rowsOk, $"逐行取了 {seenRows.Count} 个矩形");
+            ui.SettingsSetCategoryForTest(0);
+            Check("可见行都在面板内、互不重叠", rowsOk, $"逐页检查了 {visibleChecked} 个行矩形");
         }
 
         {
+            ui.SettingsSetCategoryForTest(6);              // 外观与常规
             var autoRow = ui.RowRectByLabelForTest("开机自动启动");
             Check("设置页有「开机自动启动」开关",
                   autoRow.MaxY > autoRow.MinY && ui.IsToggleRowByLabelForTest("开机自动启动"),
                   $"行高 {autoRow.MaxY - autoRow.MinY:F0}，开关 = {ui.IsToggleRowByLabelForTest("开机自动启动")}");
+            ui.SettingsSetCategoryForTest(0);
         }
 
-        // 设置页是连续滚动：先把视口切到「外观与常规」，确保两行都在可见区再点。
-        ui.SettingsSetCategoryForTest(4);
+        // 「手势与滚轮」新分类：点左侧导航能切到它，行与胶囊都能命中自己
+        {
+            var gwNav = ui.SettingsNavRectForTest(3);
+            ClickPhysical((gwNav.MinX + gwNav.MaxX) * 0.5f * DpiScale,
+                          (gwNav.MinY + gwNav.MaxY) * 0.5f * DpiScale);
+            SettleFrames(150);
+            var gwRow = ui.GestureRowRectForTest(0);
+            var gwCap = ui.GestureCapsuleRectForTest(0);
+            int rowHit = ui.MoreHitAtForTest((gwRow.MinX + gwRow.MaxX) * 0.5f,
+                                              (gwRow.MinY + gwRow.MaxY) * 0.5f);
+            int capHit = ui.MoreHitAtForTest((gwCap.MinX + gwCap.MaxX) * 0.5f,
+                                              (gwCap.MinY + gwCap.MaxY) * 0.5f);
+            int expect = 60 + ui.GestureRowIndexForTest(0);
+            Check("设置「手势与滚轮」分类可导航、行/胶囊可命中",
+                  ui.SettingsActiveCategoryForTest == 3 && !gwRow.IsEmpty
+                  && rowHit == expect && capHit == expect,
+                  $"active={ui.SettingsActiveCategoryForTest} rowHit={rowHit} capHit={capHit} expect={expect}");
+            ui.SettingsSetCategoryForTest(0);
+            SettleFrames(100);
+        }
+
+        // 设置页分页：先切到「外观与常规」点深色主题，再回「工具栏」点贴边隐藏。
+        ui.SettingsSetCategoryForTest(6);
         SettleFrames(150);
         var darkRow = ui.RowRectForTest(0);
         ClickPhysical((darkRow.MinX + darkRow.MaxX) * 0.5f * DpiScale,
                       (darkRow.MinY + darkRow.MaxY) * 0.5f * DpiScale);
         Check("点「深色主题」切换", ui.DarkForTest, $"深色 = {ui.DarkForTest}");
 
-        var hideRow = ui.RowRectForTest(1);
+        ui.SettingsSetCategoryForTest(0);
+        SettleFrames(150);
+        ui.SetSettingsScrollForTest(ui.SettingsScrollMaxForTest);
+        SettleFrames(120);
+        var hideRow = ui.RowRectByLabelForTest("贴边隐藏");
         ClickPhysical((hideRow.MinX + hideRow.MaxX) * 0.5f * DpiScale,
                       (hideRow.MinY + hideRow.MaxY) * 0.5f * DpiScale);
         Check("点「贴边隐藏」打开", ui.HideEnabledForTest, $"开关 = {ui.HideEnabledForTest}");
@@ -2413,8 +2448,10 @@ internal sealed partial class App
         ClickPhysical((setTileNav.MinX + setTileNav.MaxX) * 0.5f * DpiScale,
                       (setTileNav.MinY + setTileNav.MaxY) * 0.5f * DpiScale);   // 启动器 → 设置子页
         SettleFrames(250);
-        ui.SettingsSetCategoryForTest(4);
+        ui.SettingsSetCategoryForTest(0);               // 工具栏（贴边隐藏在「行为与隐藏」卡片）
         SettleFrames(150);
+        ui.SetSettingsScrollForTest(ui.SettingsScrollMaxForTest);
+        SettleFrames(120);
         var hideRow2 = ui.RowRectForTest(1);
         ClickPhysical((hideRow2.MinX + hideRow2.MaxX) * 0.5f * DpiScale,
                       (hideRow2.MinY + hideRow2.MaxY) * 0.5f * DpiScale);
@@ -2967,8 +3004,8 @@ internal sealed partial class App
 
         // 「压感粗细」也在这里过一遍完整链路：点行 → 引擎状态立刻翻转 → 落盘（批次 0.2）
         {
-            // 连续滚动：先滚到「书写」（分类 3），否则行在视口外，合成点击会落空。
-            ui.SettingsScrollToCategoryForTest(3);
+            // 单分类分页：切到「书写」（分类 2），再拿行矩形。
+            ui.SettingsSetCategoryForTest(2);
             SettleFrames(150);
             var pressureRow = ui.RowRectByLabelForTest("压感粗细");
             Check("「压感粗细」那一行找得到", pressureRow.MaxY > pressureRow.MinY,
@@ -3011,8 +3048,8 @@ internal sealed partial class App
         // （原 2026-10-05 停用块里顺带的「启动器/底栏提示文案」那段仍留停用——它跟本行无关，
         //   需要时从 git 历史恢复；这里只验"墨迹预测"行自己的链路。）
         {
-            // 连续滚动：先滚到「书写」（分类 3，“墨迹预测”属于书写组），再拿行矩形 / 悬停 / 点击。
-            ui.SettingsScrollToCategoryForTest(3);
+            // 单分类分页：切到「书写」（分类 2，“墨迹预测”属于书写组），再拿行矩形 / 悬停 / 点击。
+            ui.SettingsSetCategoryForTest(2);
             SettleFrames(150);
             var predictRow = ui.RowRectByLabelForTest("墨迹预测");
             Check("「墨迹预测」那一行找得到", predictRow.MaxY > predictRow.MinY,
@@ -5495,6 +5532,58 @@ internal sealed partial class App
             SettleFrames(100);
         }
 
+        // ---- 8.5 白板滚轮三态：平滑滚动 / 整页翻页 / 关闭 ----
+        {
+            void WheelPrefs(string key, string val)
+            {
+                var d = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (key != null) d[key] = val;
+                ApplyTouchGesturePrefs(d);
+            }
+            bool savedBoard = BoardOn;
+            float savedViewY = ViewOffsetY;
+            Doc.Clear();
+            Doc.ClearHistory();
+            if (BoardOn) Host.Commands.SetBoard(false);
+            Host.Commands.SetBoard(true);
+            SettleFrames(150);
+            ViewOffsetY = 0f;
+            ClampViewOffset();
+            Doc.InvalidateAll();
+            SettleFrames(80);
+            IntPtr W(int delta) => new((long)(ushort)(short)delta << 16);
+
+            ApplyTouchGesturePrefs(new Dictionary<string, string>());
+            float cam0 = ViewOffsetY;
+            HandleWheel(W(-120));
+            SettleFrames(100);
+            bool scrollOk = ViewOffsetY < cam0 - 1f;
+
+            WheelPrefs(TouchGesturePrefs.WheelBoardKey, "page");
+            SettleFrames(240);
+            int screen0 = ScreenIndex;
+            HandleWheel(W(-120));
+            SettleFrames(420);
+            bool pageOk = ScreenIndex == screen0 + 1;
+
+            WheelPrefs(TouchGesturePrefs.WheelBoardKey, "off");
+            int screenOff0 = ScreenIndex;
+            float camOff0 = ViewOffsetY;
+            HandleWheel(W(-120));
+            SettleFrames(420);
+            bool offOk = ScreenIndex == screenOff0 && MathF.Abs(ViewOffsetY - camOff0) < 0.1f;
+            Check("白板滚轮三态：平滑滚动 / 整页翻页 / 关闭",
+                  scrollOk && pageOk && offOk,
+                  $"camΔ={cam0 - ViewOffsetY:F1} 屏 {screen0}→{ScreenIndex} off屏={screenOff0}");
+
+            ApplyTouchGesturePrefs(new Dictionary<string, string>());
+            Host.Commands.SetBoard(savedBoard);
+            ViewOffsetY = savedViewY;
+            ClampViewOffset();
+            Doc.InvalidateAll();
+            SettleFrames(120);
+        }
+
         // ---- 9. 设置→快捷键：可视化改键 / 两层冲突检测 / 清空落盘 / 穿透态全局唤醒 ----
         int uiHotkeyFail = KeyTestUiHotkeys();
         Check("设置→快捷键：改键/冲突/清空/穿透唤醒", uiHotkeyFail == 0, $"{uiHotkeyFail} 项失败");
@@ -5745,7 +5834,7 @@ internal sealed partial class App
                   hookCat && !ui.HotkeyRecordingActiveForTest && !HotkeyCaptureHookInstalledForTest,
                   $"钩子装过={hookCat} 钩子={HotkeyCaptureHookInstalledForTest}");
 
-            ui.SettingsSetCategoryForTest(5);
+            ui.SettingsSetCategoryForTest(5);          // 快捷键分类
             ui.StartHotkeyRecordingForTest(3);
             bool hookClose = HotkeyCaptureHookInstalledForTest;
             ui.CloseMoreForTest();

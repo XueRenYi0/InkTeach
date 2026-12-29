@@ -1854,11 +1854,14 @@ public sealed partial class FullUi
         _settingsCat = SettingsCategory.Toolbar;
         _settingsScroll = 0f;
         _settingsScrollDrag = false;
+        ResetSettingsTouch();
         _more.Jump(1f);
         _moreH.Jump(MoreTargetH());
         _moreHover = MoreHitNone;
         _morePress = -1;
         ResetSettingsFocus();
+        SyncPageBarPreview();
+        SyncRadialPreview();
         Invalidate();
     }
 
@@ -1913,6 +1916,7 @@ public sealed partial class FullUi
 
     internal int SettingsCategoryCountForTest => SettingsCatNames.Length;
     internal int SettingsRowCountForTest => Rows.Length;
+    internal string SettingsRowValueForTest(int i) => RowValueText(i);
     internal RectF SettingsRowRectForTest(int i) => MoreRowRect(i);
     internal RectF SettingsNavRectForTest(int i) => SettingsNavItemRect(i);
     internal RectF SettingsViewportRectForTest => SettingsViewportRect();
@@ -1924,6 +1928,7 @@ public sealed partial class FullUi
     internal float SettingsContentHForTest => SettingsContentH();
     internal float SettingsSectionTopForTest(int c)
         => SettingsSectionTop((SettingsCategory)Math.Clamp(c, 0, SettingsCatNames.Length - 1));
+    internal int SettingsResetOrderHitForTest(float x, float y) => MoreHitAt(x, y);
     internal RectF SettingsScrollbarRectForTest => SettingsScrollbarRect();
     internal RectF SettingsScrollThumbRectForTest => SettingsScrollThumbRect();
 
@@ -1955,16 +1960,33 @@ public sealed partial class FullUi
         return false;
     }
 
-    /// <summary>自检：设置页切到第 i 个左侧分类。</summary>
+    /// <summary>自检：设置页切到第 i 个左侧分类（单分类分页，滚到该分类顶部）。</summary>
     internal void SelectSettingsCategoryForTest(int i)
     {
-        CancelHotkeyRecording();
-        _settingsCat = (SettingsCategory)Math.Clamp(i, 0, SettingsCatNames.Length - 1);
-        SyncPageBarPreview();
+        int n = Math.Clamp(i, 0, SettingsCatNames.Length - 1);
+        ScrollSettingsToCategory((SettingsCategory)n);
         _moreHover = MoreHitNone;
         _moreH.Jump(MoreTargetH());
         Invalidate();
     }
+
+    internal string SettingsCatNameForTest(int i)
+        => SettingsCatNames[Math.Clamp(i, 0, SettingsCatNames.Length - 1)];
+
+    internal int SettingsRowIndexOfLabelForTest(string labelPart)
+    {
+        for (int i = 0; i < Rows.Length; i++)
+            if (Rows[i].Label.Contains(labelPart, StringComparison.Ordinal)) return i;
+        return -1;
+    }
+
+    internal bool SettingsScrollbarHitEnabledForTest
+        => SettingsScrollMax() > 0.5f;
+
+    internal float SettingsNavBottomForTest
+        => SettingsNavItemRect(SettingsCatNames.Length - 1).MaxY;
+
+    internal float SettingsViewportBottomForTest => SettingsViewportBottom();
 
     /// <summary>自检用：第 i 行的矩形（现在指「更多」面板里的行——产品里行只在这儿）。</summary>
     internal RectF RowRectForTest(int i) => MoreRowRect(i);

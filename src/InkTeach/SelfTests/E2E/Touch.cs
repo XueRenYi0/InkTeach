@@ -35,6 +35,623 @@ internal sealed partial class App
             Console.WriteLine($"    {name,-30}{(ok ? "PASS" : "FAIL")}  {detail}");
         }
 
+        float dpi = DpiScale;
+        float cx = _virtualX + _virtualW * 0.5f, cy = _virtualY + _virtualH * 0.5f;
+
+        // ---- ⓪ 手势 / 滚轮独立映射与双指防误触（无窗口直喂，先于合成输入可用性检查）----
+        {
+            bool savedBoard = BoardOn;
+            float savedViewY = ViewOffsetY;
+            double savedNow = NowMs;
+            string savedPptRoot = PptStore.RootOverride;
+            bool savedPptNoShow = PptLaunch.NoShowWindowForTest;
+            bool savedRadial = RadialPaletteEnabled;
+            Tool savedEraserKind = EraserKindForTest;
+            void ApplyPrefs(params (string Key, string Value)[] pairs)
+            {
+                var prefs = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var kv in pairs) prefs[kv.Key] = kv.Value;
+                ApplyTouchGesturePrefs(prefs);
+            }
+
+            Doc.Selected.Clear();
+            if (PptMode)
+            {
+                AttachPptSource(new PptFakeSource { Showing = false }, watch: false);
+                StepPpt();
+            }
+            if (BoardOn) SetBoardFromUi(false);
+            TouchResetForTest();
+            ApplyPrefs();
+            var st0 = SnapshotState();
+            Check("滚轮 / 双指默认值",
+                  st0.WheelPpt == WheelAction.PageFlip && st0.WheelBoard == WheelAction.Scroll
+                  && st0.WheelDesktop == WheelAction.Scroll
+                  && st0.TwoFingerVerticalAnno == TwoFingerVerticalAction.Scroll
+                  && st0.TwoFingerVerticalBoard == TwoFingerVerticalAction.Scroll
+                  && st0.TwoFingerHorizontalFlip && st0.TwoFingerRadial
+                  && st0.TwoFingerPinch == TwoFingerPinchAction.All
+                  && st0.ThreeFingerAction == MultiFingerAction.Erase
+                  && st0.FourFingerAction == MultiFingerAction.Off
+                  && st0.PalmEraseOn
+                  && st0.ThreeFingerEraseOn && st0.LongPressSelectOn,
+                  $"ppt={st0.WheelPpt} board={st0.WheelBoard} desk={st0.WheelDesktop} "
+                  + $"vAnno={st0.TwoFingerVerticalAnno} vBoard={st0.TwoFingerVerticalBoard} "
+                  + $"h={st0.TwoFingerHorizontalFlip} radial={st0.TwoFingerRadial} "
+                  + $"pinch={st0.TwoFingerPinch} three={st0.ThreeFingerAction} four={st0.FourFingerAction} "
+                  + $"palm={st0.PalmEraseOn} lp={st0.LongPressSelectOn}");
+
+            // 桌面批注全关（含双指捏合关闭）：第二指 Ignore；不升级 Gesture2、不滚画布、不撤第一笔
+            ApplyPrefs((TouchGesturePrefs.TwoFingerVerticalAnnoKey, "off"),
+                       (TouchGesturePrefs.TwoFingerHorizontalKey, "0"),
+                       (TouchGesturePrefs.TwoFingerRadialKey, "0"),
+                       (TouchGesturePrefs.TwoFingerPinchKey, "off"));
+            TouchResetForTest();
+            float camOff0 = ViewOffsetY;
+            var vFirst = TouchLiveVerdictForTest(1001, cx - 100, cy);
+            var vSecond = TouchLiveVerdictForTest(1002, cx + 100, cy);
+            TouchResetForTest();
+            TouchSingleDownForTest(1003, cx - 100, cy);
+            TouchDirectDownForTest(1004, cx + 100, cy);
+            bool stayedWrite = TouchModeForTest == TouchMode.Write;
+            TouchDirectMoveForTest(1003, cx - 100, cy - 140);
+            TouchDirectMoveForTest(1004, cx + 100, cy - 140);
+            bool deskNoScroll = MathF.Abs(ViewOffsetY - camOff0) < 0.01f;
+            TouchDirectUpForTest(1003);
+            TouchDirectUpForTest(1004);
+            TouchResetForTest();
+            Check("桌面双指全关：第二指 Ignore、不升级不滚画布",
+                  vFirst == TouchVerdict.Write && vSecond == TouchVerdict.Ignore
+                  && stayedWrite && deskNoScroll,
+                  $"v1={vFirst} v2={vSecond} modeWrite={stayedWrite} camΔ={ViewOffsetY - camOff0:F1}");
+
+            // 桌面批注纵滑设为翻页：无页码 → 不动作、不滚墨迹
+            ApplyPrefs((TouchGesturePrefs.TwoFingerVerticalAnnoKey, "page"),
+                       (TouchGesturePrefs.TwoFingerHorizontalKey, "0"),
+                       (TouchGesturePrefs.TwoFingerRadialKey, "0"));
+            TouchResetForTest();
+            float camDeskPage = ViewOffsetY;
+            TouchDirectDownForTest(1005, cx - 100, cy + 120);
+            TouchDirectDownForTest(1006, cx + 100, cy + 120);
+            bool deskG2 = TouchModeForTest == TouchMode.Gesture2;
+            TouchDirectMoveForTest(1005, cx - 100, cy);
+            TouchDirectMoveForTest(1006, cx + 100, cy);
+            bool deskPageNoop = deskG2 && _touchDebugAxis == 2
+                                && MathF.Abs(ViewOffsetY - camDeskPage) < 0.01f;
+            TouchDirectUpForTest(1005);
+            TouchDirectUpForTest(1006);
+            TouchResetForTest();
+            Check("桌面双指纵滑=翻页：无页码不动作、不滚墨迹", deskPageNoop,
+                  $"g2={deskG2} axis={_touchDebugAxis} camΔ={ViewOffsetY - camDeskPage:F1}");
+
+            // PPT：双指上滑下一页 / 下滑上一页 / 一次手势只一页；横滑开关独立
+            ApplyPrefs((TouchGesturePrefs.TwoFingerVerticalAnnoKey, "page"),
+                       (TouchGesturePrefs.TwoFingerHorizontalKey, "0"),
+                       (TouchGesturePrefs.TwoFingerRadialKey, "0"));
+            PptLaunch.NoShowWindowForTest = true;
+            PptStore.RootOverride = Path.Combine(SelfTestTemp.Root, "touch-gesture-ppt");
+            SelfTestTemp.TryDelete(PptStore.RootOverride);
+            var fakePpt = new PptFakeSource
+            {
+                Showing = true, Slide = 1, SlideId = 256, Total = 3, Key = "触摸手势映射自检",
+            };
+            AttachPptSource(fakePpt, watch: false);
+            StepPpt();
+            bool pptReady = PptMode;
+            TouchResetForTest();
+            Doc.Selected.Clear();
+            int pptNext0 = fakePpt.NextCalls, pptPrev0 = fakePpt.PrevCalls;
+            float vTurn = TouchGestures.PageTurnLogical * dpi + 60f;
+            TouchDirectDownForTest(2001, cx - 100, cy - 60);
+            TouchDirectDownForTest(2002, cx + 100, cy - 60);
+            TouchDirectMoveForTest(2001, cx - 100, cy - 60 - vTurn * 0.5f);
+            TouchDirectMoveForTest(2002, cx + 100, cy - 60 - vTurn * 0.5f);
+            TouchDirectMoveForTest(2001, cx - 100, cy - 60 - vTurn);
+            TouchDirectMoveForTest(2002, cx + 100, cy - 60 - vTurn);
+            bool pptNext = fakePpt.NextCalls == pptNext0 + 1;
+            TouchDirectMoveForTest(2001, cx - 100, cy - 60 - vTurn * 1.8f);
+            TouchDirectMoveForTest(2002, cx + 100, cy - 60 - vTurn * 1.8f);
+            bool pptOnce = fakePpt.NextCalls == pptNext0 + 1;
+            TouchDirectUpForTest(2001);
+            TouchDirectUpForTest(2002);
+            TouchResetForTest();
+            TouchDirectDownForTest(2003, cx - 100, cy + 60);
+            TouchDirectDownForTest(2004, cx + 100, cy + 60);
+            TouchDirectMoveForTest(2003, cx - 100, cy + 60 + vTurn * 0.5f);
+            TouchDirectMoveForTest(2004, cx + 100, cy + 60 + vTurn * 0.5f);
+            TouchDirectMoveForTest(2003, cx - 100, cy + 60 + vTurn);
+            TouchDirectMoveForTest(2004, cx + 100, cy + 60 + vTurn);
+            bool pptPrev = fakePpt.PrevCalls == pptPrev0 + 1;
+            TouchDirectUpForTest(2003);
+            TouchDirectUpForTest(2004);
+            TouchResetForTest();
+            Check("PPT 双指上滑=下一页 / 下滑=上一页 / 一次一页",
+                  pptReady && pptNext && pptOnce && pptPrev,
+                  $"ppt={pptReady} next={pptNext} once={pptOnce} prev={pptPrev} "
+                  + $"NextCalls={fakePpt.NextCalls} PrevCalls={fakePpt.PrevCalls}");
+
+            // PPT 纵滑关闭：不翻页、不滚画布（横滑保持开启，仍允许升级 Gesture2）
+            ApplyPrefs((TouchGesturePrefs.TwoFingerVerticalAnnoKey, "off"),
+                       (TouchGesturePrefs.TwoFingerRadialKey, "0"));
+            TouchResetForTest();
+            float camPptOff0 = ViewOffsetY;
+            int nextPptOff = fakePpt.NextCalls, prevPptOff = fakePpt.PrevCalls;
+            TouchDirectDownForTest(2051, cx - 100, cy - 60);
+            TouchDirectDownForTest(2052, cx + 100, cy - 60);
+            TouchDirectMoveForTest(2051, cx - 100, cy - 60 - vTurn * 0.5f);
+            TouchDirectMoveForTest(2052, cx + 100, cy - 60 - vTurn * 0.5f);
+            TouchDirectMoveForTest(2051, cx - 100, cy - 60 - vTurn);
+            TouchDirectMoveForTest(2052, cx + 100, cy - 60 - vTurn);
+            bool pptOffNoop = TouchModeForTest == TouchMode.Gesture2 && _touchDebugAxis == 2
+                              && MathF.Abs(ViewOffsetY - camPptOff0) < 0.01f
+                              && fakePpt.NextCalls == nextPptOff && fakePpt.PrevCalls == prevPptOff;
+            TouchDirectUpForTest(2051);
+            TouchDirectUpForTest(2052);
+            TouchResetForTest();
+            Check("PPT 双指纵滑关闭：不翻页不滚画布", pptOffNoop,
+                  $"axis={_touchDebugAxis} camΔ={ViewOffsetY - camPptOff0:F1} "
+                  + $"Next/Prev={fakePpt.NextCalls}/{fakePpt.PrevCalls}");
+
+            // 横滑：关 = 不翻页；开 = 翻下一页（纵向保持滚动，隔离横滑开关）
+            ApplyPrefs((TouchGesturePrefs.TwoFingerHorizontalKey, "0"),
+                       (TouchGesturePrefs.TwoFingerRadialKey, "0"));
+            TouchResetForTest();
+            int hNext0 = fakePpt.NextCalls;
+            TouchDirectDownForTest(2101, cx + 120, cy - 80);
+            TouchDirectDownForTest(2102, cx + 200, cy - 80);
+            TouchDirectMoveForTest(2101, cx - 120, cy - 80);
+            TouchDirectMoveForTest(2102, cx - 40, cy - 80);
+            bool hOff = fakePpt.NextCalls == hNext0 && _touchDebugAxis == 1;
+            TouchDirectUpForTest(2101);
+            TouchDirectUpForTest(2102);
+            TouchResetForTest();
+            ApplyPrefs((TouchGesturePrefs.TwoFingerRadialKey, "0"));
+            TouchResetForTest();
+            int hNext1 = fakePpt.NextCalls;
+            TouchDirectDownForTest(2103, cx + 120, cy - 80);
+            TouchDirectDownForTest(2104, cx + 200, cy - 80);
+            TouchDirectMoveForTest(2103, cx - 120, cy - 80);
+            TouchDirectMoveForTest(2104, cx - 40, cy - 80);
+            bool hOn = fakePpt.NextCalls == hNext1 + 1;
+            TouchDirectUpForTest(2103);
+            TouchDirectUpForTest(2104);
+            TouchResetForTest();
+            Check("双指横滑开关独立：关=不翻页 / 开=翻下一页", hOff && hOn,
+                  $"off={hOff} on={hOn} axis={_touchDebugAxis}");
+
+            // 双指捏合偏好：聚焦里 All / SelectionOnly 保留触摸捏合；Off 连聚焦也关
+            {
+                TouchResetForTest();
+                Doc.Selected.Clear();
+                ApplyPrefs((TouchGesturePrefs.TwoFingerPinchKey, "selection"));
+                ToggleFocus();
+                SettleFrames(80);
+                bool focusEntered = FocusActive;
+                bool focusSelEligible = DocPinchPanEligible;
+                float zf0 = ViewScaleSafe;
+                DocPinchZoomFromTouch(zf0, 100f, 150f, cx, cy);
+                float zf1 = ViewScaleSafe;
+                bool focusSelZoom = focusSelEligible && zf1 > zf0 + 0.1f;
+
+                ApplyPrefs((TouchGesturePrefs.TwoFingerPinchKey, "off"));
+                bool focusOffEligible = DocPinchPanEligible;
+                float zfOff0 = ViewScaleSafe;
+                DocPinchZoomFromTouch(zfOff0, 100f, 150f, cx, cy);
+                bool focusOffBlocked = !focusOffEligible
+                                       && MathF.Abs(ViewScaleSafe - zfOff0) < 0.001f;
+
+                ApplyPrefs((TouchGesturePrefs.TwoFingerPinchKey, "all"));
+                bool focusAllEligible = DocPinchPanEligible;
+                float zfAll0 = ViewScaleSafe;
+                DocPinchZoomFromTouch(zfAll0, 100f, 150f, cx, cy);
+                bool focusAllZoom = focusAllEligible && ViewScaleSafe > zfAll0 + 0.1f;
+                if (FocusActive) ExitFocus("自检");
+                SettleFrames(80);
+                TouchResetForTest();
+                ApplyPrefs();
+                Check("双指捏合：聚焦里 All/SelectionOnly 保留、Off 关闭",
+                      focusEntered && focusSelZoom && focusOffBlocked && focusAllZoom,
+                      $"聚焦={focusEntered} sel={focusSelZoom}（{zf0:F2}→{zf1:F2}） "
+                      + $"off禁用={focusOffBlocked} all={focusAllZoom}");
+            }
+
+            // 退出 PPT，回到桌面批注做呼出盘 / 长按 / 三指开关回归
+            fakePpt.Showing = false;
+            StepPpt();
+            AttachPptSource(null, watch: false);
+            PptStore.RootOverride = savedPptRoot;
+            PptLaunch.NoShowWindowForTest = savedPptNoShow;
+            if (PptMode) { AttachPptSource(new PptFakeSource { Showing = false }, watch: false); StepPpt(); }
+            Doc.Selected.Clear();
+
+            double tapNow = NowMs;
+            // 呼出盘关：轻点 / 长按都不出盘
+            ApplyPrefs((TouchGesturePrefs.TwoFingerRadialKey, "0"),
+                       (TouchGesturePrefs.TwoFingerHorizontalKey, "0"));
+            TouchResetForTest();
+            RadialCancelForTest("回归起手");
+            NowMs = tapNow;
+            TouchDirectDownForTest(2201, cx - 60, cy);
+            TouchDirectDownForTest(2202, cx + 60, cy);
+            bool tapG2 = TouchModeForTest == TouchMode.Gesture2;
+            TouchDirectUpForTest(2201);
+            TouchDirectUpForTest(2202);
+            TouchResetForTest();
+            bool tapOff = !RadialPaletteActive;
+            TouchDirectDownForTest(2203, cx - 60, cy);
+            TouchDirectDownForTest(2204, cx + 60, cy);
+            NowMs = tapNow + 600;
+            TouchTickForTest();
+            bool holdOff = TouchModeForTest != TouchMode.Radial && !RadialPaletteActive;
+            NowMs = tapNow;
+            TouchDirectUpForTest(2203);
+            TouchDirectUpForTest(2204);
+            TouchResetForTest();
+            Check("双指呼出盘关闭：轻点 / 长按都不出盘", tapG2 && tapOff && holdOff,
+                  $"g2={tapG2} tapOff={tapOff} holdOff={holdOff}");
+
+            // 呼出盘开：轻点出盘（留在盘上）；长按出盘
+            ApplyPrefs();
+            TouchResetForTest();
+            RadialCancelForTest("回归起手");
+            NowMs = tapNow;
+            TouchDirectDownForTest(2205, cx - 60, cy);
+            TouchDirectDownForTest(2206, cx + 60, cy);
+            TouchDirectUpForTest(2205);
+            bool tapOn = RadialPaletteActive;
+            TouchDirectUpForTest(2206);
+            TouchResetForTest();
+            RadialCancelForTest("轻点回归收尾");
+            TouchDirectDownForTest(2207, cx - 60, cy);
+            TouchDirectDownForTest(2208, cx + 60, cy);
+            NowMs = tapNow + 600;
+            TouchTickForTest();
+            bool holdOn = TouchModeForTest == TouchMode.Radial && RadialPaletteActive;
+            NowMs = tapNow;
+            RadialCancelForTest("长按回归收尾");
+            TouchDirectUpForTest(2207);
+            TouchDirectUpForTest(2208);
+            TouchResetForTest();
+            Check("双指呼出盘开启：轻点出盘 / 长按出盘", tapOn && holdOn,
+                  $"tapOn={tapOn} holdOn={holdOn}");
+
+            // 单指长按关：长按不进点选 / 框选
+            ApplyPrefs((TouchGesturePrefs.LongPressKey, "0"));
+            TouchResetForTest();
+            NowMs = tapNow;
+            TouchSingleDownForTest(2301, cx, cy);
+            NowMs = tapNow + 600;
+            TouchTickForTest();
+            bool longPressOff = TouchModeForTest == TouchMode.Write;
+            NowMs = tapNow;
+            TouchDirectUpForTest(2301);
+            TouchResetForTest();
+            Check("单指长按关闭：长按不进入点选 / 框选", longPressOff,
+                  $"mode={TouchModeForTest}");
+
+            // 三指滑动关：第三指不再判擦
+            ApplyPrefs((TouchGesturePrefs.ThreeFingerEraseKey, "0"));
+            TouchResetForTest();
+            var er1 = TouchLiveVerdictForTest(2401, cx, cy);
+            var er2 = TouchLiveVerdictForTest(2402, cx + 100, cy);
+            var er3 = TouchLiveVerdictForTest(2403, cx + 200, cy);
+            TouchResetForTest();
+            Check("三指滑动关闭：第三指不判擦",
+                  er1 == TouchVerdict.Write && er2 == TouchVerdict.Gesture2
+                  && er3 == TouchVerdict.Ignore, $"1={er1} 2={er2} 3={er3}");
+
+            // ---- ⓪-1 三指关 + 四指橡皮擦：3 指不擦、4 指开擦且一步撤销 ----
+            {
+                EraserKindForTest = Tool.Eraser;     // 固定整笔擦，避免受本机像素橡皮偏好影响
+                Doc.Clear();
+                Doc.ClearHistory();
+                Doc.Selected.Clear();
+                var sA = new Stroke { Tool = Tool.Pen, Color = new Color4(1f, 0f, 1f, 1f), Width = 30f * dpi };
+                for (int i = 0; i <= 10; i++) sA.AddPoint(cx - 100 + i * 20, cy, 0.9f, i);
+                Doc.AddStroke(sA);
+                Doc.InvalidateAll();
+                int undo0 = Doc.UndoDepth;
+                ApplyPrefs((TouchGesturePrefs.ThreeFingerKey, "off"),
+                           (TouchGesturePrefs.FourFingerKey, "erase"));
+                TouchResetForTest();
+                TouchSingleDownForTest(3001, cx - 120, cy);
+                TouchDirectDownForTest(3002, cx - 40, cy);
+                TouchDirectDownForTest(3003, cx + 40, cy);
+                bool threeNotErase = TouchModeForTest == TouchMode.Gesture2 && Doc.Strokes.Contains(sA);
+                TouchDirectDownForTest(3004, cx + 120, cy);
+                bool fourErases = TouchModeForTest == TouchMode.Erase && TouchEraseSessionActive
+                                  && !Doc.Strokes.Contains(sA);
+                TouchDirectUpForTest(3001);
+                TouchDirectUpForTest(3002);
+                TouchDirectUpForTest(3003);
+                TouchDirectUpForTest(3004);
+                bool ended = TouchModeForTest == TouchMode.None && TouchCountForTest == 0;
+                bool oneUndo = Doc.UndoDepth == undo0 + 1;
+                Doc.Undo();
+                bool restored = Doc.Strokes.Contains(sA);
+                TouchResetForTest();
+                Check("三指关 + 四指橡皮擦：3 指不擦、4 指开擦且一步撤销",
+                      threeNotErase && fourErases && ended && oneUndo && restored,
+                      $"3指不擦={threeNotErase} 4指擦={fourErases} 收尾={ended} "
+                      + $"撤销+1={oneUndo}（{undo0}→{Doc.UndoDepth}） 还原={restored}");
+            }
+
+            // ---- ⓪-2 三指和四指都选橡皮擦：3 指开擦、第 4 指无缝并入不断批 ----
+            {
+                Doc.Clear();
+                Doc.ClearHistory();
+                Doc.Selected.Clear();
+                var sB = new Stroke { Tool = Tool.Pen, Color = new Color4(1f, 0f, 1f, 1f), Width = 30f * dpi };
+                for (int i = 0; i <= 10; i++) sB.AddPoint(cx - 100 + i * 20, cy, 0.9f, i);
+                Doc.AddStroke(sB);
+                Doc.InvalidateAll();
+                int undo0 = Doc.UndoDepth;
+                ApplyPrefs((TouchGesturePrefs.ThreeFingerKey, "erase"),
+                           (TouchGesturePrefs.FourFingerKey, "erase"));
+                TouchResetForTest();
+                TouchSingleDownForTest(3101, cx - 120, cy);
+                TouchDirectDownForTest(3102, cx - 40, cy);
+                TouchDirectDownForTest(3103, cx + 40, cy);
+                bool threeErases = TouchModeForTest == TouchMode.Erase && TouchEraseSessionActive
+                                   && !Doc.Strokes.Contains(sB);
+                TouchDirectDownForTest(3104, cx + 120, cy);
+                bool fourJoins = TouchModeForTest == TouchMode.Erase && TouchCountForTest == 4
+                                 && TouchEraseSessionActive;
+                TouchDirectUpForTest(3101);
+                TouchDirectUpForTest(3102);
+                TouchDirectUpForTest(3103);
+                TouchDirectUpForTest(3104);
+                bool ended = TouchModeForTest == TouchMode.None && TouchCountForTest == 0;
+                bool oneUndo = Doc.UndoDepth == undo0 + 1;
+                Doc.Undo();
+                bool restored = Doc.Strokes.Contains(sB);
+                TouchResetForTest();
+                Check("三指/四指都擦：3 指开擦、4 指无缝并入不断批",
+                      threeErases && fourJoins && ended && oneUndo && restored,
+                      $"3指擦={threeErases} 4指并入={fourJoins} 撤销+1={oneUndo}（{undo0}→{Doc.UndoDepth}）");
+            }
+
+            // ---- ⓪-3 三指选框选 + 四指选橡皮擦：150ms 内未移动升级为四指擦 ----
+            {
+                Doc.Clear();
+                Doc.ClearHistory();
+                Doc.Selected.Clear();
+                var sC = new Stroke { Tool = Tool.Pen, Color = new Color4(1f, 0f, 1f, 1f), Width = 30f * dpi };
+                for (int i = 0; i <= 10; i++) sC.AddPoint(cx - 100 + i * 20, cy, 0.9f, i);
+                Doc.AddStroke(sC);
+                Doc.InvalidateAll();
+                ApplyPrefs((TouchGesturePrefs.ThreeFingerKey, "select"),
+                           (TouchGesturePrefs.FourFingerKey, "erase"));
+                TouchResetForTest();
+                TouchSingleDownForTest(3201, cx - 120, cy);
+                TouchDirectDownForTest(3202, cx, cy);
+                TouchDirectDownForTest(3203, cx + 120, cy);
+                bool threeSelected = TouchModeForTest == TouchMode.SelDrag
+                                     && TouchMultiFingerSelectForTest;
+                TouchDirectDownForTest(3204, cx + 60, cy);
+                bool fourUpgradedErase = TouchModeForTest == TouchMode.Erase
+                                         && TouchEraseSessionActive
+                                         && !TouchMultiFingerSelectForTest
+                                         && !Doc.Strokes.Contains(sC);
+                TouchDirectUpForTest(3201);
+                TouchDirectUpForTest(3202);
+                TouchDirectUpForTest(3203);
+                TouchDirectUpForTest(3204);
+                TouchResetForTest();
+                Check("三指选框选 + 四指橡皮擦：第 4 指升级为擦",
+                      threeSelected && fourUpgradedErase,
+                      $"3指选择={threeSelected} 4指升级擦={fourUpgradedErase} mode={TouchModeForTest}");
+            }
+
+            // ---- ⓪-4 四指点选 / 框选：命中对象拖动（最后一指抬起才提交） & 空白拉框出选区 ----
+            {
+                ApplyPrefs((TouchGesturePrefs.ThreeFingerKey, "off"),
+                           (TouchGesturePrefs.FourFingerKey, "select"));
+                Doc.Clear();
+                Doc.ClearHistory();
+                Doc.Selected.Clear();
+                var sD = new Stroke { Tool = Tool.Pen, Color = new Color4(0f, 0f, 0f, 1f), Width = 30f * dpi };
+                for (int i = 0; i <= 10; i++) sD.AddPoint(cx - 100 + i * 20, cy, 0.9f, i);
+                Doc.AddStroke(sD);
+                Doc.InvalidateAll();
+                TouchResetForTest();
+                TouchSingleDownForTest(3301, cx - 150, cy);
+                TouchDirectDownForTest(3302, cx - 50, cy);
+                TouchDirectDownForTest(3303, cx + 50, cy);
+                TouchDirectDownForTest(3304, cx + 150, cy);
+                bool fourSelectHit = TouchModeForTest == TouchMode.SelDrag
+                                     && Doc.Selected.Count == 1 && TouchMultiFingerSelectForTest;
+                var beforeD = sD.WorldBounds;
+                TouchDirectMoveForTest(3301, cx - 90, cy + 40);
+                TouchDirectMoveForTest(3302, cx + 10, cy + 40);
+                TouchDirectMoveForTest(3303, cx + 110, cy + 40);
+                TouchDirectMoveForTest(3304, cx + 210, cy + 40);
+                TouchDirectUpForTest(3301);              // 第一根先抬：不提交
+                bool stillDragging = TouchModeForTest == TouchMode.SelDrag
+                                     && TouchMultiFingerSelectForTest;
+                TouchDirectUpForTest(3302);
+                TouchDirectUpForTest(3303);
+                TouchDirectUpForTest(3304);
+                var afterD = sD.WorldBounds;
+                bool dragged = afterD.MinX > beforeD.MinX + 30f
+                               && afterD.MinY > beforeD.MinY + 20f;
+                TouchResetForTest();
+
+                // 空白拉框：四指起手，中心移动成矩形，最后一指抬起才出选区。
+                Doc.Clear();
+                Doc.ClearHistory();
+                Doc.Selected.Clear();
+                var sE = new Stroke { Tool = Tool.Pen, Color = new Color4(0f, 0f, 0f, 1f), Width = 30f * dpi };
+                for (int i = 0; i <= 8; i++) sE.AddPoint(cx + 20 + i * 20, cy, 0.9f, i);
+                Doc.AddStroke(sE);
+                Doc.InvalidateAll();
+                TouchResetForTest();
+                TouchSingleDownForTest(3401, cx - 180, cy - 60);
+                TouchDirectDownForTest(3402, cx - 140, cy - 60);
+                TouchDirectDownForTest(3403, cx - 100, cy - 60);
+                TouchDirectDownForTest(3404, cx - 60, cy - 60);
+                bool marqueeStarted = TouchModeForTest == TouchMode.Marquee
+                                      && TouchMultiFingerSelectForTest;
+                TouchDirectMoveForTest(3401, cx + 60, cy + 60);
+                TouchDirectMoveForTest(3402, cx + 100, cy + 60);
+                TouchDirectMoveForTest(3403, cx + 140, cy + 60);
+                TouchDirectMoveForTest(3404, cx + 180, cy + 60);
+                TouchDirectUpForTest(3401);
+                bool stillMarquee = TouchModeForTest == TouchMode.Marquee
+                                    && Doc.Selected.Count == 0;
+                TouchDirectUpForTest(3402);
+                TouchDirectUpForTest(3403);
+                TouchDirectUpForTest(3404);
+                bool marqueeSelected = Doc.Selected.Contains(sE);
+                TouchResetForTest();
+                Check("四指点选/框选：对象拖动 & 空白拉框（最后一指才提交）",
+                      fourSelectHit && stillDragging && dragged && marqueeStarted
+                      && stillMarquee && marqueeSelected,
+                      $"点选={fourSelectHit} 拖动中不提前提交={stillDragging} 拖了={dragged} "
+                      + $"框选={marqueeStarted} 末指前不提交={stillMarquee} 选出={marqueeSelected}");
+            }
+
+            // ---- ⓪-5 四指呼出快捷盘 ----
+            {
+                ApplyPrefs((TouchGesturePrefs.ThreeFingerKey, "off"),
+                           (TouchGesturePrefs.FourFingerKey, "radial"));
+                bool savedRadialOn = RadialPaletteEnabled;
+                RadialPaletteEnabled = true;
+                RadialCancelForTest("四指呼出盘起手");
+                TouchResetForTest();
+                TouchSingleDownForTest(3501, cx - 60, cy);
+                TouchDirectDownForTest(3502, cx - 20, cy);
+                TouchDirectDownForTest(3503, cx + 20, cy);
+                TouchDirectDownForTest(3504, cx + 60, cy);
+                bool radialOpened = TouchModeForTest == TouchMode.Radial && RadialPaletteActive;
+                TouchDirectUpForTest(3501);
+                TouchDirectUpForTest(3502);
+                TouchDirectUpForTest(3503);
+                TouchDirectUpForTest(3504);
+                bool afterUpSticky = TouchModeForTest == TouchMode.None && RadialPaletteActive;
+                RadialCancelForTest("四指呼出盘收尾");
+                RadialPaletteEnabled = savedRadialOn;
+                TouchResetForTest();
+                Check("四指呼出快捷盘：落下即开、松手走 Commit",
+                      radialOpened && afterUpSticky,
+                      $"打开={radialOpened} 松手后留盘={afterUpSticky}");
+            }
+
+            // ---- ⓪-6 双指捏合 All / SelectionOnly / Off：画布、对象、聚焦路由 ----
+            {
+                bool savedPassThrough = PassThrough;
+                if (PassThrough) SetPassThroughFromUi(false);
+                ApplyPrefs();
+                Doc.Selected.Clear();
+                TouchResetForTest();
+                bool eligAllDesktop = DocPinchPanEligible;
+                ApplyPrefs((TouchGesturePrefs.TwoFingerPinchKey, "selection"));
+                bool eligSelDesktop = DocPinchPanEligible;
+                ApplyPrefs((TouchGesturePrefs.TwoFingerPinchKey, "off"));
+                bool eligOffDesktop = DocPinchPanEligible;
+                bool desktopModeOk = eligAllDesktop && !eligSelDesktop && !eligOffDesktop;
+
+                // 有选中对象：SelectionOnly 允许对象缩放；Off 不启动对象缩放
+                Doc.Clear();
+                Doc.ClearHistory();
+                Doc.Selected.Clear();
+                var sF = new Stroke { Tool = Tool.Pen, Color = new Color4(0f, 0f, 0f, 1f), Width = 30f * dpi };
+                for (int i = 0; i <= 10; i++) sF.AddPoint(cx - 100 + i * 20, cy, 0.9f, i);
+                Doc.AddStroke(sF);
+                Doc.InvalidateAll();
+                Doc.Selected.Add(sF);
+                float w0 = sF.WorldBounds.MaxX - sF.WorldBounds.MinX;
+                ApplyPrefs((TouchGesturePrefs.TwoFingerPinchKey, "selection"));
+                TouchResetForTest();
+                TouchSingleDownForTest(3601, cx - 80, cy);
+                TouchDirectDownForTest(3602, cx + 80, cy);
+                bool selTransformStart = TouchModeForTest == TouchMode.Gesture2 && SelDragging;
+                TouchDirectMoveForTest(3601, cx - 160, cy);
+                TouchDirectMoveForTest(3602, cx + 160, cy);
+                TouchDirectUpForTest(3601);
+                TouchDirectUpForTest(3602);
+                float w1 = sF.WorldBounds.MaxX - sF.WorldBounds.MinX;
+                bool selScaled = w1 > w0 * 1.5f;
+                bool selStillSelected = Doc.Selected.Count > 0;
+                Doc.Selected.Clear();
+                Doc.Selected.Add(sF);
+                float wSel = sF.WorldBounds.MaxX - sF.WorldBounds.MinX;
+
+                ApplyPrefs((TouchGesturePrefs.TwoFingerPinchKey, "off"));
+                TouchResetForTest();
+                TouchSingleDownForTest(3701, cx - 80, cy);
+                TouchDirectDownForTest(3702, cx + 80, cy);
+                bool offNoTransformStart = TouchModeForTest == TouchMode.Gesture2 && !SelDragging;
+                TouchDirectMoveForTest(3701, cx - 160, cy);
+                TouchDirectMoveForTest(3702, cx + 160, cy);
+                TouchDirectUpForTest(3701);
+                TouchDirectUpForTest(3702);
+                float w2 = sF.WorldBounds.MaxX - sF.WorldBounds.MinX;
+                bool offNoScale = offNoTransformStart && MathF.Abs(w2 - wSel) < 0.5f;
+                Doc.Selected.Clear();
+                TouchResetForTest();
+                Check("双指捏合：All 允许画布 / SelectionOnly 禁画布留对象 / Off 全关",
+                      desktopModeOk && selTransformStart && selScaled && selStillSelected && offNoScale,
+                      $"桌面 all={eligAllDesktop} sel={eligSelDesktop} off={eligOffDesktop} "
+                      + $"对象缩放起手={selTransformStart} 放大={selScaled}（{w0:F0}→{w1:F0}） "
+                      + $"Off不缩放={offNoScale}（{wSel:F0}→{w2:F0}）");
+                if (savedPassThrough && !PassThrough) SetPassThroughFromUi(true);
+            }
+
+            // ---- ⓪-7 手掌大面积擦开关 ----
+            {
+                ApplyPrefs((TouchGesturePrefs.PalmEraseKey, "0"));
+                var palmOff = SnapshotState();
+                bool offOk = !palmOff.PalmEraseOn && !TouchPalmEraseForTest;
+                ApplyPrefs((TouchGesturePrefs.PalmEraseKey, "1"));
+                var palmOn = SnapshotState();
+                bool onOk = palmOn.PalmEraseOn && TouchPalmEraseForTest;
+                ApplyPrefs();
+                Check("手掌大面积擦开关：关闭/开启同步到引擎", offOk && onOk,
+                      $"off={offOk} on={onOk}");
+                EraserKindForTest = savedEraserKind;
+            }
+
+            // 白板双指上滑 = 整页翻页
+            ApplyPrefs((TouchGesturePrefs.TwoFingerVerticalBoardKey, "page"),
+                       (TouchGesturePrefs.TwoFingerHorizontalKey, "0"),
+                       (TouchGesturePrefs.TwoFingerRadialKey, "0"));
+            if (!BoardOn) SetBoardFromUi(true);
+            SettleFrames(120);
+            ViewOffsetY = 0f;
+            ClampViewOffset();
+            Doc.InvalidateAll();
+            SettleFrames(60);
+            TouchResetForTest();
+            int boardScreen0 = ScreenIndex;
+            TouchDirectDownForTest(2501, cx - 100, cy - vTurn * 0.5f);
+            TouchDirectDownForTest(2502, cx + 100, cy - vTurn * 0.5f);
+            TouchDirectMoveForTest(2501, cx - 100, cy - vTurn * 0.5f - vTurn * 0.5f);
+            TouchDirectMoveForTest(2502, cx + 100, cy - vTurn * 0.5f - vTurn * 0.5f);
+            TouchDirectMoveForTest(2501, cx - 100, cy - vTurn * 0.5f - vTurn);
+            TouchDirectMoveForTest(2502, cx + 100, cy - vTurn * 0.5f - vTurn);
+            TouchDirectUpForTest(2501);
+            TouchDirectUpForTest(2502);
+            TouchResetForTest();
+            SettleFrames(450);
+            Check("白板双指上滑：整页翻页",
+                  ScreenIndex == boardScreen0 + 1,
+                  $"屏号 {boardScreen0} → {ScreenIndex}");
+            if (savedBoard) SetBoardFromUi(true); else SetBoardFromUi(false);
+            ViewOffsetY = savedViewY;
+            ClampViewOffset();
+            Doc.InvalidateAll();
+            SettleFrames(120);
+
+            // 收尾：恢复全部默认与引擎环境，避免影响后续合成输入用例
+            ApplyPrefs();
+            RadialPaletteEnabled = savedRadial;
+            NowMs = savedNow;
+            Doc.Selected.Clear();
+            TouchResetForTest();
+            if (fail > 0) ExitCode = 1;
+        }
+
         if (SkipIfNoSyntheticInput("触摸手势（需要合成触摸/鼠标）")) { _quit = true; return; }
         if (!EnsureSyntheticTouch())
         {
@@ -42,8 +659,6 @@ internal sealed partial class App
             _quit = true; return;
         }
 
-        float dpi = DpiScale;
-        float cx = _virtualX + _virtualW * 0.5f, cy = _virtualY + _virtualH * 0.5f;
         Doc.Clear();
         Doc.ClearHistory();
         Tool = Tool.Pen;
@@ -2078,6 +2693,47 @@ internal sealed partial class App
         Doc.ClearHistory();
         Doc.InvalidateAll();
         SettleFrames(120);
+        _quit = true;
+    }
+
+    /// <summary>--palmerasetest：手掌大面积擦纯判定 + 偏好开关自检（无窗口判据）。</summary>
+    private void PalmEraseTest()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {name,-34}{(ok ? "PASS" : "FAIL")}  {detail}");
+        }
+
+        Check("普通手指不是手掌（20/20）",
+              !DocCamSession.IsPalmContactForTest(20f, 20f));
+        Check("略大未过基线 2.5 倍不是手掌（50/45）",
+              !DocCamSession.IsPalmContactForTest(50f, 45f));
+        Check("≥75 逻辑像素 = 手掌（80/20）",
+              DocCamSession.IsPalmContactForTest(80f, 20f));
+        Check("明显大于本机基线 = 手掌（55/15）",
+              DocCamSession.IsPalmContactForTest(55f, 15f));
+        Check("不报面积 = 不判手掌（0/20）",
+              !DocCamSession.IsPalmContactForTest(0f, 20f));
+
+        var def = TouchGesturePrefs.ResolveLegacy(null, null);
+        Check("手掌擦偏好默认开", def.PalmErase);
+        var off = TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+        {
+            [TouchGesturePrefs.PalmEraseKey] = "0",
+        }, null, null);
+        var on = TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+        {
+            [TouchGesturePrefs.PalmEraseKey] = "1",
+        }, null, null);
+        Check("gestures.palmErase=0 关闭 / 1 开启", !off.PalmErase && on.PalmErase,
+              $"off={off.PalmErase} on={on.PalmErase}");
+        var touch = new TouchGestures();
+        Check("TouchGestures.PalmErase 默认开", touch.PalmErase);
+
+        Console.WriteLine($"  合计：{pass} 项通过，{fail} 项失败");
+        ExitCode = fail == 0 ? 0 : 1;
         _quit = true;
     }
 

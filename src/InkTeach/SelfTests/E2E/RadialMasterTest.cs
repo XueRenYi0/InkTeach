@@ -65,7 +65,7 @@ internal sealed partial class App
             var ui = CurrentUi as InkUi.FullUi;
             ui?.OpenSettingsPageForTest();
             SettleFrames(200);
-            ui?.SettingsSetCategoryForTest(1);            // 1 = 快捷呼出
+            ui?.SettingsSetCategoryForTest(4);            // 4 = 快捷呼出
             SettleFrames(300);
             var master = ui?.ToolbarRadialMasterRowRectForTest ?? RectF.Empty;
             var dot = ui?.ToolbarDotRowRectForTest ?? RectF.Empty;

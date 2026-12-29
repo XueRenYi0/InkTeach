@@ -263,9 +263,9 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void SetPredict(bool on) => _engine.SetPredictFromUi(on);
     /// <summary>触摸手势总开关（默认开；关掉只剩单指书写）。</summary>
     public void SetTouchGestures(bool on) => _engine.SetTouchGesturesFromUi(on);
-    /// <summary>Profile 手势偏好：启动 / 切换 Profile 时应用（纯映射与状态更新在引擎侧）。</summary>
-    public void ApplyGesturePrefs(string mode, string threeFingerErase, string palmErase)
-        => _engine.ApplyTouchGesturePrefs(mode, threeFingerErase, palmErase);
+    /// <summary>Profile 手势 / 滚轮偏好：启动 / 切换 Profile / 设置改值时应用（纯映射与状态更新在引擎侧）。</summary>
+    public void ApplyGesturePrefs(IReadOnlyDictionary<string, string> prefs)
+        => _engine.ApplyTouchGesturePrefs(prefs);
     /// <summary>Profile 浮动条布局契约：启动 / 切换 Profile 时推一次（无每帧成本）。</summary>
     public void ApplyBarLayout(UiBarLayoutProfile layout) => _engine.ApplyBarLayoutFromUi(layout);
     public void SetPrivacyConsent(bool on) => _engine.SetPrivacyConsentFromUi(on);

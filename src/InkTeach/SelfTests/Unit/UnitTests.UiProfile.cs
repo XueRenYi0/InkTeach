@@ -768,6 +768,306 @@ internal static class UnitTestsUiProfile
     }
 
     [UnitTest]
+    internal static void TouchGesturePrefs_PinchAndMultiFingerMapping()
+    {
+        var def = TouchGesturePrefs.ResolveLegacy(null, null);
+        Check.Equal(TwoFingerPinchAction.All, def.TwoFingerPinch, "双指捏合默认 All");
+        Check.Equal(MultiFingerAction.Erase, def.ThreeFingerAction, "三指默认 Erase");
+        Check.Equal(MultiFingerAction.Off, def.FourFingerAction, "四指默认 Off");
+        Check.True(def.PalmErase, "手掌大面积擦默认开");
+        Check.True(def.ThreeFingerErase, "兼容属性 ThreeFingerErase = 三指 Erase");
+        Check.Equal(0, (int)TwoFingerPinchAction.All);
+        Check.Equal(1, (int)TwoFingerPinchAction.SelectionOnly);
+        Check.Equal(2, (int)TwoFingerPinchAction.Off);
+        Check.Equal(0, (int)MultiFingerAction.Off);
+        Check.Equal(1, (int)MultiFingerAction.Erase);
+        Check.Equal(2, (int)MultiFingerAction.Select);
+        Check.Equal(3, (int)MultiFingerAction.Radial);
+
+        // 逐字段解析（含大小写 / 未知值回退）
+        var p = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [TouchGesturePrefs.TwoFingerPinchKey] = "selection",
+            [TouchGesturePrefs.ThreeFingerKey] = "radial",
+            [TouchGesturePrefs.FourFingerKey] = "select",
+            [TouchGesturePrefs.PalmEraseKey] = "0",
+        };
+        var cfg = TouchGesturePrefs.ResolveProfile(p, null, null);
+        Check.Equal(TwoFingerPinchAction.SelectionOnly, cfg.TwoFingerPinch, "twoFingerPinch=selection");
+        Check.Equal(MultiFingerAction.Radial, cfg.ThreeFingerAction, "threeFinger=radial");
+        Check.Equal(MultiFingerAction.Select, cfg.FourFingerAction, "fourFinger=select");
+        Check.True(!cfg.PalmErase, "palmErase=0 关闭");
+        Check.True(!cfg.ThreeFingerErase, "兼容属性三指非 Erase 时为 false");
+
+        p = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [TouchGesturePrefs.TwoFingerPinchKey] = "bogus",
+            [TouchGesturePrefs.ThreeFingerKey] = "nonsense",
+            [TouchGesturePrefs.FourFingerKey] = "nonsense",
+            [TouchGesturePrefs.PalmEraseKey] = "1",
+        };
+        cfg = TouchGesturePrefs.ResolveProfile(p, null, null);
+        Check.Equal(TwoFingerPinchAction.All, cfg.TwoFingerPinch, "捏合未知值回退 All");
+        Check.Equal(MultiFingerAction.Erase, cfg.ThreeFingerAction, "三指未知值回退 Erase");
+        Check.Equal(MultiFingerAction.Off, cfg.FourFingerAction, "四指未知值回退 Off");
+        Check.True(cfg.PalmErase, "palmErase=1 开启");
+
+        p = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [TouchGesturePrefs.TwoFingerPinchKey] = "off",
+            [TouchGesturePrefs.ThreeFingerKey] = "off",
+            [TouchGesturePrefs.FourFingerKey] = "erase",
+        };
+        cfg = TouchGesturePrefs.ResolveProfile(p, null, null);
+        Check.Equal(TwoFingerPinchAction.Off, cfg.TwoFingerPinch, "twoFingerPinch=off");
+        Check.Equal(MultiFingerAction.Off, cfg.ThreeFingerAction, "threeFinger=off");
+        Check.Equal(MultiFingerAction.Erase, cfg.FourFingerAction, "fourFinger=erase");
+
+        // 旧 gestures.threeFingerErase 向后兼容：新键缺省时 "0" → Off，其余 → Erase；新键存在时以新键为准
+        var legacyOff = TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+        {
+            [TouchGesturePrefs.ThreeFingerEraseKey] = "0",
+        }, null, null);
+        Check.Equal(MultiFingerAction.Off, legacyOff.ThreeFingerAction, "旧 threeFingerErase=0 → Off");
+        Check.True(!legacyOff.ThreeFingerErase, "旧键关闭时兼容属性为 false");
+        var legacyOn = TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+        {
+            [TouchGesturePrefs.ThreeFingerEraseKey] = "1",
+        }, null, null);
+        Check.Equal(MultiFingerAction.Erase, legacyOn.ThreeFingerAction, "旧 threeFingerErase=1 → Erase");
+        var newWins = TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+        {
+            [TouchGesturePrefs.ThreeFingerKey] = "select",
+            [TouchGesturePrefs.ThreeFingerEraseKey] = "0",
+        }, null, null);
+        Check.Equal(MultiFingerAction.Select, newWins.ThreeFingerAction, "新三指键优先于旧键");
+        Check.Equal(MultiFingerAction.Off,
+            TouchGesturePrefs.Resolve("gestures", "0", null, null, null).ThreeFingerAction,
+            "旧 Resolve 重载 threeFingerErase=0 → Off");
+    }
+
+    [UnitTest]
+    internal static void TouchGesturePrefs_PinchAndMultiFingerRoundTripAndCycles()
+    {
+        // Store ↔ Resolve 往返（全部枚举值）
+        foreach (var a in new[]
+        {
+            TwoFingerPinchAction.All, TwoFingerPinchAction.SelectionOnly, TwoFingerPinchAction.Off,
+        })
+        {
+            var round = TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+            {
+                [TouchGesturePrefs.TwoFingerPinchKey] = TouchGesturePrefs.Store(a),
+            }, null, null);
+            Check.Equal(a, round.TwoFingerPinch, $"捏合 Store 往返 {a}");
+        }
+        foreach (var a in new[]
+        {
+            MultiFingerAction.Off, MultiFingerAction.Erase, MultiFingerAction.Select, MultiFingerAction.Radial,
+        })
+        {
+            var roundThree = TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+            {
+                [TouchGesturePrefs.ThreeFingerKey] = TouchGesturePrefs.Store(a),
+            }, null, null);
+            Check.Equal(a, roundThree.ThreeFingerAction, $"三指 Store 往返 {a}");
+            var roundFour = TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+            {
+                [TouchGesturePrefs.FourFingerKey] = TouchGesturePrefs.Store(a),
+            }, null, null);
+            Check.Equal(a, roundFour.FourFingerAction, $"四指 Store 往返 {a}");
+        }
+        Check.Equal("all", TouchGesturePrefs.Store(TwoFingerPinchAction.All));
+        Check.Equal("selection", TouchGesturePrefs.Store(TwoFingerPinchAction.SelectionOnly));
+        Check.Equal("off", TouchGesturePrefs.Store(TwoFingerPinchAction.Off));
+        Check.Equal("erase", TouchGesturePrefs.Store(MultiFingerAction.Erase));
+        Check.Equal("select", TouchGesturePrefs.Store(MultiFingerAction.Select));
+        Check.Equal("radial", TouchGesturePrefs.Store(MultiFingerAction.Radial));
+        Check.Equal("off", TouchGesturePrefs.Store(MultiFingerAction.Off));
+
+        // 循环顺序：捏合 All → SelectionOnly → Off → All；多指 Off → Erase → Select → Radial → Off
+        Check.Equal(TwoFingerPinchAction.SelectionOnly,
+            TouchGesturePrefs.NextTwoFingerPinch(TwoFingerPinchAction.All));
+        Check.Equal(TwoFingerPinchAction.Off,
+            TouchGesturePrefs.NextTwoFingerPinch(TwoFingerPinchAction.SelectionOnly));
+        Check.Equal(TwoFingerPinchAction.All,
+            TouchGesturePrefs.NextTwoFingerPinch(TwoFingerPinchAction.Off));
+        var cycle = MultiFingerAction.Off;
+        var seen = new List<MultiFingerAction>();
+        for (int i = 0; i < 4; i++)
+        {
+            cycle = TouchGesturePrefs.NextMultiFingerAction(cycle);
+            seen.Add(cycle);
+        }
+        Check.Equal(MultiFingerAction.Erase, seen[0]);
+        Check.Equal(MultiFingerAction.Select, seen[1]);
+        Check.Equal(MultiFingerAction.Radial, seen[2]);
+        Check.Equal(MultiFingerAction.Off, seen[3]);
+        Check.Equal(MultiFingerAction.Erase,
+            TouchGesturePrefs.NextMultiFingerAction(MultiFingerAction.Off),
+            "四指默认 Off 点一下 → Erase");
+        Check.Equal(MultiFingerAction.Select,
+            TouchGesturePrefs.NextMultiFingerAction(MultiFingerAction.Erase),
+            "三指默认 Erase 点一下 → Select");
+    }
+
+    [UnitTest]
+    internal static void TouchGesturePrefs_ThreeFourFingerDownVerdicts()
+    {
+        // TouchGestures 判定：三指 / 四指时间窗映射
+        var tThreeOffFourErase = new TouchGestures
+        {
+            Enabled = true, ThreeFingerAction = MultiFingerAction.Off,
+            FourFingerAction = MultiFingerAction.Erase,
+        };
+        Check.Equal(TouchVerdict.Write, tThreeOffFourErase.Down(1, 0f, 0f, 0f, 0, 1f));
+        Check.Equal(TouchVerdict.Gesture2, tThreeOffFourErase.Down(2, 100f, 0f, 0f, 0, 1f));
+        Check.Equal(TouchVerdict.Ignore, tThreeOffFourErase.Down(3, 200f, 0f, 0f, 0, 1f));
+        Check.Equal(TouchVerdict.Erase, tThreeOffFourErase.Down(4, 300f, 0f, 0f, 0, 1f));
+
+        var tBothErase = new TouchGestures
+        {
+            Enabled = true, ThreeFingerAction = MultiFingerAction.Erase,
+            FourFingerAction = MultiFingerAction.Erase,
+        };
+        tBothErase.Down(1, 0f, 0f, 0f, 0, 1f);
+        tBothErase.Down(2, 100f, 0f, 0f, 0, 1f);
+        Check.Equal(TouchVerdict.Erase, tBothErase.Down(3, 200f, 0f, 0f, 0, 1f));
+        Check.Equal(TouchVerdict.Erase, tBothErase.Down(4, 300f, 0f, 0f, 0, 1f),
+            "三指四指都擦时第 4 指仍返回 Erase");
+
+        var tThreeSelectFourErase = new TouchGestures
+        {
+            Enabled = true, ThreeFingerAction = MultiFingerAction.Select,
+            FourFingerAction = MultiFingerAction.Erase,
+        };
+        tThreeSelectFourErase.Down(1, 0f, 0f, 0f, 0, 1f);
+        tThreeSelectFourErase.Down(2, 100f, 0f, 0f, 0, 1f);
+        Check.Equal(TouchVerdict.Select, tThreeSelectFourErase.Down(3, 200f, 0f, 0f, 0, 1f));
+        Check.Equal(TouchVerdict.Erase, tThreeSelectFourErase.Down(4, 300f, 0f, 0f, 0, 1f),
+            "三指选框选 + 四指选擦 → 150ms 内第 4 指升级擦");
+
+        var tThreeSelectFourOff = new TouchGestures
+        {
+            Enabled = true, ThreeFingerAction = MultiFingerAction.Select,
+            FourFingerAction = MultiFingerAction.Off,
+        };
+        tThreeSelectFourOff.Down(1, 0f, 0f, 0f, 0, 1f);
+        tThreeSelectFourOff.Down(2, 100f, 0f, 0f, 0, 1f);
+        Check.Equal(TouchVerdict.Select, tThreeSelectFourOff.Down(3, 200f, 0f, 0f, 0, 1f));
+        Check.Equal(TouchVerdict.Ignore, tThreeSelectFourOff.Down(4, 300f, 0f, 0f, 0, 1f),
+            "四指关时第 4 指只并入三指会话");
+
+        var tDisabled = new TouchGestures
+        {
+            Enabled = false, ThreeFingerAction = MultiFingerAction.Erase,
+            FourFingerAction = MultiFingerAction.Erase,
+        };
+        tDisabled.Down(1, 0f, 0f, 0f, 0, 1f);
+        tDisabled.Down(2, 100f, 0f, 0f, 0, 1f);
+        Check.Equal(TouchVerdict.Ignore, tDisabled.Down(3, 200f, 0f, 0f, 0, 1f));
+        Check.Equal(TouchVerdict.Ignore, tDisabled.Down(4, 300f, 0f, 0f, 0, 1f),
+            "仅单指书写档下第 3/4 指一律 Ignore");
+    }
+
+    [UnitTest]
+    internal static void TouchGesturePrefs_WheelAndTwoFingerModeMapping()
+    {
+        // 缺省：PPT 滚轮翻页，白板 / 桌面滚轮与双指纵滑滚动，双指横滑 / 呼出盘 / 长按开
+        var def = TouchGesturePrefs.ResolveLegacy(null, null);
+        Check.Equal(WheelAction.PageFlip, def.WheelPpt, "PPT 滚轮默认翻页");
+        Check.Equal(WheelAction.Scroll, def.WheelBoard, "白板滚轮默认滚动");
+        Check.Equal(WheelAction.Scroll, def.WheelDesktop, "桌面滚轮默认滚动");
+        Check.Equal(TwoFingerVerticalAction.Scroll, def.TwoFingerVerticalAnno, "PPT/桌面双指纵滑默认滚动");
+        Check.Equal(TwoFingerVerticalAction.Scroll, def.TwoFingerVerticalBoard, "白板/PDF 双指纵滑默认滚动");
+        Check.True(def.TwoFingerHorizontalFlip, "双指横滑默认开");
+        Check.True(def.TwoFingerRadial, "双指呼出盘默认开");
+        Check.True(def.TwoFingerTapSelect && def.TwoFingerHold, "呼出盘同步驱动轻点与长按");
+        Check.True(def.LongPressSelect, "单指长按默认开");
+        Check.Equal(0, (int)WheelAction.Scroll);
+        Check.Equal(1, (int)WheelAction.PageFlip);
+        Check.Equal(2, (int)WheelAction.Off);
+        Check.Equal(0, (int)TwoFingerVerticalAction.Scroll);
+        Check.Equal(1, (int)TwoFingerVerticalAction.PageFlip);
+        Check.Equal(2, (int)TwoFingerVerticalAction.Off);
+
+        // 全部新键解析（含枚举字符串与 "1"/"0"）
+        var p = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [TouchGesturePrefs.WheelPptKey] = "scroll",
+            [TouchGesturePrefs.WheelBoardKey] = "page",
+            [TouchGesturePrefs.WheelDesktopKey] = "off",
+            [TouchGesturePrefs.TwoFingerVerticalAnnoKey] = "page",
+            [TouchGesturePrefs.TwoFingerVerticalBoardKey] = "off",
+            [TouchGesturePrefs.TwoFingerHorizontalKey] = "0",
+            [TouchGesturePrefs.TwoFingerRadialKey] = "0",
+            [TouchGesturePrefs.LongPressKey] = "0",
+            [TouchGesturePrefs.ThreeFingerEraseKey] = "0",
+            [TouchGesturePrefs.ModeKey] = "single",
+        };
+        var cfg = TouchGesturePrefs.ResolveProfile(p, "gestures", null);
+        Check.True(!cfg.Enabled, "gestures.mode=single 关总闸");
+        Check.Equal(WheelAction.Scroll, cfg.WheelPpt);
+        Check.Equal(WheelAction.PageFlip, cfg.WheelBoard);
+        Check.Equal(WheelAction.Off, cfg.WheelDesktop);
+        Check.Equal(TwoFingerVerticalAction.PageFlip, cfg.TwoFingerVerticalAnno);
+        Check.Equal(TwoFingerVerticalAction.Off, cfg.TwoFingerVerticalBoard);
+        Check.True(!cfg.TwoFingerHorizontalFlip, "twoFingerHorizontal=0 关闭");
+        Check.True(!cfg.TwoFingerRadial && !cfg.TwoFingerTapSelect && !cfg.TwoFingerHold,
+            "twoFingerRadial=0 同时关闭轻点与长按");
+        Check.True(!cfg.LongPressSelect && !cfg.ThreeFingerErase, "longPress=0 / threeFingerErase=0");
+
+        // 反向值与未知值回退默认；桌面滚轮不接受 page
+        p = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [TouchGesturePrefs.WheelPptKey] = "off",
+            [TouchGesturePrefs.WheelBoardKey] = "bogus",
+            [TouchGesturePrefs.WheelDesktopKey] = "page",
+            [TouchGesturePrefs.TwoFingerVerticalAnnoKey] = "scroll",
+            [TouchGesturePrefs.TwoFingerVerticalBoardKey] = "page",
+            [TouchGesturePrefs.TwoFingerHorizontalKey] = "1",
+            [TouchGesturePrefs.TwoFingerRadialKey] = "1",
+            [TouchGesturePrefs.LongPressKey] = "1",
+        };
+        cfg = TouchGesturePrefs.ResolveProfile(p, null, null);
+        Check.Equal(WheelAction.Off, cfg.WheelPpt);
+        Check.Equal(WheelAction.Scroll, cfg.WheelBoard, "未知白板滚轮回退默认滚动");
+        Check.Equal(WheelAction.Scroll, cfg.WheelDesktop, "桌面滚轮 page 非法回退滚动");
+        Check.Equal(TwoFingerVerticalAction.Scroll, cfg.TwoFingerVerticalAnno);
+        Check.Equal(TwoFingerVerticalAction.PageFlip, cfg.TwoFingerVerticalBoard);
+        Check.True(cfg.TwoFingerHorizontalFlip && cfg.TwoFingerRadial && cfg.TwoFingerTapSelect
+                   && cfg.TwoFingerHold && cfg.LongPressSelect);
+
+        // 枚举往返 + 循环顺序
+        foreach (var a in new[] { WheelAction.PageFlip, WheelAction.Scroll, WheelAction.Off })
+            Check.Equal(a, TouchGesturePrefs.NextWheelPpt(TouchGesturePrefs.NextWheelPpt(
+                TouchGesturePrefs.NextWheelPpt(a))));
+        Check.Equal(WheelAction.Scroll, TouchGesturePrefs.NextWheelPpt(WheelAction.PageFlip));
+        Check.Equal(WheelAction.PageFlip, TouchGesturePrefs.NextWheelBoard(WheelAction.Scroll));
+        Check.Equal(WheelAction.Scroll, TouchGesturePrefs.NextWheelDesktop(WheelAction.Off));
+        Check.Equal(TwoFingerVerticalAction.PageFlip,
+            TouchGesturePrefs.NextTwoFingerVertical(TwoFingerVerticalAction.Scroll));
+        Check.Equal("page", TouchGesturePrefs.Store(WheelAction.PageFlip));
+        Check.Equal("off", TouchGesturePrefs.Store(TwoFingerVerticalAction.Off));
+        Check.Equal(WheelAction.PageFlip,
+            TouchGesturePrefs.ResolveProfile(new Dictionary<string, string>
+            {
+                [TouchGesturePrefs.WheelPptKey] = TouchGesturePrefs.Store(WheelAction.PageFlip),
+            }, null, null).WheelPpt);
+
+        // 新字段默认与旧行为一致 + 二指全关时 Down 仍返回 Ignore（四指/两指判定不受影响）
+        var tg = new TouchGestures { Enabled = true, TwoFingerRadial = false,
+            TwoFingerTapSelect = false, TwoFingerHold = false,
+            TwoFingerVerticalAnno = TwoFingerVerticalAction.Off };
+        tg.Down(1, 0f, 0f, 0f, 0, 1f);
+        Check.Equal(TouchVerdict.Ignore, tg.Down(2, 100f, 0f, 0f, 0, 1f, suppressTwoFinger: true));
+        Check.True(!tg.HasTwoFingerAction(false, false, false, true),
+            "桌面纵滑/横滑/呼出盘全关时无可用双指动作");
+        Check.True(tg.HasTwoFingerAction(false, true, false, true),
+            "PPT 横滑开着时仍有可用双指动作");
+    }
+
+    [UnitTest]
     internal static void UiProfileStartup_PrioritiesAndLegacyMtime()
     {
         string id = UiProfileStartup.PickId("math", true, "chinese", true, true,

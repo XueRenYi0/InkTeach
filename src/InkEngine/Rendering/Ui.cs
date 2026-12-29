@@ -887,12 +887,11 @@ public interface IEngineCommands
     void SetTouchGestures(bool on);
 
     /// <summary>
-    /// 应用当前 Profile 的触摸手势偏好（FullUi 加载 / 切换 Profile 时调一次）。
-    /// 参数为 Profile Preferences 的原始值（缺省传 null）：`gestures.mode` / `gestures.threeFingerErase` /
-    /// `gestures.palmErase`；引擎映射到 TouchGestures，缺省回退旧 `touch.mode` / `touch.palmLevel`。
-    /// 只在启动 / Profile 切换时调用，不进每帧路径。
+    /// 应用当前 Profile 的手势 / 滚轮偏好（FullUi 加载 / 切换 Profile / 设置行改值时调）。
+    /// 传入 Profile Preferences 原始键值表，由引擎经 TouchGesturePrefs 统一解析并缓存在内存字段；
+    /// 缺省键回退旧 `touch.mode` / `touch.palmLevel` 与默认值。只在状态变更时调用，不进每帧路径。
     /// </summary>
-    void ApplyGesturePrefs(string mode, string threeFingerErase, string palmErase);
+    void ApplyGesturePrefs(IReadOnlyDictionary<string, string> prefs);
 
     /// <summary>
     /// 应用当前 Profile 的浮动条布局契约（翻页条/缩放条/边缘条；启动 / 切换 Profile 时调一次）。
@@ -1978,7 +1977,33 @@ public readonly struct UiState
     /// <summary>
     /// 触摸模式：true = 手势，false = 单指书写（双指 / 三指 / 长按 / 轮盘全部停用）。
     /// </summary>
-    public bool TouchGesturesOn { get; init; }
+    public bool TouchGesturesOn { get; init; } = true;
+    /// <summary>鼠标滚轮：PPT 放映（默认翻页 / 滚动墨迹 / 关闭）。</summary>
+    public WheelAction WheelPpt { get; init; } = WheelAction.PageFlip;
+    /// <summary>鼠标滚轮：白板（默认平滑滚动 / 整页翻页 / 关闭）。</summary>
+    public WheelAction WheelBoard { get; init; } = WheelAction.Scroll;
+    /// <summary>鼠标滚轮：桌面批注（默认滚动墨迹 / 关闭）。</summary>
+    public WheelAction WheelDesktop { get; init; } = WheelAction.Scroll;
+    /// <summary>双指上下滑：PPT / 桌面批注（默认滚动墨迹 / 翻页 / 关闭）。</summary>
+    public TwoFingerVerticalAction TwoFingerVerticalAnno { get; init; } = TwoFingerVerticalAction.Scroll;
+    /// <summary>双指上下滑：白板 / PDF（默认滚动视野 / 整页翻页 / 关闭）。</summary>
+    public TwoFingerVerticalAction TwoFingerVerticalBoard { get; init; } = TwoFingerVerticalAction.Scroll;
+    /// <summary>双指左右滑翻页开关（默认开）。</summary>
+    public bool TwoFingerHorizontalFlip { get; init; } = true;
+    /// <summary>双指轻点 / 长按呼出快捷盘开关（默认开；同步驱动点按与长按）。</summary>
+    public bool TwoFingerRadial { get; init; } = true;
+    /// <summary>三指滑动临时橡皮擦开关（默认开）。</summary>
+    public bool ThreeFingerEraseOn { get; init; } = true;
+    /// <summary>单指长按点选 / 框选开关（默认开）。</summary>
+    public bool LongPressSelectOn { get; init; } = true;
+    /// <summary>双指捏合（缩放）动作（默认 All：缩放画布与对象）。</summary>
+    public TwoFingerPinchAction TwoFingerPinch { get; init; } = TwoFingerPinchAction.All;
+    /// <summary>三指手势动作（默认 Erase：临时橡皮擦）。</summary>
+    public MultiFingerAction ThreeFingerAction { get; init; } = MultiFingerAction.Erase;
+    /// <summary>四指手势动作（默认 Off：关闭）。</summary>
+    public MultiFingerAction FourFingerAction { get; init; } = MultiFingerAction.Off;
+    /// <summary>手掌大面积擦开关（默认开）。</summary>
+    public bool PalmEraseOn { get; init; } = true;
 
     /// <summary>匿名设备统计是否开启（设置页那一行的开关）。</summary>
     public bool PrivacyConsentOn { get; init; }

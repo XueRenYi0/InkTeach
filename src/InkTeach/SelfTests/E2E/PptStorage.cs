@@ -602,14 +602,74 @@ internal sealed partial class App
             SettleFrames(120);
         }
 
-        // ---- ② 每页一套 + 页内滚动 ----
+        // ---- ② 每页一套 + 页内滚动 + 鼠标滚轮三态 ----
         MakePen(400, 420);
         MakePen(520, 420);
         Check("第 1 页写了 2 笔", Doc.Strokes.Count == 2, $"{Doc.Strokes.Count} 条");
 
-        HandleWheel(Wheel(-120));
-        SettleFrames(120);
-        float scrolled = ViewOffsetY;
+        float scrolled;
+        {
+            void WheelPrefs(string key, string val)
+            {
+                var d = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (key != null) d[key] = val;
+                ApplyTouchGesturePrefs(d);
+            }
+
+            // 默认：PPT 滚轮翻页（下滚下一页 / 上滚上一页）+ 180ms 节流
+            ApplyTouchGesturePrefs(new Dictionary<string, string>());
+            int next0 = fake.NextCalls, prev0 = fake.PrevCalls;
+            HandleWheel(Wheel(-120));
+            bool flipNext = fake.NextCalls == next0 + 1;
+            int next1 = fake.NextCalls;
+            HandleWheel(Wheel(-120));                 // 冷却内再滚一格：不连跳
+            bool throttled = fake.NextCalls == next1;
+            SettleFrames(240);
+            HandleWheel(Wheel(120));
+            bool flipPrev = fake.PrevCalls == prev0 + 1;
+            Check("PPT 滚轮默认翻页（下滚下一页 / 上滚上一页）",
+                  flipNext && flipPrev, $"Next {next0}→{fake.NextCalls}，Prev {prev0}→{fake.PrevCalls}");
+            Check("PPT 滚轮 180ms 节流：同向连滚不连跳", throttled,
+                  $"第二次后 NextCalls={fake.NextCalls}（应仍 {next1}）");
+
+            // 切换方向时累计清零：先 -100 不翻，再 +120 应立刻翻上一页（不残留抵消）
+            SettleFrames(240);
+            int prev1 = fake.PrevCalls;
+            HandleWheel(Wheel(-100));
+            bool partialNoFlip = fake.NextCalls == next1;
+            HandleWheel(Wheel(120));
+            Check("PPT 滚轮换向清零累计（不卡顿）",
+                  partialNoFlip && fake.PrevCalls == prev1 + 1,
+                  $"partialNoFlip={partialNoFlip} PrevCalls {prev1}→{fake.PrevCalls}");
+
+            // 切回「滚动墨迹」
+            fake.Slide = 1; fake.SlideId = 256; Step();
+            WheelPrefs(TouchGesturePrefs.WheelPptKey, "scroll");
+            ViewOffsetY = 0f;
+            ClampViewOffset();
+            int nextScroll0 = fake.NextCalls;
+            HandleWheel(Wheel(-120));
+            SettleFrames(120);
+            scrolled = ViewOffsetY;
+            Check("PPT 滚轮切回滚动墨迹：平滑滚动不翻页",
+                  scrolled < -1f && fake.NextCalls == nextScroll0,
+                  $"相机 {scrolled:F0}，NextCalls={fake.NextCalls}");
+
+            // 关闭：不滚动也不翻页
+            WheelPrefs(TouchGesturePrefs.WheelPptKey, "off");
+            float camOff0 = ViewOffsetY;
+            int nextOff = fake.NextCalls, prevOff = fake.PrevCalls;
+            HandleWheel(Wheel(-120));
+            SettleFrames(120);
+            Check("PPT 滚轮关闭：不滚动不翻页",
+                  MathF.Abs(ViewOffsetY - camOff0) < 0.01f
+                  && fake.NextCalls == nextOff && fake.PrevCalls == prevOff,
+                  $"相机 {camOff0:F0}→{ViewOffsetY:F0}，Next/Prev {fake.NextCalls}/{fake.PrevCalls}");
+            ApplyTouchGesturePrefs(new Dictionary<string, string>());
+            fake.Slide = 1; fake.SlideId = 256; Step();
+            ViewOffsetY = scrolled;
+            ClampViewOffset();
+        }
         Check("PPT 页内**照样能滚动**（用户要的那条）", scrolled < -1f, $"相机 {scrolled:F0}");
 
         fake.Slide = 2; fake.SlideId = 257;

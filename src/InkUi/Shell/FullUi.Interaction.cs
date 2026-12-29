@@ -130,7 +130,7 @@ public sealed partial class FullUi
 
     // ---- 设置子页几何 --------------------------------------------------------
 
-    private float SetToolHeadY() => SettingsY(SettingsSectionTop(SettingsCategory.Toolbar));
+    private float SetToolHeadY() => SettingsY(0f);
 
     private RectF MoreProfileRect(int i)
     {
@@ -245,33 +245,39 @@ public sealed partial class FullUi
     }
 
     /// <summary>
-    /// 行在**连续设置页**里的位置：先找它属于哪个分类、分类里的第几行，
-    /// 再加上分类在内容里的起点、减去页面滚动。
-    ///
-    /// 2026-11-07：从"一分类一页"改成"一整页连续滚动"——所有行都参与绘制/命中，
-    /// 左侧分类只是跳到对应段落；这也是"AI/数据与隐私行数少"不再显得空的原因。
+    /// 行在当前分类页里的位置（单分类分页，2026-12-29 方案 B）：
+    /// 只返回属于当前 `_settingsCat` 的行；隐藏分类的行返回空矩形（不绘制、不命中）。
     /// </summary>
     private RectF MoreRowRect(int i)
     {
+        if (i < 0 || i >= Rows.Length) return RectF.Empty;
         var kind = Rows[i].Kind;
-        for (int c = 0; c < SettingsCatNames.Length; c++)
+        int rowCat = SettingsRowCategory(kind);
+        if (rowCat < 0 || (SettingsCategory)rowCat != _settingsCat) return RectF.Empty;
+        switch (_settingsCat)
         {
-            var rows = SettingsRows((SettingsCategory)c);
-            int idx = Array.IndexOf(rows, kind);
-            if (idx < 0) continue;
-            float y = SettingsY(SettingsSectionTop((SettingsCategory)c)
-                                + MoreGroupHeadH + SettingsRowsTopOffset((SettingsCategory)c)
-                                + idx * MoreRowH);
-            return new RectF
+            case SettingsCategory.Toolbar:
+                return SettingsGroupRowRect(SettingsToolbarGroupsTopContent(), SettingsToolbarGroups, kind);
+            case SettingsCategory.Courseware:
+                return SettingsGroupRowRect(SettingsCoursewareGroupsTopContent(), SettingsCoursewareGroups, kind);
+            case SettingsCategory.Writing:
+                return SettingsGroupRowRect(MoreGroupHeadH, SettingsWritingGroups, kind);
+            case SettingsCategory.General:
+                return SettingsGroupRowRect(MoreGroupHeadH, SettingsGeneralGroups, kind);
+            case SettingsCategory.Backup:
+                return SettingsGroupRowRect(MoreGroupHeadH, SettingsBackupGroups, kind);
+            case SettingsCategory.GesturesWheel:
             {
-                MinX = SettingsContentLeft(), MinY = y,
-                MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = y + MoreRowH,
-            };
+                int slot = Array.IndexOf(SettingsGestureRows, kind);
+                if (slot < 0) return RectF.Empty;
+                return RectFromUi(EnsureGestureWheelGeometry().Rows[slot]);
+            }
+            default:
+                return RectF.Empty;
         }
-        return RectF.Empty;
     }
 
-    /// <summary>自检用：不管当前分类，都给出某一行在连续页里的位置。</summary>
+    /// <summary>自检用：只在当前分类页里按行类型找矩形（跨分类需先切到所属分类）。</summary>
     private RectF SettingsRowRectFor(Row kind)
     {
         for (int i = 0; i < Rows.Length; i++)
@@ -279,13 +285,18 @@ public sealed partial class FullUi
         return RectF.Empty;
     }
 
-    private RectF MoreSwitchRect(int i) => new()
+    private RectF MoreSwitchRect(int i)
     {
-        MinX = MoreRowRect(i).MaxX - MoreSwitchW - 4f,
-        MinY = (MoreRowRect(i).MinY + MoreRowRect(i).MaxY) * 0.5f - MoreSwitchH * 0.5f,
-        MaxX = MoreRowRect(i).MaxX - 4f,
-        MaxY = (MoreRowRect(i).MinY + MoreRowRect(i).MaxY) * 0.5f + MoreSwitchH * 0.5f,
-    };
+        var row = MoreRowRect(i);
+        float cy = (row.MinY + row.MaxY) * 0.5f;
+        return new RectF
+        {
+            MinX = row.MaxX - SettingsCardPadX - MoreSwitchW,
+            MinY = cy - MoreSwitchH * 0.5f,
+            MaxX = row.MaxX - SettingsCardPadX,
+            MaxY = cy + MoreSwitchH * 0.5f,
+        };
+    }
 
     // ---- 语言下拉（几何 / 命中 / 开合）--------------------------------------
 
@@ -510,6 +521,11 @@ public sealed partial class FullUi
         if (_morePage == MorePage.Settings && IsHotkeySettingsHit(hit))
             return new HitTarget(HitKind.SettingsRow, HotkeyActionId(hit), hit);
 
+        if (hit == MoreHitGesturesResetWheel)
+            return new HitTarget(HitKind.SettingsRow, "settings.gestures.resetWheel", hit);
+        if (hit == MoreHitGesturesResetTouch)
+            return new HitTarget(HitKind.SettingsRow, "settings.gestures.resetTouch", hit);
+
         if (hit >= MoreHitTile && hit < MoreHitTile + HubTileTotal)
         {
             int code = hit - MoreHitTile;
@@ -609,12 +625,13 @@ public sealed partial class FullUi
     private static string SettingsNavActionId(int i) => i switch
     {
         0 => "more.settings.nav.toolbar",
-        1 => "more.settings.nav.general",
+        1 => "more.settings.nav.courseware",
         2 => "more.settings.nav.writing",
-        3 => "more.settings.nav.ink",
-        4 => "more.settings.nav.ai",
-        5 => "more.settings.nav.backup",
-        6 => "more.settings.nav.about",
+        3 => "more.settings.nav.gesturesWheel",
+        4 => "more.settings.nav.quickradial",
+        5 => "more.settings.nav.hotkeys",
+        6 => "more.settings.nav.general",
+        7 => "more.settings.nav.backup",
         _ => $"more.settings.nav.{i}",
     };
 
@@ -1245,44 +1262,31 @@ public sealed partial class FullUi
     private void DrawMoreRow(ID2D1DeviceContext ctx, int i)
     {
         var r = MoreRowRect(i);
+        if (r.IsEmpty) return;
         if (_moreHover == MoreHitRow + i)
             ctx.FillRoundedRectangle(
-                new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f),
+                new RoundedRectangle(new Vortice.RawRectF(
+                    r.MinX + 6f, r.MinY + 2f, r.MaxX - 6f, r.MaxY - 2f), 7f, 7f),
                 Brush(ctx, HoverCol));
 
         Color4 ink = Rows[i].Dangerous ? new Color4(0.85f, 0.22f, 0.22f, 1f) : InkCol;
+        bool aiMissing = Rows[i].Kind == Row.AiApi && _host?.State.AiPluginInstalled != true;
 
         // 右侧的"值"（历史清理 / 界面大小）：**和标签同一行**、按实测宽度贴右。
         // ⚠ 画它必须 `center: false`——Widgets.Text 的居中参数是**两轴都居中**，
         //   值垂直也居中、而标签是顶部对齐，看起来就像"掉到第二行"
         //   （用户 2026-10-10 指出，顺手把"历史清理"的"永久"也归位）。
-        string value = Rows[i].Kind switch
-        {
-            Row.HistoryDays => HistoryDaysName(_host.GetPref("historyDays")),
-            Row.UiSize => UiScalePresets.Name(_host.UiScale),
-            Row.WindowOpacity => $"{(int)MathF.Round(_host.State.WindowOpacity * 100f)}%",
-            Row.BarOnlyPpt => BarIdleModeName(_host.State.BarIdleMode),
-            Row.Language => Loc.DisplayName(PendingLangPref),
-            Row.TouchMode => _host.State.TouchGesturesOn ? "手势" : "单指",
-            Row.ClearOnArrow => _host.State.ArrowAction switch
-            {
-                ArrowActionMode.KeepInk => "保留墨迹（穿透）",
-                ArrowActionMode.ClearInk => "清除墨迹",
-                _ => "隐藏墨迹",
-            },
-            Row.AiApi => "管理…",
-            Row.PressureCurve => "调节…",
-            _ => null,
-        };
+        string value = RowValueText(i);
         // 语言这一行做成“下拉框”的样子：值右边带 ▾，和常见设置页一致。
         float chevronW = Rows[i].Kind == Row.Language ? 14f : 0f;
         float valueW = value != null ? _widgets.Measure(value, 12.5f) : 0f;
+        float padX = SettingsCardPadX;
 
         var label = new RectF
         {
-            MinX = r.MinX + 4f, MinY = r.MinY,
-            MaxX = r.MaxX - (IsToggleRow(i) ? MoreSwitchW + 10f
-                             : value != null ? valueW + 10f + chevronW : 4f),
+            MinX = r.MinX + padX, MinY = r.MinY,
+            MaxX = r.MaxX - (IsToggleRow(i) ? MoreSwitchW + padX + 8f
+                             : value != null ? valueW + padX + 8f + chevronW : padX),
             MaxY = r.MaxY,
         };
         // 2026-10-02 第二批：行下那行 11px 小灰字（Hint）**不再画**——搬进悬停/长按提示；
@@ -1293,14 +1297,37 @@ public sealed partial class FullUi
         if (IsToggleRow(i)) DrawSwitch(ctx, MoreSwitchRect(i), IsOn(i));
         else if (value != null)
         {
-            float right = r.MaxX - 4f - chevronW;
+            float right = r.MaxX - padX - chevronW;
             _widgets.TextLeftMiddle(ctx, value,
                           new RectF { MinX = right - valueW, MinY = r.MinY, MaxX = right, MaxY = r.MaxY },
-                          12.5f, Brush(ctx, InkCol));
+                          12.5f, Brush(ctx, aiMissing ? MutedCol : InkCol));
             if (chevronW > 0f)
                 _widgets.Text(ctx, "▾",
-                              new RectF { MinX = right, MinY = r.MinY, MaxX = r.MaxX - 2f, MaxY = r.MaxY },
+                              new RectF { MinX = right, MinY = r.MinY, MaxX = r.MaxX - padX, MaxY = r.MaxY },
                               10f, Brush(ctx, MutedCol), center: true);
+        }
+    }
+
+    private string RowValueText(int i)
+    {
+        switch (Rows[i].Kind)
+        {
+            case Row.HistoryDays: return HistoryDaysName(_host.GetPref("historyDays"));
+            case Row.UiSize: return UiScalePresets.Name(_host.UiScale);
+            case Row.WindowOpacity: return $"{(int)MathF.Round(_host.State.WindowOpacity * 100f)}%";
+            case Row.BarOnlyPpt: return BarIdleModeName(_host.State.BarIdleMode);
+            case Row.Language: return Loc.DisplayName(PendingLangPref);
+            case Row.TouchMode: return GestureRowValue(Row.TouchMode, _host?.State ?? default);
+            case Row.ClearOnArrow: return _host.State.ArrowAction switch
+            {
+                ArrowActionMode.KeepInk => "保留墨迹（穿透）",
+                ArrowActionMode.ClearInk => "清除墨迹",
+                _ => "隐藏墨迹",
+            };
+            case Row.AiApi:
+                return _host?.State.AiPluginInstalled == true ? "管理…" : "未安装插件";
+            case Row.PressureCurve: return "调节…";
+            default: return null;
         }
     }
 
@@ -1896,6 +1923,12 @@ public sealed partial class FullUi
             if (hit == MoreHitResetOrder)
             {
                 _morePress = hit;
+                return true;
+            }
+            if (IsGestureWheelResetHit(hit))
+            {
+                _morePress = hit;
+                Invalidate();
                 return true;
             }
             if (_morePage == MorePage.Settings && IsToolbarSettingsHit(hit))
@@ -2608,6 +2641,13 @@ public sealed partial class FullUi
             if (pressed == MoreHitResetOrder)
             {
                 if (hit == MoreHitResetOrder) ResetToolOrder();
+                Invalidate();
+                return true;
+            }
+            if (IsGestureWheelResetHit(pressed))
+            {
+                if (hit == pressed)
+                    ResetGestureWheelGroup(pressed == MoreHitGesturesResetWheel ? 0 : 1);
                 Invalidate();
                 return true;
             }

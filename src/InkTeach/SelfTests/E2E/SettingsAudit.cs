@@ -42,13 +42,16 @@ internal static class SettingsAudit
 
         int cats = ui.SettingsCategoryCountForTest;
         int rows = ui.SettingsRowCountForTest;
-        Check("分类数", cats == 8, $"实际 {cats}");
+        Check("分类数（稳定 8 项、无独立 AI 分类）", cats == 8, $"实际 {cats}");
         Check("行数", rows > 0, $"实际 {rows}");
         Check("「定格当前画面」动作行已从设置撤除",
               ui.RowRectByLabelForTest("定格当前画面").IsEmpty
               && !ui.IsToggleRowByLabelForTest("定格当前画面"));
+        ui.SettingsSetCategoryForTest(2);                    // 书写（点击箭头属于笔迹与压感卡片）
+        var clearArrowRect = ui.RowRectByLabelForTest("点击箭头");
+        ui.SettingsSetCategoryForTest(0);                    // 工具栏
         Check("「点击箭头」是三选一非开关行",
-              !ui.RowRectByLabelForTest("点击箭头").IsEmpty
+              !clearArrowRect.IsEmpty
               && !ui.IsToggleRowByLabelForTest("点击箭头"));
 
         // A0（2026-11-08）：动作表必须覆盖所有设置行，ID 唯一，稳定命中能对回同一动作。
@@ -155,18 +158,32 @@ internal static class SettingsAudit
         }
         Check("左侧分类全部可点", navBad == 0, $"异常 {navBad}");
 
-        // 3) 滚到每一段，段内每一行都要在视口里、且命中自己
+        // 2.5) 方案 B 分页自检块（分类切换/滚动条/跨分类/AI 行）
+        SettingsPaginationAudit.Run(ui, host, Check);
+
+        // 3) 切到每一分类，页内每一行都要能命中自己（长页按需滚到可见）
         int rowBad = 0, offscreen = 0, targetBad = 0;
         for (int c = 0; c < cats; c++)
         {
             ui.SettingsSetCategoryForTest(c);
-            var vp = ui.SettingsViewportRectForTest;
             for (int i = 0; i < rows; i++)
             {
                 if (ui.SettingsRowCategoryForTest(i) != c) continue;
                 var r = ui.SettingsRowRectForTest(i);
-                if (r.IsEmpty) { rowBad++; Console.WriteLine($"    行 {i} 矩形为空"); continue; }
+                var vp = ui.SettingsViewportRectForTest;
                 float cx = (r.MinX + r.MaxX) * 0.5f, cy = (r.MinY + r.MaxY) * 0.5f;
+                if (!r.IsEmpty && !vp.Contains(cx, cy))
+                {
+                    // 较长页（如「工具栏」「手势与滚轮」）需要滚动才能逐行看到。
+                    float delta = cy < vp.MinY
+                        ? (vp.MinY + 20f) - cy
+                        : cy - (vp.MaxY - 20f);
+                    ui.SetSettingsScrollForTest(ui.SettingsScrollValueForTest + delta);
+                    r = ui.SettingsRowRectForTest(i);
+                    vp = ui.SettingsViewportRectForTest;
+                    cx = (r.MinX + r.MaxX) * 0.5f; cy = (r.MinY + r.MaxY) * 0.5f;
+                }
+                if (r.IsEmpty) { rowBad++; Console.WriteLine($"    行 {i} 矩形为空"); continue; }
                 if (!vp.Contains(cx, cy)) { offscreen++; Console.WriteLine($"    行 {i} 不在视口（y={cy:F0}）"); continue; }
                 int hit = ui.MoreHitAtForTest(cx, cy);
                 if (hit != 60 + i) { rowBad++; Console.WriteLine($"    行 {i} 命中 {hit}（应为 {60 + i}）"); }
@@ -178,28 +195,29 @@ internal static class SettingsAudit
                 }
             }
         }
-        Check("所有行在所属段落可见", offscreen == 0, $"离屏 {offscreen}");
+        Check("所有行在所属分类页可见", offscreen == 0, $"离屏 {offscreen}");
         Check("所有行都能命中", rowBad == 0, $"异常 {rowBad}");
         Check("稳定命中对回动作", targetBad == 0, $"异常 {targetBad}");
 
-        // 4) 连续滚动：能滚、滚到底最后一行仍可见、滚动条能拖
+        // 4) 单分类页也能滚动：工具栏页可滚、滚到底最后一行仍可见、滚动条可拖
+        int barOnlyIdx = ui.SettingsRowIndexOfLabelForTest("退出 PPT 后");
+        ui.SettingsSetCategoryForTest(0);
         bool canScroll = ui.SettingsScrollMaxForTest > 1f;
-        Check("内容高于视口、可连续滚动", canScroll, $"max={ui.SettingsScrollMaxForTest:F0}");
+        Check("长页（工具栏）内容高于视口、可滚动", canScroll, $"max={ui.SettingsScrollMaxForTest:F0}");
         if (canScroll)
         {
             ui.SettingsScrollToForTest(ui.SettingsScrollMaxForTest);
             float max = ui.SettingsScrollMaxForTest;
             Check("滚到底不越界", MathF.Abs(ui.SettingsScrollValueForTest - max) < 0.5f,
                   $"{ui.SettingsScrollValueForTest:F0}/{max:F0}");
-            Check("滚到底高亮最后一段", ui.SettingsActiveCategoryForTest == cats - 1,
-                  $"高亮 {ui.SettingsActiveCategoryForTest}（应为 {cats - 1}）");
+            Check("滚动后当前分类高亮不被抢走", ui.SettingsActiveCategoryForTest == 0,
+                  $"高亮 {ui.SettingsActiveCategoryForTest}（应为 0）");
 
-            int last = -1;
-            for (int i = 0; i < rows; i++)
-                if (ui.SettingsRowCategoryForTest(i) == cats - 1) last = i;
-            var lr = ui.SettingsRowRectForTest(last);
+            var lr = ui.SettingsRowRectForTest(barOnlyIdx);
             var vp = ui.SettingsViewportRectForTest;
-            Check("滚到底最后一行可见", vp.Contains((lr.MinX + lr.MaxX) * 0.5f, (lr.MinY + lr.MaxY) * 0.5f),
+            Check("工具栏滚到底：末行「退出 PPT 后」可见且可命中",
+                  !lr.IsEmpty && vp.Contains((lr.MinX + lr.MaxX) * 0.5f, (lr.MinY + lr.MaxY) * 0.5f)
+                  && ui.MoreHitAtForTest((lr.MinX + lr.MaxX) * 0.5f, (lr.MinY + lr.MaxY) * 0.5f) == 60 + barOnlyIdx,
                   $"y={lr.MinY:F0}..{lr.MaxY:F0} / vp={vp.MinY:F0}..{vp.MaxY:F0}");
 
             var thumb = ui.SettingsScrollThumbRectForTest;
@@ -435,7 +453,7 @@ internal static class SettingsAudit
 
         // 8.6 书写列：「压感曲线…」等都在这一列，出图核对（「面积擦保护图形」2026-12-23 已删）。
         {
-            ui.SettingsSetCategoryForTest(3);
+            ui.SettingsSetCategoryForTest(2);
             Check("书写列离屏绘制", RenderSettingsPng(ui, "settings-writing.png"),
                   "reports/settings-writing.png");
             ui.SettingsSetCategoryForTest(0);
@@ -444,7 +462,7 @@ internal static class SettingsAudit
         // 8.7 快捷呼出 / 课件与白板（2026-12-20）：前者新增「呼出盘」总开关一行，
         //     后者的「白板 / PDF 窗口置顶」改成默认开——两页都出图核对。
         {
-            ui.SettingsSetCategoryForTest(1);
+            ui.SettingsSetCategoryForTest(4);
             var master = ui.ToolbarRadialMasterRowRectForTest;
             var dot = ui.ToolbarDotRowRectForTest;
             Check("快捷呼出：总开关一行在小白点一行上面",
@@ -457,7 +475,7 @@ internal static class SettingsAudit
             Check("快捷呼出页离屏绘制", RenderSettingsPng(ui, "settings-quickradial.png"),
                   "reports/settings-quickradial.png");
 
-            ui.SettingsSetCategoryForTest(2);
+            ui.SettingsSetCategoryForTest(1);
             Check("课件与白板：「白板 / PDF 窗口置顶」默认开",
                   ui.IsToggleRowByLabelForTest("白板 / PDF 窗口置顶"), "开关应为开");
             Check("课件与白板页离屏绘制", RenderSettingsPng(ui, "settings-courseware.png"),
@@ -475,9 +493,12 @@ internal static class SettingsAudit
             Check("快捷键录入：Esc/切换分类都会退出录入态",
                   hrStart && hrActive && escConsumed && escStops && hrStart2
                   && !ui.HotkeyRecordingActiveForTest,
-                  $"start={hrStart} active={hrActive} esc消费={escConsumed} 停录={escStops} 割切停录={!ui.HotkeyRecordingActiveForTest}");
+                  $"start={hrStart} active={hrActive} esc消费={escConsumed} 停录={escStops} 切类停录={!ui.HotkeyRecordingActiveForTest}");
             ui.SettingsSetCategoryForTest(0);
         }
+
+        // 8.7b 手势与滚轮（2026-12-29）：新分类导航 / 10 行命中 / 胶囊循环 / 灰显联动 / 恢复默认。
+        GestureWheelAudit.Run(ui, host, (name, ok, detail) => Check(name, ok, detail));
 
         // 9) 日志页：绘制已搬到 LogPage，PageHost 渲染通路必须仍然出图。
         {
@@ -592,26 +613,61 @@ internal static class SettingsAudit
     }
 
     /// <summary>无窗口宿主：命令用 DispatchProxy 全部 no-op，状态用默认 UiState。</summary>
-    private sealed class AuditHost : IUiHost
+    internal sealed class AuditHost : IUiHost
     {
         private readonly Dictionary<string, string> _prefs = new();
         private readonly RectF _screen;
 
-        public AuditHost(RectF screen) => _screen = screen;
-
-        public IEngineCommands Commands { get; } = DispatchProxy.Create<IEngineCommands, NoopCommands>();
+        public IEngineCommands Commands { get; }
         // UiState 是 struct，字段缺省是 0：界面上"整体透明度"那一行会显示成 0%，
         // 给一个和引擎一致的默认档（1 = 不透明）；AI 分类要可见，否则隐藏行和备份行
         // 在连续布局里会重叠（自检会把它当成"行命中串位"）。
-        public UiState State { get; } = new()
+        public UiState State { get; set; } = new()
         {
             WindowOpacity = 1f, AiPluginInstalled = true,
             PressureOn = true, TaperOn = true, DwellShapeOn = true,
             PageBarEnabled = true,
             PressureMin = 0.22f, PressureMax = 2.00f, PressureGamma = 1.00f,
-            // 和产品默认一致（2026-12-20）：白板 / PDF 置顶、呼出盘总开关都是默认开。
-            CanvasTopmostOn = true, RadialPaletteOn = true,
+            // 和产品默认一致（2026-12-20）：白板 / PDF 置顶、呼出盘总开关、触控手势都是默认开。
+            CanvasTopmostOn = true, RadialPaletteOn = true, TouchGesturesOn = true,
         };
+
+        public AuditHost(RectF screen)
+        {
+            _screen = screen;
+            Commands = DispatchProxy.Create<IEngineCommands, AuditCommands>();
+            ((AuditCommands)Commands).Host = this;
+        }
+
+        public void HandleAuditCommand(string name, object[] args)
+        {
+            var st = State;
+            if (name == "SetTouchGestures" && args != null && args.Length > 0)
+            {
+                State = st with { TouchGesturesOn = (bool)args[0] };
+                return;
+            }
+            if (name == "ApplyGesturePrefs" && args != null && args.Length > 0)
+            {
+                var prefs = args[0] as IReadOnlyDictionary<string, string>;
+                var cfg = TouchGesturePrefs.ResolveProfile(prefs, GetPref("touch.mode"), GetPref("touch.palmLevel"));
+                State = st with
+                {
+                    TouchGesturesOn = cfg.Enabled,
+                    WheelPpt = cfg.WheelPpt, WheelBoard = cfg.WheelBoard, WheelDesktop = cfg.WheelDesktop,
+                    TwoFingerVerticalAnno = cfg.TwoFingerVerticalAnno,
+                    TwoFingerVerticalBoard = cfg.TwoFingerVerticalBoard,
+                    TwoFingerHorizontalFlip = cfg.TwoFingerHorizontalFlip,
+                    TwoFingerRadial = cfg.TwoFingerRadial,
+                    ThreeFingerEraseOn = cfg.ThreeFingerErase,
+                    LongPressSelectOn = cfg.LongPressSelect,
+                    TwoFingerPinch = cfg.TwoFingerPinch,
+                    ThreeFingerAction = cfg.ThreeFingerAction,
+                    FourFingerAction = cfg.FourFingerAction,
+                    PalmEraseOn = cfg.PalmErase,
+                };
+            }
+        }
         public RectF Screen => _screen;
         public RectF WorkArea => _screen;
         public float DpiScale => 1f;
@@ -631,6 +687,25 @@ internal static class SettingsAudit
         }
         public string KeyText(KeyAction action) => null;
         public void SetFloatingTheme(UiTheme theme) { }
+    }
+
+    /// <summary>设置页手势 / 滚轮行自检用的命令代理：只把手势相关命令写回 AuditHost.State，其余 no-op。</summary>
+    private class AuditCommands : DispatchProxy
+    {
+        public AuditHost Host;
+
+        protected override object Invoke(MethodInfo targetMethod, object[] args)
+        {
+            Host?.HandleAuditCommand(targetMethod.Name, args);
+            var rt = targetMethod.ReturnType;
+            if (rt == typeof(void)) return null;
+            if (rt == typeof(bool)) return false;
+            if (rt == typeof(int)) return 0;
+            if (rt == typeof(float)) return 0f;
+            if (rt == typeof(double)) return 0d;
+            if (rt == typeof(string)) return null;
+            return rt.IsValueType ? Activator.CreateInstance(rt) : null;
+        }
     }
 
     /// <summary>API 页自检用的假数据；不写 ai.json、不联网。</summary>

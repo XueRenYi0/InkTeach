@@ -23,6 +23,8 @@ internal enum TouchVerdict
     Gesture2,   // 双指 → 漫游 / 翻页 / 选中变换
     Roam,       // 单指漫游开关打开
     Ignore,     // 忽略这个触点（不抢正在写的那一笔）
+    Select,     // 多指（三指 / 四指）→ 点选 / 框选
+    Radial,     // 多指（三指 / 四指）→ 呼出快捷盘
 }
 
 /// <summary>
@@ -56,7 +58,7 @@ internal sealed class TouchGestures
     public bool DisabledByArg;
     /// <summary>单指拖动档（手指只用来移动画布；给只报一个触点的屏用）。</summary>
     public bool SingleFingerRoam = false;
-    /// <summary>长按 = 框选 / 点选（默认开，不提供关）。</summary>
+    /// <summary>长按 = 框选 / 点选（默认开，可在「设置 → 手势与滚轮」关闭）。</summary>
     public bool LongPressSelect = true;
     /// <summary>
     /// 两指轻点入口。当前实现实际是**开轮盘**（不是独立的对象点选）；学校实测
@@ -64,8 +66,28 @@ internal sealed class TouchGestures
     /// 不再额外实现“两指点选”。
     /// </summary>
     public bool TwoFingerTapSelect = true;
-    /// <summary>两指长按 = 呼出盘（2026-10-05；默认开，不提供关——轮盘的触摸入口）。</summary>
+    /// <summary>两指长按 = 呼出盘（2026-10-05；默认开，由 TwoFingerRadial 同步驱动）。</summary>
     public bool TwoFingerHold = true;
+    /// <summary>双指轻点 / 长按呼出快捷盘总开关（默认开；与 TwoFingerTapSelect / TwoFingerHold 联动）。</summary>
+    public bool TwoFingerRadial = true;
+    /// <summary>PPT / 桌面批注双指上下滑动作（默认滚动墨迹；白板 / PDF 用另一个字段）。</summary>
+    public TwoFingerVerticalAction TwoFingerVerticalAnno = TwoFingerVerticalAction.Scroll;
+    /// <summary>白板 / PDF 双指上下滑动作（默认滚动视野）。</summary>
+    public TwoFingerVerticalAction TwoFingerVerticalBoard = TwoFingerVerticalAction.Scroll;
+    /// <summary>双指左右滑翻页开关（默认开；桌面批注本身不允许横滑翻页）。</summary>
+    public bool TwoFingerHorizontalFlip = true;
+    /// <summary>双指捏合（缩放）动作（默认 All：缩放画布与对象）。</summary>
+    public TwoFingerPinchAction TwoFingerPinch = TwoFingerPinchAction.All;
+    /// <summary>三指手势动作（默认 Erase：临时橡皮擦）。</summary>
+    public MultiFingerAction ThreeFingerAction = MultiFingerAction.Erase;
+    /// <summary>四指手势动作（默认 Off：关闭）。</summary>
+    public MultiFingerAction FourFingerAction = MultiFingerAction.Off;
+    /// <summary>兼容旧调用方：三指擦 = 三指手势为 Erase。</summary>
+    public bool ThreeFingerErase
+    {
+        get => ThreeFingerAction == MultiFingerAction.Erase;
+        set => ThreeFingerAction = value ? MultiFingerAction.Erase : MultiFingerAction.Off;
+    }
 
     // ---- 面积统计（**只统计，不参与判定**）--------------------------------
     // 2026-10-24：学校红外屏没有真正的笔，杆子和手指同源；面积触发橡皮会在
@@ -73,8 +95,6 @@ internal sealed class TouchGestures
     // 只保留三指及以上擦；这里继续采集面积，供以后重新设计。
     /// <summary>旧手掌判定倍数：仅用于日志里计算“按旧规则会不会判成手掌”。</summary>
     public float PalmFactor = 3f;
-    /// <summary>三指及以上擦（默认开；单指书写模式下由 Enabled 总闸关掉）。</summary>
-    public bool ThreeFingerErase = true;
     /// <summary>手掌大面积擦（默认开；关闭后手掌按普通手指处理，不再触发擦除）。</summary>
     public bool PalmErase = true;
 
@@ -138,6 +158,22 @@ internal sealed class TouchGestures
     public static bool AllowsHorizontalPageFlip(bool boardOn, bool pptMode, bool docOpen)
         => boardOn || pptMode || docOpen;
 
+    /// <summary>双指横滑是否真的可用：设置开关开着，且当前场景允许横滑翻页。</summary>
+    public bool TwoFingerHorizontalPageFlipAllowed(bool boardOn, bool pptMode, bool docOpen)
+        => TwoFingerHorizontalFlip && AllowsHorizontalPageFlip(boardOn, pptMode, docOpen);
+
+    /// <summary>
+    /// 当前场景下双指手势是否还有任何可用动作（纵滑 / 横滑翻页 / 呼出盘）。
+    /// 用来做「双指防误触」：三项全关时第二指直接 Ignore，不撤第一笔。
+    /// </summary>
+    public bool HasTwoFingerAction(bool boardOn, bool pptMode, bool docOpen, bool radialPaletteEnabled)
+    {
+        var vertical = (boardOn || docOpen) ? TwoFingerVerticalBoard : TwoFingerVerticalAnno;
+        if (vertical != TwoFingerVerticalAction.Off) return true;
+        if (TwoFingerHorizontalPageFlipAllowed(boardOn, pptMode, docOpen)) return true;
+        return TwoFingerRadial && radialPaletteEnabled;
+    }
+
     // ---- 双指纵滑惯性（2026-10-28；2026-11-07 抽到这里让界面也能用同一套）----
     public const float FlingMaxVy = UiTouchFling.MaxVelocity * 0.75f;      // 2026-12-27 收敛纵滑惯性上限
     public const float FlingStopVy = UiTouchFling.StopVelocity;     // 低于它 = 停
@@ -160,6 +196,8 @@ internal sealed class TouchGestures
 
     private readonly List<Contact> _c = new();
     private double _gestureStartMs;  // 这一轮手势的起点（全部抬起时清）
+    private bool _threeSession;      // 这一轮三指手势已起头（用于四指并入 / 升级）
+    private double _threeStartMs;    // 三指手势起头时刻（150ms 窗内四指可升级）
 
     // ---- 手掌擦的"相对指纹"（2026-10-05）----
     //
@@ -214,6 +252,8 @@ internal sealed class TouchGestures
         LongPressFired = false;
         TwoFingerHoldFired = false;
         _gestureStartMs = 0;
+        _threeSession = false;
+        _threeStartMs = 0;
     }
 
     /// <summary>两指数据（不够两个返回 false）。</summary>
@@ -254,7 +294,7 @@ internal sealed class TouchGestures
     /// </summary>
     public TouchVerdict Down(uint id, float x, float y, float sizePx, double nowMs, float dpi,
                              float screenX = float.NaN, float screenY = float.NaN,
-                             bool forceErase = false)
+                             bool forceErase = false, bool suppressTwoFinger = false)
     {
         if (float.IsNaN(screenX)) screenX = x;
         if (float.IsNaN(screenY)) screenY = y;
@@ -296,20 +336,60 @@ internal sealed class TouchGestures
         }
 
         // ---- 角色判定 ----
-        // 三指仍走原来的"干净开始"：时间窗 + 第一指没画出去，避免掌根晚到变擦。
+        // 三指 / 四指走"干净开始"：时间窗 + 第一指没画出去，避免掌根晚到变擦。
         // 两指手势**放宽**（2026-10-28）：真机双指滑动时第一指一定先动，
         // 旧规则 `!_c[0].Moved` 会把第二指判成 Ignore，第一指继续落墨。
         // 现在只看两指落下的时间差和落点距离；第一指已经画出的那一小笔
         // 由 Engine 在切到 Gesture2 时撤掉（CancelTouchStroke，不进撤销栈）。
         if (_c.Count >= 3)
         {
+            if (!Enabled) return TouchVerdict.Ignore;
             bool clean = inWindow && !_c[0].Moved;
-            return clean && Enabled && ThreeFingerErase ? TouchVerdict.Erase : TouchVerdict.Ignore;
+            if (_c.Count >= 4)
+            {
+                // 4 指：四指动作可用且干净开始（含"刚起头尚未展开的三指手势 150ms 窗内"）→ 映射四指。
+                bool fourClean = clean
+                    || (_threeSession && nowMs - _threeStartMs <= CleanMs && !_c[0].Moved);
+                if (FourFingerAction != MultiFingerAction.Off && fourClean)
+                    return MultiFingerVerdict(FourFingerAction);
+
+                // 否则（四指关，或四指与三指同为 Erase）：
+                // 已在三指会话中，或三指动作可用且干净开始 → 走三指动作；否则 Ignore。
+                if (ThreeFingerAction != MultiFingerAction.Off)
+                {
+                    // 三指和四指都选 Erase：第 4 指并入当前擦除会话，绝不中断。
+                    if (ThreeFingerAction == MultiFingerAction.Erase && (_threeSession || clean))
+                        return TouchVerdict.Erase;
+                    // 已在三指选 / 盘会话：第 4 指只是并入，不要重复触发。
+                    if (_threeSession) return TouchVerdict.Ignore;
+                    if (clean)
+                    {
+                        _threeSession = true;
+                        _threeStartMs = nowMs;
+                        return MultiFingerVerdict(ThreeFingerAction);
+                    }
+                }
+                return TouchVerdict.Ignore;
+            }
+
+            // 3 指：三指动作关闭时只返回 Ignore，触点**保留在表里**，
+            // 以便 150ms 窗内第 4 指到达时 _c.Count==4 能顺利触发 FourFingerAction；
+            // 也不能抢走正在写的那一笔（直到真的落满 4 指才升级撤笔）。
+            if (ThreeFingerAction != MultiFingerAction.Off && clean)
+            {
+                _threeSession = true;
+                _threeStartMs = nowMs;
+                return MultiFingerVerdict(ThreeFingerAction);
+            }
+            return TouchVerdict.Ignore;
         }
 
         if (_c.Count == 2)
         {
             if (!Enabled) return TouchVerdict.Ignore;
+            // 双指防误触：当前场景下纵滑 / 横滑翻页 / 呼出盘全关且无选中对象、非展台 / 文档时，
+            // 第二根手指直接忽略（不升级 Gesture2，连第一笔都不撤）。
+            if (suppressTwoFinger) return TouchVerdict.Ignore;
 
             // 以**落下时刻**认第一/第二指，不依赖列表顺序（防重报/乱序）。
             var first = _c[0].DownMs <= _c[1].DownMs ? _c[0] : _c[1];
@@ -332,6 +412,14 @@ internal sealed class TouchGestures
 
     private TouchVerdict SingleVerdict()
         => (Enabled && SingleFingerRoam) ? TouchVerdict.Roam : TouchVerdict.Write;
+
+    private static TouchVerdict MultiFingerVerdict(MultiFingerAction action) => action switch
+    {
+        MultiFingerAction.Erase => TouchVerdict.Erase,
+        MultiFingerAction.Select => TouchVerdict.Select,
+        MultiFingerAction.Radial => TouchVerdict.Radial,
+        _ => TouchVerdict.Ignore,
+    };
 
     /// <summary>触点移动：更新路径 / 位置（画布 + 屏幕两套）。</summary>
     public void Move(uint id, float x, float y, float dpi,

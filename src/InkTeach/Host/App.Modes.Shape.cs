@@ -126,6 +126,13 @@ internal sealed partial class App
             PixelEraserTest();
             return null;
         }),
+        new("--palmerasetest", "手掌擦纯判定自检（尺寸阈值 / 基线 / 偏好开关）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            PalmEraseTest();
+            return null;
+        }),
         new("--plotfromcard", "", args =>
         {
             _autoExitAt = double.MaxValue;

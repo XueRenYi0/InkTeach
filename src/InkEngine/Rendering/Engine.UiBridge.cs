@@ -237,6 +237,17 @@ public partial class InkEngine
         WetMode = WetMode,                       // 「设置 → 墨迹 → 湿墨档位」（0..3；界面显示当前档）
         HistoryCount = BoardHistory.Count,       // 「最近文档」页的板书组有几份（2026-11-16 起格子本身始终可用）
         TouchGesturesOn = _touch.Enabled,        // 触摸模式：true=手势；false=单指书写（默认手势）
+        WheelPpt = _wheelPpt, WheelBoard = _wheelBoard, WheelDesktop = _wheelDesktop,
+        TwoFingerVerticalAnno = _touch.TwoFingerVerticalAnno,
+        TwoFingerVerticalBoard = _touch.TwoFingerVerticalBoard,
+        TwoFingerHorizontalFlip = _touch.TwoFingerHorizontalFlip,
+        TwoFingerRadial = _touch.TwoFingerRadial,
+        ThreeFingerEraseOn = _touch.ThreeFingerAction == MultiFingerAction.Erase,
+        LongPressSelectOn = _touch.LongPressSelect,
+        TwoFingerPinch = _touch.TwoFingerPinch,
+        ThreeFingerAction = _touch.ThreeFingerAction,
+        FourFingerAction = _touch.FourFingerAction,
+        PalmEraseOn = _touch.PalmErase,
         PrivacyConsentOn = PrivacyConsentGranted, // 设备与性能统计的同意状态
         // [删除 2026-10-05] PredictOn（墨迹预测）：随老预测系统移除。
         ScreenIndex = ScreenIndex, CanFlipPageUp = CanFlipPageUp, IsDrawing = _drawing,

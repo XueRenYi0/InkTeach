@@ -863,11 +863,13 @@ public sealed partial class FullUi
     {
         var targets = new List<FocusTarget>(SettingsCatNames.Length + Rows.Length);
         for (int c = 0; c < SettingsCatNames.Length; c++)
-            if (IsSettingsCategoryVisible((SettingsCategory)c))
-                targets.Add(new FocusTarget(SettingsNavActionId(c), SettingsNavItemRect(c), true));
+            targets.Add(new FocusTarget(SettingsNavActionId(c), SettingsNavItemRect(c), true));
         for (int i = 0; i < Rows.Length; i++)
-            if (Rows[i].Kind != Row.AiApi || IsSettingsCategoryVisible(SettingsCategory.Ai))
-                targets.Add(new FocusTarget(RowActionId(Rows[i].Kind), MoreRowRect(i), !Rows[i].Gray));
+        {
+            var rect = MoreRowRect(i);
+            if (rect.IsEmpty) continue;
+            targets.Add(new FocusTarget(RowActionId(Rows[i].Kind), rect, !IsGrayRow(i)));
+        }
         _focusRing.SetTargets(targets, _settingsFocusId);
     }
 
@@ -879,7 +881,15 @@ public sealed partial class FullUi
                 return SettingsNavItemRect(c);
         for (int i = 0; i < Rows.Length; i++)
             if (string.Equals(RowActionId(Rows[i].Kind), id, StringComparison.Ordinal))
-                return MoreRowRect(i);
+            {
+                var r = MoreRowRect(i);
+                if (r.IsEmpty) return RectF.Empty;
+                return new RectF
+                {
+                    MinX = r.MinX + 6f, MinY = r.MinY + 2f,
+                    MaxX = r.MaxX - 6f, MaxY = r.MaxY - 2f,
+                };
+            }
         return RectF.Empty;
     }
 
@@ -887,7 +897,7 @@ public sealed partial class FullUi
     {
         string id = _focusRing.FocusedId;
         if (string.IsNullOrEmpty(id)) return;
-        // 左栏分类始终在视口外/固定区域，不要拿它去滚右栏。
+        // 左栏分类固定可见，不要拿它去滚右栏。
         if (id.StartsWith("more.settings.nav.", StringComparison.Ordinal)) return;
 
         var r = RectForFocusId(id);
@@ -1246,12 +1256,19 @@ public sealed partial class FullUi
 
     /// <summary>
     /// 这一行现在是不是压暗（点了没反应）。
-    /// 目前只有一种来源：表里写死的（检查更新还没做）。
-    ///
-    /// ⚠ 2026-09-27 之前还有一条"白板没开时底纹两行压暗"——那两行已经搬进 PptBar ☰
-    /// 「白板背景…」浮层，所以这条特例跟着删了。
+    /// 来源：表里写死的（检查更新还没做）＋ 「触控手势 = 仅单指书写」时下方 9 个手势行。
     /// </summary>
-    private bool IsGrayRow(int i) => Rows[i].Gray;
+    private bool IsGrayRow(int i)
+        => Rows[i].Gray || IsGestureRowDisabled(Rows[i].Kind, _host?.State ?? default);
+
+    private static bool IsGestureRowDisabled(Row kind, in UiState st)
+    {
+        if (st.TouchGesturesOn) return false;
+        return kind is Row.LongPressSelect or Row.TwoFingerPinch
+            or Row.TwoFingerVerticalAnno or Row.TwoFingerVerticalBoard
+            or Row.TwoFingerHorizontal or Row.TwoFingerRadial
+            or Row.ThreeFingerAction or Row.FourFingerAction or Row.PalmErase;
+    }
 
     /// <summary>底纹三档的名字（0/1/2），和引擎那边的取值一一对应。</summary>
     private static readonly string[] PatternNames = { "无", "方格", "横线" };
@@ -1286,7 +1303,7 @@ public sealed partial class FullUi
                 IsEnabled = () =>
                 {
                     int i = RowIndex(kind);
-                    return i >= 0 && !Rows[i].Gray;
+                    return i >= 0 && !IsGrayRow(i);
                 },
                 IsChecked = IsToggleRow(kind)
                     ? () =>
@@ -1414,6 +1431,18 @@ public sealed partial class FullUi
         Row.ExportConfig => "settings.backup.exportConfig",
         Row.ImportConfig => "settings.backup.importConfig",
         Row.Privacy => "settings.backup.privacy",
+        Row.WheelPpt => "settings.gestures.wheelPpt",
+        Row.WheelBoard => "settings.gestures.wheelBoard",
+        Row.WheelDesktop => "settings.gestures.wheelDesktop",
+        Row.TwoFingerVerticalAnno => "settings.gestures.twoFingerVerticalAnno",
+        Row.TwoFingerVerticalBoard => "settings.gestures.twoFingerVerticalBoard",
+        Row.TwoFingerHorizontal => "settings.gestures.twoFingerHorizontal",
+        Row.TwoFingerRadial => "settings.gestures.twoFingerRadial",
+        Row.ThreeFingerAction => "settings.gestures.threeFinger",
+        Row.LongPressSelect => "settings.gestures.longPress",
+        Row.TwoFingerPinch => "settings.gestures.twoFingerPinch",
+        Row.FourFingerAction => "settings.gestures.fourFinger",
+        Row.PalmErase => "settings.gestures.palmErase",
         _ => "settings.unknown." + kind,
     };
 
@@ -1421,6 +1450,10 @@ public sealed partial class FullUi
     {
         Row.UiSize or Row.WindowOpacity or Row.BarOnlyPpt or Row.HistoryDays or Row.Language => UiActionKind.Choice,
         Row.AiApi or Row.PressureCurve => UiActionKind.Navigate,
+        Row.WheelPpt or Row.WheelBoard or Row.WheelDesktop or Row.TouchMode
+            or Row.TwoFingerVerticalAnno or Row.TwoFingerVerticalBoard or Row.TwoFingerHorizontal
+            or Row.TwoFingerRadial or Row.ThreeFingerAction or Row.LongPressSelect
+            or Row.TwoFingerPinch or Row.FourFingerAction or Row.PalmErase => UiActionKind.Choice,
         _ when IsToggleRow(kind) => UiActionKind.Toggle,
         _ => UiActionKind.Command,
     };
@@ -1429,12 +1462,115 @@ public sealed partial class FullUi
     {
         EnsureUiActions();
         int idx = Math.Clamp(i, 0, Rows.Length - 1);
+        if (IsGrayRow(idx)) return;
         _actions.Execute(RowActionId(Rows[idx].Kind));
     }
 
+    /// <summary>「手势与滚轮」行点击：按当前 State 循环到下一档，写 Profile 偏好并立即推给引擎。</summary>
+    private void ActivateGestureWheelRow(Row kind)
+    {
+        var st = _host?.State ?? default;
+        string key;
+        string value;
+        switch (kind)
+        {
+            case Row.WheelPpt:
+                key = TouchGesturePrefs.WheelPptKey;
+                value = TouchGesturePrefs.Store(TouchGesturePrefs.NextWheelPpt(st.WheelPpt));
+                break;
+            case Row.WheelBoard:
+                key = TouchGesturePrefs.WheelBoardKey;
+                value = TouchGesturePrefs.Store(TouchGesturePrefs.NextWheelBoard(st.WheelBoard));
+                break;
+            case Row.WheelDesktop:
+                key = TouchGesturePrefs.WheelDesktopKey;
+                value = TouchGesturePrefs.Store(TouchGesturePrefs.NextWheelDesktop(st.WheelDesktop));
+                break;
+            case Row.TwoFingerVerticalAnno:
+                key = TouchGesturePrefs.TwoFingerVerticalAnnoKey;
+                value = TouchGesturePrefs.Store(TouchGesturePrefs.NextTwoFingerVertical(st.TwoFingerVerticalAnno));
+                break;
+            case Row.TwoFingerVerticalBoard:
+                key = TouchGesturePrefs.TwoFingerVerticalBoardKey;
+                value = TouchGesturePrefs.Store(TouchGesturePrefs.NextTwoFingerVertical(st.TwoFingerVerticalBoard));
+                break;
+            case Row.TwoFingerHorizontal:
+                key = TouchGesturePrefs.TwoFingerHorizontalKey;
+                value = st.TwoFingerHorizontalFlip ? "0" : "1";
+                break;
+            case Row.TwoFingerRadial:
+                key = TouchGesturePrefs.TwoFingerRadialKey;
+                value = st.TwoFingerRadial ? "0" : "1";
+                break;
+            case Row.ThreeFingerAction:
+                key = TouchGesturePrefs.ThreeFingerKey;
+                value = TouchGesturePrefs.Store(TouchGesturePrefs.NextMultiFingerAction(st.ThreeFingerAction));
+                break;
+            case Row.FourFingerAction:
+                key = TouchGesturePrefs.FourFingerKey;
+                value = TouchGesturePrefs.Store(TouchGesturePrefs.NextMultiFingerAction(st.FourFingerAction));
+                break;
+            case Row.TwoFingerPinch:
+                key = TouchGesturePrefs.TwoFingerPinchKey;
+                value = TouchGesturePrefs.Store(TouchGesturePrefs.NextTwoFingerPinch(st.TwoFingerPinch));
+                break;
+            case Row.PalmErase:
+                key = TouchGesturePrefs.PalmEraseKey;
+                value = st.PalmEraseOn ? "0" : "1";
+                break;
+            case Row.LongPressSelect:
+                key = TouchGesturePrefs.LongPressKey;
+                value = st.LongPressSelectOn ? "0" : "1";
+                break;
+            default:
+                return;
+        }
+        SaveProfileGesturePreference(key, value);
+        ApplyProfileGesturePrefs(EnsureToolbarProfileSnapshot());
+        Invalidate();
+    }
+
+    /// <summary>两组「恢复默认」：只清本组偏好键并重推引擎，不丢另外一组。</summary>
+    private void ResetGestureWheelGroup(int group)
+    {
+        var p = EnsureToolbarProfileSnapshot();
+        if (group == 0)
+        {
+            p.Preferences.Remove(TouchGesturePrefs.WheelPptKey);
+            p.Preferences.Remove(TouchGesturePrefs.WheelBoardKey);
+            p.Preferences.Remove(TouchGesturePrefs.WheelDesktopKey);
+        }
+        else
+        {
+            _host?.Commands.SetTouchGestures(true);
+            p.Preferences[TouchGesturePrefs.ModeKey] = "gestures";
+            p.Preferences.Remove(TouchGesturePrefs.LongPressKey);
+            p.Preferences.Remove(TouchGesturePrefs.TwoFingerPinchKey);
+            p.Preferences.Remove(TouchGesturePrefs.TwoFingerVerticalAnnoKey);
+            p.Preferences.Remove(TouchGesturePrefs.TwoFingerVerticalBoardKey);
+            p.Preferences.Remove(TouchGesturePrefs.TwoFingerHorizontalKey);
+            p.Preferences.Remove(TouchGesturePrefs.TwoFingerRadialKey);
+            p.Preferences.Remove(TouchGesturePrefs.ThreeFingerKey);
+            p.Preferences.Remove(TouchGesturePrefs.ThreeFingerEraseKey);
+            p.Preferences.Remove(TouchGesturePrefs.FourFingerKey);
+            p.Preferences.Remove(TouchGesturePrefs.PalmEraseKey);
+        }
+        PersistProfileSnapshot();
+        ApplyProfileGesturePrefs(p);
+        Invalidate();
+    }
+
+    private static bool IsGestureWheelRow(Row kind)
+        => kind is Row.WheelPpt or Row.WheelBoard or Row.WheelDesktop
+           or Row.TwoFingerVerticalAnno or Row.TwoFingerVerticalBoard or Row.TwoFingerHorizontal
+           or Row.TwoFingerRadial or Row.ThreeFingerAction or Row.FourFingerAction
+           or Row.TwoFingerPinch or Row.PalmErase or Row.LongPressSelect;
+
     private void LegacyActivateRow(int i)
     {
+        if (IsGrayRow(i)) return;
         if (ActivateAppearanceRow(Rows[i].Kind)) { Invalidate(); return; }
+        if (IsGestureWheelRow(Rows[i].Kind)) { ActivateGestureWheelRow(Rows[i].Kind); return; }
         switch (Rows[i].Kind)
         {
             // 压感粗细（2026-10-01）：同一条规矩——引擎是权威，界面翻转后落盘。
@@ -1480,7 +1616,17 @@ public sealed partial class FullUi
                 break;
 
             case Row.AiApi:
-                OpenApiSettingsPage();
+                if (_host?.State.AiPluginInstalled == true)
+                {
+                    OpenApiSettingsPage();
+                }
+                else
+                {
+                    SetMorePage(MorePage.Plugins, push: true);
+                    _moreHover = MoreHitNone;
+                    _morePress = -1;
+                    _moreH.To(MoreTargetH(), Tokens.MoreOpenMs);
+                }
                 break;
 
             // 墨迹三条偏好（原来在「墨迹」页）：只写 `ui.*`，
@@ -1659,9 +1805,35 @@ public sealed partial class FullUi
 
     private enum SettingsCategory
     {
-        Toolbar = 0, QuickRadial = 1, Courseware = 2, Writing = 3, General = 4,
-        Hotkeys = 5, Ai = 6, Backup = 7
+        Toolbar = 0,        // 工具栏
+        Courseware = 1,     // 课件与白板
+        Writing = 2,        // 书写
+        GesturesWheel = 3,  // 手势与滚轮
+        QuickRadial = 4,    // 快捷呼出
+        Hotkeys = 5,        // 快捷键
+        General = 6,        // 外观与常规（含 AI 服务入口）
+        Backup = 7,         // 数据与隐私
     }
+
+    private readonly struct SettingsRowGroupSpec
+    {
+        public readonly string Title;
+        public readonly Row[] Rows;
+
+        public SettingsRowGroupSpec(string title, params Row[] rows)
+        {
+            Title = title;
+            Rows = rows;
+        }
+    }
+
+    // ---- 设置页分组卡片尺度（逻辑像素，2026-12-29 方案 B）---------------------
+    private const float SettingsGroupHeadH = 22f;
+    private const float SettingsGroupGap = 14f;
+    private const float SettingsCardPadX = 12f;
+    private const float SettingsCardPadY = 4f;
+    private const float SettingsContentBottomPad = 8f;
+    private const float SettingsCoursewareGroupExtraGap = 8f;
 
     // ---- 设置 → 快捷键（可视化改键）-----------------------------------------
     private static readonly (bool IsGlobal, KeyAction Action, string Label)[] HotkeyRows =
@@ -1689,9 +1861,7 @@ public sealed partial class FullUi
     };
     private const int HotkeyGlobalCount = 7;
     private const float HotkeyRowH = 40f;
-    private const float HotkeyGroupHeadH = 26f;
     private const float HotkeyInfoH = 26f;
-    private const float HotkeyGroupGap = 8f;
     private const float HotkeyBtnSize = 28f;
     private const float HotkeyBtnGap = 6f;
     private const int MoreHitHotkeyRowBase = 600;
@@ -1739,24 +1909,50 @@ public sealed partial class FullUi
     internal static float SettingsBodyHeightOverrideForTest = 0f;
 
     private static readonly string[] SettingsCatNames =
-        { "工具栏", "快捷呼出", "课件与白板", "书写", "外观与常规", "快捷键", "AI 服务", "数据与隐私" };
+        { "工具栏", "课件与白板", "书写", "手势与滚轮", "快捷呼出", "快捷键", "外观与常规", "数据与隐私" };
 
+    private static readonly Row[] SettingsToolbarRows =
+        { Row.AutoHide, Row.BarOnlyPpt };
     private static readonly Row[] SettingsCoursewareRows =
-        { Row.BarOnlyPpt, Row.PageBarIdleFade, Row.CanvasTopmost, Row.PptAutoSave, Row.RestoreInk, Row.HistoryDays };
+        { Row.PageBarIdleFade, Row.CanvasTopmost, Row.PptAutoSave, Row.RestoreInk, Row.HistoryDays };
     private static readonly Row[] SettingsWritingRows =
-        { Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict,
-          Row.TouchMode, Row.ClearOnArrow };
+        { Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict, Row.ClearOnArrow };
+    private static readonly Row[] SettingsGestureRows =
+        { Row.WheelPpt, Row.WheelBoard, Row.WheelDesktop,
+          Row.TouchMode,
+          Row.LongPressSelect, Row.TwoFingerPinch, Row.TwoFingerVerticalAnno,
+          Row.TwoFingerVerticalBoard, Row.TwoFingerHorizontal, Row.TwoFingerRadial,
+          Row.ThreeFingerAction, Row.FourFingerAction, Row.PalmErase };
     private static readonly Row[] SettingsGeneralRows =
-        { Row.DarkTheme, Row.AutoHide, Row.UiSize, Row.WindowOpacity, Row.Language, Row.AutoStart, Row.FileOpenWith, Row.DesktopShortcuts };
-    private static readonly Row[] SettingsAiRows = { Row.AiApi };
-    private static readonly Row[] SettingsBackupRows = { Row.ExportConfig, Row.ImportConfig, Row.BackupAll, Row.RestoreAll, Row.Privacy };
+        { Row.DarkTheme, Row.UiSize, Row.WindowOpacity, Row.Language,
+          Row.AutoStart, Row.FileOpenWith, Row.DesktopShortcuts, Row.AiApi };
+    private static readonly Row[] SettingsBackupRows =
+        { Row.ExportConfig, Row.ImportConfig, Row.BackupAll, Row.RestoreAll, Row.Privacy };
+
+    private static readonly SettingsRowGroupSpec[] SettingsToolbarGroups =
+        { new("行为与隐藏", Row.AutoHide, Row.BarOnlyPpt) };
+    private static readonly SettingsRowGroupSpec[] SettingsCoursewareGroups =
+        { new("放映与板书", Row.PageBarIdleFade, Row.CanvasTopmost, Row.PptAutoSave, Row.RestoreInk, Row.HistoryDays) };
+    private static readonly SettingsRowGroupSpec[] SettingsWritingGroups =
+        { new("笔迹与压感", Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict, Row.ClearOnArrow) };
+    private static readonly SettingsRowGroupSpec[] SettingsGeneralGroups =
+    {
+        new("外观", Row.DarkTheme, Row.UiSize, Row.WindowOpacity, Row.Language),
+        new("系统与扩展", Row.AutoStart, Row.FileOpenWith, Row.DesktopShortcuts, Row.AiApi),
+    };
+    private static readonly SettingsRowGroupSpec[] SettingsBackupGroups =
+    {
+        new("配置与备份", Row.ExportConfig, Row.ImportConfig, Row.BackupAll, Row.RestoreAll),
+        new("隐私", Row.Privacy),
+    };
 
     private static Row[] SettingsRows(SettingsCategory cat) => cat switch
     {
+        SettingsCategory.Toolbar => SettingsToolbarRows,
         SettingsCategory.Courseware => SettingsCoursewareRows,
         SettingsCategory.Writing => SettingsWritingRows,
+        SettingsCategory.GesturesWheel => SettingsGestureRows,
         SettingsCategory.General => SettingsGeneralRows,
-        SettingsCategory.Ai => SettingsAiRows,
         SettingsCategory.Backup => SettingsBackupRows,
         _ => Array.Empty<Row>(),
     };
@@ -1829,6 +2025,8 @@ public sealed partial class FullUi
     private const int MoreHitSettingsNav = 320; // 320+设置页左侧分类
     private const int MoreHitSettingsScroll = 340; // 设置页右侧滚动条（拖动）
     private const int MoreHitResetOrder = 350;  // 设置 → 工具栏「重置顺序」
+    private const int MoreHitGesturesResetWheel = 480; // 设置 → 手势与滚轮 → 鼠标滚轮「恢复默认」
+    private const int MoreHitGesturesResetTouch = 481; // 设置 → 手势与滚轮 → 触控手势「恢复默认」
     // 语言下拉：500+项下标、520 底部“重启以应用”。段位避开 Api 页的 400..459。
     private const int MoreHitLangItem = 500;
     private const int MoreHitLangApply = 520;
@@ -2159,45 +2357,84 @@ public sealed partial class FullUi
             Brush(ctx, OrderIsDefault() ? MutedCol : Tokens.Accent), center: false);
     }
 
-    private bool IsSettingsCategoryVisible(SettingsCategory cat)
-        => cat != SettingsCategory.Ai || (_host?.State.AiPluginInstalled == true);
+    private bool IsSettingsCategoryVisible(SettingsCategory cat) => true;
 
-    /// <summary>每个分类在**连续内容**里的高度（含组头、行、组后距）。</summary>
-    private float SettingsRowsTopOffset(SettingsCategory cat)
-        => cat == SettingsCategory.Courseware ? EnsureCoursewarePageBarGeometry().ContentHeight : 0f;
+    /// <summary>当前分类页内容坐标始终从 0 开始（单分类分页，不再拼接长卷）。</summary>
+    private float SettingsSectionTop(SettingsCategory cat) => 0f;
 
-    /// <summary>每个分类在**连续内容**里的高度（含组头、行、组后距）。</summary>
-    private float SettingsSectionH(SettingsCategory cat)
+    private static float SettingsCardHeight(int rowCount)
+        => SettingsCardPadY * 2f + rowCount * MoreRowH;
+
+    private static float SettingsGroupsHeight(SettingsRowGroupSpec[] groups)
     {
-        if (!IsSettingsCategoryVisible(cat)) return 0f;
-        if (cat == SettingsCategory.Toolbar)
-            return MoreGroupHeadH + EnsureToolbarSettingsGeometry().ContentHeight + MoreGroupGap;
-        if (cat == SettingsCategory.QuickRadial)
-            return MoreGroupHeadH + EnsureQuickRadialGeometry().ContentHeight + MoreGroupGap;
-        if (cat == SettingsCategory.Courseware)
-            return MoreGroupHeadH + EnsureCoursewarePageBarGeometry().ContentHeight
-                   + SettingsCoursewareRows.Length * MoreRowH + MoreGroupGap;
-        if (cat == SettingsCategory.Hotkeys)
-            return MoreGroupHeadH + HotkeysSectionContentH() + MoreGroupGap;
-        return MoreGroupHeadH + SettingsRows(cat).Length * MoreRowH + MoreGroupGap;
+        float h = 0f;
+        for (int i = 0; i < groups.Length; i++)
+        {
+            h += SettingsGroupHeadH + SettingsCardHeight(groups[i].Rows.Length);
+            if (i < groups.Length - 1) h += SettingsGroupGap;
+        }
+        return h + SettingsContentBottomPad;
     }
 
-    /// <summary>分类在内容坐标系里的起点（0 = 内容顶部）。</summary>
-    private float SettingsSectionTop(SettingsCategory cat)
-    {
-        float y = 0f;
-        for (int c = 0; c < (int)cat; c++)
-            y += SettingsSectionH((SettingsCategory)c);
-        return y;
-    }
+    private float SettingsToolbarGroupsTopContent()
+        => MoreGroupHeadH + EnsureToolbarSettingsGeometry().ContentHeight;
 
-    private float SettingsContentH()
+    private float SettingsCoursewareGroupsTopContent()
+        => MoreGroupHeadH + EnsureCoursewarePageBarGeometry().ContentHeight
+           + SettingsCoursewareGroupExtraGap;
+
+    private static int SettingsRowCategory(Row kind)
     {
-        float y = 0f;
         for (int c = 0; c < SettingsCatNames.Length; c++)
-            y += SettingsSectionH((SettingsCategory)c);
-        return y;
+            if (Array.IndexOf(SettingsRows((SettingsCategory)c), kind) >= 0) return c;
+        return -1;
     }
+
+    /// <summary>在标准分组卡片里找某一行在当前分类页里的屏幕矩形（行已按卡片 12px 内边距铺满整卡宽）。</summary>
+    private RectF SettingsGroupRowRect(float groupsTopContent, SettingsRowGroupSpec[] groups, Row kind)
+    {
+        float y = groupsTopContent;
+        for (int gi = 0; gi < groups.Length; gi++)
+        {
+            var g = groups[gi];
+            float cardTop = y + SettingsGroupHeadH;
+            int idx = Array.IndexOf(g.Rows, kind);
+            if (idx >= 0)
+            {
+                float rowTop = cardTop + SettingsCardPadY + idx * MoreRowH;
+                float top = SettingsY(rowTop);
+                return new RectF
+                {
+                    MinX = SettingsContentLeft(), MinY = top,
+                    MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = top + MoreRowH,
+                };
+            }
+            y = cardTop + SettingsCardHeight(g.Rows.Length) + SettingsGroupGap;
+        }
+        return RectF.Empty;
+    }
+
+    /// <summary>当前分类页的总内容高度（单分类分页，只算选中的这一页）。</summary>
+    private float SettingsContentH() => _settingsCat switch
+    {
+        SettingsCategory.Toolbar =>
+            MoreGroupHeadH + EnsureToolbarSettingsGeometry().ContentHeight
+            + SettingsGroupsHeight(SettingsToolbarGroups),
+        SettingsCategory.Courseware =>
+            SettingsCoursewareGroupsTopContent() + SettingsGroupsHeight(SettingsCoursewareGroups),
+        SettingsCategory.Writing =>
+            MoreGroupHeadH + SettingsGroupsHeight(SettingsWritingGroups),
+        SettingsCategory.GesturesWheel =>
+            MoreGroupHeadH + EnsureGestureWheelGeometry().ContentHeight + SettingsContentBottomPad,
+        SettingsCategory.QuickRadial =>
+            MoreGroupHeadH + EnsureQuickRadialGeometry().ContentHeight + SettingsContentBottomPad,
+        SettingsCategory.Hotkeys => HotkeysSectionContentH(),
+        SettingsCategory.General =>
+            MoreGroupHeadH + SettingsGroupsHeight(SettingsGeneralGroups),
+        SettingsCategory.Backup =>
+            MoreGroupHeadH + SettingsGroupsHeight(SettingsBackupGroups),
+        _ => 0f,
+    };
 
     private float SettingsScrollMax()
         => MathF.Max(0f, SettingsContentH() - SettingsViewportH());
@@ -2236,33 +2473,9 @@ public sealed partial class FullUi
         return new RectF { MinX = bar.MinX, MinY = y, MaxX = bar.MaxX, MaxY = y + thumb };
     }
 
-    /// <summary>滚到哪一段 → 左侧分类高亮跟着走（不是反过来）。
-    /// 滚到最底时高亮最后一段——否则最后一类永远高亮不到。</summary>
+    /// <summary>单分类分页后，左侧高亮由点选分类决定；滚动只刷新实时预览。</summary>
     private void UpdateSettingsActiveFromScroll()
     {
-        var max = SettingsScrollMax();
-        SettingsCategory active;
-        if (max > 0.5f && _settingsScroll >= max - 1f)
-        {
-            active = (SettingsCategory)(SettingsCatNames.Length - 1);
-        }
-        else
-        {
-            float y = _settingsScroll + 1f;
-            active = SettingsCategory.Toolbar;
-            for (int c = 0; c < SettingsCatNames.Length; c++)
-            {
-                var cat = (SettingsCategory)c;
-                if (!IsSettingsCategoryVisible(cat)) continue;
-                if (SettingsSectionTop(cat) > y) break;
-                active = cat;
-            }
-        }
-        if (active != _settingsCat)
-        {
-            _settingsCat = active;
-            Invalidate();
-        }
         SyncPageBarPreview();
         SyncRadialPreview();
     }
@@ -2271,46 +2484,24 @@ public sealed partial class FullUi
     private void SyncPageBarPreview()
     {
         bool on = false;
-        if (_moreOpen && _morePage == MorePage.Settings)
+        if (_moreOpen && _morePage == MorePage.Settings
+            && _settingsCat == SettingsCategory.Courseware)
         {
-            if (_settingsCat == SettingsCategory.Courseware)
-            {
-                on = true;
-            }
-            else
-            {
-                float secTop = SettingsSectionTop(SettingsCategory.Courseware);
-                float cardBot = secTop + MoreGroupHeadH + EnsureCoursewarePageBarGeometry().ContentHeight;
-                float viewTop = _settingsScroll;
-                float viewBot = _settingsScroll + SettingsViewportH();
-                on = cardBot > viewTop + 8f && secTop < viewBot - 8f;
-            }
+            var card = RectFromUi(EnsureCoursewarePageBarGeometry().Card);
+            on = card.MaxY > SettingsViewportTop() + 8f
+                 && card.MinY < SettingsViewportBottom() - 8f;
         }
         _host?.Commands.SetPageBarPreview(on);
     }
 
-    /// <summary>设置页「快捷呼出」段进入当前可见视口时显示实时呼出盘预览；离开或关面板立刻收起。</summary>
+    /// <summary>设置页「快捷呼出」分类显示实时呼出盘预览；离开或关面板立刻收起。</summary>
     private void SyncRadialPreview()
     {
-        bool on = false;
-        int sector = -1;
-        if (_moreOpen && _morePage == MorePage.Settings)
-        {
-            if (_settingsCat == SettingsCategory.QuickRadial)
-            {
-                on = true;
-            }
-            else
-            {
-                float secTop = SettingsSectionTop(SettingsCategory.QuickRadial);
-                float secBot = secTop + SettingsSectionH(SettingsCategory.QuickRadial);
-                float viewTop = _settingsScroll;
-                float viewBot = _settingsScroll + SettingsViewportH();
-                on = secBot > viewTop + 8f && secTop < viewBot - 8f;
-            }
-            if (on)
-                sector = Math.Clamp(_toolbarUi.RadialSelectedSlot, 0, RadialCatalog.SectorCount - 1);
-        }
+        bool on = _moreOpen && _morePage == MorePage.Settings
+                  && _settingsCat == SettingsCategory.QuickRadial;
+        int sector = on
+            ? Math.Clamp(_toolbarUi.RadialSelectedSlot, 0, RadialCatalog.SectorCount - 1)
+            : -1;
         _host?.Commands.SetRadialPreview(on, sector);
     }
 
@@ -2323,15 +2514,17 @@ public sealed partial class FullUi
         Invalidate();
     }
 
-    /// <summary>点左侧分类：**高亮必须停在被点的那个**。
-    /// 最后一段很短时，滚到它也只能滚到 max，按"视口顶部"算会跳回上一段（用户点了最后一类却亮"书写"）。</summary>
+    /// <summary>点左侧分类：右侧只显示这一分类，滚到顶部并清掉滚动/录入/下拉态。</summary>
     private void ScrollSettingsToCategory(SettingsCategory cat)
     {
         CancelHotkeyRecording();
         CloseLangMenu();
         StopSettingsFling();
+        ResetSettingsTouch();
+        _settingsScrollDrag = false;
+        _settingsFocusVisible = false;
         _settingsCat = cat;
-        _settingsScroll = Math.Clamp(SettingsSectionTop(cat), 0f, SettingsScrollMax());
+        _settingsScroll = 0f;
         SyncPageBarPreview();
         SyncRadialPreview();
         Invalidate();
@@ -2544,20 +2737,15 @@ public sealed partial class FullUi
 
     private RectF SettingsNavItemRect(int i)
     {
-        var cat = (SettingsCategory)i;
-        if (!IsSettingsCategoryVisible(cat)) return RectF.Empty;
-        int slot = 0;
-        for (int c = 0; c < i; c++)
-            if (IsSettingsCategoryVisible((SettingsCategory)c)) slot++;
         float x = SettingsNavLeft();
-        float y = SettingsContentTop() + SettingsNavTop + slot * (SettingsNavItemH + SettingsNavGap);
+        float y = SettingsContentTop() + SettingsNavTop + i * (SettingsNavItemH + SettingsNavGap);
         return new RectF { MinX = x, MinY = y, MaxX = x + SettingsNavW, MaxY = y + SettingsNavItemH };
     }
 
     private int SettingsNavAt(float x, float y)
     {
         for (int i = 0; i < SettingsCatNames.Length; i++)
-            if (IsSettingsCategoryVisible((SettingsCategory)i) && SettingsNavItemRect(i).Contains(x, y))
+            if (SettingsNavItemRect(i).Contains(x, y))
                 return i;
         return -1;
     }
@@ -2654,6 +2842,9 @@ public sealed partial class FullUi
         public bool CourseValid;
         public int CourseKey;
         public CoursewarePageBarGeometry CourseGeom;
+        public bool GestureValid;
+        public int GestureKey;
+        public GestureWheelGeometry GestureGeom;
 
         public void Invalidate()
         {
@@ -2666,6 +2857,9 @@ public sealed partial class FullUi
             CourseGeom = null;
             CourseValid = false;
             CourseKey = 0;
+            GestureGeom = null;
+            GestureValid = false;
+            GestureKey = 0;
         }
     }
     private readonly ToolbarSettingsUiState _toolbarUi = new();
@@ -2862,11 +3056,24 @@ public sealed partial class FullUi
         }
     }
 
+    private static int GestureWheelSignature(float left, float width, float top)
+    {
+        unchecked
+        {
+            int h = 37;
+            h = h * 31 + left.GetHashCode();
+            h = h * 31 + width.GetHashCode();
+            h = h * 31 + top.GetHashCode();
+            return h;
+        }
+    }
+
     private ToolbarSettingsGeometry EnsureToolbarSettingsGeometry()
     {
         float left = SettingsContentLeft();
         float width = SettingsContentW();
         float top = SetToolHeadY() + MoreGroupHeadH;
+        // 工具栏页只在当前分类是 Toolbar 时绘制/命中；几何绝对 top 仍按当前滚动位置算。
         bool pageBarEnabled = _host == null || _host.State.PageBarEnabled;
         var pageBarPos = _host != null ? _host.State.PageBarPosition : PageZoomBarPosition.BottomLeft;
         bool assistiveDot = _host?.State.AssistiveDotOn == true;
@@ -2889,7 +3096,7 @@ public sealed partial class FullUi
     {
         float left = SettingsContentLeft();
         float width = SettingsContentW();
-        float top = SettingsY(SettingsSectionTop(SettingsCategory.QuickRadial)) + MoreGroupHeadH;
+        float top = SettingsY(MoreGroupHeadH);
         var uiState = _host != null ? _host.State : default;
         bool dotOn = uiState.AssistiveDotOn;
         bool radialLabelsOn = uiState.RadialLabelsOn;
@@ -2909,7 +3116,7 @@ public sealed partial class FullUi
     {
         float left = SettingsContentLeft();
         float width = SettingsContentW();
-        float top = SettingsY(SettingsSectionTop(SettingsCategory.Courseware)) + MoreGroupHeadH;
+        float top = SettingsY(MoreGroupHeadH);
         int pageBarPosIndex = _host != null
             ? CoursewarePageBarLayout.IndexOf(_host.State.PageBarPosition) : 0;
         bool pageBarEnabled = _host == null || _host.State.PageBarEnabled;
@@ -2920,6 +3127,21 @@ public sealed partial class FullUi
         state.CourseKey = key;
         state.CourseValid = true;
         return state.CourseGeom;
+    }
+
+    private GestureWheelGeometry EnsureGestureWheelGeometry()
+    {
+        float left = SettingsContentLeft();
+        float width = SettingsContentW();
+        float top = SettingsY(MoreGroupHeadH);
+        int key = GestureWheelSignature(left, width, top);
+        var state = _toolbarUi;
+        if (state.GestureValid && state.GestureGeom != null && state.GestureKey == key)
+            return state.GestureGeom;
+        state.GestureGeom = GestureWheelLayout.Compute(left, width, top);
+        state.GestureKey = key;
+        state.GestureValid = true;
+        return state.GestureGeom;
     }
 
     private void WriteToolbarMainTemplate(bool vertical)
@@ -3343,6 +3565,7 @@ public sealed partial class FullUi
 
     private int ToolbarChipAt(float x, float y)
     {
+        if (_settingsCat != SettingsCategory.Toolbar) return -1;
         var g = EnsureToolbarSettingsGeometry();
         for (int cell = 1; cell < ToolbarSettingsLayout.TotalChipSlotCount; cell++)
         {
@@ -3354,36 +3577,46 @@ public sealed partial class FullUi
 
     private int ToolbarControlHitAt(float x, float y)
     {
-        var g = EnsureToolbarSettingsGeometry();
-        for (int i = 0; i < 2; i++)
-            if (g.ControlSegButtons[i].Contains(x, y)) return MoreHitToolbarDir + i;
-        for (int i = 0; i < 2; i++)
-            if (g.ControlSegButtons[2 + i].Contains(x, y)) return MoreHitToolbarPos + i;
-        if (g.ControlRows[2].Contains(x, y)) return MoreHitToolbarLabels;
-        if (g.ControlRows[3].Contains(x, y)) return MoreHitToolbarSecondary;
-        for (int i = 0; i < g.LayoutPresets.Length; i++)
-            if (!g.LayoutPresets[i].IsEmpty && g.LayoutPresets[i].Contains(x, y))
-                return MoreHitToolbarLayoutPreset + i;
-
-        var q = EnsureQuickRadialGeometry();
-        if (!q.MasterRow.IsEmpty && q.MasterRow.Contains(x, y)) return MoreHitToolbarRadialMaster;
-        // 总开关关着时小白点那一行只是展示（变灰）：不给命中，免得点出一个"看不见的小白点"开关。
-        if (q.RadialPaletteOn && !q.DotRow.IsEmpty && q.DotRow.Contains(x, y)) return MoreHitToolbarAssistiveDot;
-        if (!q.LabelsRow.IsEmpty && q.LabelsRow.Contains(x, y)) return MoreHitToolbarRadialLabels;
-        if (!q.ResetLink.IsEmpty && q.ResetLink.Contains(x, y)) return MoreHitToolbarRadialReset;
-        for (int i = 0; i < q.SectorButtons.Length; i++)
-            if (!q.SectorButtons[i].IsEmpty && q.SectorButtons[i].Contains(x, y))
-                return MoreHitToolbarRadialSector + i;
-        for (int i = 0; i < q.PoolButtons.Length; i++)
-            if (!q.PoolButtons[i].IsEmpty && q.PoolButtons[i].Contains(x, y))
-                return MoreHitToolbarRadialPool + i;
-
-        var cg = EnsureCoursewarePageBarGeometry();
-        if (!cg.ToggleSwitch.IsEmpty && cg.ToggleSwitch.Contains(x, y)) return MoreHitToolbarPageBarToggle;
-        if (!cg.ToggleRow.IsEmpty && cg.ToggleRow.Contains(x, y)) return MoreHitToolbarPageBarToggle;
-        for (int i = 0; i < cg.Buttons.Length; i++)
-            if (!cg.Buttons[i].IsEmpty && cg.Buttons[i].Contains(x, y))
-                return MoreHitToolbarPageBarPos + i;
+        if (_settingsCat == SettingsCategory.Toolbar)
+        {
+            var g = EnsureToolbarSettingsGeometry();
+            for (int i = 0; i < 2; i++)
+                if (g.ControlSegButtons[i].Contains(x, y)) return MoreHitToolbarDir + i;
+            for (int i = 0; i < 2; i++)
+                if (g.ControlSegButtons[2 + i].Contains(x, y)) return MoreHitToolbarPos + i;
+            if (g.ControlRows[2].Contains(x, y)) return MoreHitToolbarLabels;
+            if (g.ControlRows[3].Contains(x, y)) return MoreHitToolbarSecondary;
+            for (int i = 0; i < g.LayoutPresets.Length; i++)
+                if (!g.LayoutPresets[i].IsEmpty && g.LayoutPresets[i].Contains(x, y))
+                    return MoreHitToolbarLayoutPreset + i;
+            return MoreHitNone;
+        }
+        if (_settingsCat == SettingsCategory.QuickRadial)
+        {
+            var q = EnsureQuickRadialGeometry();
+            if (!q.MasterRow.IsEmpty && q.MasterRow.Contains(x, y)) return MoreHitToolbarRadialMaster;
+            // 总开关关着时小白点那一行只是展示（变灰）：不给命中，免得点出一个"看不见的小白点"开关。
+            if (q.RadialPaletteOn && !q.DotRow.IsEmpty && q.DotRow.Contains(x, y)) return MoreHitToolbarAssistiveDot;
+            if (!q.LabelsRow.IsEmpty && q.LabelsRow.Contains(x, y)) return MoreHitToolbarRadialLabels;
+            if (!q.ResetLink.IsEmpty && q.ResetLink.Contains(x, y)) return MoreHitToolbarRadialReset;
+            for (int i = 0; i < q.SectorButtons.Length; i++)
+                if (!q.SectorButtons[i].IsEmpty && q.SectorButtons[i].Contains(x, y))
+                    return MoreHitToolbarRadialSector + i;
+            for (int i = 0; i < q.PoolButtons.Length; i++)
+                if (!q.PoolButtons[i].IsEmpty && q.PoolButtons[i].Contains(x, y))
+                    return MoreHitToolbarRadialPool + i;
+            return MoreHitNone;
+        }
+        if (_settingsCat == SettingsCategory.Courseware)
+        {
+            var cg = EnsureCoursewarePageBarGeometry();
+            if (!cg.ToggleSwitch.IsEmpty && cg.ToggleSwitch.Contains(x, y)) return MoreHitToolbarPageBarToggle;
+            if (!cg.ToggleRow.IsEmpty && cg.ToggleRow.Contains(x, y)) return MoreHitToolbarPageBarToggle;
+            for (int i = 0; i < cg.Buttons.Length; i++)
+                if (!cg.Buttons[i].IsEmpty && cg.Buttons[i].Contains(x, y))
+                    return MoreHitToolbarPageBarPos + i;
+            return MoreHitNone;
+        }
         return MoreHitNone;
     }
 
@@ -3392,10 +3625,6 @@ public sealed partial class FullUi
     private Color4 ToolbarSoftFill(bool hovered)
         => _dark ? new Color4(1f, 1f, 1f, hovered ? 0.11f : 0.06f)
                  : new Color4(0f, 0f, 0f, hovered ? 0.075f : 0.045f);
-
-    private Color4 ToolbarCardFill(bool hidden)
-        => _dark ? new Color4(1f, 1f, 1f, hidden ? 0.025f : 0.045f)
-                 : new Color4(0.05f, 0.08f, 0.14f, hidden ? 0.018f : 0.032f);
 
     private Color4 ToolbarChipFill(ToolbarSettingsZone zone, bool hovered)
     {
@@ -3407,6 +3636,78 @@ public sealed partial class FullUi
                          : new Color4(0f, 0.404f, 0.753f, hovered ? 0.11f : 0.05f);
         return _dark ? new Color4(1f, 1f, 1f, hovered ? 0.13f : 0.075f)
                      : new Color4(1f, 1f, 1f, hovered ? 0.98f : 0.84f);
+    }
+
+    // ---- 统一分组卡片视觉（浅色 / 深色双适配，2026-12-29 方案 B）------------
+    private Color4 SettingsCardFill => _dark
+        ? new Color4(1f, 1f, 1f, 0.045f)
+        : new Color4(0f, 0f, 0f, 0.028f);
+
+    private Color4 SettingsCardBorder => _dark
+        ? new Color4(1f, 1f, 1f, 0.08f)
+        : new Color4(0f, 0f, 0f, 0.06f);
+
+    private void DrawSettingsCard(ID2D1DeviceContext ctx, RectF card)
+    {
+        if (card.IsEmpty) return;
+        if (card.MaxY < SettingsViewportTop() - 8f || card.MinY > SettingsViewportBottom() + 8f) return;
+        var rr = new RoundedRectangle(
+            new Vortice.RawRectF(card.MinX, card.MinY, card.MaxX, card.MaxY), 10f, 10f);
+        ctx.FillRoundedRectangle(rr, Brush(ctx, SettingsCardFill));
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, SettingsCardBorder), 1f);
+    }
+
+    private void DrawSettingsGroupTitle(ID2D1DeviceContext ctx, RectF r, string title)
+    {
+        if (r.IsEmpty || r.MaxY <= SettingsViewportTop() || r.MinY >= SettingsViewportBottom()) return;
+        _widgets.TextLeftMiddle(ctx, title,
+            new RectF { MinX = r.MinX + 2f, MinY = r.MinY, MaxX = r.MaxX - 4f, MaxY = r.MaxY },
+            12f, Brush(ctx, MutedCol));
+    }
+
+    private void DrawSettingsRowDivider(ID2D1DeviceContext ctx, in RectF card, float y)
+    {
+        if (y <= SettingsViewportTop() - 1f || y >= SettingsViewportBottom() + 1f) return;
+        ctx.DrawLine(
+            new Vector2(card.MinX + SettingsCardPadX, y),
+            new Vector2(card.MaxX - SettingsCardPadX, y),
+            Brush(ctx, SettingsCardBorder), 1f);
+    }
+
+    /// <summary>画一组标准设置行卡片（组标题在卡片正上方、卡片内 12px 左右内边距、行间细分割线）。</summary>
+    private void DrawSettingsRowGroups(ID2D1DeviceContext ctx, float groupsTopContent,
+        SettingsRowGroupSpec[] groups)
+    {
+        float left = SettingsContentLeft();
+        float width = SettingsContentW();
+        float y = groupsTopContent;
+        for (int gi = 0; gi < groups.Length; gi++)
+        {
+            var g = groups[gi];
+            DrawSettingsGroupTitle(ctx, new RectF
+            {
+                MinX = left, MinY = SettingsY(y),
+                MaxX = left + width, MaxY = SettingsY(y) + SettingsGroupHeadH,
+            }, g.Title);
+            y += SettingsGroupHeadH;
+            float cardH = SettingsCardHeight(g.Rows.Length);
+            float cardTopContent = y;
+            var card = new RectF
+            {
+                MinX = left, MinY = SettingsY(cardTopContent),
+                MaxX = left + width, MaxY = SettingsY(cardTopContent) + cardH,
+            };
+            DrawSettingsCard(ctx, card);
+            for (int k = 0; k < g.Rows.Length; k++)
+            {
+                float rowTop = SettingsY(cardTopContent + SettingsCardPadY + k * MoreRowH);
+                if (k > 0) DrawSettingsRowDivider(ctx, card, rowTop);
+                int rowIdx = RowIndex(g.Rows[k]);
+                if (rowIdx >= 0) DrawMoreRow(ctx, rowIdx);
+            }
+            y = cardTopContent + cardH;
+            if (gi < groups.Length - 1) y += SettingsGroupGap;
+        }
     }
 
     private void DrawToolbarSettingsSection(ID2D1DeviceContext ctx)
@@ -3456,14 +3757,8 @@ public sealed partial class FullUi
         }
     }
 
-    private void DrawToolbarSoftCard(ID2D1DeviceContext ctx, RectF card, bool hidden = false)
-    {
-        if (card.IsEmpty) return;
-        var rr = new RoundedRectangle(new Vortice.RawRectF(card.MinX, card.MinY, card.MaxX, card.MaxY), 10f, 10f);
-        ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarCardFill(hidden)));
-        ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B,
-            hidden ? (_dark ? 0.42f : 0.24f) : (_dark ? 0.48f : 0.30f))), 1f);
-    }
+    private void DrawToolbarSoftCard(ID2D1DeviceContext ctx, RectF card)
+        => DrawSettingsCard(ctx, card);
 
     private void DrawToolbarProfileSegments(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
     {
@@ -3495,7 +3790,7 @@ public sealed partial class FullUi
                     Brush(ctx, HoverCol));
             float ctrlStart = RectFromUi(g.ControlSegTracks[0]).MinX - 10f;
             _widgets.TextLeftMiddle(ctx, ToolbarControlTitles[row],
-                new RectF { MinX = r.MinX + 4f, MinY = r.MinY, MaxX = ctrlStart, MaxY = r.MaxY },
+                new RectF { MinX = r.MinX, MinY = r.MinY, MaxX = ctrlStart, MaxY = r.MaxY },
                 12.5f, Brush(ctx, InkCol));
             if (row == 0)
                 DrawToolbarSegmentControl(ctx, g, 0, ToolbarSettingsLayout.DirectionLabels,
@@ -3561,10 +3856,7 @@ public sealed partial class FullUi
         ToolbarSettingsZone zone, RectF card, in UiState st)
     {
         bool hidden = zone == ToolbarSettingsZone.Hidden;
-        var rr = new RoundedRectangle(new Vortice.RawRectF(card.MinX, card.MinY, card.MaxX, card.MaxY), 10f, 10f);
-        ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarCardFill(hidden)));
-        ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B,
-            _dark ? (hidden ? 0.42f : 0.62f) : (hidden ? 0.24f : 0.34f))), 1f);
+        DrawSettingsCard(ctx, card);
         var list = g.Groups.Cells(zone);
         string title = zone switch
         {
@@ -3698,7 +3990,7 @@ public sealed partial class FullUi
             var msw = RectFromUi(g.MasterSwitch);
             float mTextRight = msw.IsEmpty ? master.MaxX - 8f : msw.MinX - 10f;
             _widgets.TextLeftMiddle(ctx, "呼出盘（圆盘快捷菜单）",
-                new RectF { MinX = master.MinX + 4f, MinY = master.MinY, MaxX = mTextRight, MaxY = master.MaxY },
+                new RectF { MinX = master.MinX, MinY = master.MinY, MaxX = mTextRight, MaxY = master.MaxY },
                 12.5f, Brush(ctx, InkCol));
             DrawSwitch(ctx, msw, g.RadialPaletteOn);
         }
@@ -3709,12 +4001,13 @@ public sealed partial class FullUi
         bool dotInteractive = g.RadialPaletteOn;
         if (dotInteractive && _moreHover == MoreHitToolbarAssistiveDot)
             ctx.FillRoundedRectangle(
-                new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
+                new RoundedRectangle(new Vortice.RawRectF(row.MinX + 4f, row.MinY + 1f,
+                    row.MaxX - 4f, row.MaxY - 1f), 8f, 8f),
                 Brush(ctx, HoverCol));
         var sw = RectFromUi(g.DotSwitch);
         float textRight = sw.IsEmpty ? row.MaxX - 8f : sw.MinX - 10f;
         _widgets.TextLeftMiddle(ctx, "悬浮呼出圆点（小白点）",
-            new RectF { MinX = row.MinX + 4f, MinY = row.MinY, MaxX = textRight, MaxY = row.MaxY },
+            new RectF { MinX = row.MinX, MinY = row.MinY, MaxX = textRight, MaxY = row.MaxY },
             12.5f, Brush(ctx, dotInteractive ? InkCol : MutedCol));
         DrawSwitch(ctx, sw, dotInteractive && g.AssistiveDotOn);
 
@@ -3728,12 +4021,12 @@ public sealed partial class FullUi
                     Brush(ctx, HoverCol));
             var lsw = RectFromUi(g.LabelsSwitch);
             float lTextRight = lsw.IsEmpty ? labelsRow.MaxX - 8f : lsw.MinX - 10f;
-            float titleW = MathF.Min(108f, MathF.Max(1f, lTextRight - labelsRow.MinX - 4f));
+            float titleW = MathF.Min(108f, MathF.Max(1f, lTextRight - labelsRow.MinX));
             _widgets.TextLeftMiddle(ctx, "呼出盘显示文字",
-                new RectF { MinX = labelsRow.MinX + 4f, MinY = labelsRow.MinY,
-                    MaxX = labelsRow.MinX + 4f + titleW, MaxY = labelsRow.MaxY },
+                new RectF { MinX = labelsRow.MinX, MinY = labelsRow.MinY,
+                    MaxX = labelsRow.MinX + titleW, MaxY = labelsRow.MaxY },
                 12.5f, Brush(ctx, InkCol));
-            float subLeft = labelsRow.MinX + 4f + titleW + 6f;
+            float subLeft = labelsRow.MinX + titleW + 6f;
             if (lTextRight - subLeft > 20f)
                 _widgets.TextLeftMiddle(ctx, "关闭时仅显示图标，圆心提示名称",
                     new RectF { MinX = subLeft, MinY = labelsRow.MinY, MaxX = lTextRight, MaxY = labelsRow.MaxY },
@@ -3858,6 +4151,208 @@ public sealed partial class FullUi
             new Color4(InkCol.R, InkCol.G, InkCol.B, 0.78f), false, _host.State);
     }
 
+    // ---- 设置 → 手势与滚轮（2026-12-29）-------------------------------------
+
+    private static string MultiFingerActionValue(MultiFingerAction action) => action switch
+    {
+        MultiFingerAction.Erase => "临时橡皮擦",
+        MultiFingerAction.Select => "点选 / 框选",
+        MultiFingerAction.Radial => "呼出快捷盘",
+        _ => "关闭",
+    };
+
+    private static string GestureRowValue(Row kind, in UiState st) => kind switch
+    {
+        Row.WheelPpt => st.WheelPpt switch
+        {
+            WheelAction.PageFlip => "翻页",
+            WheelAction.Scroll => "滚动墨迹",
+            _ => "关闭",
+        },
+        Row.WheelBoard => st.WheelBoard switch
+        {
+            WheelAction.Scroll => "平滑滚动",
+            WheelAction.PageFlip => "整页翻页",
+            _ => "关闭",
+        },
+        Row.WheelDesktop => st.WheelDesktop == WheelAction.Scroll ? "滚动墨迹" : "关闭",
+        Row.TouchMode => st.TouchGesturesOn ? "手势" : "仅单指书写",
+        Row.LongPressSelect => st.LongPressSelectOn ? "点选 / 框选" : "关闭",
+        Row.TwoFingerPinch => st.TwoFingerPinch switch
+        {
+            TwoFingerPinchAction.All => "缩放画布与对象",
+            TwoFingerPinchAction.SelectionOnly => "仅缩放对象",
+            _ => "关闭",
+        },
+        Row.TwoFingerVerticalAnno => st.TwoFingerVerticalAnno switch
+        {
+            TwoFingerVerticalAction.Scroll => "滚动墨迹",
+            TwoFingerVerticalAction.PageFlip => "翻页",
+            _ => "关闭",
+        },
+        Row.TwoFingerVerticalBoard => st.TwoFingerVerticalBoard switch
+        {
+            TwoFingerVerticalAction.Scroll => "滚动视野",
+            TwoFingerVerticalAction.PageFlip => "整页翻页",
+            _ => "关闭",
+        },
+        Row.TwoFingerHorizontal => st.TwoFingerHorizontalFlip ? "翻页" : "关闭",
+        Row.TwoFingerRadial => st.TwoFingerRadial ? "呼出快捷盘" : "关闭",
+        Row.ThreeFingerAction => MultiFingerActionValue(st.ThreeFingerAction),
+        Row.FourFingerAction => MultiFingerActionValue(st.FourFingerAction),
+        Row.PalmErase => st.PalmEraseOn ? "临时橡皮擦" : "关闭",
+        _ => null,
+    };
+
+    private static bool IsWheelGroupDefault(in UiState st)
+        => st.WheelPpt == WheelAction.PageFlip
+           && st.WheelBoard == WheelAction.Scroll
+           && st.WheelDesktop == WheelAction.Scroll;
+
+    private static bool IsTouchGroupDefault(in UiState st)
+        => st.TouchGesturesOn && st.LongPressSelectOn
+           && st.TwoFingerPinch == TwoFingerPinchAction.All
+           && st.TwoFingerVerticalAnno == TwoFingerVerticalAction.Scroll
+           && st.TwoFingerVerticalBoard == TwoFingerVerticalAction.Scroll
+           && st.TwoFingerHorizontalFlip && st.TwoFingerRadial
+           && st.ThreeFingerAction == MultiFingerAction.Erase
+           && st.FourFingerAction == MultiFingerAction.Off
+           && st.PalmEraseOn;
+
+    private int GestureWheelResetHitAt(float x, float y)
+    {
+        if (_settingsCat != SettingsCategory.GesturesWheel) return MoreHitNone;
+        var g = EnsureGestureWheelGeometry();
+        for (int i = 0; i < g.ResetLinks.Length; i++)
+        {
+            var r = RectFromUi(g.ResetLinks[i]);
+            if (!r.IsEmpty && r.Contains(x, y))
+                return i == 0 ? MoreHitGesturesResetWheel : MoreHitGesturesResetTouch;
+        }
+        return MoreHitNone;
+    }
+
+    private static bool IsGestureWheelResetHit(int hit)
+        => hit == MoreHitGesturesResetWheel || hit == MoreHitGesturesResetTouch;
+
+    private void DrawGestureWheelSection(ID2D1DeviceContext ctx)
+    {
+        var g = EnsureGestureWheelGeometry();
+        var st = _host?.State ?? default;
+        var wheelCard = RectFromUi(g.CardRects[0]);
+        var touchCard = RectFromUi(g.CardRects[1]);
+        DrawSettingsCard(ctx, wheelCard);
+        DrawSettingsCard(ctx, touchCard);
+        for (int i = GestureWheelLayout.WheelGroupStart;
+             i < GestureWheelLayout.WheelGroupStart + GestureWheelLayout.WheelGroupCount - 1; i++)
+            DrawSettingsRowDivider(ctx, wheelCard, RectFromUi(g.Rows[i]).MaxY);
+        for (int i = GestureWheelLayout.SingleGroupStart;
+             i < GestureWheelLayout.SingleGroupStart + GestureWheelLayout.SingleGroupCount - 1; i++)
+            DrawSettingsRowDivider(ctx, touchCard, RectFromUi(g.Rows[i]).MaxY);
+        for (int i = GestureWheelLayout.MultiGroupStart;
+             i < GestureWheelLayout.MultiGroupStart + GestureWheelLayout.MultiGroupCount - 1; i++)
+            DrawSettingsRowDivider(ctx, touchCard, RectFromUi(g.Rows[i]).MaxY);
+
+        DrawGestureGroupHead(ctx, g, 0, "鼠标滚轮（画笔/批注态）", IsWheelGroupDefault(st));
+        DrawGestureGroupHead(ctx, g, 1, "触控手势", IsTouchGroupDefault(st));
+
+        var hint = RectFromUi(g.HintRect);
+        if (!hint.IsEmpty && hint.MaxY > SettingsViewportTop() && hint.MinY < SettingsViewportBottom())
+        {
+            _widgets.Text(ctx, "提示：若三指 / 四指手势不响应，请在 Windows 触摸设置中关闭系统三指与四指手势。",
+                new RectF
+                {
+                    MinX = hint.MinX, MinY = hint.MinY + 1f,
+                    MaxX = hint.MaxX, MaxY = hint.MaxY,
+                },
+                10f, Brush(ctx, new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.86f)), center: false);
+        }
+
+        DrawGestureSubHead(ctx, g, 0, "单指与双指");
+        DrawGestureSubHead(ctx, g, 1, "多指与手掌");
+        for (int i = 0; i < GestureWheelLayout.RowCount && i < SettingsGestureRows.Length; i++)
+            DrawGestureWheelRow(ctx, g, i, SettingsGestureRows[i], st);
+    }
+
+    private void DrawGestureSubHead(ID2D1DeviceContext ctx, GestureWheelGeometry g,
+        int index, string title)
+    {
+        var r = RectFromUi(g.SubHeads[index]);
+        if (r.IsEmpty || r.MaxY <= SettingsViewportTop() || r.MinY >= SettingsViewportBottom()) return;
+        _widgets.Text(ctx, title, new RectF
+        {
+            MinX = r.MinX, MinY = r.MinY, MaxX = r.MaxX, MaxY = r.MaxY,
+        }, 11.5f, Brush(ctx, new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.95f)), center: false);
+    }
+
+    private void DrawGestureGroupHead(ID2D1DeviceContext ctx, GestureWheelGeometry g,
+        int group, string title, bool isDefault)
+    {
+        var head = RectFromUi(g.GroupHeads[group]);
+        var reset = RectFromUi(g.ResetLinks[group]);
+        var titleBox = new RectF
+        {
+            MinX = head.MinX + 2f, MinY = head.MinY,
+            MaxX = reset.IsEmpty ? head.MaxX - 4f : reset.MinX - 8f, MaxY = head.MaxY,
+        };
+        _widgets.TextLeftMiddle(ctx, title, titleBox, 12f, Brush(ctx, MutedCol));
+
+        if (reset.IsEmpty) return;
+        int hit = group == 0 ? MoreHitGesturesResetWheel : MoreHitGesturesResetTouch;
+        bool hot = _moreHover == hit;
+        if (hot)
+            ctx.FillRoundedRectangle(
+                new RoundedRectangle(new Vortice.RawRectF(reset.MinX, reset.MinY,
+                    reset.MaxX, reset.MaxY), 6f, 6f),
+                Brush(ctx, HoverCol));
+        Color4 col = isDefault
+            ? new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.72f)
+            : ToolbarAccentText;
+        _widgets.Text(ctx, "恢复默认", reset, 11.5f, Brush(ctx, hot ? Tokens.Accent : col), center: true);
+    }
+
+    private void DrawGestureWheelRow(ID2D1DeviceContext ctx, GestureWheelGeometry g,
+        int slot, Row kind, in UiState st)
+    {
+        var r = RectFromUi(g.Rows[slot]);
+        if (r.MaxY <= SettingsViewportTop() || r.MinY >= SettingsViewportBottom()) return;
+        var cap = RectFromUi(g.Capsules[slot]);
+        int rowIdx = RowIndex(kind);
+        if (rowIdx < 0) return;
+        bool disabled = IsGestureRowDisabled(kind, st);
+        bool hot = !disabled && _moreHover == MoreHitRow + rowIdx;
+        if (hot)
+            ctx.FillRoundedRectangle(
+                new RoundedRectangle(new Vortice.RawRectF(
+                    r.MinX + 6f, r.MinY + 2f, r.MaxX - 6f, r.MaxY - 2f), 7f, 7f),
+                Brush(ctx, HoverCol));
+
+        Color4 labelCol = disabled
+            ? new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.58f) : InkCol;
+        var labelBox = new RectF
+        {
+            MinX = r.MinX + SettingsCardPadX, MinY = r.MinY,
+            MaxX = MathF.Max(r.MinX + SettingsCardPadX, cap.MinX - 10f), MaxY = r.MaxY,
+        };
+        _widgets.TextLeftMiddle(ctx, Rows[rowIdx].Label, labelBox, 12f, Brush(ctx, labelCol));
+
+        if (cap.IsEmpty) return;
+        var cr = new RoundedRectangle(new Vortice.RawRectF(cap.MinX, cap.MinY, cap.MaxX, cap.MaxY), 9f, 9f);
+        Color4 fill = disabled
+            ? new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.06f)
+            : new Color4(BorderCol.R, BorderCol.G, BorderCol.B, hot ? 0.16f : 0.10f);
+        ctx.FillRoundedRectangle(cr, Brush(ctx, fill));
+        Color4 border = disabled
+            ? new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.30f)
+            : hot ? Tokens.Accent : BorderCol;
+        ctx.DrawRoundedRectangle(cr, Brush(ctx, border), hot ? 1.5f : 1f);
+        string value = GestureRowValue(kind, st) ?? "";
+        Color4 valCol = disabled
+            ? new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.55f)
+            : hot ? ToolbarAccentText : InkCol;
+        _widgets.Text(ctx, value, cap, 11.5f, Brush(ctx, valCol), center: true);
+    }
+
     // ---- 自检钩子 ------------------------------------------------------------
     internal RectF ToolbarDirectionRectForTest(int i)
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlSegButtons[Math.Clamp(i, 0, 1)]);
@@ -3915,35 +4410,41 @@ public sealed partial class FullUi
     //  设置 → 快捷键（可视化自定义 + 实时双层冲突检测 + 录入态）
     // =====================================================================
 
-    private float HotkeysContentTop() => SettingsSectionTop(SettingsCategory.Hotkeys) + MoreGroupHeadH;
+    private float HotkeyInfoTopContent() => MoreGroupHeadH;
+
+    private float HotkeyCard1TopContent()
+        => MoreGroupHeadH + HotkeyInfoH + SettingsGroupHeadH;
+
+    private float HotkeyCard1Height()
+        => SettingsCardPadY * 2f + HotkeyGlobalCount * HotkeyRowH;
+
+    private float HotkeyCard2TopContent()
+        => HotkeyCard1TopContent() + HotkeyCard1Height() + SettingsGroupGap + SettingsGroupHeadH;
+
+    private float HotkeyCard2Height()
+        => SettingsCardPadY * 2f + (HotkeyRows.Length - HotkeyGlobalCount) * HotkeyRowH;
 
     private float HotkeysSectionContentH()
-    {
-        int anno = HotkeyRows.Length - HotkeyGlobalCount;
-        return HotkeyInfoH + HotkeyGroupHeadH + HotkeyGlobalCount * HotkeyRowH
-               + HotkeyGroupGap + HotkeyGroupHeadH + anno * HotkeyRowH + 8f;
-    }
+        => HotkeyCard2TopContent() + HotkeyCard2Height() + SettingsContentBottomPad;
 
     private float HotkeyRowContentY(int i)
     {
-        float top = HotkeysContentTop();
-        float firstRowsTop = top + HotkeyInfoH + HotkeyGroupHeadH;
-        if (i < HotkeyGlobalCount) return firstRowsTop + i * HotkeyRowH;
-        float secondRowsTop = firstRowsTop + HotkeyGlobalCount * HotkeyRowH
-                              + HotkeyGroupGap + HotkeyGroupHeadH;
-        return secondRowsTop + (i - HotkeyGlobalCount) * HotkeyRowH;
+        if (i < HotkeyGlobalCount)
+            return HotkeyCard1TopContent() + SettingsCardPadY + i * HotkeyRowH;
+        return HotkeyCard2TopContent() + SettingsCardPadY + (i - HotkeyGlobalCount) * HotkeyRowH;
     }
 
     private RectF HotkeyRowRect(int i) => new()
     {
         MinX = SettingsContentLeft(), MinY = SettingsY(HotkeyRowContentY(i)),
-        MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = SettingsY(HotkeyRowContentY(i)) + HotkeyRowH,
+        MaxX = SettingsContentLeft() + SettingsContentW(),
+        MaxY = SettingsY(HotkeyRowContentY(i)) + HotkeyRowH,
     };
 
     private RectF HotkeysResetAllRect()
     {
-        const float w = 96f, h = 20f;
-        float y = SettingsY(SettingsSectionTop(SettingsCategory.Hotkeys)) + (MoreGroupHeadH - h) * 0.5f;
+        const float w = 104f, h = 20f;
+        float y = SettingsY(0f) + (MoreGroupHeadH - h) * 0.5f;
         float x = SettingsContentLeft() + SettingsContentW() - w;
         return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
     }
@@ -3955,15 +4456,15 @@ public sealed partial class FullUi
         float half = HotkeyBtnSize * 0.5f;
         reset = new RectF
         {
-            MinX = row.MaxX - 4f - HotkeyBtnSize, MinY = cy - half,
-            MaxX = row.MaxX - 4f, MaxY = cy + half,
+            MinX = row.MaxX - SettingsCardPadX - HotkeyBtnSize, MinY = cy - half,
+            MaxX = row.MaxX - SettingsCardPadX, MaxY = cy + half,
         };
         clear = new RectF
         {
             MinX = reset.MinX - HotkeyBtnGap - HotkeyBtnSize, MinY = cy - half,
             MaxX = reset.MinX - HotkeyBtnGap, MaxY = cy + half,
         };
-        float avail = clear.MinX - HotkeyBtnGap - (row.MinX + 4f);
+        float avail = clear.MinX - HotkeyBtnGap - (row.MinX + SettingsCardPadX);
         float capW = MathF.Min(172f, MathF.Max(96f, avail - 110f));
         capsule = new RectF
         {
@@ -3990,6 +4491,7 @@ public sealed partial class FullUi
 
     private int HotkeysHitAt(float x, float y)
     {
+        if (_settingsCat != SettingsCategory.Hotkeys) return MoreHitNone;
         if (HotkeysResetAllRect().Contains(x, y)) return MoreHitHotkeysResetAll;
         for (int i = 0; i < HotkeyRows.Length; i++)
         {
@@ -4150,7 +4652,7 @@ public sealed partial class FullUi
     private void DrawHotkeysSettingsSection(ID2D1DeviceContext ctx)
     {
         DrawHotkeysResetAllLink(ctx);
-        float top = SettingsY(HotkeysContentTop());
+        float top = SettingsY(HotkeyInfoTopContent());
         var info = new RectF
         {
             MinX = SettingsContentLeft(), MinY = top,
@@ -4186,20 +4688,33 @@ public sealed partial class FullUi
         }
         _widgets.TextLeftMiddle(ctx, infoText, info, 11.5f, Brush(ctx, infoCol));
 
-        float g1Top = SettingsY(HotkeysContentTop() + HotkeyInfoH);
-        DrawMoreGroupHead(ctx, new RectF
-        {
-            MinX = SettingsContentLeft(), MinY = g1Top,
-            MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = g1Top + HotkeyGroupHeadH,
-        }, "全局热键（穿透 / 任意程序可用）");
+        DrawHotkeysGroup(ctx, 0, "全局热键");
+        DrawHotkeysGroup(ctx, 1, "批注模式快捷键");
         for (int i = 0; i < HotkeyRows.Length; i++) DrawHotkeyRow(ctx, i);
-        float g2ContentY = HotkeyRowContentY(HotkeyGlobalCount) - HotkeyGroupHeadH;
-        float g2Top = SettingsY(g2ContentY);
-        DrawMoreGroupHead(ctx, new RectF
+    }
+
+    private void DrawHotkeysGroup(ID2D1DeviceContext ctx, int group, string title)
+    {
+        int count = group == 0 ? HotkeyGlobalCount : HotkeyRows.Length - HotkeyGlobalCount;
+        float cardTopContent = group == 0 ? HotkeyCard1TopContent() : HotkeyCard2TopContent();
+        float headTop = cardTopContent - SettingsGroupHeadH;
+        float left = SettingsContentLeft();
+        float width = SettingsContentW();
+        DrawSettingsGroupTitle(ctx, new RectF
         {
-            MinX = SettingsContentLeft(), MinY = g2Top,
-            MaxX = SettingsContentLeft() + SettingsContentW(), MaxY = g2Top + HotkeyGroupHeadH,
-        }, "批注内快捷键");
+            MinX = left, MinY = SettingsY(headTop),
+            MaxX = left + width, MaxY = SettingsY(headTop) + SettingsGroupHeadH,
+        }, title);
+        float cardH = SettingsCardPadY * 2f + count * HotkeyRowH;
+        var card = new RectF
+        {
+            MinX = left, MinY = SettingsY(cardTopContent),
+            MaxX = left + width, MaxY = SettingsY(cardTopContent) + cardH,
+        };
+        DrawSettingsCard(ctx, card);
+        for (int k = 1; k < count; k++)
+            DrawSettingsRowDivider(ctx, card,
+                SettingsY(cardTopContent + SettingsCardPadY + k * HotkeyRowH));
     }
 
     private void DrawHotkeySmallButton(ID2D1DeviceContext ctx, RectF r, string glyph, bool enabled, bool hover)
@@ -4225,11 +4740,13 @@ public sealed partial class FullUi
                       || _moreHover == MoreHitHotkeyResetBase + i;
         if (rowHot)
             ctx.FillRoundedRectangle(
-                new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
+                new RoundedRectangle(new Vortice.RawRectF(
+                    row.MinX + 6f, row.MinY + 2f, row.MaxX - 6f, row.MaxY - 2f), 7f, 7f),
                 Brush(ctx, HoverCol));
 
         _widgets.TextLeftMiddle(ctx, rk.Label,
-            new RectF { MinX = row.MinX + 4f, MinY = row.MinY, MaxX = cap.MinX - 10f, MaxY = row.MaxY },
+            new RectF { MinX = row.MinX + SettingsCardPadX, MinY = row.MinY,
+                        MaxX = cap.MinX - 10f, MaxY = row.MaxY },
             13f, Brush(ctx, InkCol));
 
         var cr = new RoundedRectangle(new Vortice.RawRectF(cap.MinX, cap.MinY, cap.MaxX, cap.MaxY), 8f, 8f);
@@ -4247,6 +4764,57 @@ public sealed partial class FullUi
 
         DrawHotkeySmallButton(ctx, clear, "✕", enabled: view.IsBound, hover: _moreHover == MoreHitHotkeyClearBase + i);
         DrawHotkeySmallButton(ctx, reset, "↺", enabled: !view.IsDefault, hover: _moreHover == MoreHitHotkeyResetBase + i);
+    }
+
+    // ---- 设置 → 手势与滚轮：自检钩子（2026-12-29）------------------------------
+
+    internal RectF GestureResetRectForTest(int group)
+    {
+        var g = EnsureGestureWheelGeometry();
+        return RectFromUi(g.ResetLinks[Math.Clamp(group, 0, 1)]);
+    }
+
+    internal RectF GestureRowRectForTest(int slot)
+    {
+        var g = EnsureGestureWheelGeometry();
+        return RectFromUi(g.Rows[Math.Clamp(slot, 0, GestureWheelLayout.RowCount - 1)]);
+    }
+
+    internal RectF GestureCapsuleRectForTest(int slot)
+    {
+        var g = EnsureGestureWheelGeometry();
+        return RectFromUi(g.Capsules[Math.Clamp(slot, 0, GestureWheelLayout.RowCount - 1)]);
+    }
+
+    internal int GestureRowIndexForTest(int slot)
+    {
+        if (slot < 0 || slot >= SettingsGestureRows.Length) return -1;
+        return RowIndex(SettingsGestureRows[slot]);
+    }
+
+    internal string GestureRowValueForTest(int slot)
+    {
+        if (slot < 0 || slot >= SettingsGestureRows.Length) return "";
+        return GestureRowValue(SettingsGestureRows[slot], _host?.State ?? default) ?? "";
+    }
+
+    internal bool GestureRowGrayForTest(int slot)
+    {
+        if (slot < 0 || slot >= SettingsGestureRows.Length) return true;
+        int idx = RowIndex(SettingsGestureRows[slot]);
+        return idx < 0 || IsGrayRow(idx);
+    }
+
+    internal string ProfileGesturePrefForTest(string key)
+    {
+        if (_profileSnapshot?.Preferences == null) return null;
+        return _profileSnapshot.Preferences.TryGetValue(key, out var value) ? value : null;
+    }
+
+    internal bool HasProfileGesturePrefForTest(string key)
+    {
+        if (_profileSnapshot?.Preferences == null) return false;
+        return _profileSnapshot.Preferences.ContainsKey(key);
     }
 }
 

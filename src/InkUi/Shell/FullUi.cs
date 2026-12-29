@@ -36,6 +36,8 @@ public sealed partial class FullUi : IOverlayUi
     internal static bool PerfSkipIcons;
     /// <summary>仅供自检与 --panelshow --fresh-user 使用：强制走全新用户黄金默认（默认 false）。</summary>
     internal static bool ForceFreshDefaultForTest;
+    /// <summary>出图/自检用：强制显示全部设置分类（含 AI 服务，不依赖本机是否装插件）。</summary>
+    internal static bool ForceAllSettingsCategoriesForTest;
 
     // ---- 按钮表 -------------------------------------------------------------
     //
@@ -583,7 +585,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
-    private enum Row { DarkTheme, AutoHide, UiSize, Language, Pressure, PressureCurve, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost }
+    private enum Row { DarkTheme, AutoHide, UiSize, Language, Pressure, PressureCurve, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost, WheelPpt, WheelBoard, WheelDesktop, TwoFingerVerticalAnno, TwoFingerVerticalBoard, TwoFingerHorizontal, TwoFingerRadial, ThreeFingerAction, LongPressSelect, TwoFingerPinch, FourFingerAction, PalmErase }
 
     /// <summary>
     /// 行表：**绘制 / 命中 / 执行 / 自检都读这一份**（本仓"同一份名单写两处必漏一处"的老毛病）。
@@ -635,9 +637,9 @@ public sealed partial class FullUi : IOverlayUi
         // 隐藏墨迹（默认）→ 清除墨迹 → 保留墨迹（穿透）。
         (Row.ClearOnArrow, "点击箭头", false, false,
          "只在桌面批注时生效：点箭头进入穿透时 隐藏墨迹 / 清除墨迹（可 Ctrl+Z 撤销）/ 保留墨迹可见"),
-        // 触摸模式（2026-10-24）：红外屏杆子/手指同源，面积橡皮取消后给老师一个
-        // “只写字、完全不要手势”的保险档；默认仍是手势模式。
-        (Row.TouchMode, "触摸模式", false, false,
+        // 触控手势总开关（2026-10-24）：红外屏杆子/手指同源，面积橡皮取消后给老师一个
+        // “只写字、完全不要手势”的保险档；默认仍是手势模式。行已移到「手势与滚轮」分类。
+        (Row.TouchMode, "触控手势", false, false,
          "手势 = 双指翻页/缩放 + 三指擦 + 长按选择；单指 = 只允许一个触点写字，完全无手势"),
         // 匿名设备统计（2026-11-14）：默认开启、不弹模态框；设置里可关，关闭即删卡。
         (Row.Privacy, "匿名设备统计", false, false,
@@ -669,6 +671,19 @@ public sealed partial class FullUi : IOverlayUi
          "加入 PDF/PPT 右键菜单；Win11 在右键“显示更多选项”里；不改变默认打开程序"),
         (Row.DesktopShortcuts, "桌面快捷图标", false, false,
          "在桌面创建或移除「InkTeach / 白板 / 视频展台」3 个快捷方式（绿色便携版可用）"),
+        // ---- 手势与滚轮（2026-12-29）新增行；追加在表尾，老行下标保持不变 ----
+        (Row.WheelPpt, "PPT 放映 · 滚轮", false, false, ""),
+        (Row.WheelBoard, "白板 · 滚轮", false, false, ""),
+        (Row.WheelDesktop, "桌面批注 · 滚轮", false, false, ""),
+        (Row.TwoFingerVerticalAnno, "双指上下滑（PPT / 桌面）", false, false, ""),
+        (Row.TwoFingerVerticalBoard, "双指上下滑（白板 / PDF）", false, false, ""),
+        (Row.TwoFingerHorizontal, "双指左右滑", false, false, ""),
+        (Row.TwoFingerRadial, "双指轻点 / 长按", false, false, ""),
+        (Row.ThreeFingerAction, "三指手势", false, false, ""),
+        (Row.LongPressSelect, "单指长按", false, false, ""),
+        (Row.TwoFingerPinch, "双指捏合", false, false, ""),
+        (Row.FourFingerAction, "四指手势", false, false, ""),
+        (Row.PalmErase, "手掌大面积", false, false, ""),
         // 板书历史本身没有开关（默认留、默认不显示）；上限是"总量 1 GB、份数不限"，
         // 见 BoardHistory。老师想清空就删 `%LOCALAPPDATA%\InkTeach\History`，或把这一行设成 7 天。
         // ⚠ 「精细笔迹」开关 2026-10-09 晚撤掉（默认开）；「触摸模式」2026-10-24
@@ -1676,18 +1691,6 @@ public sealed partial class FullUi : IOverlayUi
         catch { /* Profile 副写失败不影响旧 UI（有意忽略） */ }
     }
 
-    /// <summary>把当前 Profile 的手势偏好推给引擎（启动 / 切 Profile 时一次；缺省键由引擎回退旧偏好）。</summary>
-    private void ApplyProfileGesturePrefs(UiProfile p)
-    {
-        _host?.Commands.ApplyGesturePrefs(
-            ProfilePreference(p, "gestures.mode"),
-            ProfilePreference(p, "gestures.threeFingerErase"),
-            ProfilePreference(p, "gestures.palmErase"));
-    }
-
-    private static string ProfilePreference(UiProfile p, string key)
-        => p?.Preferences != null && p.Preferences.TryGetValue(key, out var value) ? value : null;
-
     /// <summary>
     /// P3.4c：把 Profile 的浮面条（pptdoc/board 翻页条、文档缩放条、边缘条）解析成中性契约推给引擎。
     /// 未提供的 Surface 保持 null = 引擎沿用旧几何；步骤只发生在启动 / 切 Profile，不进每帧。
@@ -1733,13 +1736,21 @@ public sealed partial class FullUi : IOverlayUi
         };
     }
 
-    /// <summary>设置页切换触摸模式时同步回 Profile，避免下次启动被旧 gestures.mode 覆盖。</summary>
+    /// <summary>设置页修改手势 / 滚轮偏好时同步回 Profile，保证下次启动 / 切 Profile 仍生效。</summary>
     private void SaveProfileGesturePreference(string key, string value)
     {
-        if (_profileSnapshot?.Preferences == null) return;
-        _profileSnapshot.Preferences[key] = value;
+        var p = EnsureToolbarProfileSnapshot();
+        if (value == null) p.Preferences.Remove(key);
+        else p.Preferences[key] = value;
+        // 写入新三指键时清理旧兼容键，保证新键始终权威。
+        if (key == TouchGesturePrefs.ThreeFingerKey)
+            p.Preferences.Remove(TouchGesturePrefs.ThreeFingerEraseKey);
         PersistProfileSnapshot();
     }
+
+    /// <summary>把当前 Profile 的手势 / 滚轮偏好推给引擎（启动 / 切 Profile / 设置改值时；缺省键由引擎回退默认）。</summary>
+    private void ApplyProfileGesturePrefs(UiProfile p)
+        => _host?.Commands.ApplyGesturePrefs(p?.Preferences);
 
     /// <summary>
     /// 读 `cellOrder`：按稳定 key 还原用户自定义顺序；未知 key / 不在常驻表里的格子

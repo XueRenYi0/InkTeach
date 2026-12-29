@@ -722,6 +722,8 @@ public partial class InkEngine
             ForwardWheelToUnderlyingWindow(delta, cursor.X, cursor.Y);
             return IntPtr.Zero;
         }
+        // 按当前场景映射滚轮动作：翻页 / 关闭在这里消费；返回 false = 保持原平滑滚动。
+        if (HandleWheelCanvasRoute(delta)) return IntPtr.Zero;
         // 往下滚时 delta = -120，要先变负（内容上移）——所以这里是 +=。
         // 写成 -= 会把符号翻过来：滚轮往下 = 视图往上，正好抵掉，
         // 再被"不许滚过顶部"夹回 0，表现就是**完全滚不动**。

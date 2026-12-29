@@ -71,7 +71,7 @@ public partial class InkEngine
         if (_touchMode == TouchMode.Erase && ptype == Native.PT_TOUCH)
         {
             if (TouchDownDispatch(hWnd, id, x, y, touchSize, touchW, touchH,
-                                  screenX, screenY, out bool eraseSteal, forceErase: true))
+                                  screenX, screenY, out bool eraseSteal))
             {
                 if (eraseSteal)
                 {

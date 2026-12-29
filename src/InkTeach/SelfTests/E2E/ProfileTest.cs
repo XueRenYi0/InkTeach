@@ -528,6 +528,8 @@ internal static class ProfileTest
         p.Preferences["custom.keep"] = "yes";
         p.Preferences["gestures.mode"] = "single";
         p.Preferences["gestures.palmErase"] = "0";
+        p.Preferences["input.wheel.ppt"] = "scroll";
+        p.Preferences["gestures.twoFingerHorizontal"] = "0";
         p.Preferences[UiProfilePreferences.KeyDark] = "1";
         p.Preferences[UiProfilePreferences.KeyHide] = "1";
         p.Preferences[UiProfilePreferences.KeyBoardPattern] = "2";
@@ -581,6 +583,8 @@ internal static class ProfileTest
             "ui-profile.save-writes-preferences", "");
         ok(SavedPref(after, "custom.keep") == "yes" && SavedPref(after, "gestures.mode") == "single"
            && SavedPref(after, "gestures.palmErase") == "0"
+           && SavedPref(after, "input.wheel.ppt") == "scroll"
+           && SavedPref(after, "gestures.twoFingerHorizontal") == "0"
            && after.Overrides.ContainsKey("ppt") && after.Overrides.ContainsKey("pdf")
            && after.Overrides.ContainsKey("whiteboard")
            && string.Join(",", after.Surfaces["mainBar"].Items) == string.Join(",", LegacyFullMainBarItems()),

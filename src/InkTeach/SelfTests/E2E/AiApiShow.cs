@@ -24,7 +24,7 @@ internal sealed partial class App
         }
 
         ui.OpenSettingsPageForTest();
-        ui.SelectSettingsCategoryForTest(5); // AI 服务
+        ui.SelectSettingsCategoryForTest(6); // 外观与常规（含 AI 服务入口）
         SettleFrames(300);
         string pagePath = Path.ChangeExtension(outPath, null) + "-settings.bmp";
         bool page = ScreenProbe.SaveBmp(pagePath, (int)_virtualX, (int)_virtualY,

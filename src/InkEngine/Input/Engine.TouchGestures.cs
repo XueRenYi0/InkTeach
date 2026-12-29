@@ -26,6 +26,75 @@ public partial class InkEngine
     private readonly TouchGestures _touch = new();
     private TouchMode _touchMode = TouchMode.None;
 
+    // 鼠标滚轮映射（由 TouchGesturePrefs 解析后缓存在内存字段，SnapshotState 只读字段）。
+    private WheelAction _wheelPpt = WheelAction.PageFlip;
+    private WheelAction _wheelBoard = WheelAction.Scroll;
+    private WheelAction _wheelDesktop = WheelAction.Scroll;
+    private int _wheelFlipAccum;
+    private double _lastWheelFlipMs = double.NegativeInfinity;
+    private const double WheelFlipCooldownMs = 180;
+
+    /// <summary>
+    /// 滚轮在画布场景上的动作路由。返回 true = 已消费（翻页 / 关闭，不滚动）；
+    /// 返回 false = 沿原逻辑平滑滚动（PDF 文档 / 白板滚动 / PPT 滚动 / 桌面滚动）。
+    /// </summary>
+    private bool HandleWheelCanvasRoute(int delta)
+    {
+        // PDF 文档模式保持原样平滑滚动。
+        if (!BoardOn && !PptMode && DocView.IsOpen)
+        {
+            _wheelFlipAccum = 0;
+            return false;
+        }
+        if (BoardOn)
+        {
+            if (_wheelBoard == WheelAction.PageFlip)
+            {
+                if (TryWheelFlipStep(delta, out bool next)) FlipPage(next);
+                return true;
+            }
+            _wheelFlipAccum = 0;
+            return _wheelBoard == WheelAction.Off;
+        }
+        if (PptMode)
+        {
+            if (_wheelPpt == WheelAction.PageFlip)
+            {
+                if (TryWheelFlipStep(delta, out bool next))
+                {
+                    if (next) PptNextFromUi();
+                    else PptPrevFromUi();
+                }
+                return true;
+            }
+            _wheelFlipAccum = 0;
+            return _wheelPpt == WheelAction.Off;
+        }
+        // 桌面批注：只有滚动 / 关闭。
+        _wheelFlipAccum = 0;
+        return _wheelDesktop == WheelAction.Off;
+    }
+
+    /// <summary>
+    /// 滚轮翻页累计器：同向累计满 ±120 才翻一页，180ms 冷却内最多翻一次；
+    /// 切换方向时清零累计（避免来回滚时卡顿 / 误连翻）。
+    /// </summary>
+    private bool TryWheelFlipStep(int delta, out bool next)
+    {
+        next = false;
+        if (_wheelFlipAccum != 0 && Math.Sign(delta) != Math.Sign(_wheelFlipAccum))
+            _wheelFlipAccum = 0;
+        _wheelFlipAccum += delta;
+        if (_wheelFlipAccum > 120) _wheelFlipAccum = 120;
+        else if (_wheelFlipAccum < -120) _wheelFlipAccum = -120;
+        if (Math.Abs(_wheelFlipAccum) < 120) return false;
+        if (NowMs - _lastWheelFlipMs < WheelFlipCooldownMs) return false;
+        next = _wheelFlipAccum < 0;      // 下滚（delta < 0）= 下一页；上滚 = 上一页
+        _lastWheelFlipMs = NowMs;
+        _wheelFlipAccum = 0;
+        return true;
+    }
+
     /// <summary>触摸选出来的选中：**临时**的（框和操作条要显示，但工具不换）——和 `_dwellSelected` 同一路。</summary>
     private bool _touchSelected;
 
@@ -78,11 +147,13 @@ public partial class InkEngine
     /// 别的触点（掌根、幽灵触点、第二根手指）的移动一律不许劫持——真机上"拖着拖着
     /// 东西突然飞到掌根底下"就是这里漏判（2026-10-05，和 `_roamId` 同一条纪律）。</summary>
     private uint _selTouchId;
+    private bool _multiFingerSelect;  // 多指（三指 / 四指）点选 / 框选：移动取所有触点中心、最后一指抬起才提交
     private bool _radialTouchMode;    // 轮盘这次是触屏呼出的（松手改成触点驱动；没划动=留在盘上）
     private bool _radialSticky;       // 触屏轮盘：没划动松手后留在盘上等点选（点空白/Esc 取消）
 
     /// <summary>读旧触摸偏好（启动时一次）。2026-10-24 恢复为「手势 / 单指书写」两档，
-    /// 默认手势；`--notouch` 仍可作本次运行的开发对照。</summary>
+    /// 默认手势；`--notouch` 仍可作本次运行的开发对照。
+    /// 新滚轮 / 手势键缺省按 TouchGesturePrefs 默认值缓存（Profile 挂载后再推一次）。</summary>
     internal void LoadTouchPrefs()
     {
         ApplyTouchGestureConfig(TouchGesturePrefs.ResolveLegacy(
@@ -91,12 +162,12 @@ public partial class InkEngine
     }
 
     /// <summary>
-    /// 应用当前 Profile 的手势偏好（FullUi 加载 / 切换 Profile 时调一次）。
-    /// gestures.* 缺省时回退旧 touch.mode / touch.palmLevel，保持老配置行为；只改内存配置，不进每帧路径。
+    /// 应用当前 Profile 的手势 / 滚轮偏好（FullUi 加载 / 切换 Profile / 设置行改值时调）。
+    /// 统一经 TouchGesturePrefs 解析并缓存到内存字段，不进每帧路径。
     /// </summary>
-    internal void ApplyTouchGesturePrefs(string mode, string threeFingerErase, string palmErase)
+    internal void ApplyTouchGesturePrefs(IReadOnlyDictionary<string, string> profilePrefs)
     {
-        var cfg = TouchGesturePrefs.Resolve(mode, threeFingerErase, palmErase,
+        var cfg = TouchGesturePrefs.ResolveProfile(profilePrefs,
             GetUiPref(TouchGesturePrefs.LegacyModeKey),
             GetUiPref(TouchGesturePrefs.LegacyPalmLevelKey));
         ApplyTouchGestureConfig(cfg, notify: true);
@@ -111,17 +182,35 @@ public partial class InkEngine
             || _touch.LongPressSelect != cfg.LongPressSelect
             || _touch.TwoFingerTapSelect != cfg.TwoFingerTapSelect
             || _touch.TwoFingerHold != cfg.TwoFingerHold
-            || _touch.ThreeFingerErase != cfg.ThreeFingerErase
+            || _touch.ThreeFingerAction != cfg.ThreeFingerAction
+            || _touch.FourFingerAction != cfg.FourFingerAction
+            || _touch.TwoFingerPinch != cfg.TwoFingerPinch
             || _touch.PalmErase != cfg.PalmErase
-            || _touch.PalmFactor != cfg.PalmFactor;
+            || _touch.PalmFactor != cfg.PalmFactor
+            || _touch.TwoFingerRadial != cfg.TwoFingerRadial
+            || _touch.TwoFingerVerticalAnno != cfg.TwoFingerVerticalAnno
+            || _touch.TwoFingerVerticalBoard != cfg.TwoFingerVerticalBoard
+            || _touch.TwoFingerHorizontalFlip != cfg.TwoFingerHorizontalFlip
+            || _wheelPpt != cfg.WheelPpt
+            || _wheelBoard != cfg.WheelBoard
+            || _wheelDesktop != cfg.WheelDesktop;
         _touch.Enabled = nextEnabled;
         _touch.SingleFingerRoam = cfg.SingleFingerRoam;
         _touch.LongPressSelect = cfg.LongPressSelect;
         _touch.TwoFingerTapSelect = cfg.TwoFingerTapSelect;
         _touch.TwoFingerHold = cfg.TwoFingerHold;
-        _touch.ThreeFingerErase = cfg.ThreeFingerErase;
+        _touch.ThreeFingerAction = cfg.ThreeFingerAction;
+        _touch.FourFingerAction = cfg.FourFingerAction;
+        _touch.TwoFingerPinch = cfg.TwoFingerPinch;
         _touch.PalmErase = cfg.PalmErase;
         _touch.PalmFactor = cfg.PalmFactor;
+        _touch.TwoFingerRadial = cfg.TwoFingerRadial;
+        _touch.TwoFingerVerticalAnno = cfg.TwoFingerVerticalAnno;
+        _touch.TwoFingerVerticalBoard = cfg.TwoFingerVerticalBoard;
+        _touch.TwoFingerHorizontalFlip = cfg.TwoFingerHorizontalFlip;
+        _wheelPpt = cfg.WheelPpt;
+        _wheelBoard = cfg.WheelBoard;
+        _wheelDesktop = cfg.WheelDesktop;
         if (wasEnabled && !_touch.Enabled) TouchAbort();
         if (changed && notify) NotifyUiStateChanged();
     }
@@ -131,6 +220,78 @@ public partial class InkEngine
 
     /// <summary>当前是"手势"档还是"单指书写"档（设置里的触摸模式）。</summary>
     internal bool TouchGesturesOn => _touch.Enabled;
+
+    /// <summary>
+    /// 双指防误触：PPT 放映 / 桌面批注（非展台、非白板 / PDF、无选中对象）下，
+    /// 纵滑 / 横滑翻页 / 呼出盘全关，且当前场景双指捏合也不可用时（例如 PPT 非聚焦、
+    /// 或双指捏合 = 仅缩放对象 / 关闭），第二指直接 Ignore，完全不升级为 Gesture2（连第一笔都不撤）。
+    /// </summary>
+    private bool ShouldSuppressTwoFingerGesture()
+    {
+        if (!_touch.Enabled) return false;
+        if (DocCam.Active || BoardOn || DocView.IsOpen) return false;
+        if (Doc.Selected.Count > 0 || _touchSelSnapshot.Count > 0) return false;
+        if (_docTouch.Pinch || _docTouch.Pan) return false;
+        if (_touch.HasTwoFingerAction(BoardOn, PptMode, DocView.IsOpen, RadialPaletteEnabled)) return false;
+
+        // 纵滑 / 横滑 / 呼出盘都没得做：只有双指捏合在当前场景确实可用时才升级 Gesture2。
+        //   · All：白板 / PDF / 桌面批注 / 聚焦都能捏合；PPT 放映非聚焦不能捏合画布。
+        //   · SelectionOnly：只有 PPT 聚焦放大里保留双指捏合。
+        //   · Off：任何地方都不能捏合。
+        bool pinchUsable = _touch.TwoFingerPinch switch
+        {
+            TwoFingerPinchAction.All => !PptMode || FocusActive,
+            TwoFingerPinchAction.SelectionOnly => FocusActive,
+            _ => false,
+        };
+        return !pinchUsable;
+    }
+
+    /// <summary>
+    /// 多指手势 / 擦除接管前，把上一步已经起头的触摸动作干净收掉：
+    /// 还没拖的框、选中拖动、轮盘、擦除批次、两指惯性、起头笔画，全部收账。
+    /// </summary>
+    private void CancelPriorTouchAction(string why)
+    {
+        CancelTouchPressMarquee();
+        CancelFocusPan();
+        if (SelDragging) EndSelDrag();
+        if (_touchMode == TouchMode.Erase)
+        {
+            Doc.EndErase();
+            EndStrokeMeasure();
+            PixelEraseDragging = false;
+        }
+        if (RadialPaletteActive && _radialTouchMode)
+            CancelRadialPalette(why);
+        StopTouchFling();
+        StopDocPanFling();
+        _g2Transform = false;
+        _docTouch.Pinch = false;
+        _docTouch.Pan = false;
+        _multiFingerSelect = false;
+        CancelTouchStroke();
+    }
+
+    /// <summary>多指（三指 / 四指）点选 / 框选：落下即触发，取所有触点中心问选择手势。</summary>
+    private void BeginMultiFingerSelection()
+    {
+        _multiFingerSelect = true;
+        if (!TouchEraseCenter(out var c))
+            c = new Vector2(PointerX, PointerY);
+        if (TryBeginSelectionGesture(c.X, c.Y, shift: false, alt: false))
+        {
+            _touchSelected = Doc.Selected.Count > 0;
+            _touchMode = TouchMode.SelDrag;
+            Console.WriteLine("触摸：多指点选 → 拖动");
+        }
+        else
+        {
+            BeginMarqueeAt(c.X, c.Y, shift: false, alt: false);
+            _touchMode = TouchMode.Marquee;
+            Console.WriteLine("触摸：多指 → 框选");
+        }
+    }
 
     /// <summary>
     /// 触摸触点落下。返回 true = 这一下**已经被触摸层接掉**（调用方直接 return）；
@@ -143,8 +304,9 @@ public partial class InkEngine
     {
         stealPointer = false;
         bool continuingErase = _touchMode == TouchMode.Erase;
+        bool suppressTwoFinger = ShouldSuppressTwoFingerGesture();
         var v = _touch.Down(id, x, y, sizePx, NowMs, DpiScale, screenX, screenY,
-                            forceErase || continuingErase);
+                            forceErase, suppressTwoFinger);
 
         // 面积只采样、不参与判定；明细见 TouchStats。
         TouchStats.NoteDown(_touch.Count, contactW, contactH, sizePx,
@@ -153,7 +315,10 @@ public partial class InkEngine
 
         // 擦除会话（三指 / 手掌）进行中：新落下的手指或换上的手指并入同一会话，
         // 不重开擦除批次、不改工具；落点继续取全部触点中心。
-        if (continuingErase)
+        // 例外：四指升级成点选 / 呼出盘时，先收掉擦除批次再切过去。
+        bool upgradeFromErase = continuingErase
+            && (v == TouchVerdict.Select || (v == TouchVerdict.Radial && RadialPaletteEnabled));
+        if (continuingErase && !upgradeFromErase)
         {
             TouchEraseSample();
             stealPointer = true;
@@ -181,10 +346,34 @@ public partial class InkEngine
             case TouchVerdict.Erase:
                 stealPointer = true;
                 Native.SetCapture(hWnd);
+                CancelPriorTouchAction("多指擦除");
                 BeginTouchEraseSession();
                 Console.WriteLine(forceErase
                     ? "触摸：手掌 → 擦除（与三指擦共享会话）"
-                    : "触摸：三指及以上 → 擦除");
+                    : "触摸：多指 → 擦除");
+                return true;
+
+            case TouchVerdict.Select:
+                stealPointer = true;
+                Native.SetCapture(hWnd);
+                CancelPriorTouchAction("多指选择");
+                BeginMultiFingerSelection();
+                _drawing = true;
+                _dirty = true;
+                return true;
+
+            case TouchVerdict.Radial:
+                // 设置里关了呼出盘：多指动作不抢笔、不撤墨。
+                if (!RadialPaletteEnabled) return true;
+                stealPointer = true;
+                Native.SetCapture(hWnd);
+                CancelPriorTouchAction("多指呼出盘");
+                if (!TouchEraseCenter(out var radialCenter))
+                    radialCenter = new Vector2(x, y);
+                _touchMode = TouchMode.Radial;
+                _drawing = true;
+                _dirty = true;
+                OpenRadialPaletteFromTouch(radialCenter.X, radialCenter.Y, sticky: false);
                 return true;
 
             case TouchVerdict.Gesture2:
@@ -284,14 +473,30 @@ public partial class InkEngine
                 return true;
 
             case TouchMode.Marquee:
-                if (id != _selTouchId) return true;   // 只有"长按起头那根手指"能画框（掌根/别的触点不算）
-                ExtendMarqueeTo(x, y);
+                if (_multiFingerSelect)
+                {
+                    if (!TouchEraseCenter(out var mc)) return true;
+                    ExtendMarqueeTo(mc.X, mc.Y);
+                }
+                else
+                {
+                    if (id != _selTouchId) return true;   // 只有"长按起头那根手指"能画框（掌根/别的触点不算）
+                    ExtendMarqueeTo(x, y);
+                }
                 _dirty = true;
                 return true;
 
             case TouchMode.SelDrag:
-                if (id != _selTouchId) return true;   // 同理：别的触点不许把选中的东西拽走
-                UpdateSelDrag(x, y);
+                if (_multiFingerSelect)
+                {
+                    if (!TouchEraseCenter(out var md)) return true;
+                    UpdateSelDrag(md.X, md.Y);
+                }
+                else
+                {
+                    if (id != _selTouchId) return true;   // 同理：别的触点不许把选中的东西拽走
+                    UpdateSelDrag(x, y);
+                }
                 return true;
 
             case TouchMode.Radial:
@@ -365,8 +570,18 @@ public partial class InkEngine
                 break;
 
             case TouchMode.Marquee:
-                // 只有"起头那根手指"抬手才结算；别的触点抬手不结算（框还在画）
-                if (id == _selTouchId)
+                // 只有"起头那根手指"抬手才结算；别的触点抬手不结算（框还在画）。
+                // 多指选择：直到最后一根手指抬起才提交。
+                if (_multiFingerSelect)
+                {
+                    if (_touch.Count <= 1)
+                    {
+                        ApplyMarquee();             // 松手出选区
+                        _touchSelected = Doc.Selected.Count > 0;
+                        _multiFingerSelect = false;
+                    }
+                }
+                else if (id == _selTouchId)
                 {
                     ApplyMarquee();             // 松手出选区
                     _touchSelected = Doc.Selected.Count > 0;
@@ -374,7 +589,17 @@ public partial class InkEngine
                 break;
 
             case TouchMode.SelDrag:
-                if (id == _selTouchId)          // 同上：别的触点抬手不许把拖动提前提交掉
+                // 多指选择：直到最后一根手指抬起才提交；单指长按仍认起头那根。
+                if (_multiFingerSelect)
+                {
+                    if (_touch.Count <= 1)
+                    {
+                        EndSelDrag();               // 提交（一步撤销；一点没动就不进撤销栈）
+                        _touchSelected = Doc.Selected.Count > 0;
+                        _multiFingerSelect = false;
+                    }
+                }
+                else if (id == _selTouchId)          // 同上：别的触点抬手不许把拖动提前提交掉
                 {
                     EndSelDrag();               // 提交（一步撤销；一点没动就不进撤销栈）
                     _touchSelected = Doc.Selected.Count > 0;
@@ -393,6 +618,7 @@ public partial class InkEngine
         _touchMode = TouchMode.None;
         _touch.Reset();
         _touchSelSnapshot.Clear();
+        _multiFingerSelect = false;
         _g2Transform = false;
         _g2Axis = 0;
         _g2Turned = false;
@@ -425,6 +651,7 @@ public partial class InkEngine
         // 它才是真的抬手时刻，而且对鼠标那条路本来就是同一条。
         _touch.Reset();
         _touchSelSnapshot.Clear();
+        _multiFingerSelect = false;
         _touchMode = TouchMode.None;
         _g2Transform = false;
         _g2Axis = 0;
@@ -448,6 +675,7 @@ public partial class InkEngine
         var c = _touch.Views.Count > 0 ? _touch.Views[0] : default;
         float x = c.Pos.X, y = c.Pos.Y;
         _selTouchId = c.Id;              // 这一根是"框选 / 拖动"的起头手指（见 _selTouchId）
+        _multiFingerSelect = false;
 
         CancelTouchStroke();
 
@@ -599,6 +827,12 @@ public partial class InkEngine
 
         // 有选中：在**选区中心**起一次"整体拖动"。借现成那套的好处：
         // 预览走 _selDragMatrix、松手 EndSelDrag 提交（一步撤销）、锁定对象自动摘掉。
+        // 双指捏合 = 关闭时，有选中也不启动对象缩放（SelectionOnly / All 才允许）。
+        if (_touch.TwoFingerPinch == TwoFingerPinchAction.Off)
+        {
+            Console.WriteLine("触摸：双指捏合=关闭 → 不启动对象缩放");
+            return;
+        }
         var aabb = SelectionHandles.FrameOf(Doc.Selected).CanvasAabb;
         if (TryBeginSelectionGesture((aabb.MinX + aabb.MaxX) * 0.5f,
                                      (aabb.MinY + aabb.MaxY) * 0.5f, shift: false, alt: false))
@@ -683,13 +917,13 @@ public partial class InkEngine
 
         if (_g2Axis == 2)
         {
-            TouchGestureVerticalScroll(midScreen, dy);
+            TouchGestureVerticalMove(midScreen, dy);
             return;
         }
 
         _g2FlingVy = 0f;                       // 横滑翻页不带纵向惯性
-        if (!TouchGestures.AllowsHorizontalPageFlip(BoardOn, PptMode, DocView.IsOpen))
-            return;                            // 桌面批注禁横滑翻页（不调 FlipPage）
+        if (!_touch.TwoFingerHorizontalPageFlipAllowed(BoardOn, PptMode, DocView.IsOpen))
+            return;                            // 横滑开关关了 / 桌面批注不允许：不调 FlipPage
         if (_g2Turned || dx == 0f) return;
         float totalX = midScreen.X - _g2StartMid.X;
         if (MathF.Abs(totalX) < TouchGestures.PageTurnLogical * DpiScale) return;
@@ -702,6 +936,50 @@ public partial class InkEngine
         }
         else FlipPage(next);
         Console.WriteLine($"触摸：双指横滑 → {(next ? "下一页" : "上一页")}");
+    }
+
+    /// <summary>
+    /// 双指纵滑按场景分流：设置页等整页界面滚动优先；否则按 滚动 / 翻页 / 关闭 路由。
+    /// 双指上滑 = 下一页，下滑 = 上一页；一次手势只翻一页；桌面批注无页码时不动作。
+    /// </summary>
+    private void TouchGestureVerticalMove(Vector2 midScreen, float dy)
+    {
+        var action = (BoardOn || DocView.IsOpen)
+            ? _touch.TwoFingerVerticalBoard : _touch.TwoFingerVerticalAnno;
+        if (action == TwoFingerVerticalAction.Scroll)
+        {
+            TouchGestureVerticalScroll(midScreen, dy);   // 内部先问设置页等整页界面滚动
+            return;
+        }
+        // 界面消费（设置页等）优先，不受画布动作翻页 / 关闭影响。
+        if (!_g2UiScroll && UiVisibleNow && Ui != null)
+        {
+            var begin = new UiTouchScrollEvent(UiTouchScrollPhase.Begin,
+                midScreen.X / UiUnit, midScreen.Y / UiUnit, 0f, 0f, NowMs);
+            if (Ui.TouchScroll(begin)) _g2UiScroll = true;
+        }
+        if (_g2UiScroll)
+        {
+            TouchGestureVerticalScroll(midScreen, dy);
+            return;
+        }
+        _g2FlingVy = 0f;                    // 翻页 / 关闭都不带惯性
+        if (action != TwoFingerVerticalAction.PageFlip || _g2Turned) return;
+        float totalY = midScreen.Y - _g2StartMid.Y;
+        if (MathF.Abs(totalY) < TouchGestures.PageTurnLogical * DpiScale) return;
+        _g2Turned = true;                   // 一次手势只翻一页
+        bool next = totalY < 0f;            // 双指上滑 = 下一页，双指下滑 = 上一页
+        if (BoardOn || DocView.IsOpen)
+        {
+            FlipPage(next);
+            Console.WriteLine($"触摸：双指纵滑 → {(next ? "下一页" : "上一页")}");
+        }
+        else if (PptMode)
+        {
+            if (next) PptNextFromUi(); else PptPrevFromUi();
+            Console.WriteLine($"触摸：双指纵滑 → {(next ? "下一页" : "上一页")}");
+        }
+        // 桌面批注无页码：不执行动作、不滚墨迹。
     }
 
     /// <summary>双指纵滑：走鼠标滚轮同一个 ScrollCanvasBy；设置页等整页界面先接自己的滚动。</summary>
@@ -882,7 +1160,43 @@ public partial class InkEngine
     /// <summary>自检用：直接喂一个触点取判定（合成触摸的 `rcContact` 系统不认，面积那条只能这么测）。</summary>
     internal TouchVerdict TouchClassifyForTest(uint id, float x, float y, float sizePx)
         => _touch.Down(id, x, y, sizePx, NowMs, DpiScale);
-    internal void TouchResetForTest() { _touch.Reset(); _touchMode = TouchMode.None; _touchSelected = false; }
+    internal void TouchResetForTest() { _touch.Reset(); _touchMode = TouchMode.None; _touchSelected = false; _multiFingerSelect = false; }
+    internal bool TouchPalmEraseForTest => _touch.PalmErase;
+    internal bool TouchMultiFingerSelectForTest => _multiFingerSelect;
+
+    // ---- 自检用：无窗口直接驱动触摸路由（双指映射 / 防误触 / 开关回归） ----
+    internal void TouchDirectDownForTest(uint id, float screenX, float screenY, float sizePx = 24f)
+    {
+        float x = screenX, y = screenY;
+        ScreenToCanvas(ref x, ref y);
+        TouchDownDispatch(IntPtr.Zero, id, x, y, sizePx, 0, 0, screenX, screenY, out _);
+    }
+    internal void TouchSingleDownForTest(uint id, float screenX, float screenY, float sizePx = 24f)
+    {
+        float x = screenX, y = screenY;
+        ScreenToCanvas(ref x, ref y);
+        bool consumed = TouchDownDispatch(IntPtr.Zero, id, x, y, sizePx, 0, 0, screenX, screenY, out _);
+        if (!consumed && _touchMode == TouchMode.None) _touchMode = TouchMode.Write;
+    }
+    internal TouchVerdict TouchLiveVerdictForTest(uint id, float screenX, float screenY, float sizePx = 24f)
+    {
+        float x = screenX, y = screenY;
+        ScreenToCanvas(ref x, ref y);
+        return _touch.Down(id, x, y, sizePx, NowMs, DpiScale, screenX, screenY,
+            suppressTwoFinger: ShouldSuppressTwoFingerGesture());
+    }
+    internal void TouchDirectMoveForTest(uint id, float screenX, float screenY)
+    {
+        float x = screenX, y = screenY;
+        ScreenToCanvas(ref x, ref y);
+        TouchMoveDispatch(id, x, y, screenX, screenY);
+    }
+    internal void TouchDirectUpForTest(uint id)
+    {
+        TouchUpDispatch(id);
+        if (!_touch.Any) _drawing = false;
+    }
+    internal void TouchTickForTest() => TouchTick();
 
     // ---- 自检用：直接驱动共享擦除会话（不依赖窗口/合成输入） ----
     internal void TouchEraseBeginForTest(uint id, float x, float y, float sizePx = 80f)

@@ -162,40 +162,47 @@ public sealed partial class FullUi
             ctx.PushAxisAlignedClip(new Vortice.RawRectF(vp.MinX, vp.MinY, vp.MaxX, vp.MaxY),
                                     AntialiasMode.Aliased);
 
-            // **一整页连续内容**：所有分类按顺序排下来，滚动只移动内容，不换页。
-            for (int c = 0; c < SettingsCatNames.Length; c++)
+            // **单分类分页**：只渲染当前选中的分类（2026-12-29 方案 B）。
+            var cat = Ui._settingsCat;
+            float headY = Ui.SettingsY(0f);
+            var head = new RectF
             {
-                var cat = (SettingsCategory)c;
-                if (!Ui.IsSettingsCategoryVisible(cat)) continue;
-                float headY = Ui.SettingsY(Ui.SettingsSectionTop(cat));
-                var head = new RectF
-                {
-                    MinX = Ui.SettingsContentLeft(), MinY = headY,
-                    MaxX = Ui.SettingsContentLeft() + Ui.SettingsContentW(),
-                    MaxY = headY + MoreGroupHeadH,
-                };
-                Ui.DrawMoreGroupHead(ctx, head, SettingsCatNames[c]);
-                if (cat == SettingsCategory.Toolbar)
-                {
+                MinX = Ui.SettingsContentLeft(), MinY = headY,
+                MaxX = Ui.SettingsContentLeft() + Ui.SettingsContentW(),
+                MaxY = headY + MoreGroupHeadH,
+            };
+            Ui.DrawMoreGroupHead(ctx, head, SettingsCatNames[(int)cat]);
+            switch (cat)
+            {
+                case SettingsCategory.Toolbar:
                     Ui.DrawResetOrderLink(ctx);
                     Ui.DrawToolbarSettingsSection(ctx);
-                }
-                else if (cat == SettingsCategory.QuickRadial)
-                {
+                    Ui.DrawSettingsRowGroups(ctx, Ui.SettingsToolbarGroupsTopContent(),
+                        SettingsToolbarGroups);
+                    break;
+                case SettingsCategory.Courseware:
+                    Ui.DrawCoursewarePageBarSection(ctx);
+                    Ui.DrawSettingsRowGroups(ctx, Ui.SettingsCoursewareGroupsTopContent(),
+                        SettingsCoursewareGroups);
+                    break;
+                case SettingsCategory.Writing:
+                    Ui.DrawSettingsRowGroups(ctx, MoreGroupHeadH, SettingsWritingGroups);
+                    break;
+                case SettingsCategory.GesturesWheel:
+                    Ui.DrawGestureWheelSection(ctx);
+                    break;
+                case SettingsCategory.QuickRadial:
                     Ui.DrawQuickRadialSettingsSection(ctx);
-                }
-                else if (cat == SettingsCategory.Hotkeys)
-                {
+                    break;
+                case SettingsCategory.Hotkeys:
                     Ui.DrawHotkeysSettingsSection(ctx);
-                }
-                else
-                {
-                    if (cat == SettingsCategory.Courseware)
-                        Ui.DrawCoursewarePageBarSection(ctx);
-                    foreach (var kind in SettingsRows(cat))
-                        for (int i = 0; i < Rows.Length; i++)
-                            if (Rows[i].Kind == kind) { Ui.DrawMoreRow(ctx, i); break; }
-                }
+                    break;
+                case SettingsCategory.General:
+                    Ui.DrawSettingsRowGroups(ctx, MoreGroupHeadH, SettingsGeneralGroups);
+                    break;
+                case SettingsCategory.Backup:
+                    Ui.DrawSettingsRowGroups(ctx, MoreGroupHeadH, SettingsBackupGroups);
+                    break;
             }
 
             ctx.PopAxisAlignedClip();
@@ -208,28 +215,33 @@ public sealed partial class FullUi
             int nav = Ui.SettingsNavAt(x, y);
             if (nav >= 0) return MoreHitSettingsNav + nav;
 
-            // 滚动条在内容右侧的留白里（不在视口矩形内），要先判它。
+            // 滚动条在内容右侧的留白里（不在视口矩形内），要先判它；短页无滚动条时也不命中。
             if (Ui.SettingsScrollMax() > 0.5f && Ui.SettingsScrollbarHitRect().Contains(x, y))
                 return MoreHitSettingsScroll;
 
-            // 右侧是一整页连续内容：先限制在视口里，再按滚动后的矩形命中。
             if (!Ui.SettingsViewportRect().Contains(x, y)) return MoreHitInside;
 
-            if (!Ui.OrderIsDefault() && Ui.ResetOrderRect().Contains(x, y)) return MoreHitResetOrder;
-
-            for (int i = 0; i < 3; i++)
-                if (Ui.MoreProfileRect(i).Contains(x, y)) return MoreHitProfile + i;
+            var cat = Ui._settingsCat;
+            if (cat == SettingsCategory.Toolbar)
+            {
+                if (!Ui.OrderIsDefault() && Ui.ResetOrderRect().Contains(x, y)) return MoreHitResetOrder;
+                for (int i = 0; i < 3; i++)
+                    if (Ui.MoreProfileRect(i).Contains(x, y)) return MoreHitProfile + i;
+            }
             int toolbarHit = Ui.ToolbarControlHitAt(x, y);
             if (toolbarHit != MoreHitNone) return toolbarHit;
             int chip = Ui.ToolbarChipAt(x, y);
             if (chip > 0) return MoreHitChip + chip;
             int hotkeyHit = Ui.HotkeysHitAt(x, y);
             if (hotkeyHit != MoreHitNone) return hotkeyHit;
+            int gestureResetHit = Ui.GestureWheelResetHitAt(x, y);
+            if (gestureResetHit != MoreHitNone) return gestureResetHit;
 
             for (int i = 0; i < Rows.Length; i++)
             {
-                if (Rows[i].Kind == Row.AiApi && !Ui.IsSettingsCategoryVisible(SettingsCategory.Ai)) continue;
-                if (Ui.MoreRowRect(i).Contains(x, y)) return MoreHitRow + i;
+                if (Ui.IsGrayRow(i)) continue;
+                var row = Ui.MoreRowRect(i);
+                if (!row.IsEmpty && row.Contains(x, y)) return MoreHitRow + i;
             }
             return MoreHitInside;
         }

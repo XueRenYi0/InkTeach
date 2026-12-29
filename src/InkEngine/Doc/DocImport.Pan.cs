@@ -296,13 +296,16 @@ public partial class InkEngine
     /// <summary>桌面批注相机（非白板 / 非文档 / 非放映）：2026-12-27 起支持纯相机缩放与平移。</summary>
     internal bool DesktopAnnotationCamera => !BoardOn && !DocView.IsOpen && !PptMode;
 
-    /// <summary>双指捏合 / 放大后平移能不能接管：白板、文档、桌面批注（2026-12-27 纳入）、聚焦放大；
-    /// 没选中对象、不在文本编辑、界面上没压着全屏层、不在穿透、不在定格（钉住笔迹时视野锁死）。</summary>
+    /// <summary>双指捏合 / 放大后平移能不能接管：白板、文档、桌面批注、聚焦放大；没选中对象、
+    /// 不在文本编辑、界面上没压全屏层、不在穿透、不在定格。手势偏好：Off 全关（滚轮/触控板不受影响）；
+    /// SelectionOnly 只保留 PPT 聚焦放大；All 保持原样全部允许。</summary>
     internal bool DocPinchPanEligible =>
-        (FocusActive && !UiOverlayOpen && !_textBoxEditing && Doc.Selected.Count == 0)
-        || ((BoardOn || (DocView.IsOpen && !PptMode) || DesktopAnnotationCamera)
-            && !UiOverlayOpen && !PassThrough && Doc.Selected.Count == 0 && !_textBoxEditing
-            && !FreezeOn);
+        _touch.TwoFingerPinch != TwoFingerPinchAction.Off
+        && ((FocusActive && !UiOverlayOpen && !_textBoxEditing && Doc.Selected.Count == 0)
+            || (_touch.TwoFingerPinch == TwoFingerPinchAction.All
+                && (BoardOn || (DocView.IsOpen && !PptMode) || DesktopAnnotationCamera)
+                && !UiOverlayOpen && !PassThrough && Doc.Selected.Count == 0
+                && !_textBoxEditing && !FreezeOn));
 
     /// <summary>
     /// 双指捏合：按两指距离比例缩放，**锚点 = 当前两指中点**（屏幕坐标）。

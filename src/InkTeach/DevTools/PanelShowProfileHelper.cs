@@ -93,6 +93,16 @@ internal static class PanelShowProfileHelper
     {
         if (ui == null) return;
         var argv = Environment.GetCommandLineArgs();
+        if (Array.IndexOf(argv, "--settings-single") >= 0)
+        {
+            ui.UiHostRef.Commands.SetTouchGestures(false);
+            Console.WriteLine("  [panelshow] settings-single enabled");
+        }
+        if (Array.IndexOf(argv, "--settings-allcats") >= 0)
+        {
+            FullUi.ForceAllSettingsCategoriesForTest = true;
+            Console.WriteLine("  [panelshow] settings-allcats enabled");
+        }
         if (Array.IndexOf(argv, "--settings-secondary") >= 0)
         {
             ClickSettingsControl(ui, () => ui.ToolbarSecondarySwitchRectForTest);
@@ -115,7 +125,17 @@ internal static class PanelShowProfileHelper
         if (sri >= 0 && sri + 1 < argv.Length)
         {
             string scrollArg = argv[sri + 1];
-            if (string.Equals(scrollArg, "radial", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(scrollArg, "gestures-bottom", StringComparison.OrdinalIgnoreCase))
+            {
+                // 「手势与滚轮」下滚定位：让「单指与双指」+「多指与手掌」两个子组完整落进视口。
+                var firstSingle = ui.GestureRowRectForTest(4);
+                var vp = ui.SettingsViewportRectForTest;
+                float want = ui.SettingsScrollValueForTest
+                             + (firstSingle.MinY - 22f) - (vp.MinY + 8f);
+                ui.SetSettingsScrollForTest(want);
+                Console.WriteLine($"  [panelshow] settings-scroll=gestures-bottom actual={ui.SettingsScrollValueForTest:F0}");
+            }
+            else if (string.Equals(scrollArg, "radial", StringComparison.OrdinalIgnoreCase))
             {
                 var header = ui.ToolbarRadialDotCardRectForTest;
                 var vp = ui.SettingsViewportRectForTest;
