@@ -28,6 +28,24 @@ public partial class InkEngine
     /// <summary>自检用：模拟"主覆盖层刚收到过 WM_POINTERDOWN"（去重判据）。</summary>
     internal void MarkOverlayPointerDownForTest() => _lastOverlayPointerDownMs = NowMs;
 
+    /// <summary>这一下按下归某个浮层（不是写字）：捕获指针，后面的移动和抬手都送到它。</summary>
+    private void TakeLayerPress(IntPtr hWnd)
+    {
+        _drawing = false;
+        Native.SetCapture(hWnd);
+        _dirty = true;
+        ApplyCursor();
+    }
+
+    /// <summary>浮层的这一下按完了：**必须放开捕获**，否则整台机器的鼠标都还挂在我们窗口上。</summary>
+    private void EndLayerPress()
+    {
+        Native.ReleaseCapture();
+        _drawing = false;
+        _dirty = true;
+        ApplyCursor();
+    }
+
     private void OnPointerDown(IntPtr hWnd, IntPtr wParam)
     {
         StampInput();
@@ -253,20 +271,14 @@ public partial class InkEngine
         {
             if (AssistiveDotPress(screenX, screenY))
             {
-                _drawing = false;
-                Native.SetCapture(hWnd);
-                _dirty = true;
-                ApplyCursor();
+                TakeLayerPress(hWnd);
                 return;
             }
             if (PageBarPreviewActive
                 && OverlayLayers.PointerDown(screenX, screenY, id, ptype, 500, 500))
             {
-                _drawing = false;
                 _pptCapturing = true;
-                Native.SetCapture(hWnd);
-                _dirty = true;
-                ApplyCursor();
+                TakeLayerPress(hWnd);
                 return;
             }
         }
@@ -341,11 +353,8 @@ public partial class InkEngine
         // 笔、荧光笔、激光、图形和橡皮一律放行——题卡不能挡住写字。
         if (Tool == Tool.Marquee && !inverted && TextBoxPointerDown(screenX, screenY))
         {
-            _drawing = false;
             _aiCardCapturing = true;
-            Native.SetCapture(hWnd);
-            _dirty = true;
-            ApplyCursor();
+            TakeLayerPress(hWnd);
             return;
         }
 
@@ -353,32 +362,23 @@ public partial class InkEngine
         // 和 PPT 条同一条规矩：看得见的那一块就是点得到的（穿透/放映下也要能暂停/停）。
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 600, 600))
         {
-            _drawing = false;
             _timerCapturing = true;   // 旧拖动判据；捕获生命周期仍归管理器
-            Native.SetCapture(hWnd);
-            _dirty = true;
-            ApplyCursor();
+            TakeLayerPress(hWnd);
             return;
         }
 
         // 课堂点名卡片（引擎侧浮层）：和计时卡同一槽位规则。
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 590, 590))
         {
-            _drawing = false;
             _rollCapturing = true;    // 旧拖动判据；捕获生命周期仍归管理器
-            Native.SetCapture(hWnd);
-            _dirty = true;
-            ApplyCursor();
+            TakeLayerPress(hWnd);
             return;
         }
 
         // 课堂实时分贝仪（引擎侧浮层，优先级 595）：点弹层/拖徽章/拖缩放角。
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 595, 595))
         {
-            _drawing = false;
-            Native.SetCapture(hWnd);
-            _dirty = true;
-            ApplyCursor();
+            TakeLayerPress(hWnd);
             return;
         }
 
@@ -388,21 +388,15 @@ public partial class InkEngine
         //     （NCHITTEST 里给它开了区域豁免，见那里的注释）。
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 500, 500))
         {
-            _drawing = false;
             _pptCapturing = true;      // 旧输入窗/拖动判据；捕获生命周期仍归管理器
-            Native.SetCapture(hWnd);        // 长按要持续收到移动（判"拿起后有没有拖走"）
-            _dirty = true;
-            ApplyCursor();
+            TakeLayerPress(hWnd);
             return;
         }
 
         // 常驻小白点（呼出盘入口）：点 = 弹盘、拖 = 移动停靠。排在翻页条之前。
         if (AssistiveDotPress(screenX, screenY))
         {
-            _drawing = false;
-            Native.SetCapture(hWnd);
-            _dirty = true;
-            ApplyCursor();
+            TakeLayerPress(hWnd);
             return;
         }
 
@@ -412,10 +406,7 @@ public partial class InkEngine
         // 前后只影响"哪条先问"，都不重叠。
         if (PageEdgePress(screenX, screenY))
         {
-            _drawing = false;
-            Native.SetCapture(hWnd);   // 拖动要持续收到移动（会滑出条）
-            _dirty = true;
-            ApplyCursor();
+            TakeLayerPress(hWnd);
             return;
         }
 
@@ -1879,10 +1870,7 @@ public partial class InkEngine
 
         if (DocCam.Active && DocCam.OnPointerUp(this, id, 0))
         {
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -1911,10 +1899,7 @@ public partial class InkEngine
                 DocResumePointerUp(crx, cry);
             else
                 DocResumePointerUp(float.NaN, float.NaN);
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
         if ((_libraryTouchScrollArmed || _libraryTouchScrolling)
@@ -1936,10 +1921,7 @@ public partial class InkEngine
                 ScreenToCanvas(ref lx, ref ly);
             }
             OverlayLayers.PointerUp(lx, ly, id);
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -1954,10 +1936,7 @@ public partial class InkEngine
         if (_libraryDrag != 0)
         {
             LibraryPanelDragEnd();
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
         if (ScrollBarDragging)
@@ -1967,10 +1946,7 @@ public partial class InkEngine
             // 再拖滚动条全被那张表吃掉（直到重启）。滚动条同日已停用，这句留着防复活。
             if (_activePointerType == Native.PT_TOUCH) _touch.Up(id);
             EndScrollBarDrag();
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -1978,10 +1954,7 @@ public partial class InkEngine
         if (_aiCardCapturing)
         {
             TextBoxPointerUp();
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -1998,10 +1971,7 @@ public partial class InkEngine
             _timerCapturing = false;
             _rollCapturing = false;
             _pptCapturing = false;
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -2012,10 +1982,7 @@ public partial class InkEngine
             if (ReadPointer(id, out float tx, out float ty, out _, out _, out _))
                 TimerCardPointerUp(tx, ty);
             _timerCapturing = false;
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -2025,10 +1992,7 @@ public partial class InkEngine
             if (ReadPointer(id, out float rx2, out float ry2, out _, out _, out _))
                 RollCardPointerUp(rx2, ry2);
             _rollCapturing = false;
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -2041,10 +2005,7 @@ public partial class InkEngine
         {
             _pptCapturing = false;
             PptBarPointerUp(bx, by);
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -2055,10 +2016,7 @@ public partial class InkEngine
                 AssistiveDotRelease(adx, ady);
             else
                 AssistiveDotRelease(CanvasToScreenX(PointerX), CanvasToScreenY(PointerY));
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -2066,10 +2024,7 @@ public partial class InkEngine
         if (_pageEdge.Capturing)
         {
             _pageEdge.Release();
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
@@ -2081,10 +2036,7 @@ public partial class InkEngine
                 OverlayLayers.PointerUp(rx0, ry0, id);
             else
                 OverlayLayers.PointerUp(0, 0, id);
-            Native.ReleaseCapture();
-            _drawing = false;
-            _dirty = true;
-            ApplyCursor();
+            EndLayerPress();
             return;
         }
 
