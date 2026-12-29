@@ -319,10 +319,7 @@ public partial class InkEngine
         float v = FigureParamBar.ValueAt(track, x, _figureParamMin, _figureParamMax);
         FigureParamBar.Set(_figureParamStroke, _figureParamKey, v);
         _figureParamStroke.InvalidateMetrics();
-        Doc.Dirty.Add(_figureParamStroke.PaddedBounds);
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(_figureParamStroke.PaddedBounds);
     }
 
     private void FinishFigureParamDrag()

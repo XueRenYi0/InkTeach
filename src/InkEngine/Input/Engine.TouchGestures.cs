@@ -869,10 +869,7 @@ public partial class InkEngine
             if (MathF.Abs(target - tc.ScrollY) > 0.1f)
             {
                 tc.ScrollY = target;
-                Doc.Dirty.Add(ts.PaddedBounds);
-                Doc.StructureChangedSinceRender = true;
-                Doc.Version++;
-                _dirty = true;
+                MarkDocChanged(ts.PaddedBounds);
             }
             return;
         }

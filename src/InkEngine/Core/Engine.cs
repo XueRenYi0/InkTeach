@@ -364,6 +364,11 @@ public partial class InkEngine
     internal (int Files, int Dirs) SweepHistoryForTest(int days)
         => days <= 0 ? (0, 0) : InkHistory.Sweep(days);
 
+    /// <summary>改了文档里已有的对象：标脏（见 <see cref="InkDocument.MarkChanged()"/>）并要一帧。</summary>
+    private void MarkDocChanged(in RectF before, in RectF after) { Doc.MarkChanged(before, after); _dirty = true; }
+    private void MarkDocChanged(in RectF area) { Doc.MarkChanged(area); _dirty = true; }
+    private void MarkDocChanged() { Doc.MarkChanged(); _dirty = true; }
+
     private void MaybeSweepHistory()
     {
         if (_historySwept || NowMs < _historySweepAtMs) return;

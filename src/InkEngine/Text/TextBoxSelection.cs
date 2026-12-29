@@ -157,11 +157,7 @@ public partial class InkEngine
             }
 
             Doc.RefreshStrokeGrid(s);
-            Doc.Dirty.Add(old);
-            Doc.Dirty.Add(s.PaddedBounds);
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
-            _dirty = true;
+            MarkDocChanged(old, s.PaddedBounds);
             return;
         }
 
@@ -213,11 +209,7 @@ public partial class InkEngine
             s.SetTextBoxRect(new Vector2(r.MinX, r.MinY), w2, box.Height);
         }
         Doc.RefreshStrokeGrid(s);
-        Doc.Dirty.Add(old);
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(old, s.PaddedBounds);
     }
 
     private void FinishTextBoxResize()
@@ -273,11 +265,7 @@ public partial class InkEngine
         s.SyncTextBoxBounds();
         ClampTextBoxIntoView(s);
         Doc.RefreshStrokeGrid(s);
-        Doc.Dirty.Add(old);
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(old, s.PaddedBounds);
         NotifyUiStateChanged();
 
         if (MathF.Abs(box.FontSize - oldFont) > 0.01f)

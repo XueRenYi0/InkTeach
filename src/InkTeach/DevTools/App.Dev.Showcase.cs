@@ -119,10 +119,7 @@ internal sealed partial class App
             editTarget.TextBox.InvalidateLayout();
             editTarget.SyncTextBoxBounds();
             Doc.RefreshStrokeGrid(editTarget);
-            Doc.Dirty.Add(oldB);
-            Doc.Dirty.Add(editTarget.PaddedBounds);
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
+            Doc.MarkChanged(oldB, editTarget.PaddedBounds);
             SettleFrames(150);
             bool manualKept = !editTarget.TextBox.AutoHeight
                               && MathF.Abs(editTarget.TextBox.Height - hBeforeWidth) < 1f;
@@ -169,8 +166,7 @@ internal sealed partial class App
             HandleWheel(new IntPtr((long)(((-120) & 0xFFFF) << 16)));
             bool wheelOk = tbCard.ScrollY > 0.5f;
             scrollOk &= wheelOk;
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
+            Doc.MarkChanged();
             SettleFrames(150);
             string p7 = System.IO.Path.ChangeExtension(path, null) + "-scroll.bmp";
             ScreenProbe.SaveBmp(p7, (int)_virtualX, (int)_virtualY, (int)_virtualW, (int)_virtualH);

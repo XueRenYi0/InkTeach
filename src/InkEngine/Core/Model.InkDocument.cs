@@ -119,6 +119,31 @@ internal sealed class InkDocument
     public bool StructureChangedSinceRender;
 
     /// <summary>
+    /// **已有对象的内容、外形或顺序变了**：旧位置、新位置各标一块脏，块整块重画，版本加一。
+    /// 改对象的地方一律走这里，不要再分别去写 Dirty / StructureChangedSinceRender / Version——
+    /// 漏一样就是残影或不刷新。新增、删除、清空走各自的方法（AddStroke / RemoveStroke…）。
+    /// </summary>
+    public void MarkChanged(in RectF before, in RectF after)
+    {
+        Dirty.Add(before);
+        MarkChanged(after);
+    }
+
+    /// <summary>同上，只有一块范围（原地变化）。</summary>
+    public void MarkChanged(in RectF area)
+    {
+        Dirty.Add(area);
+        MarkChanged();
+    }
+
+    /// <summary>同上，范围已经由调用方逐个标过（一次改很多对象时）。</summary>
+    public void MarkChanged()
+    {
+        StructureChangedSinceRender = true;
+        Version++;
+    }
+
+    /// <summary>
     /// 画布块序列（纵向排列）。现在固定一块——冻结截图、白板、翻页都是它的不同内容，
     /// 见计划文档第十二节。序列化按"多块"写，所以以后加页不用改格式。
     /// </summary>
@@ -178,9 +203,7 @@ internal sealed class InkDocument
 
         Selected.Clear();
         AppendedSinceRender.Clear();
-        Dirty.MarkFull();
-        StructureChangedSinceRender = true;
-        Version++;
+        InvalidateAll();
         return true;
     }
 
@@ -214,9 +237,7 @@ internal sealed class InkDocument
             _cur = GetOrCreateSlot(0);
             Selected.Clear();
             AppendedSinceRender.Clear();
-            Dirty.MarkFull();
-            StructureChangedSinceRender = true;
-            Version++;
+            InvalidateAll();
         }
         var slot = _pages[key];
         foreach (var s in slot.Strokes) s.Release();
@@ -288,9 +309,7 @@ internal sealed class InkDocument
 
         if (key == _pageKey)
         {
-            Dirty.MarkFull();
-            StructureChangedSinceRender = true;
-            Version++;
+            InvalidateAll();
         }
     }
 
@@ -311,9 +330,7 @@ internal sealed class InkDocument
 
         Selected.Clear();
         AppendedSinceRender.Clear();
-        Dirty.MarkFull();
-        StructureChangedSinceRender = true;
-        Version++;
+        InvalidateAll();
     }
 
     // 撤销栈必须有上限。原来用无上限的 Stack，一节课下来会堆进十万条动作、
@@ -1028,9 +1045,7 @@ internal sealed class InkDocument
         {
             Selected.Clear();
             AppendedSinceRender.Clear();
-            Dirty.MarkFull();
-            StructureChangedSinceRender = true;
-            Version++;
+            InvalidateAll();
         }
     }
 
@@ -1087,9 +1102,7 @@ internal sealed class InkDocument
         // 逐页清空：走 LoadPageContent（它会 Release 旧几何、清空间索引、当前页标脏）。
         foreach (var key in act.Removed.Keys) LoadPageContent(key, new List<Stroke>(), 0);
         Commit(act);
-        Dirty.MarkFull();
-        StructureChangedSinceRender = true;
-        Version++;
+        InvalidateAll();
         return (act.Removed.Count, strokes);
     }
 

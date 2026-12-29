@@ -594,8 +594,7 @@ internal sealed class SetStrokePropAction : EditAction
             if (_prop is Prop.Color or Prop.Width or Prop.Grid) s.InvalidateMetrics();
             doc.Dirty.Add(s.PaddedBounds);                 // 新样子要画
         }
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
+        doc.MarkChanged();
     }
 }
 
@@ -677,9 +676,7 @@ internal sealed class ReorderStrokesAction : EditAction
     private void Touch(InkDocument doc)
     {
         // 顺序变了：内容层"只差几条新笔画"的前提不成立，碰到的块要整块重画。
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
-        doc.Dirty.Add(_bounds);                        // 重叠的那些像素才可能变
+        doc.MarkChanged(_bounds);                      // 重叠的那些像素才可能变
     }
 }
 
@@ -1056,9 +1053,7 @@ internal sealed class SetFigureParamsAction : EditAction
     {
         _target.Figure = PlotSpecJson.Read(json);
         _target.InvalidateMetrics();
-        doc.Dirty.Add(_bounds);
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
+        doc.MarkChanged(_bounds);
     }
 }
 
@@ -1101,9 +1096,7 @@ internal sealed class SetCustomFuncExprAction : EditAction
         doc.Dirty.Add(_target.PaddedBounds);
         _target.SetCustomFuncExpr(expr);
         doc.RefreshStrokeGrid(_target);
-        doc.Dirty.Add(_target.PaddedBounds);
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
+        doc.MarkChanged(_target.PaddedBounds);
     }
 }
 
@@ -1154,12 +1147,10 @@ internal sealed class SetCustomFuncParamAction : EditAction
     private void Apply(InkDocument doc, float a, float range)
     {
         if (_target == null) return;
-        doc.Dirty.Add(_target.PaddedBounds);
+        var before = _target.PaddedBounds;
         _target.SetCustomFuncParam(a, range);
         doc.RefreshStrokeGrid(_target);
-        doc.Dirty.Add(_target.PaddedBounds);
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
+        doc.MarkChanged(before, _target.PaddedBounds);
     }
 }
 
@@ -1231,9 +1222,7 @@ internal sealed class SetFuncTransformAction : EditAction
         if (_target == null) return;
         doc.Dirty.Add(_target.PaddedBounds);
         _target.SetFuncTransform(v.ShiftX, v.ShiftY, v.ScaleX, v.ScaleY, v.FlipMask, v.ShowGhost);
-        doc.Dirty.Add(_target.PaddedBounds);
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
+        doc.MarkChanged(_target.PaddedBounds);
     }
 }
 
@@ -1478,9 +1467,7 @@ internal sealed class SetConicPropAction : EditAction
         }
         // 开关 / 周期 / 辅助元素会改 PaddedBounds，分块查询依赖的空间索引必须同步。
         doc.RefreshStrokeGrid(_target);
-        doc.Dirty.Add(_target.PaddedBounds);
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
+        doc.MarkChanged(_target.PaddedBounds);
     }
 }
 

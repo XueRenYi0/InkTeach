@@ -2511,11 +2511,7 @@ public partial class InkEngine
             s.SyncTextBoxBounds();
             ClampTextBoxIntoView(s);
             Doc.RefreshStrokeGrid(s);
-            Doc.Dirty.Add(before);
-            Doc.Dirty.Add(s.PaddedBounds);
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
-            _dirty = true;
+            MarkDocChanged(before, s.PaddedBounds);
             NotifyUiStateChanged();
             return true;
         }
@@ -2562,10 +2558,7 @@ public partial class InkEngine
         target = Math.Clamp(target, 0f, card.MaxScroll);
         if (MathF.Abs(target - card.ScrollY) < 0.1f) return;
         card.ScrollY = target;
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(s.PaddedBounds);
     }
 
     internal void TextBoxPointerUp()
@@ -2591,9 +2584,7 @@ public partial class InkEngine
             Doc.Dirty.Add(old);
             Doc.Dirty.Add(s.PaddedBounds);
         }
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged();
         NotifyUiStateChanged();
     }
 

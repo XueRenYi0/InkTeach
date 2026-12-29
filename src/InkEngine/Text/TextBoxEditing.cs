@@ -713,11 +713,7 @@ public partial class InkEngine
         s.SyncTextBoxBounds();
         ClampTextBoxIntoView(s);
         Doc.RefreshStrokeGrid(s);
-        Doc.Dirty.Add(old);
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(old, s.PaddedBounds);
         NotifyUiStateChanged();
 
         var act = new TextBoxStyleAction(s, origin, oldW, oldH, oldFont, oldAuto,
@@ -778,11 +774,7 @@ public partial class InkEngine
         box.InvalidateLayout();
         s.SyncTextBoxBounds();
         Doc.RefreshStrokeGrid(s);
-        Doc.Dirty.Add(oldBounds);
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(oldBounds, s.PaddedBounds);
         NotifyUiStateChanged();
 
         Doc.CommitInteractive(new TextBoxBackgroundAction(
@@ -1177,9 +1169,7 @@ public partial class InkEngine
         if (s.TextBox.ScrollY > 0.5f)
         {
             s.TextBox.ScrollY = 0f;
-            Doc.Dirty.Add(s.PaddedBounds);
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
+            Doc.MarkChanged(s.PaddedBounds);
         }
         _textBoxEditSuppressChange = true;
         Native.SetWindowTextW(_textBoxEditHwnd, s.TextBox.Text ?? "");
@@ -1210,9 +1200,7 @@ public partial class InkEngine
         {
             // 让主画布先重绘一帧（Overlay 会跳过正在编辑的文本框），
             // Present 之后再截取编辑框下面的画布。
-            Doc.Dirty.Add(s.PaddedBounds);
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
+            Doc.MarkChanged(s.PaddedBounds);
             // 分块缓存里可能还留着旧文本框；截快照前必须整层重画一次。
             Doc.InvalidateAll();
             InvalidateUi();
@@ -1539,11 +1527,7 @@ public partial class InkEngine
         origin.X = Math.Clamp(origin.X, MathF.Min(minOriginX, maxOriginX), maxOriginX);
         s.SetTextBoxRect(origin, box.Width, box.Height);
         Doc.RefreshStrokeGrid(s);
-        Doc.Dirty.Add(old);
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(old, s.PaddedBounds);
         RefreshTextBoxEditWindow(box);
         // 自动长宽会移动/重设宿主；若焦点被系统丢掉（某些 Topmost/owner 组合），
         // 后续输入会静默丢失。只在真的丢焦点时抢回来，不打断工具栏操作。
@@ -1695,9 +1679,7 @@ public partial class InkEngine
                 Doc.Dirty.Add(s.PaddedBounds);
                 Doc.RemoveStrokeWithUndo(s);
             }
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
-            _dirty = true;
+            MarkDocChanged();
             NotifyUiStateChanged();
             return;
         }
@@ -1746,10 +1728,7 @@ public partial class InkEngine
                 // 四角缩放（TextBoxSelection 那边）才把 AutoWidth 置 false。
                 s.TextBox.AutoHeight = true;
             }
-            Doc.Dirty.Add(oldBounds);
-            Doc.Dirty.Add(s.PaddedBounds);
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
+            Doc.MarkChanged(oldBounds, s.PaddedBounds);
             if (!string.Equals(before, text, StringComparison.Ordinal)
                 || !SameColors(_textBoxEditOriginalLineColors, s.TextBox.LineColors)
                 || !SameSpans(_textBoxEditOriginalColorSpans, s.TextBox.ColorSpans))
@@ -2357,10 +2336,7 @@ public partial class InkEngine
             box.InvalidateLayout();
             s.SyncTextBoxBounds();
             Doc.RefreshStrokeGrid(s);
-            Doc.Dirty.Add(s.PaddedBounds);
-            Doc.StructureChangedSinceRender = true;
-            Doc.Version++;
-            _dirty = true;
+            MarkDocChanged(s.PaddedBounds);
             NotifyUiStateChanged();
             FocusTextBoxEditWindow();
             return;
@@ -2374,11 +2350,7 @@ public partial class InkEngine
         box.InvalidateLayout();
         s.SyncTextBoxBounds();
         Doc.RefreshStrokeGrid(s);
-        Doc.Dirty.Add(old);
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.StructureChangedSinceRender = true;
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(old, s.PaddedBounds);
         UpdateTextBoxEditColors(s);
         ApplyRichEditColorAll(color);
         NotifyUiStateChanged();
@@ -2614,10 +2586,7 @@ internal sealed class TextBoxTextAction : EditAction
         _stroke.SetTextBoxRect(origin, box.Width, box.Height);
         _stroke.SyncTextBoxBounds();
         doc.RefreshStrokeGrid(_stroke);
-        doc.Dirty.Add(old);
-        doc.Dirty.Add(_stroke.PaddedBounds);
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
+        doc.MarkChanged(old, _stroke.PaddedBounds);
     }
 }
 
@@ -2674,9 +2643,6 @@ internal sealed class TextBoxAnswersAction : EditAction
         _stroke.SetTextBoxRect(origin, box.Width, box.LayoutHeight);
         _stroke.SyncTextBoxBounds();
         doc.RefreshStrokeGrid(_stroke);
-        doc.Dirty.Add(old);
-        doc.Dirty.Add(_stroke.PaddedBounds);
-        doc.StructureChangedSinceRender = true;
-        doc.Version++;
+        doc.MarkChanged(old, _stroke.PaddedBounds);
     }
 }

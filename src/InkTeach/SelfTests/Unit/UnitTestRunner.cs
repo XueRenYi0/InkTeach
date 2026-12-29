@@ -458,6 +458,7 @@ internal static class UnitTestRunner
             UnitTestsAlgo.TileSyncBudget_PrioritizesFocus_And_ProgressesAtLeastOne),
         (nameof(UnitTestsAlgo.TileSyncCatchUp_Transitions_And_HasTileCatchUpWindow),
             UnitTestsAlgo.TileSyncCatchUp_Transitions_And_HasTileCatchUpWindow),
+        (nameof(UnitTestsPerf.InkDocument_MarkChanged_SetsEverythingTogether), UnitTestsPerf.InkDocument_MarkChanged_SetsEverythingTogether),
         (nameof(UnitTestsPerf.FloatingLayers_CoverEveryInputLayer), UnitTestsPerf.FloatingLayers_CoverEveryInputLayer),
         (nameof(UnitTestsPerf.MultiMonitorSkip_SkipsCleanSecondary_And_CleansUpLeavingPointer), UnitTestsPerf.MultiMonitorSkip_SkipsCleanSecondary_And_CleansUpLeavingPointer),
         (nameof(UnitTestsPerf.FramePressureValve_EntersOnSustainedSlow_RecoversOnFast), UnitTestsPerf.FramePressureValve_EntersOnSustainedSlow_RecoversOnFast),

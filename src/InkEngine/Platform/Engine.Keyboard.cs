@@ -667,10 +667,7 @@ public partial class InkEngine
                     float step = 80f * MathF.Max(0.5f, card.Unit);
                     if (card.ScrollBy(-delta / 120f * step))
                     {
-                        Doc.Dirty.Add(ts.PaddedBounds);
-                        Doc.StructureChangedSinceRender = true;
-                        Doc.Version++;
-                        _dirty = true;
+                        MarkDocChanged(ts.PaddedBounds);
                         return IntPtr.Zero;
                     }
                 }

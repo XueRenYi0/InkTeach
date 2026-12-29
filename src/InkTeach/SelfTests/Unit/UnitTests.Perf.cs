@@ -17,6 +17,22 @@ internal static class UnitTestsPerf
     //  1. 多屏按窗跳帧
     // ======================================================================
 
+    /// <summary>改对象只有一个入口：两块脏区、结构标志、版本号必须一起动，少一样就是残影或不刷新。</summary>
+    [UnitTest]
+    internal static void InkDocument_MarkChanged_SetsEverythingTogether()
+    {
+        var doc = new InkDocument();
+        doc.Dirty.Reset();
+        doc.StructureChangedSinceRender = false;
+        long version = doc.Version;
+        var before = new RectF { MinX = 0, MinY = 0, MaxX = 10, MaxY = 10 };
+        var after = new RectF { MinX = 500, MinY = 500, MaxX = 510, MaxY = 510 };
+        doc.MarkChanged(before, after);
+        Check.True(doc.Dirty.Rects.Count == 2, "旧位置、新位置要各占一块，不能并成一大块");
+        Check.True(doc.StructureChangedSinceRender, "没标结构变化：旧像素会留在块里");
+        Check.True(doc.Version == version + 1, "版本号没变：这一帧不会重画");
+    }
+
     /// <summary>浮动图元登记表：Id 不重复；管输入的每个浮层都有一行，否则它能点、却不进脏区。</summary>
     [UnitTest]
     internal static void FloatingLayers_CoverEveryInputLayer()
