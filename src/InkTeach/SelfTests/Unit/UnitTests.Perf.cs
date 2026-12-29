@@ -33,6 +33,30 @@ internal static class UnitTestsPerf
         Check.True(doc.Version == version + 1, "版本号没变：这一帧不会重画");
     }
 
+    /// <summary>擦到一半翻页：擦除记在原来那一页；在新页按撤销，不许把旧页的线搬过来。</summary>
+    [UnitTest]
+    internal static void InkDocument_PageSwitchMidErase_KeepsUndoOnOldPage()
+    {
+        var doc = new InkDocument();
+        doc.BeforePageSwitch = doc.EndErase;
+        int first = doc.PageKey;
+        var line = new Stroke { Tool = Tool.Pen, Width = 4f };
+        line.AddPoint(0f, 0f, 0.5f, 0);
+        line.AddPoint(100f, 0f, 0.5f, 1);
+        doc.AddStroke(line);
+
+        doc.BeginErase();
+        doc.EraseAt(50f, 0f, 20f);
+        Check.True(doc.StrokesOf(first).Count == 0, "整笔橡皮没擦到线");
+        doc.SwitchPage(first + 256);
+        doc.EndErase();                      // 翻页之后才抬手
+        doc.Undo();
+        Check.True(doc.StrokesOf(first + 256).Count == 0, "旧页的线被搬到了新页");
+        doc.SwitchPage(first);
+        doc.Undo();
+        Check.True(doc.StrokesOf(first).Count == 1, "回到旧页撤销不回那条线");
+    }
+
     /// <summary>浮动图元登记表：Id 不重复；管输入的每个浮层都有一行，否则它能点、却不进脏区。</summary>
     [UnitTest]
     internal static void FloatingLayers_CoverEveryInputLayer()

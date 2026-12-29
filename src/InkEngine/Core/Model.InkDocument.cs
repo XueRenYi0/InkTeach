@@ -184,6 +184,9 @@ internal sealed class InkDocument
 
     // ---- 页（每页一套内容）--------------------------------------------------
 
+    /// <summary>真的要换页之前调一次（当前页还是旧的）。引擎用它收掉没抬手的那一笔 / 擦除 / 拖动。</summary>
+    internal Action BeforePageSwitch;
+
     /// <summary>
     /// 切到另一页（不存在就新建一个空页）。返回是否真的换了页。
     ///
@@ -198,6 +201,7 @@ internal sealed class InkDocument
     internal bool SwitchPage(int key)
     {
         if (key == _pageKey) return false;
+        BeforePageSwitch?.Invoke();        // 没做完的手势先收在原来那一页
         _cur = GetOrCreateSlot(key);
         _pageKey = key;
 

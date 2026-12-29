@@ -1078,6 +1078,7 @@ public partial class InkEngine
             // 聚焦放大里翻页：先退出聚焦（冻结图是上一页，留着只会"翻不动"）。
             ExitFocus("外部翻页");
             if (PolylineActive) PolylineFinish();
+            FinishGestureBeforePageSwitch();
             SaveCurrentPptPage(deferred: true);
             PptSlide = s.Slide;
             PptTotal = s.Total;

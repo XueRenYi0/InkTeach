@@ -72,6 +72,7 @@ public partial class InkEngine
     /// </summary>
     internal void SaveDocIfOnOwnPage()
     {
+        FinishGestureBeforePageSwitch();   // 先收尾再存，否则最后那一笔不在这次保存里
         if (IsOnDocumentPage && Doc.Version != _docSavedVersion) SaveDocInk();
     }
 

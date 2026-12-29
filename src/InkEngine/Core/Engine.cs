@@ -48,6 +48,8 @@ public partial class InkEngine
     internal readonly InkDocument Doc = new();
     internal readonly LaserTrail Laser = new();
 
+    public InkEngine() => Doc.BeforePageSwitch = FinishGestureBeforePageSwitch;
+
     /// <summary>
     /// 文档页底层（图片 / PDF 导入后"一叠页"的那一层）。**不是笔迹**：
     /// 不参与存档、导出、回放、撤销（见 <see cref="DocPages"/> 的说明）。

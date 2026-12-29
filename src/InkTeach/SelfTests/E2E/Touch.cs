@@ -152,9 +152,14 @@ internal sealed partial class App
             TouchDirectMoveForTest(2001, cx - 100, cy - 60 - vTurn * 1.8f);
             TouchDirectMoveForTest(2002, cx + 100, cy - 60 - vTurn * 1.8f);
             bool pptOnce = fakePpt.NextCalls == pptNext0 + 1;
+            // 翻完页不抬手：抬起一根再点回来，仍是同一个手势，不许判成“写字”
             TouchDirectUpForTest(2001);
+            var backVerdict = TouchLiveVerdictForTest(2005, cx - 100, cy);
+            TouchDirectUpForTest(2005);
             TouchDirectUpForTest(2002);
             TouchResetForTest();
+            Check("PPT 双指翻页后抬一根再点回来：不会当成写字", backVerdict != TouchVerdict.Write,
+                  $"判定={backVerdict}");
             TouchDirectDownForTest(2003, cx - 100, cy + 60);
             TouchDirectDownForTest(2004, cx + 100, cy + 60);
             TouchDirectMoveForTest(2003, cx - 100, cy + 60 + vTurn * 0.5f);

@@ -2075,6 +2075,24 @@ public partial class InkEngine
         EndStroke();
     }
 
+    /// <summary>
+    /// 换页前把没做完的手势收在**原来那一页**（翻页笔 / 遥控器会在写到一半、擦到一半时翻页）。
+    /// 不收的话，写到一半的字会落到新页上；擦除的撤销记录也会记进新页，
+    /// 在新页按撤销会把旧页的线搬过来。收尾和“丢捕获”走同一条路，之后的移动只算悬停，要重新落笔。
+    /// </summary>
+    internal void FinishGestureBeforePageSwitch()
+    {
+        // 截图取景有自己的收场（EndStroke 在取景中是“完成截图”），换页不该替老师按下去。
+        if (CaptureActive) return;
+        // 双指翻页 / 漫游 / 轮盘只动相机，纸上没有做到一半的东西；而且**翻页就是这个手势自己翻的**。
+        // 这时打断会把还按着的手指忘掉：再点下一根就被当成新的一笔，在新页上画出一条线。
+        if (_touchMode is TouchMode.Gesture2 or TouchMode.Roam or TouchMode.Radial && !SelDragging) return;
+        bool busy = _drawing || SelDragging || MarqueeActive || TouchEraseSessionActive;
+        if (!busy) return;
+        _drawing = false;
+        EndStroke();
+    }
+
     /// <summary>动态橡皮：落笔那一刻把速度与系数归到基准（第一下就是滑条那个大小，移动中才渐入）。</summary>
     private void ResetDynamicEraser()
     {
