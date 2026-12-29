@@ -761,6 +761,52 @@ internal static class RollWin
 /// 保留本项目的安全模型：捕获只在按下那一刻立起、拖动的唯一前提是 `*Capturing`、
 /// 穿透时各配一块"接输入小窗"、✕ = 停止并关窗、计时用单调时钟。
 /// </summary>
+/// <summary>
+/// 课堂卡片的“接输入小窗”（穿透时才在）：一块 1/255 透明的置顶窗，盖在卡片上替它收指针。
+/// 建窗在引擎侧（<c>InkEngine.EnsureCardInputWindow</c>），这里只管显示、藏起、销毁。
+/// </summary>
+internal sealed class CardInputWindow
+{
+    public CardInputWindow(string title, string label) { Title = title; Label = label; }
+
+    public string Title { get; }
+    /// <summary>日志里怎么叫它。</summary>
+    public string Label { get; }
+    public IntPtr Hwnd;
+    public RectF Rect { get; private set; }
+    public bool Shown { get; private set; }
+
+    public bool Owns(IntPtr hWnd) => Hwnd != IntPtr.Zero && hWnd == Hwnd;
+
+    /// <summary>盖到卡片这一刻的位置上；位置没变就不动窗口。</summary>
+    public void ShowAt(in RectF box)
+    {
+        if (Shown && box.Equals(Rect)) return;
+        Native.SetWindowPos(Hwnd, Native.HWND_TOPMOST,
+            (int)MathF.Floor(box.MinX), (int)MathF.Floor(box.MinY),
+            Math.Max(1, (int)MathF.Ceiling(box.MaxX - box.MinX)),
+            Math.Max(1, (int)MathF.Ceiling(box.MaxY - box.MinY)),
+            Native.SWP_NOACTIVATE | (Shown ? 0 : Native.SWP_SHOWWINDOW));
+        Rect = box;
+        Shown = true;
+    }
+
+    /// <summary>⚠ 只藏窗口，**不动“按下归卡片”的标记**：捕获的放开只认抬指那一下。</summary>
+    public void Hide()
+    {
+        if (Hwnd != IntPtr.Zero && Shown) Native.ShowWindow(Hwnd, Native.SW_HIDE);
+        Shown = false;
+    }
+
+    public void Destroy()
+    {
+        if (Hwnd == IntPtr.Zero) return;
+        Native.DestroyWindow(Hwnd);
+        Hwnd = IntPtr.Zero;
+        Shown = false;
+    }
+}
+
 public partial class InkEngine
 {
     // =====================================================================
@@ -1246,7 +1292,7 @@ public partial class InkEngine
         // `_timerCapturing` 不在这里清：它是"这一次按下归窗口"的凭据，
         // 必须等抬指那一下由引擎统一放开（提前清 = 漏掉 ReleaseCapture，整机鼠标挂住）。
         _timerPressAtMs = double.NegativeInfinity;
-        HideTimerInputWindow();
+        _timerInput.Hide();
         ClassroomWantPassThrough(false);
         _dirty = true;
         NotifyUiStateChanged();
@@ -1609,112 +1655,14 @@ public partial class InkEngine
 
     // ---- 计时窗接输入小窗（穿透时）------------------------------------------
 
-    private IntPtr _timerInputHwnd;
-    private RectF _timerInputRect;
-    private bool _timerInputShown;
-    internal bool TimerInputWindowShown => _timerInputShown;
-    internal void TimerInputWindowRect(out RectF rect) => rect = _timerInputRect;
+    private readonly CardInputWindow _timerInput = new("InkTeachTimerInput", "计时器");
+    internal bool TimerInputWindowShown => _timerInput.Shown;
+    internal void TimerInputWindowRect(out RectF rect) => rect = _timerInput.Rect;
 
     private void SyncTimerInputWindow()
     {
-        if (!_timerCardOpen || !PassThrough) { HideTimerInputWindow(); return; }
-        EnsureTimerInputWindow();
-        if (_timerInputHwnd == IntPtr.Zero) return;
-        var box = TimerCardRect();
-        if (_timerInputShown && box.Equals(_timerInputRect)) return;
-        Native.SetWindowPos(_timerInputHwnd, Native.HWND_TOPMOST,
-            (int)MathF.Floor(box.MinX), (int)MathF.Floor(box.MinY),
-            Math.Max(1, (int)MathF.Ceiling(box.MaxX - box.MinX)),
-            Math.Max(1, (int)MathF.Ceiling(box.MaxY - box.MinY)),
-            Native.SWP_NOACTIVATE | (_timerInputShown ? 0 : Native.SWP_SHOWWINDOW));
-        _timerInputRect = box;
-        _timerInputShown = true;
-    }
-
-    private void HideTimerInputWindow()
-    {
-        if (_timerInputHwnd != IntPtr.Zero && _timerInputShown)
-            Native.ShowWindow(_timerInputHwnd, Native.SW_HIDE);
-        _timerInputShown = false;
-        // ⚠ 这里**不动 `_timerCapturing`**：捕获的放开只认"抬指"那一下。
-    }
-
-    private void EnsureTimerInputWindow()
-    {
-        if (_timerInputHwnd != IntPtr.Zero) return;
-        long exStyle = Native.WS_EX_TOPMOST | Native.WS_EX_TOOLWINDOW
-                     | Native.WS_EX_NOACTIVATE | Native.WS_EX_LAYERED;
-        _timerInputHwnd = Native.CreateWindowEx(exStyle, _className, "InkTeachTimerInput",
-            0x80000000L /*WS_POPUP*/, 0, 0, 1, 1,
-            IntPtr.Zero, IntPtr.Zero, _hInstance, IntPtr.Zero);
-        if (_timerInputHwnd == IntPtr.Zero)
-        {
-            Console.WriteLine("计时器接输入小窗创建失败: " + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
-            return;
-        }
-        Native.SetLayeredWindowAttributes(_timerInputHwnd, 0, 1, Native.LWA_ALPHA);
-        Native.DisableSystemPressAndHold(_timerInputHwnd);
-    }
-
-    private IntPtr TimerInputWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
-    {
-        void SetPointerCanvas(float sx, float sy)
-        {
-            float cx = sx, cy = sy;
-            ScreenToCanvas(ref cx, ref cy);
-            PointerX = cx; PointerY = cy; PointerInside = true;
-        }
-        switch (msg)
-        {
-            case Native.WM_NCHITTEST: _cntNcHitTest++; _cntNcHitClient++; return new IntPtr(Native.HTCLIENT);
-            case Native.WM_MOUSEACTIVATE: return new IntPtr(Native.MA_NOACTIVATE);
-            case Native.WM_SETCURSOR: ApplyCursor(force: true); return new IntPtr(1);
-            case Native.WM_ERASEBKGND: return new IntPtr(1);
-            case Native.WM_PAINT:
-                Native.BeginPaint(hWnd, out var ps); Native.EndPaint(hWnd, ref ps); return IntPtr.Zero;
-            case Native.WM_POINTERDOWN:
-            {
-                uint id = (uint)(wParam.ToInt64() & 0xFFFF);
-                if (!ReadPointer(id, out float sx, out float sy, out _, out _, out uint ptype)) return IntPtr.Zero;
-                StampInput(); _cntDown++; LastPointerType = ptype;
-                SetPointerCanvas(sx, sy);
-                if (TimerCardPointerDown(sx, sy))
-                {
-                    _drawing = false;
-                    _timerCapturing = true;
-                    Native.SetCapture(hWnd);
-                }
-                _dirty = true; ApplyCursor();
-                return IntPtr.Zero;
-            }
-            case Native.WM_POINTERUPDATE:
-            {
-                uint id = (uint)(wParam.ToInt64() & 0xFFFF);
-                if (!ReadPointer(id, out float sx, out float sy, out _, out _, out uint ptype)) return IntPtr.Zero;
-                StampInput(); _cntMove++; LastPointerType = ptype;
-                SetPointerCanvas(sx, sy);
-                TimerCardPointerMove(sx, sy);
-                _dirty = true; ApplyCursor();
-                return IntPtr.Zero;
-            }
-            case Native.WM_POINTERUP:
-            {
-                uint id = (uint)(wParam.ToInt64() & 0xFFFF);
-                if (ReadPointer(id, out float sx, out float sy, out _, out _, out _))
-                {
-                    StampInput(); _cntUp++;
-                    SetPointerCanvas(sx, sy);
-                    if (_timerCapturing) { _timerCapturing = false; TimerCardPointerUp(sx, sy); }
-                }
-                Native.ReleaseCapture();
-                _drawing = false; _dirty = true; ApplyCursor();
-                return IntPtr.Zero;
-            }
-            case Native.WM_POINTERCAPTURECHANGED:
-                _cntCaptureLost++; _timerCapturing = false; _timerDragging = false; _dirty = true;
-                return IntPtr.Zero;
-            default: return IntPtr.Zero;
-        }
+        if (!_timerCardOpen || !PassThrough) { _timerInput.Hide(); return; }
+        if (EnsureCardInputWindow(_timerInput)) _timerInput.ShowAt(TimerCardRect());
     }
 
     // =====================================================================
@@ -1739,9 +1687,7 @@ public partial class InkEngine
     private bool _rollDragging, _rollCapturing;
     private double _rollPressAtMs = double.NegativeInfinity;
     private float _rollPressX, _rollPressY, _rollGrabDX, _rollGrabDY;
-    private IntPtr _rollInputHwnd;
-    private RectF _rollInputRect;
-    private bool _rollInputShown;
+    private readonly CardInputWindow _rollInput = new("InkTeachRollInput", "点名");
 
     internal bool RollCardOpen => _rollCardOpen;
     /// <summary>兼容旧字段名：待抽态（没在滚、也还没出结果）。</summary>
@@ -1817,7 +1763,7 @@ public partial class InkEngine
         _rollDragging = false;
         // `_rollCapturing` 同计时窗：等抬指统一放开。
         _rollPressAtMs = double.NegativeInfinity;
-        HideRollInputWindow();
+        _rollInput.Hide();
         ClassroomWantPassThrough(false);
         _dirty = true;
         NotifyUiStateChanged();
@@ -2082,51 +2028,40 @@ public partial class InkEngine
                            + $"{(_rollCY - screen.MinY) / DpiScale:F0}");
     }
 
-    internal bool RollInputWindowShown => _rollInputShown;
-    internal void RollInputWindowRect(out RectF rect) => rect = _rollInputRect;
+    internal bool RollInputWindowShown => _rollInput.Shown;
+    internal void RollInputWindowRect(out RectF rect) => rect = _rollInput.Rect;
 
     private void SyncRollInputWindow()
     {
-        if (!_rollCardOpen || !PassThrough) { HideRollInputWindow(); return; }
-        EnsureRollInputWindow();
-        if (_rollInputHwnd == IntPtr.Zero) return;
-        var box = RollCardRect();
-        if (_rollInputShown && box.Equals(_rollInputRect)) return;
-        Native.SetWindowPos(_rollInputHwnd, Native.HWND_TOPMOST,
-            (int)MathF.Floor(box.MinX), (int)MathF.Floor(box.MinY),
-            Math.Max(1, (int)MathF.Ceiling(box.MaxX - box.MinX)),
-            Math.Max(1, (int)MathF.Ceiling(box.MaxY - box.MinY)),
-            Native.SWP_NOACTIVATE | (_rollInputShown ? 0 : Native.SWP_SHOWWINDOW));
-        _rollInputRect = box;
-        _rollInputShown = true;
+        if (!_rollCardOpen || !PassThrough) { _rollInput.Hide(); return; }
+        if (EnsureCardInputWindow(_rollInput)) _rollInput.ShowAt(RollCardRect());
     }
 
-    private void HideRollInputWindow()
-    {
-        if (_rollInputHwnd != IntPtr.Zero && _rollInputShown)
-            Native.ShowWindow(_rollInputHwnd, Native.SW_HIDE);
-        _rollInputShown = false;
-        // 同计时窗：捕获只认抬指那一下清（不许在这里提前清）。
-    }
+    // ---- 两张课堂卡片共用的接输入小窗 ----------------------------------------
 
-    private void EnsureRollInputWindow()
+    /// <summary>建窗要用引擎的窗口类和实例句柄，所以留在引擎侧。</summary>
+    private bool EnsureCardInputWindow(CardInputWindow input)
     {
-        if (_rollInputHwnd != IntPtr.Zero) return;
+        if (input.Hwnd != IntPtr.Zero) return true;
         long exStyle = Native.WS_EX_TOPMOST | Native.WS_EX_TOOLWINDOW
                      | Native.WS_EX_NOACTIVATE | Native.WS_EX_LAYERED;
-        _rollInputHwnd = Native.CreateWindowEx(exStyle, _className, "InkTeachRollInput",
+        var hwnd = Native.CreateWindowEx(exStyle, _className, input.Title,
             0x80000000L /*WS_POPUP*/, 0, 0, 1, 1,
             IntPtr.Zero, IntPtr.Zero, _hInstance, IntPtr.Zero);
-        if (_rollInputHwnd == IntPtr.Zero)
+        if (hwnd == IntPtr.Zero)
         {
-            Console.WriteLine("点名接输入小窗创建失败: " + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
-            return;
+            Console.WriteLine(input.Label + "接输入小窗创建失败: "
+                              + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+            return false;
         }
-        Native.SetLayeredWindowAttributes(_rollInputHwnd, 0, 1, Native.LWA_ALPHA);
-        Native.DisableSystemPressAndHold(_rollInputHwnd);
+        Native.SetLayeredWindowAttributes(hwnd, 0, 1, Native.LWA_ALPHA);
+        Native.DisableSystemPressAndHold(hwnd);
+        input.Hwnd = hwnd;
+        return true;
     }
 
-    private IntPtr RollInputWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+    /// <summary>计时 / 点名两块小窗的消息处理：以前各写一份、一字不差，现在只差“这一下交给谁”。</summary>
+    private IntPtr CardInputWndProc(bool timer, IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
         void SetPointerCanvas(float sx, float sy)
         {
@@ -2148,10 +2083,10 @@ public partial class InkEngine
                 if (!ReadPointer(id, out float sx, out float sy, out _, out _, out uint ptype)) return IntPtr.Zero;
                 StampInput(); _cntDown++; LastPointerType = ptype;
                 SetPointerCanvas(sx, sy);
-                if (RollCardPointerDown(sx, sy))
+                if (timer ? TimerCardPointerDown(sx, sy) : RollCardPointerDown(sx, sy))
                 {
                     _drawing = false;
-                    _rollCapturing = true;
+                    if (timer) _timerCapturing = true; else _rollCapturing = true;
                     Native.SetCapture(hWnd);
                 }
                 _dirty = true; ApplyCursor();
@@ -2163,7 +2098,7 @@ public partial class InkEngine
                 if (!ReadPointer(id, out float sx, out float sy, out _, out _, out uint ptype)) return IntPtr.Zero;
                 StampInput(); _cntMove++; LastPointerType = ptype;
                 SetPointerCanvas(sx, sy);
-                RollCardPointerMove(sx, sy);
+                if (timer) TimerCardPointerMove(sx, sy); else RollCardPointerMove(sx, sy);
                 _dirty = true; ApplyCursor();
                 return IntPtr.Zero;
             }
@@ -2174,14 +2109,18 @@ public partial class InkEngine
                 {
                     StampInput(); _cntUp++;
                     SetPointerCanvas(sx, sy);
-                    if (_rollCapturing) { _rollCapturing = false; RollCardPointerUp(sx, sy); }
+                    if (timer && _timerCapturing) { _timerCapturing = false; TimerCardPointerUp(sx, sy); }
+                    if (!timer && _rollCapturing) { _rollCapturing = false; RollCardPointerUp(sx, sy); }
                 }
                 Native.ReleaseCapture();
                 _drawing = false; _dirty = true; ApplyCursor();
                 return IntPtr.Zero;
             }
             case Native.WM_POINTERCAPTURECHANGED:
-                _cntCaptureLost++; _rollCapturing = false; _rollDragging = false; _dirty = true;
+                _cntCaptureLost++;
+                if (timer) { _timerCapturing = false; _timerDragging = false; }
+                else { _rollCapturing = false; _rollDragging = false; }
+                _dirty = true;
                 return IntPtr.Zero;
             default: return IntPtr.Zero;
         }

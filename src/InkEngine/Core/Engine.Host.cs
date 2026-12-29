@@ -2974,8 +2974,8 @@ public partial class InkEngine
                 return PptInputWndProc(hWnd, msg, wParam, lParam);
 
             // 课堂计时卡片的"接输入小窗"（同一套方案；卡片和 PPT 条不相邻，所以单开一块）。
-            if (_timerInputHwnd != IntPtr.Zero && hWnd == _timerInputHwnd)
-                return TimerInputWndProc(hWnd, msg, wParam, lParam);
+            if (_timerInput.Owns(hWnd))
+                return CardInputWndProc(timer: true, hWnd, msg, wParam, lParam);
 
             // 左右边缘翻页条的"接输入小窗"（同一套方案；左右各一块，见 PageEdgeBar）。
             if (_pageEdge.IsInputWindow(hWnd))
@@ -2990,8 +2990,8 @@ public partial class InkEngine
                 return NoiseMeter.InputWndProc(this, hWnd, msg, wParam, lParam);
 
             // 点名卡片的"接输入小窗"（同上）。
-            if (_rollInputHwnd != IntPtr.Zero && hWnd == _rollInputHwnd)
-                return RollInputWndProc(hWnd, msg, wParam, lParam);
+            if (_rollInput.Owns(hWnd))
+                return CardInputWndProc(timer: false, hWnd, msg, wParam, lParam);
         }
 
         // 宿主自己的窗口（开发期的点击目标）先处理。产品界面不会用到这一层。
@@ -3944,8 +3944,8 @@ public partial class InkEngine
             ReassertInput(_pptZoomInputHwnd, _pptZoomInputShown, insertAfter, forcePromote);
             ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter, forcePromote);
         }
-        ReassertInput(_timerInputHwnd, _timerInputShown, insertAfter, forcePromote);
-        ReassertInput(_rollInputHwnd, _rollInputShown, insertAfter, forcePromote);
+        ReassertInput(_timerInput.Hwnd, _timerInput.Shown, insertAfter, forcePromote);
+        ReassertInput(_rollInput.Hwnd, _rollInput.Shown, insertAfter, forcePromote);
         _pageEdge.ReassertTopmost(forcePromote);
         AssistiveDot.ReassertTopmost(forcePromote); NoiseMeter.ReassertTopmost(forcePromote);
     }
@@ -4098,7 +4098,7 @@ public partial class InkEngine
         if (h == IntPtr.Zero) return false;
         foreach (var w in _windows) if (w.Hwnd == h) return true;
         return h == _uiInputHwnd || h == _pptInputHwnd || h == _pptZoomInputHwnd
-            || h == _timerInputHwnd || h == _rollInputHwnd
+            || _timerInput.Owns(h) || _rollInput.Owns(h)
             || _pageEdge.IsInputWindow(h)
             || AssistiveDot.IsInputWindow(h)
             || NoiseMeter.IsInputWindow(h);

@@ -762,18 +762,8 @@ public partial class InkEngine
             _pptZoomInputHwnd = IntPtr.Zero;
             _pptZoomInputShown = false;
         }
-        if (_timerInputHwnd != IntPtr.Zero)
-        {
-            Native.DestroyWindow(_timerInputHwnd);
-            _timerInputHwnd = IntPtr.Zero;
-            _timerInputShown = false;
-        }
-        if (_rollInputHwnd != IntPtr.Zero)
-        {
-            Native.DestroyWindow(_rollInputHwnd);
-            _rollInputHwnd = IntPtr.Zero;
-            _rollInputShown = false;
-        }
+        _timerInput.Destroy();
+        _rollInput.Destroy();
         _pageEdge.Dispose();
         AssistiveDot.Dispose();
 
