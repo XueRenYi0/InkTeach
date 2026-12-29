@@ -1932,26 +1932,10 @@ public partial class InkEngine
             StepDocPageReady();               // 文档页后台渲染完一页：置脏（这一拍会采纳它）
             StepDocAutoSave();                // 文档批注的节流保存（自动保存开着才写）
             MaybeAutoSave();                  // 停笔后没有新帧也要走到（RenderAll 里那一句空闲时不跑）
-            StepDocResume();                  // 文档阅读位置的节流保存（跨会话"继续"用）
-            StepPptBar();                     // 底部那条：引导过期 / "再点确认"过期（没有长按了）
-            StepCaptureAutoSave();            // 全屏截图：抓完自动弹「另存为」
-            StepPageEdge();                   // 左右翻页条：显隐动画 / 穿透下的接输入小窗
-            StepAssistiveDot();               // 常驻小白点：悬停 / 穿透下的接输入小窗
+            StepFloatingLayers();             // 各浮层每帧推一次（和 RenderAll 同一张单子）
             _tray?.Update(WantTray);          // 托盘：「仅 PPT 显示」桌面零痕迹时常驻（幂等）
-            StepToast();                      // 轻提示到点自动消失（2s，不吞输入）
-            StepSelectionMenu();              // 选中被清空时弹层跟着关
             StepEngineTooltip();              // 引擎侧悬停提示的 500ms 延迟（到点点亮）
-            Timer.Step();                  // 课堂计时卡片：推进秒数 / 到点 / 同步接输入小窗
-            Roll.Step();                   // 课堂点名卡片：滚动推进 / 同步接输入小窗
-            NoiseMeter.Step(this);            // 课堂实时分贝仪：采样推进 / 呼吸刷新节流 / 同步接输入小窗
-            // 设备卡（2026-10-17）：和 StepPpt 一样**两处都调**——Loop 这条负责"空闲也在转"，
-            // RenderAll 那条负责自检驱动；函数自己幂等（每天最多传一次）。
-            MaybeDeviceCardUpload();
-            StepLogUpload();                  // 日志上传结果轮询（后台线程传，界面不卡）
-            StepHandwritingOcr(); StepAiPlot();             // 手写优化：把后台识别结果搬回文档
-            StepImageCard(); StepCardAnswers(); StepAiTeaching();             // 图片→题卡 / 卡上生成答案
-            StepAppDataJob();                 // 全局备份/恢复结果轮询（后台线程，界面不卡）
-            StepInkOpen();                    // 后台"打开墨迹"结果采纳（大 .inkb 不卡界面）
+            StepBackgroundJobs();             // 后台任务的结果搬回来（和 RenderAll 同一张单子）
             if (DocCam.Active && DocCam.Tick(this)) _dirty = true;
             // 空闲内存瘦身（2026-11-25）：纯时间驱动，**绝不置 _dirty**——空闲仍然 0 FPS。
             // 放在出帧判断之前：书写 / 拖动 / 回放 / 取景期间 Step 会因 busy 直接返回。
@@ -2403,6 +2387,39 @@ public partial class InkEngine
         }
     }
 
+    /// <summary>
+    /// 各浮层每帧要推的事。**主循环和 <see cref="RenderAll"/> 都调它**：主循环管“没有新帧也要走”，
+    /// RenderAll 管“自检只抽消息加渲染”。每一项都是幂等的，一帧走两遍没有副作用。
+    /// 加一种浮层只写这里一处；以前两边各抄一份，漏抄一边就是“自检过了、真机不动”。
+    /// </summary>
+    private void StepFloatingLayers()
+    {
+        StepDocResume();          // 文档阅读位置的节流保存（跨会话“继续”用）
+        StepPptBar();             // 底部那条：引导过期 / “再点确认”过期
+        StepCaptureAutoSave();    // 全屏截图：抓完自动弹「另存为」（自检里内部会跳过）
+        StepPageEdge();           // 左右翻页条：显隐动画 / 穿透下的接输入小窗
+        StepAssistiveDot();       // 常驻小白点：悬停 / 穿透下的接输入小窗
+        StepToast();              // 轻提示到点自动消失（2s，不吞输入）
+        StepSelectionMenu();      // 选中被清空时弹层跟着关
+        Timer.Step();             // 课堂计时卡：推进秒数 / 到点 / 同步接输入小窗
+        Roll.Step();              // 课堂点名卡：滚动推进 / 同步接输入小窗
+        NoiseMeter.Step(this);    // 课堂分贝仪：采样推进 / 呼吸刷新节流 / 同步接输入小窗
+    }
+
+    /// <summary>后台线程算完的结果，回 UI 线程采纳。也是主循环和 <see cref="RenderAll"/> 都调，理由同上。</summary>
+    private void StepBackgroundJobs()
+    {
+        MaybeDeviceCardUpload();  // 运行日志的设备卡：每天最多传一次（自检不传）
+        StepLogUpload();          // 日志上传结果
+        StepHandwritingOcr();     // 手写优化：识别结果搬回文档
+        StepAiPlot();
+        StepImageCard();          // 图片→题卡
+        StepCardAnswers();        // 卡上生成答案
+        StepAiTeaching();         // 变式题 / 分步讲题
+        StepAppDataJob();         // 全局备份 / 恢复
+        StepInkOpen();            // 后台“打开墨迹”（大 .inkb 不卡界面）
+    }
+
     internal void RenderAll()
     {
         FrameCounter++;
@@ -2420,31 +2437,16 @@ public partial class InkEngine
         MaybeAutoSave();
         // 板书历史（0 号页快照）：只在**手停下来**之后写（见 MaybeHistorySnapshot 的注释）。
         MaybeHistorySnapshot();
-        // 运行日志的设备卡（2026-10-17）：每天最多传一次（台数 / 型号统计；自检不传）。
-        MaybeDeviceCardUpload();
-        StepLogUpload();
-        StepHandwritingOcr(); StepAiPlot();
-        StepImageCard(); StepCardAnswers(); StepAiTeaching();
-        StepAppDataJob();
-        StepInkOpen();       // 后台"打开墨迹"的结果采纳（自检也是"抽消息＋渲染"驱动，同 StepAppDataJob）
+        StepBackgroundJobs();
 
         // PPT 状态机。**为什么两处都调**（这里 + 主循环 Loop 里）：主循环那条路
         // 只在"真有帧"时才走到，而自检是用"抽消息＋渲染"驱动的（同 MaybeAutoSave
         // 的理由）；反过来，空闲无帧时也要能响应翻页，所以 Loop 里那一句不能省。
         // 两边都是幂等的（TakeDirty 取走就清、SameAs 挡重复）。
         StepPpt();
-        StepPptBar();     // 底部那条：引导过期 / "再点确认"过期（理由同上，自检那条路也走它）
-        StepCaptureAutoSave();  // 全屏截图自动保存（自检里内部会跳过）
-        StepPageEdge();   // 左右翻页条：显隐动画 / 穿透下的接输入小窗（理由同上）
-        StepAssistiveDot();   // 常驻小白点：悬停 / 穿透下的接输入小窗
-        StepDocResume();  // 阅读位置节流保存（自检用"抽消息＋渲染"驱动，也走它）
-        StepToast();      // 轻提示到点消失（2s；自检也用"抽消息＋渲染"驱动）
-        StepSelectionMenu(); // 选中被清空时弹层跟着关（自检也走这一条）
+        StepFloatingLayers();
         StepTouchFling(); // 双指纵滑松手后的惯性（每帧衰减；自检也走这一条）
         StepDocPanFling(); // PDF 手掌拖页松手后的惯性（每帧衰减；自检也走这一条）
-        Timer.Step();  // 课堂计时卡片同理：自检用"抽消息＋渲染"驱动，不走主循环
-        Roll.Step();   // 课堂点名卡片同理
-        NoiseMeter.Step(this);
         PumpRadialPalette();   // 呼出盘同理：自检用"抽消息＋渲染"驱动，不走主循环
 
         // 书写期间的 GC 低延迟档：超时退回。放在这里**和自动存档同一个理由**——
