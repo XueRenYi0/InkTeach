@@ -481,20 +481,20 @@ internal sealed partial class App
                 var argvW = Environment.GetCommandLineArgs();
                 if (argvW.Contains("--timerwin"))
                 {
-                    OpenTimerCardFromUi();
+                    Timer.OpenFromUi();
                     SettleFrames(200);
-                    var tw = TimerCardRect();
-                    float tu = TimerUnit();
+                    var tw = Timer.CardRect();
+                    float tu = Timer.Unit();
                     var cin = TimerWin.CardRect(tw, tu, false);
                     float lu = TimerWin.Layout(cin, tu);
                     void ClickAxis(in RectF r)
                     {
-                        TimerPointerDownForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
-                        TimerPointerUpForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+                        Timer.PointerDownForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+                        Timer.PointerUpForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
                     }
-                    if (argvW.Contains("--stopwatch")) { StartTimerFromUi(TimerMode.Stopwatch, 0f); SettleFrames(900); }
-                    else if (argvW.Contains("--run")) StartTimerFromUi(TimerMode.Countdown, 300f);
-                    if (TimerKind == TimerMode.Stopwatch && argvW.Contains("--laps"))
+                    if (argvW.Contains("--stopwatch")) { Timer.StartFromUi(TimerMode.Stopwatch, 0f); SettleFrames(900); }
+                    else if (argvW.Contains("--run")) Timer.StartFromUi(TimerMode.Countdown, 300f);
+                    if (Timer.Kind == TimerMode.Stopwatch && argvW.Contains("--laps"))
                     {
                         for (int i = 0; i < 3; i++)
                         {
@@ -503,20 +503,20 @@ internal sealed partial class App
                         }
                         SettleFrames(220);
                     }
-                    if (TimerKind == TimerMode.Stopwatch && argvW.Contains("--pause"))
+                    if (Timer.Kind == TimerMode.Stopwatch && argvW.Contains("--pause"))
                     {
-                        PauseTimerFromUi();
+                        Timer.PauseFromUi();
                         SettleFrames(220);
                     }
                     int tbi = Array.IndexOf(argvW, "--tab");
                     if (tbi >= 0 && tbi + 1 < argvW.Length && int.TryParse(argvW[tbi + 1], out int tabArg))
                     {
-                        float tcu = TimerUnit();
-                        var tcin = TimerWin.CardRect(TimerCardRect(), tcu, false);
+                        float tcu = Timer.Unit();
+                        var tcin = TimerWin.CardRect(Timer.CardRect(), tcu, false);
                         float tlu = TimerWin.Layout(tcin, tcu);
                         var tr = TimerWin.TabRect(tcin, tlu, Math.Clamp(tabArg, 0, TimerWin.ModeCount - 1));
-                        TimerPointerDownForTest((tr.MinX + tr.MaxX) * 0.5f, (tr.MinY + tr.MaxY) * 0.5f);
-                        TimerPointerUpForTest((tr.MinX + tr.MaxX) * 0.5f, (tr.MinY + tr.MaxY) * 0.5f);
+                        Timer.PointerDownForTest((tr.MinX + tr.MaxX) * 0.5f, (tr.MinY + tr.MaxY) * 0.5f);
+                        Timer.PointerUpForTest((tr.MinX + tr.MaxX) * 0.5f, (tr.MinY + tr.MaxY) * 0.5f);
                     }
                     if (argvW.Contains("--full")) ClickAxis(TimerWin.BtnRect(cin, lu, TimerZone.Fullscreen));
                     else if (argvW.Contains("--edit")) ClickAxis(TimerWin.ValueRect(cin, lu));
@@ -528,25 +528,25 @@ internal sealed partial class App
                     {
                         string tmpNames = Path.Combine(Path.GetTempPath(), "inkteach-shot-names.txt");
                         File.WriteAllLines(tmpNames, new[] { "张伟", "李娜", "王强", "刘洋", "陈晨" });
-                        InkEngine.InkEngine.NamesPathOverride = tmpNames;
-                        ReloadNamesFromUi();
+                        RollCard.NamesPathOverride = tmpNames;
+                        Roll.ReloadNamesFromUi();
                     }
-                    OpenRollCardFromUi();
+                    Roll.OpenFromUi();
                     int ri = Array.IndexOf(argvW, "--n");
                     if (ri >= 0 && ri + 1 < argvW.Length && int.TryParse(argvW[ri + 1], out int nArg) && nArg > 1)
                     {
-                        var rw = RollCardRect();
-                        float ru = RollUnit();
+                        var rw = Roll.CardRect();
+                        float ru = Roll.Unit();
                         var pr = RollWin.PlusRect(rw, ru);
                         for (int k = 1; k < Math.Min(nArg, 60); k++)
                         {
-                            RollPointerDownForTest((pr.MinX + pr.MaxX) * 0.5f, (pr.MinY + pr.MaxY) * 0.5f);
-                            RollPointerUpForTest((pr.MinX + pr.MaxX) * 0.5f, (pr.MinY + pr.MaxY) * 0.5f);
+                            Roll.PointerDownForTest((pr.MinX + pr.MaxX) * 0.5f, (pr.MinY + pr.MaxY) * 0.5f);
+                            Roll.PointerUpForTest((pr.MinX + pr.MaxX) * 0.5f, (pr.MinY + pr.MaxY) * 0.5f);
                         }
                     }
-                    StartRollFromUi();
+                    Roll.StartFromUi();
                     double rt0 = NowMs;
-                    while (RollingNow && NowMs - rt0 < 3000) { DrainMessages(); Thread.Sleep(10); RollTickForTest(); }
+                    while (Roll.RollingNow && NowMs - rt0 < 3000) { DrainMessages(); Thread.Sleep(10); Roll.TickForTest(); }
                 }
                 SettleFrames(400);
                 // --board [--boardblack]：出图前铺一层白板，让背景是干净的。
@@ -561,7 +561,7 @@ internal sealed partial class App
                 }
                 if (argvW.Contains("--keepboard")) SetPassThroughFromUi(false);
                 SettleFrames(300);
-                var wr = argvW.Contains("--timerwin") ? TimerCardRect() : RollCardRect();
+                var wr = argvW.Contains("--timerwin") ? Timer.CardRect() : Roll.CardRect();
                 int wx = (int)MathF.Floor(wr.MinX), wy = (int)MathF.Floor(wr.MinY);
                 int ww = Math.Max(1, (int)MathF.Ceiling(wr.MaxX - wr.MinX));
                 int wh = Math.Max(1, (int)MathF.Ceiling(wr.MaxY - wr.MinY));
@@ -783,9 +783,9 @@ internal sealed partial class App
     /// <summary>
     /// `--panelshow &lt;out.png&gt; --pdfclock`：PDF（假页）打开 + 「时间」档收起挂钟 206×48。
     ///
-    /// 走的是产品路径，不是摆拍：选「时间」→ 点收起 → `TimerReloadPrefsForTest` 模拟重启
+    /// 走的是产品路径，不是摆拍：选「时间」→ 点收起 → `Timer.ReloadPrefsForTest` 模拟重启
     /// （窗口关着，只剩 timerKind/timerMinimized/timerCardOpen 三条偏好）→ `StartDocViewForTest`
-    /// → `StartDocView` 里的 `MaybeAutoShowTimerOnDocEntry` 把挂钟挂回来。
+    /// → `StartDocView` 里的 `Timer.MaybeAutoShowOnDocEntry` 把挂钟挂回来。
     /// 图里同时能看到翻页条 / 缩放条，验收"219×56 不挡底条"。
     /// </summary>
     private void PdfClockShowcase(string path)
@@ -797,19 +797,19 @@ internal sealed partial class App
         Tool = Tool.Pen;
 
         // ① 产品路径：开计时窗 → 选「时间」→ 收起 → 模拟重启（窗口不在了，偏好还在）
-        OpenTimerCardFromUi();
+        Timer.OpenFromUi();
         SettleFrames(120);
-        var cw = TimerWin.CardRect(TimerCardRect(), TimerUnit(), false);
-        float clu = TimerWin.Layout(cw, TimerUnit());
+        var cw = TimerWin.CardRect(Timer.CardRect(), Timer.Unit(), false);
+        float clu = TimerWin.Layout(cw, Timer.Unit());
         void ClickAxis(in RectF r)
         {
-            TimerPointerDownForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
-            TimerPointerUpForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+            Timer.PointerDownForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+            Timer.PointerUpForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
         }
         ClickAxis(TimerWin.TabRect(cw, clu, 3));
         ClickAxis(TimerWin.BtnRect(cw, clu, TimerZone.Minimize));
         SettleFrames(150);
-        TimerReloadPrefsForTest();
+        Timer.ReloadPrefsForTest();
         SetPassThroughFromUi(false);      // 模拟新进程：不是"开窗时强制穿透"的那条路
 
         // ② 打开文档：StartDocView 里的自动挂回把「时间」按收起状态放回来
@@ -825,9 +825,9 @@ internal sealed partial class App
         DocView.Generator = sp => FakeDocPageBgra(sp.OutW, sp.OutH, 250, 250, 252);
         SettleFrames(800);
 
-        var tw = TimerCardRect();
+        var tw = Timer.CardRect();
         Console.WriteLine($"  [pdfclock] 挂钟 {tw.MaxX - tw.MinX:F0}×{tw.MaxY - tw.MinY:F0}"
-                          + $" 开={TimerCardOpen} 收起={TimerMinimized} 显示={TimerDisplayText()}");
+                          + $" 开={Timer.CardOpen} 收起={Timer.Minimized} 显示={Timer.DisplayText()}");
         bool ok = SaveScreenPng(path, (int)_virtualX, (int)_virtualY,
                                 Math.Max(1, (int)_virtualW), Math.Max(1, (int)_virtualH));
         Console.WriteLine(ok ? $"已出图 {path}（PDF + 时间挂钟）" : "出图失败");

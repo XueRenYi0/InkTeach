@@ -2117,12 +2117,12 @@ internal sealed partial class App
                           (oneTile.MinY + oneTile.MaxY) * 0.5f * DpiScale);
             SettleFrames(250);
             Check("启动器：「随机一人」→ 关面板、点名窗自动开抽",
-                  !ui.MoreOpenForTest && Host.State.RollCardOpen && RollingNow,
-                  $"panel={ui.MoreOpenForTest} card={Host.State.RollCardOpen} rolling={RollingNow}");
+                  !ui.MoreOpenForTest && Host.State.RollCardOpen && Roll.RollingNow,
+                  $"panel={ui.MoreOpenForTest} card={Host.State.RollCardOpen} rolling={Roll.RollingNow}");
             {
                 double t1 = NowMs;
                 while (Host.State.RollCardOpen && NowMs - t1 < 3000)
-                { DrainMessages(); Thread.Sleep(10); RollTickForTest(); }
+                { DrainMessages(); Thread.Sleep(10); Roll.TickForTest(); }
                 Check("「随机一人」：出结果后自动关窗", !Host.State.RollCardOpen);
             }
 
@@ -2144,8 +2144,8 @@ internal sealed partial class App
                   $"panel={ui.MoreOpenForTest} card={Host.State.TimerCardOpen}");
 
             // 计时窗真路：点大圆钮 → 跑；点数字 → 暂停；✕ = 停止并关窗
-            var tcard = TimerCardRect();
-            float tunit = TimerUnit();
+            var tcard = Timer.CardRect();
+            float tunit = Timer.Unit();
             var tcardIn = TimerWin.CardRect(tcard, tunit, false);
             float tlu = TimerWin.Layout(tcardIn, tunit);
             var tstart = TimerWin.BtnRect(tcardIn, tlu, TimerZone.Start);
@@ -2176,18 +2176,18 @@ internal sealed partial class App
             Check("启动器：「点名」→ 关面板、点名窗开着（待抽）",
                   !ui.MoreOpenForTest && Host.State.RollCardOpen && Host.State.RollSettingsOpen,
                   $"card={Host.State.RollCardOpen} set={Host.State.RollSettingsOpen}");
-            var rcard = RollCardRect();
+            var rcard = Roll.CardRect();
             var rdraw = RollWin.DrawRect(rcard, DpiScale);
             ClickPhysical((rdraw.MinX + rdraw.MaxX) * 0.5f, (rdraw.MinY + rdraw.MaxY) * 0.5f);
-            Check("点名窗：抽奖后进入滚动", RollingNow);
+            Check("点名窗：抽奖后进入滚动", Roll.RollingNow);
             {
                 double t2 = NowMs;
-                while (RollingNow && NowMs - t2 < 3000)
-                { DrainMessages(); Thread.Sleep(10); RollTickForTest(); }
+                while (Roll.RollingNow && NowMs - t2 < 3000)
+                { DrainMessages(); Thread.Sleep(10); Roll.TickForTest(); }
             }
-            Check("点名窗：定格出结果", !RollingNow && RollResultNow.Length > 0,
-                  $"结果 {RollResultNow.Length} 条");
-            rcard = RollCardRect();
+            Check("点名窗：定格出结果", !Roll.RollingNow && Roll.ResultNow.Length > 0,
+                  $"结果 {Roll.ResultNow.Length} 条");
+            rcard = Roll.CardRect();
             var rclose = RollWin.CloseRect(rcard, DpiScale);
             ClickPhysical((rclose.MinX + rclose.MaxX) * 0.5f, (rclose.MinY + rclose.MaxY) * 0.5f);
             SettleFrames(150);

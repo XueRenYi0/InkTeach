@@ -354,9 +354,9 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void CloseDocument() => _engine.CloseDocumentFromUi();
     public void StartReplay() => _engine.StartReplay();
     public void StopReplay() => _engine.Replay.Stop("界面");
-    public void OpenTimerCard() => _engine.OpenTimerCardFromUi();
-    public void OpenRollCard() => _engine.OpenRollCardFromUi();
-    public void OpenRollOne() => _engine.OpenRollOneFromUi();
+    public void OpenTimerCard() => _engine.Timer.OpenFromUi();
+    public void OpenRollCard() => _engine.Roll.OpenFromUi();
+    public void OpenRollOne() => _engine.Roll.OpenOneFromUi();
     public void CheckUpdate() => _engine.CheckUpdateFromUi();
     public void ApplyUpdate() => _engine.ApplyUpdateFromUi();
     public void RefreshPlugins() => PluginHost.Shared.RefreshCatalogAsync();

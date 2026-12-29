@@ -72,34 +72,34 @@ public partial class InkEngine
 
         m.Register(new LegacyOverlayLayer(
             "timer", 600,
-            visible: () => TimerCardOpen,
-            bounds: TimerCardRect,
-            hit: (x, y) => TimerCardOpen && TimerCardRect().Contains(x, y),
-            down: (x, y, id, type) => TimerCardOpen && TimerCardPointerDown(x, y),
-            move: (x, y, id) => TimerCardOpen && TimerCardPointerMove(x, y),
+            visible: () => Timer.CardOpen,
+            bounds: Timer.CardRect,
+            hit: (x, y) => Timer.CardOpen && Timer.CardRect().Contains(x, y),
+            down: (x, y, id, type) => Timer.CardOpen && Timer.PointerDown(x, y),
+            move: (x, y, id) => Timer.CardOpen && Timer.PointerMove(x, y),
             up: (x, y, id) =>
             {
-                if (!TimerCardOpen) return false;
-                TimerCardPointerUp(x, y);
+                if (!Timer.CardOpen) return false;
+                Timer.PointerUp(x, y);
                 return true;
             },
-            dismiss: StopTimerFromUi,
+            dismiss: Timer.StopFromUi,
             blocksInputBelow: false));
 
         m.Register(new LegacyOverlayLayer(
             "roll", 590,
-            visible: () => RollCardOpen,
-            bounds: RollCardRect,
-            hit: (x, y) => RollCardOpen && RollCardRect().Contains(x, y),
-            down: (x, y, id, type) => RollCardOpen && RollCardPointerDown(x, y),
-            move: (x, y, id) => RollCardOpen && RollCardPointerMove(x, y),
+            visible: () => Roll.CardOpen,
+            bounds: Roll.CardRect,
+            hit: (x, y) => Roll.CardOpen && Roll.CardRect().Contains(x, y),
+            down: (x, y, id, type) => Roll.CardOpen && Roll.PointerDown(x, y),
+            move: (x, y, id) => Roll.CardOpen && Roll.PointerMove(x, y),
             up: (x, y, id) =>
             {
-                if (!RollCardOpen) return false;
-                RollCardPointerUp(x, y);
+                if (!Roll.CardOpen) return false;
+                Roll.PointerUp(x, y);
                 return true;
             },
-            dismiss: CloseRollCardFromUi,
+            dismiss: Roll.CloseFromUi,
             dismissPolicy: OverlayDismissPolicy.Escape,
             blocksInputBelow: false));
 

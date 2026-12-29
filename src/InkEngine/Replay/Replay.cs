@@ -288,12 +288,12 @@ public partial class InkEngine : IReplayHost
         return true;
     }
 
-    double IReplayHost.NowMs => NowMs;
-    float IReplayHost.UiUnit => UiUnit;
-    RectF IReplayHost.ScreenRect => ScreenRectPhysical();
+    double IOverlayHost.NowMs => NowMs;
+    float IOverlayHost.UiUnit => UiUnit;
+    RectF IOverlayHost.ScreenRect => ScreenRectPhysical();
     RectF IReplayHost.UiRect => UiRectPhysical();
     void IReplayHost.RebuildContent() { foreach (var w in _windows) w.ForceContentRebuild(); }
-    void IReplayHost.RequestFrame() => _dirty = true;
+    void IOverlayHost.RequestFrame() => _dirty = true;
     void IReplayHost.ReplayChanged() { _dirty = true; NotifyUiStateChanged(); }
     void IReplayHost.ReplayModeChanged() => SyncModeHotkeys();
 }

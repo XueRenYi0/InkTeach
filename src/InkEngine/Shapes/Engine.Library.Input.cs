@@ -114,7 +114,7 @@ public partial class InkEngine
         if (LibraryLayout.Contains(LibraryPanelRectNow(), x, y)) return false;
         float sx = CanvasToScreenX(x), sy = CanvasToScreenY(y);
         if (InUiPopup(sx, sy) || UiContains(sx, sy) || PptBarContains(sx, sy)
-            || TimerCardContains(sx, sy) || RollCardContains(sx, sy)) return false;
+            || Timer.Contains(sx, sy) || Roll.Contains(sx, sy)) return false;
         var vp = ViewportCanvas;
         return x >= vp.MinX && x <= vp.MaxX && y >= vp.MinY && y <= vp.MaxY;
     }
@@ -197,8 +197,8 @@ public partial class InkEngine
                 return false;
             float sx = CanvasToScreenX(PointerX), sy = CanvasToScreenY(PointerY);
             if (InUiPopup(sx, sy) || UiContains(sx, sy)
-                || PptBarContains(sx, sy) || TimerCardContains(sx, sy)
-                || RollCardContains(sx, sy)) return false;
+                || PptBarContains(sx, sy) || Timer.Contains(sx, sy)
+                || Roll.Contains(sx, sy)) return false;
             var vp = ViewportCanvas;
             return PointerX >= vp.MinX && PointerX <= vp.MaxX
                 && PointerY >= vp.MinY && PointerY <= vp.MaxY;

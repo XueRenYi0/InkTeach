@@ -314,13 +314,13 @@ internal static class FloatingLayers
     /// <summary>课堂计时卡片。</summary>
     private static void TimerCard(InkEngine app, OverlayWindow w, FloatingRects r)
     {
-        if (app.TimerCardOpen) AddScreenCard(app, w, r, app.TimerCardRect());
+        if (app.Timer.CardOpen) AddScreenCard(app, w, r, app.Timer.CardRect());
     }
 
     /// <summary>课堂点名卡片。</summary>
     private static void RollCard(InkEngine app, OverlayWindow w, FloatingRects r)
     {
-        if (app.RollCardOpen) AddScreenCard(app, w, r, app.RollCardRect());
+        if (app.Roll.CardOpen) AddScreenCard(app, w, r, app.Roll.CardRect());
     }
 
     /// <summary>课堂分贝仪：角落徽章 + 弹层；全屏特效和壁纸开着时就是整屏（几何统一在 BoundsScreenRect，余量已含）。</summary>

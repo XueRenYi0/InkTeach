@@ -39,7 +39,7 @@ internal sealed partial class App
         // 卡片中心（浮层命中探测用；窗口 1100×700，卡片内缩 60）。
         (float X, float Y) CardCenter()
         {
-            var c = TimerWin.CardRect(TimerCardRect(), TimerUnit(), TimerMinimized);
+            var c = TimerWin.CardRect(Timer.CardRect(), Timer.Unit(), Timer.Minimized);
             return ((c.MinX + c.MaxX) * 0.5f, (c.MinY + c.MaxY) * 0.5f);
         }
 
@@ -56,49 +56,49 @@ internal sealed partial class App
         }
 
         // 干净起点
-        StopTimerFromUi();
+        Timer.StopFromUi();
         CloseDocument();
         SetPassThroughFromUi(false);
         SettleFrames(80);
 
         // ① 桌面（没文档）：照旧强制穿透（行为不变）
-        OpenTimerCardFromUi();
-        Check("桌面：无文档打开计时器仍强制穿透", TimerCardOpen && PassThrough, $"pass={PassThrough}");
+        Timer.OpenFromUi();
+        Check("桌面：无文档打开计时器仍强制穿透", Timer.CardOpen && PassThrough, $"pass={PassThrough}");
 
         // ② 桌面计时器开着 → 开文档：退穿透、卡片留在 PDF 上、计时层接输入
         OpenFakeDoc("timer-over-doc-1");
         var cc = CardCenter();
         Check("开文档：PDF 与卡片同时在、已退穿透",
-              DocView.IsOpen && TimerCardOpen && !PassThrough,
-              $"doc={DocView.IsOpen} card={TimerCardOpen} pass={PassThrough}");
+              DocView.IsOpen && Timer.CardOpen && !PassThrough,
+              $"doc={DocView.IsOpen} card={Timer.CardOpen} pass={PassThrough}");
         Check("开文档：计时浮层吃到卡片那块、不铺接输入小窗",
-              HitAt(cc.X, cc.Y) == "timer" && !TimerInputWindowShown,
-              $"hit={HitAt(cc.X, cc.Y)} 小窗={TimerInputWindowShown}");
+              HitAt(cc.X, cc.Y) == "timer" && !Timer.InputWindowShown,
+              $"hit={HitAt(cc.X, cc.Y)} 小窗={Timer.InputWindowShown}");
         int pxTimerFirst = PagePixels();
         Check("开文档：PDF 页面上屏（不是空白页）", pxTimerFirst > 2000, $"{pxTimerFirst} 像素");
 
         // ③ 关文档（卡片还开着）→ 回桌面穿透 + 接输入小窗，桌面可用
         CloseDocument();
-        TimerTickForTest();
-        Check("关文档：计时器还开着 → 补回穿透", TimerCardOpen && PassThrough, $"pass={PassThrough}");
-        Check("关文档：穿透接输入小窗挂上", TimerInputWindowShown, $"小窗={TimerInputWindowShown}");
-        StopTimerFromUi();
+        Timer.TickForTest();
+        Check("关文档：计时器还开着 → 补回穿透", Timer.CardOpen && PassThrough, $"pass={PassThrough}");
+        Check("关文档：穿透接输入小窗挂上", Timer.InputWindowShown, $"小窗={Timer.InputWindowShown}");
+        Timer.StopFromUi();
         Check("关窗：恢复非穿透", !PassThrough, $"pass={PassThrough}");
 
         // ④ 用户报的那条路：文档先开，再点「更多 → 计时器」
         OpenFakeDoc("timer-over-doc-2");
         Check("文档里打开前：非穿透、PDF 在", DocView.IsOpen && !PassThrough,
               $"doc={DocView.IsOpen} pass={PassThrough}");
-        OpenTimerCardFromUi();                 // 产品入口（UiHost.Commands.OpenTimerCard 同一句）
+        Timer.OpenFromUi();                 // 产品入口（UiHost.Commands.OpenTimerCard 同一句）
         SettleFrames(250);                     // 时间档不要连续帧：至少等一帧把卡片真画上去
-        TimerTickForTest();
+        Timer.TickForTest();
         var c2 = CardCenter();
         Check("文档里手动打开计时器：文档还在、不穿透、卡片开着",
-              DocView.IsOpen && TimerCardOpen && !PassThrough,
-              $"doc={DocView.IsOpen} card={TimerCardOpen} pass={PassThrough}");
+              DocView.IsOpen && Timer.CardOpen && !PassThrough,
+              $"doc={DocView.IsOpen} card={Timer.CardOpen} pass={PassThrough}");
         Check("文档里手动打开计时器：计时浮层接输入、不铺接输入小窗",
-              HitAt(c2.X, c2.Y) == "timer" && !TimerInputWindowShown,
-              $"hit={HitAt(c2.X, c2.Y)} 小窗={TimerInputWindowShown}");
+              HitAt(c2.X, c2.Y) == "timer" && !Timer.InputWindowShown,
+              $"hit={HitAt(c2.X, c2.Y)} 小窗={Timer.InputWindowShown}");
         int pxUserPath = PagePixels();
         bool shot = SaveScreenPng("reports/timer-over-pdf.png",
             (int)MathF.Floor(_virtualX), (int)MathF.Floor(_virtualY),
@@ -109,12 +109,12 @@ internal sealed partial class App
         // ⑤ 收尾：关文档 → 自动补穿透；关窗 → 回非穿透、无残留
         CloseDocument();
         Check("收尾：关文档后回到穿透（桌面可点）", PassThrough, $"pass={PassThrough}");
-        StopTimerFromUi();
+        Timer.StopFromUi();
         SetPassThroughFromUi(false);
         SettleFrames(80);
         Check("收尾：无文档 / 无计时窗 / 非穿透",
-              !DocView.IsOpen && !TimerCardOpen && !PassThrough,
-              $"doc={DocView.IsOpen} card={TimerCardOpen} pass={PassThrough}");
+              !DocView.IsOpen && !Timer.CardOpen && !PassThrough,
+              $"doc={DocView.IsOpen} card={Timer.CardOpen} pass={PassThrough}");
 
         // ⑥ 点名卡 × 文档（同一条根因：手动开窗无条件强制穿透 → PDF 整层让开）
         RollOverDocGroup(Check);
@@ -128,41 +128,41 @@ internal sealed partial class App
     private void RollOverDocGroup(Action<string, bool, string> Check)
     {
         // 干净起点
-        CloseRollCardFromUi();
+        Roll.CloseFromUi();
         CloseDocument();
         SetPassThroughFromUi(false);
         SettleFrames(80);
 
         // ① 桌面（没文档）：照旧强制穿透（行为不变）
-        OpenRollCardFromUi();
-        Check("桌面：无文档打开点名仍强制穿透", RollCardOpen && PassThrough, $"pass={PassThrough}");
-        CloseRollCardFromUi();
+        Roll.OpenFromUi();
+        Check("桌面：无文档打开点名仍强制穿透", Roll.CardOpen && PassThrough, $"pass={PassThrough}");
+        Roll.CloseFromUi();
         SettleFrames(80);
-        OpenRollOneFromUi();
-        Check("桌面：「随机一人」仍强制穿透", RollCardOpen && RollQuick && PassThrough,
-              $"quick={RollQuick} pass={PassThrough}");
-        CloseRollCardFromUi();
+        Roll.OpenOneFromUi();
+        Check("桌面：「随机一人」仍强制穿透", Roll.CardOpen && Roll.Quick && PassThrough,
+              $"quick={Roll.Quick} pass={PassThrough}");
+        Roll.CloseFromUi();
         SettleFrames(80);
 
         // ② 桌面点名开着 → 开文档：退穿透、卡片留在 PDF 上、roll 层接输入
-        OpenRollCardFromUi();
+        Roll.OpenFromUi();
         RollFakeDocOpen("roll-over-doc-1");
         var c1 = RollCardCenterNow();
         Check("开文档：PDF 与点名卡同时在、已退穿透",
-              DocView.IsOpen && RollCardOpen && !PassThrough,
-              $"doc={DocView.IsOpen} card={RollCardOpen} pass={PassThrough}");
+              DocView.IsOpen && Roll.CardOpen && !PassThrough,
+              $"doc={DocView.IsOpen} card={Roll.CardOpen} pass={PassThrough}");
         Check("开文档：点名浮层吃到卡片那块、不铺接输入小窗",
-              RollDocHitAt(c1.X, c1.Y) == "roll" && !RollInputWindowShown,
-              $"hit={RollDocHitAt(c1.X, c1.Y)} 小窗={RollInputWindowShown}");
+              RollDocHitAt(c1.X, c1.Y) == "roll" && !Roll.InputWindowShown,
+              $"hit={RollDocHitAt(c1.X, c1.Y)} 小窗={Roll.InputWindowShown}");
         int pxFirst = RollDocPagePixels();
         Check("开文档：PDF 页面上屏（不是空白页）", pxFirst > 2000, $"{pxFirst} 像素");
 
         // ③ 关文档（点名卡还开着）→ 回桌面穿透 + 接输入小窗
         CloseDocument();
-        RollTickForTest();
-        Check("关文档：点名卡还开着 → 补回穿透", RollCardOpen && PassThrough, $"pass={PassThrough}");
-        Check("关文档：穿透接输入小窗挂上", RollInputWindowShown, $"小窗={RollInputWindowShown}");
-        CloseRollCardFromUi();
+        Roll.TickForTest();
+        Check("关文档：点名卡还开着 → 补回穿透", Roll.CardOpen && PassThrough, $"pass={PassThrough}");
+        Check("关文档：穿透接输入小窗挂上", Roll.InputWindowShown, $"小窗={Roll.InputWindowShown}");
+        Roll.CloseFromUi();
         Check("关窗：恢复非穿透", !PassThrough, $"pass={PassThrough}");
 
         RollOverDocOpenGroup(Check);
@@ -175,16 +175,16 @@ internal sealed partial class App
         RollFakeDocOpen("roll-over-doc-2");
         Check("文档里打开前：非穿透、PDF 在", DocView.IsOpen && !PassThrough,
               $"doc={DocView.IsOpen} pass={PassThrough}");
-        OpenRollCardFromUi();                  // 产品入口（UiHost.Commands.OpenRollCard 同一句）
+        Roll.OpenFromUi();                  // 产品入口（UiHost.Commands.OpenRollCard 同一句）
         SettleFrames(250);
-        RollTickForTest();
+        Roll.TickForTest();
         var c2 = RollCardCenterNow();
         Check("文档里手动打开点名：文档还在、不穿透、卡片开着",
-              DocView.IsOpen && RollCardOpen && !PassThrough,
-              $"doc={DocView.IsOpen} card={RollCardOpen} pass={PassThrough}");
+              DocView.IsOpen && Roll.CardOpen && !PassThrough,
+              $"doc={DocView.IsOpen} card={Roll.CardOpen} pass={PassThrough}");
         Check("文档里手动打开点名：roll 浮层接输入、不铺接输入小窗",
-              RollDocHitAt(c2.X, c2.Y) == "roll" && !RollInputWindowShown,
-              $"hit={RollDocHitAt(c2.X, c2.Y)} 小窗={RollInputWindowShown}");
+              RollDocHitAt(c2.X, c2.Y) == "roll" && !Roll.InputWindowShown,
+              $"hit={RollDocHitAt(c2.X, c2.Y)} 小窗={Roll.InputWindowShown}");
         int pxUser = RollDocPagePixels();
         bool shot = SaveScreenPng("reports/roll-over-pdf.png",
             (int)MathF.Floor(_virtualX), (int)MathF.Floor(_virtualY),
@@ -193,26 +193,26 @@ internal sealed partial class App
               shot && pxUser > 2000, $"{(shot ? "已存" : "存图失败")} 页色 {pxUser} 像素");
 
         // ⑤ 文档里「随机一人」也不吃 PDF
-        CloseRollCardFromUi();
-        OpenRollOneFromUi();
+        Roll.CloseFromUi();
+        Roll.OpenOneFromUi();
         SettleFrames(120);
         var c3 = RollCardCenterNow();
         Check("文档里「随机一人」：文档还在、不穿透、卡片在",
-              DocView.IsOpen && RollCardOpen && RollQuick && !PassThrough,
-              $"doc={DocView.IsOpen} quick={RollQuick} pass={PassThrough}");
+              DocView.IsOpen && Roll.CardOpen && Roll.Quick && !PassThrough,
+              $"doc={DocView.IsOpen} quick={Roll.Quick} pass={PassThrough}");
         Check("文档里「随机一人」：roll 浮层接输入",
-              RollDocHitAt(c3.X, c3.Y) == "roll" && !RollInputWindowShown,
-              $"hit={RollDocHitAt(c3.X, c3.Y)} 小窗={RollInputWindowShown}");
+              RollDocHitAt(c3.X, c3.Y) == "roll" && !Roll.InputWindowShown,
+              $"hit={RollDocHitAt(c3.X, c3.Y)} 小窗={Roll.InputWindowShown}");
 
         // ⑥ 收尾：关文档 → 自动补穿透；关窗 → 回非穿透、无残留
         CloseDocument();
         Check("收尾：关文档后回到穿透（桌面可点）", PassThrough, $"pass={PassThrough}");
-        CloseRollCardFromUi();
+        Roll.CloseFromUi();
         SetPassThroughFromUi(false);
         SettleFrames(80);
         Check("收尾：无文档 / 无点名窗 / 非穿透",
-              !DocView.IsOpen && !RollCardOpen && !PassThrough,
-              $"doc={DocView.IsOpen} card={RollCardOpen} pass={PassThrough}");
+              !DocView.IsOpen && !Roll.CardOpen && !PassThrough,
+              $"doc={DocView.IsOpen} card={Roll.CardOpen} pass={PassThrough}");
     }
 
     /// <summary>假文档：页色 BGRA(60,180,220)，和桌面 / 卡片都分得开。</summary>
@@ -236,7 +236,7 @@ internal sealed partial class App
     /// <summary>点名卡中心（"roll" 浮层的命中矩形就是窗口矩形）。</summary>
     private (float X, float Y) RollCardCenterNow()
     {
-        var r = RollCardRect();
+        var r = Roll.CardRect();
         return ((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
     }
 
@@ -247,7 +247,7 @@ internal sealed partial class App
     {
         var p0 = DocView.At(0);
         if (p0 == null) return 0;
-        var card = RollCardRect();
+        var card = Roll.CardRect();
         float x = p0.Rect.MinX + ViewOffsetX + 40;
         float top = p0.Rect.MinY + ViewOffsetY;
         for (float y = top + 8; y + 24 <= p0.Rect.MaxY + ViewOffsetY; y += 40)

@@ -200,7 +200,7 @@ public partial class InkEngine
 
         // 点名名单（`%APPDATA%\InkTeach\Names.txt`）：产品模式启动读一次；
         // 自检不读用户的名单（判据要确定），要用就临时设 NamesPathOverride + ReloadNames。
-        if (mode.Length == 0) LoadClassroomPrefs();
+        if (mode.Length == 0) { Classroom.LoadPrefs(); NoiseMeter.LoadPrefs(this); }
         StartupTrace.Mark("开机自启注册表 + 点名名单");
 
         // 上次因为界面出问题重启过？把板书读回来（读走就删，只恢复一次）。
@@ -1941,8 +1941,8 @@ public partial class InkEngine
             StepToast();                      // 轻提示到点自动消失（2s，不吞输入）
             StepSelectionMenu();              // 选中被清空时弹层跟着关
             StepEngineTooltip();              // 引擎侧悬停提示的 500ms 延迟（到点点亮）
-            StepTimerCard();                  // 课堂计时卡片：推进秒数 / 到点 / 同步接输入小窗
-            StepRollCard();                   // 课堂点名卡片：滚动推进 / 同步接输入小窗
+            Timer.Step();                  // 课堂计时卡片：推进秒数 / 到点 / 同步接输入小窗
+            Roll.Step();                   // 课堂点名卡片：滚动推进 / 同步接输入小窗
             NoiseMeter.Step(this);            // 课堂实时分贝仪：采样推进 / 呼吸刷新节流 / 同步接输入小窗
             // 设备卡（2026-10-17）：和 StepPpt 一样**两处都调**——Loop 这条负责"空闲也在转"，
             // RenderAll 那条负责自检驱动；函数自己幂等（每天最多传一次）。
@@ -2442,8 +2442,8 @@ public partial class InkEngine
         StepSelectionMenu(); // 选中被清空时弹层跟着关（自检也走这一条）
         StepTouchFling(); // 双指纵滑松手后的惯性（每帧衰减；自检也走这一条）
         StepDocPanFling(); // PDF 手掌拖页松手后的惯性（每帧衰减；自检也走这一条）
-        StepTimerCard();  // 课堂计时卡片同理：自检用"抽消息＋渲染"驱动，不走主循环
-        StepRollCard();   // 课堂点名卡片同理
+        Timer.Step();  // 课堂计时卡片同理：自检用"抽消息＋渲染"驱动，不走主循环
+        Roll.Step();   // 课堂点名卡片同理
         NoiseMeter.Step(this);
         PumpRadialPalette();   // 呼出盘同理：自检用"抽消息＋渲染"驱动，不走主循环
 
@@ -2974,8 +2974,8 @@ public partial class InkEngine
                 return PptInputWndProc(hWnd, msg, wParam, lParam);
 
             // 课堂计时卡片的"接输入小窗"（同一套方案；卡片和 PPT 条不相邻，所以单开一块）。
-            if (_timerInput.Owns(hWnd))
-                return CardInputWndProc(timer: true, hWnd, msg, wParam, lParam);
+            if (Timer.Input.Owns(hWnd))
+                return CardInputWndProc(Timer, hWnd, msg, wParam, lParam);
 
             // 左右边缘翻页条的"接输入小窗"（同一套方案；左右各一块，见 PageEdgeBar）。
             if (_pageEdge.IsInputWindow(hWnd))
@@ -2990,8 +2990,8 @@ public partial class InkEngine
                 return NoiseMeter.InputWndProc(this, hWnd, msg, wParam, lParam);
 
             // 点名卡片的"接输入小窗"（同上）。
-            if (_rollInput.Owns(hWnd))
-                return CardInputWndProc(timer: false, hWnd, msg, wParam, lParam);
+            if (Roll.Input.Owns(hWnd))
+                return CardInputWndProc(Roll, hWnd, msg, wParam, lParam);
         }
 
         // 宿主自己的窗口（开发期的点击目标）先处理。产品界面不会用到这一层。
@@ -3088,7 +3088,7 @@ public partial class InkEngine
                 bool mine = UiContains(hitX, hitY) || PptBarContains(hitX, hitY)
                          || PageEdgeContains(hitX, hitY)
                          || Replay.BarContains(hitX, hitY)
-                         || TimerCardContains(hitX, hitY) || RollCardContains(hitX, hitY)
+                         || Timer.Contains(hitX, hitY) || Roll.Contains(hitX, hitY)
                          || FuncExprEditorContainsScreen(hitX, hitY);
                 if (mine) _cntNcHitClient++;
                 return new IntPtr(mine ? Native.HTCLIENT : Native.HTTRANSPARENT);
@@ -3944,8 +3944,8 @@ public partial class InkEngine
             ReassertInput(_pptZoomInputHwnd, _pptZoomInputShown, insertAfter, forcePromote);
             ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter, forcePromote);
         }
-        ReassertInput(_timerInput.Hwnd, _timerInput.Shown, insertAfter, forcePromote);
-        ReassertInput(_rollInput.Hwnd, _rollInput.Shown, insertAfter, forcePromote);
+        ReassertInput(Timer.Input.Hwnd, Timer.Input.Shown, insertAfter, forcePromote);
+        ReassertInput(Roll.Input.Hwnd, Roll.Input.Shown, insertAfter, forcePromote);
         _pageEdge.ReassertTopmost(forcePromote);
         AssistiveDot.ReassertTopmost(forcePromote); NoiseMeter.ReassertTopmost(forcePromote);
     }
@@ -4098,7 +4098,7 @@ public partial class InkEngine
         if (h == IntPtr.Zero) return false;
         foreach (var w in _windows) if (w.Hwnd == h) return true;
         return h == _uiInputHwnd || h == _pptInputHwnd || h == _pptZoomInputHwnd
-            || _timerInput.Owns(h) || _rollInput.Owns(h)
+            || Timer.Input.Owns(h) || Roll.Input.Owns(h)
             || _pageEdge.IsInputWindow(h)
             || AssistiveDot.IsInputWindow(h)
             || NoiseMeter.IsInputWindow(h);
@@ -4129,8 +4129,8 @@ public partial class InkEngine
         if (UiIsAnimatingNow) d |= FrameDrive.UiAnim;
         if (_camAnimating) d |= FrameDrive.Camera;
         if (Replay.Playing) d |= FrameDrive.Replay;
-        if (TimerWantsFrame) d |= FrameDrive.Timer;
-        if (RollWantsFrame) d |= FrameDrive.Roll;
+        if (Timer.WantsFrame) d |= FrameDrive.Timer;
+        if (Roll.WantsFrame) d |= FrameDrive.Roll;
         if (NoiseMeter.WantsFrame) d |= FrameDrive.Timer;
         if (RadialPaletteActive) d |= FrameDrive.Radial;
         if (TooltipPending) d |= FrameDrive.Tooltip;

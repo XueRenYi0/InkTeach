@@ -530,7 +530,7 @@ public partial class InkEngine
         SetToolFromUi(Tool.Pen);
         // 文档模式里的课堂窗（计时 / 点名）**不靠穿透**：这里退掉的强制穿透标记同步失效，
         // 关文档时由 CloseDocument 按"卡片还开着"重新补回（2026-11-16，PDF 被吞那条的孪生面）。
-        NoteClassroomPassThroughReleasedForDoc();
+        Classroom.NotePassThroughReleasedForDoc();
         if (wasPass) SetInkStatus(InkStatus + "；已在穿透里自动退出穿透并切回「笔」");
         NotifyUiStateChanged();
     }
@@ -845,7 +845,7 @@ public partial class InkEngine
         LoadDocResumePrompt(storeKey);   // 只在跨会话、且位置不是"第 1 页页顶"时弹卡（不自动跳）
         // 进文档（PDF）模式：如果「时间」档还挂着（收起或展开、且没被 × 关过），按上次状态挂回来。
         // 每次打开文档都判断一次——不是只有第一次（用户 2026-11-16 定）。
-        MaybeAutoShowTimerOnDocEntry();
+        Timer.MaybeAutoShowOnDocEntry();
         _docSavedVersion = Doc.Version;
         SyncOverlayZOrder();
         SyncModeHotkeys();          // 进入文档：桌面导航键让路
@@ -986,7 +986,7 @@ public partial class InkEngine
         // 换文档（enterPassThrough=false）时不做：新文档会马上铺上来，不能中间穿一下。
         if (enterPassThrough)
         {
-            if ((_timerCardOpen || _rollCardOpen) && !PassThrough) ClassroomWantPassThrough(true);
+            if ((Timer.CardOpen || Roll.CardOpen) && !PassThrough) Classroom.WantPassThrough(true);
             if (!PassThrough) SetPassThrough(true);
             // 真关文档（不是换文档）= 退出重模式：1.5s 后延迟归还内存。
             RequestPostModeMemoryReclaim("关文档");

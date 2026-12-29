@@ -44,8 +44,8 @@ public partial class InkEngine
         if (_uiInputHwnd != IntPtr.Zero) list.Add(_uiInputHwnd);
         if (_pptInputHwnd != IntPtr.Zero) list.Add(_pptInputHwnd);
         if (_pptZoomInputHwnd != IntPtr.Zero) list.Add(_pptZoomInputHwnd);
-        if (_timerInput.Hwnd != IntPtr.Zero) list.Add(_timerInput.Hwnd);
-        if (_rollInput.Hwnd != IntPtr.Zero) list.Add(_rollInput.Hwnd);
+        if (Timer.Input.Hwnd != IntPtr.Zero) list.Add(Timer.Input.Hwnd);
+        if (Roll.Input.Hwnd != IntPtr.Zero) list.Add(Roll.Input.Hwnd);
         // 左右边缘翻页条的两块小窗（同上：1/255 的一层灰拍进图里就是脏）。
         _pageEdge.AppendInputWindows(list);
         AssistiveDot.AppendInputWindow(list);

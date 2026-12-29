@@ -4,19 +4,12 @@
 namespace InkEngine;
 
 /// <summary>回放要向引擎借的东西，就这几样。</summary>
-internal interface IReplayHost
+internal interface IReplayHost : IOverlayHost
 {
-    double NowMs { get; }
-    /// <summary>逻辑像素 → 物理像素。</summary>
-    float UiUnit { get; }
-    /// <summary>主屏矩形（物理像素，屏幕坐标）。</summary>
-    RectF ScreenRect { get; }
     /// <summary>主工具条现在占的矩形（控制条要避开它）；没有就是空。</summary>
     RectF UiRect { get; }
     /// <summary>内容层整层重铺（换成影子文档 / 换回来 / 往回拖）。</summary>
     void RebuildContent();
-    /// <summary>要一帧。</summary>
-    void RequestFrame();
     /// <summary>回放状态变了：要一帧并通知界面。</summary>
     void ReplayChanged();
     /// <summary>进 / 退回放：全局快捷键跟着换。</summary>

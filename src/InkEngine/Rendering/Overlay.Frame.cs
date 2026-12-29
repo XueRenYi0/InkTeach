@@ -316,8 +316,8 @@ internal sealed partial class OverlayWindow
         if (app.EraserHud) DrawEraserHud(app);   // 橡皮读数（8.3.7，默认关；调参用）
 
         // ↓↓↓ 【屏幕坐标浮层组】滚动条 / PPT 条 / 回放条 / 计时卡 / 点名卡 / 文档恢复卡 /
-        // 引擎提示：这几个的几何函数（TryScrollBar、PptBarRect、ReplayBarRect、TimerCardRect、
-        // RollCardRect、DocResumeRectsNow、TooltipCardRect）都从 ScreenRectPhysical() 出发，
+        // 引擎提示：这几个的几何函数（TryScrollBar、PptBarRect、ReplayBarRect、Timer.CardRect、
+        // Roll.CardRect、DocResumeRectsNow、TooltipCardRect）都从 ScreenRectPhysical() 出发，
         // 给的是**虚拟桌面坐标**（含 _virtualX/_virtualY）；后缓冲吃的是**窗口坐标**，
         // 所以画之前要整体减一次窗口原点（和 DrawUi 的 Overlay.Ui.cs:168 同一记）。
         // 主屏 OriginX=OriginY=0 时两者相等，看不出来；副屏（OriginX=1920）上不减就画到窗口外。

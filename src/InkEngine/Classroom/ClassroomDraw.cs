@@ -166,28 +166,28 @@ internal sealed partial class OverlayWindow
 
     private void DrawTimerCard(InkEngine app)
     {
-        if (!app.TimerCardOpen) return;
+        if (!app.Timer.CardOpen) return;
         var pal = PalFor(app.FloatingTheme, app.CurrentColor);
         _winShadow = app.FloatingTheme.Shadow ?? Array.Empty<UiShadowLayer>();
 
         float dpi = app.UiUnit;
-        var win = app.TimerCardRect();
-        float u = app.TimerUnit();
+        var win = app.Timer.CardRect();
+        float u = app.Timer.Unit();
 
         // 最小化：48 高、宽度按数字算（和 PDF 底条同高），只剩时间数字、整框可拖、单击还原（2026-11-16）
         //
-        // ⚠ 内边距和字号必须用 **u（= TimerUnit，含"屏宽 70% 封顶"那一档）**，不能混 UiUnit：
+        // ⚠ 内边距和字号必须用 **u（= Timer.Unit，含"屏宽 70% 封顶"那一档）**，不能混 UiUnit：
         // 窗口宽高是按 u 算的（176 而不是 206×u），字号却按 UiUnit 画，字会比框宽、被折成两行
         // 再裁掉（2026-11-17 出图当场看到："05:" 一行、"00" 掉到下一行）。
-        if (app.TimerMinimized)
+        if (app.Timer.Minimized)
         {
             WinCard(win, dpi, pal);
-            WinText(app.TimerMinimalText(), TimerWin.MinimalTextBox(win, u),
+            WinText(app.Timer.MinimalText(), TimerWin.MinimalTextBox(win, u),
                     TimerWin.MinTextPx * u, pal.Ink, true);
             return;
         }
 
-        var card = TimerWin.CardRect(win, u, false, app.TimerExpanded);
+        var card = TimerWin.CardRect(win, u, false, app.Timer.Expanded);
         float lu = TimerWin.Layout(card, u);
         WinCard(card, lu, pal);
 
@@ -200,7 +200,7 @@ internal sealed partial class OverlayWindow
         for (int i = 0; i < TimerWin.ModeCount; i++)
         {
             var r = TimerWin.TabRect(card, lu, i);
-            bool on = (int)app.TimerKind == i;
+            bool on = (int)app.Timer.Kind == i;
             if (on)
             {
                 float rr = (r.MaxY - r.MinY) * 0.5f;
@@ -210,9 +210,9 @@ internal sealed partial class OverlayWindow
             }
             WinText(TimerWin.ModeName((TimerMode)i), r, 14f * lu, on ? pal.AccentInk : pal.Muted, on);
             // 页签小圆点：该模式在跑（亮）/ 暂停（灰）——切走也继续跑（用户 2026-10-03 定）
-            if (app.TimerTabRunning(i) || app.TimerTabPaused(i))
+            if (app.Timer.TabRunning(i) || app.Timer.TabPaused(i))
             {
-                bool runDot = app.TimerTabRunning(i);
+                bool runDot = app.Timer.TabRunning(i);
                 _scratch.Color = runDot
                     ? (on ? pal.AccentInk : pal.Accent)
                     : (on ? pal.AccentInk : pal.Muted);
@@ -241,10 +241,10 @@ internal sealed partial class OverlayWindow
             else WinGlyph(glyph, MidX(r), MidY(r), 15f * lu, pal.Muted, lu);
         }
 
-        bool finished = app.TimerFinished;
+        bool finished = app.Timer.Finished;
         var bigInk = finished ? pal.Danger : pal.Ink;
 
-        if (app.TimerSettingsOpen)
+        if (app.Timer.SettingsOpen)
         {
             // 改时长态：三列（时 / 分 / 秒），每列 2×2 的 ±5 / ±1，最后一条整宽「确定」。
             for (int unit = 0; unit < 3; unit++)
@@ -260,20 +260,20 @@ internal sealed partial class OverlayWindow
                         WinText(label, r, 15f * lu, pal.Ink, true);
                     }
             }
-            WinText($"{app.TimerSetH:00}:{app.TimerSetM:00}:{app.TimerSetS:00}",
+            WinText($"{app.Timer.SetH:00}:{app.Timer.SetM:00}:{app.Timer.SetS:00}",
                     TimerWin.EditValueRect(card, lu), 72f * lu, bigInk, true);
             WinPillBtn(TimerWin.OkRect(card, lu), lu, pal, "check", "确定", pal.Accent, pal.AccentInk);
         }
-        else if (app.TimerKind == TimerMode.Clock)
+        else if (app.Timer.Kind == TimerMode.Clock)
         {
             // 「时间」档：只有本机 HH:mm 大字。没有环、没有进度、没有开始/暂停/重置/分段，
             // 也不进改时长态（用户 2026-11-16 定）；窗口钮仍在顶栏。
-            WinText(app.TimerDisplayText(), TimerWin.ClockValueRect(card, lu), 150f * lu, pal.Ink, true);
+            WinText(app.Timer.DisplayText(), TimerWin.ClockValueRect(card, lu), 150f * lu, pal.Ink, true);
             WinText("现在时间", TimerWin.PillRect(card, lu), 14f * lu, pal.Muted, false);
         }
         else
         {
-            if (app.TimerStatsVisible)
+            if (app.Timer.StatsVisible)
             {
                 DrawTimerStats(app, card, lu, pal);
             }
@@ -282,15 +282,15 @@ internal sealed partial class OverlayWindow
                 // 环 + 压在上面的大字。倒计时/正计时不再显示“预计到点 / 正在计时”：
                 // 环和按钮已经说明状态，旧说明行还会和按钮压在一起（2026-10-19 用户报）。
                 WinRing(TimerWin.CX(card), TimerWin.RingCY(card, lu), TimerWin.RingR(lu),
-                        TimerWin.RingTh(lu), app.TimerRingFraction(),
+                        TimerWin.RingTh(lu), app.Timer.RingFraction(),
                         finished ? pal.Danger : pal.RingArc, pal.Track);
-                WinText(app.TimerDisplayText(), TimerWin.ValueRect(card, lu), 76f * lu, bigInk, true);
+                WinText(app.Timer.DisplayText(), TimerWin.ValueRect(card, lu), 76f * lu, bigInk, true);
 
-                if (app.TimerKind == TimerMode.Countdown && finished)
+                if (app.Timer.Kind == TimerMode.Countdown && finished)
                     WinText("时间到", TimerWin.PillRect(card, lu), 17f * lu, pal.Danger, true);
-                else if (app.TimerKind == TimerMode.Stopwatch && app.TimerActive && !app.TimerPaused)
+                else if (app.Timer.Kind == TimerMode.Stopwatch && app.Timer.Active && !app.Timer.Paused)
                 {
-                    if (app.TryGetLastTimerLap(out var last))
+                    if (app.Timer.TryGetLastLap(out var last))
                         DrawTimerLapStrip(last, card, lu, pal);
                     else
                         WinText("按「分段」记录本段", TimerWin.PillRect(card, lu),
@@ -308,11 +308,11 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawTimerButtons(InkEngine app, in RectF card, float lu, in WinPal pal, bool finished)
     {
-        bool withLap = app.TimerLapButtonVisible;
-        bool running = app.TimerActive && !app.TimerPaused && !finished;
+        bool withLap = app.Timer.LapButtonVisible;
+        bool running = app.Timer.Active && !app.Timer.Paused && !finished;
         WinPillBtn(TimerWin.BtnRect(card, lu, TimerZone.Start), lu, pal,
                    running ? "pause" : "play",
-                   running ? "暂停" : finished ? "再来一次" : app.TimerActive ? "继续" : "开始",
+                   running ? "暂停" : finished ? "再来一次" : app.Timer.Active ? "继续" : "开始",
                    pal.Accent, pal.AccentInk);
         if (withLap)
         {
@@ -321,7 +321,7 @@ internal sealed partial class OverlayWindow
         }
         else
         {
-            bool resetOn = app.TimerActive || finished;
+            bool resetOn = app.Timer.Active || finished;
             WinPillBtn(TimerWin.BtnRect(card, lu, TimerZone.Reset), lu, pal, "sync", "重置",
                        pal.Soft, resetOn ? pal.Ink : pal.Muted);
         }
@@ -345,10 +345,10 @@ internal sealed partial class OverlayWindow
     /// <summary>秒表暂停统计：左侧总时长/平均，右侧分段表；超过一页可翻页。</summary>
     private void DrawTimerStats(InkEngine app, in RectF card, float lu, in WinPal pal)
     {
-        var rows = app.TimerLapRowsForUi();
+        var rows = app.Timer.LapRowsForUi();
         int pageSize = TimerWin.StatsRowsPerPage;
         int pages = Math.Max(1, (rows.Count + pageSize - 1) / pageSize);
-        int page = Math.Clamp(app.TimerLapPage, 0, pages - 1);
+        int page = Math.Clamp(app.Timer.LapPage, 0, pages - 1);
 
         var left = TimerWin.StatsLeftRect(card, lu);
         var table = TimerWin.StatsTableRect(card, lu);
@@ -359,7 +359,7 @@ internal sealed partial class OverlayWindow
         WinText("总时长", new RectF { MinX = left.MinX + 22f * lu, MinY = left.MinY + 16f * lu,
                                       MaxX = left.MaxX - 22f * lu, MaxY = left.MinY + 38f * lu },
                 13f * lu, pal.Muted, false);
-        WinText(app.TimerDisplayText(), new RectF { MinX = left.MinX + 12f * lu,
+        WinText(app.Timer.DisplayText(), new RectF { MinX = left.MinX + 12f * lu,
                                                    MinY = left.MinY + 44f * lu,
                                                    MaxX = left.MaxX - 12f * lu,
                                                    MaxY = left.MinY + 112f * lu },
@@ -392,7 +392,7 @@ internal sealed partial class OverlayWindow
                                        MaxX = left.MaxX - 22f * lu, MaxY = left.MinY + (y + 28f) * lu },
                     15f * lu, statInk, true);
         }
-        StatLine("分段", app.TimerLapCount.ToString(), 142f);
+        StatLine("分段", app.Timer.LapCount.ToString(), 142f);
         StatLine("段数", laps.ToString(), 178f);
         StatLine("平均本段", avg, 214f);
         StatLine("最快", fastest, 250f);
@@ -482,15 +482,15 @@ internal sealed partial class OverlayWindow
 
     private void DrawRollCard(InkEngine app)
     {
-        if (!app.RollCardOpen) return;
+        if (!app.Roll.CardOpen) return;
         var pal = PalFor(app.FloatingTheme, app.CurrentColor);
         _winShadow = app.FloatingTheme.Shadow ?? Array.Empty<UiShadowLayer>();
 
-        var card = app.RollCardRect();
-        float u = app.RollUnit();
+        var card = app.Roll.CardRect();
+        float u = app.Roll.Unit();
         WinCard(card, u, pal);
 
-        bool rolling = app.RollingNow;
+        bool rolling = app.Roll.RollingNow;
 
         // ---- 顶栏：右上角一个 ✕ ----
         var close = RollWin.CloseRect(card, u);
@@ -506,12 +506,12 @@ internal sealed partial class OverlayWindow
             float h = fs + 30f * u;
             var box = new RectF { MinX = area.MinX, MinY = (area.MinY + area.MaxY - h) * 0.5f,
                                   MaxX = area.MaxX, MaxY = (area.MinY + area.MaxY - h) * 0.5f + h };
-            WinText(app.RollFaceNow, box, fs, pal.Accent, true);
+            WinText(app.Roll.FaceNow, box, fs, pal.Accent, true);
         }
-        else if (app.RollResultNow.Length > 0)
+        else if (app.Roll.ResultNow.Length > 0)
         {
-            var chips = RollWin.Chips(area, app.RollResultNow, u);
-            float fs = RollWin.ChipFontSize(area, app.RollResultNow.Length, u);
+            var chips = RollWin.Chips(area, app.Roll.ResultNow, u);
+            float fs = RollWin.ChipFontSize(area, app.Roll.ResultNow.Length, u);
             foreach (var c in chips) WinChip(c.R, fs, c.Name, pal);
         }
         else
@@ -526,7 +526,7 @@ internal sealed partial class OverlayWindow
         var plus = RollWin.PlusRect(card, u);
         WinGhostBtn(plus, u, pal, 10f);
         WinGlyph("plus", MidX(plus), MidY(plus), 16f * u, rolling ? pal.Muted : pal.Ink, u);
-        WinText(app.RollCountNow.ToString(), RollWin.CountRect(card, u), 34f * u,
+        WinText(app.Roll.CountNow.ToString(), RollWin.CountRect(card, u), 34f * u,
                 rolling ? pal.Muted : pal.Ink, true);
 
         WinPillBtn(RollWin.DrawRect(card, u), u, pal, rolling ? null : "person",
@@ -534,7 +534,7 @@ internal sealed partial class OverlayWindow
                    rolling ? pal.Soft : pal.Accent, rolling ? pal.Muted : pal.AccentInk);
 
         // ---- 信息行：不重复池 ----
-        WinText($"不重复池：{app.RollDrawnNow} / {app.RollTotalNow}",
+        WinText($"不重复池：{app.Roll.DrawnNow} / {app.Roll.TotalNow}",
                 RollWin.PoolTextRect(card, u), 14f * u, pal.Muted, false);
         WinText("重置", RollWin.PoolResetRect(card, u), 14f * u, pal.Accent, true);
 
@@ -544,17 +544,17 @@ internal sealed partial class OverlayWindow
         _scratch.Color = pal.Soft;
         _ctx.FillRoundedRectangle(new RoundedRectangle(
             new RawRectF(names.MinX, names.MinY, names.MaxX, names.MaxY), nr, nr), _scratch);
-        WinText(app.RollHasNames ? $"名单：{app.Names.Length} 人" : "未导入名单",
+        WinText(app.Roll.HasNames ? $"名单：{app.Roll.Names.Length} 人" : "未导入名单",
                 names, 14f * u, pal.Ink, false);
         var rel = RollWin.ReloadRect(card, u);
         WinGhostBtn(rel, u, pal, 8f);
         WinGlyph("sync", MidX(rel), MidY(rel), 15f * u, pal.Muted, u);
 
-        if (!app.RollHasNames)
+        if (!app.Roll.HasNames)
         {
             // 没有名单文件时，底行右侧给"学号范围 1–N"（有名单则加减本来也不生效，不画）
             WinText("学号范围", RollWin.NumLabelRect(card, u), 12f * u, pal.Muted, false);
-            WinText($"1 – {app.RollMaxNumNow}", RollWin.NumTextRect(card, u), 20f * u, pal.Ink, true);
+            WinText($"1 – {app.Roll.MaxNumNow}", RollWin.NumTextRect(card, u), 20f * u, pal.Ink, true);
             var nm = RollWin.NumMinusRect(card, u);
             WinGhostBtn(nm, u, pal, 8f);
             WinGlyph("minus", MidX(nm), MidY(nm), 13f * u, pal.Ink, u);

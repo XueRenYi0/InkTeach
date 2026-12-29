@@ -52,6 +52,7 @@ public partial class InkEngine
     {
         Doc.BeforePageSwitch = FinishGestureBeforePageSwitch;
         Replay = new ReplaySession(this);
+        Classroom = new ClassroomTools(this);
     }
 
     /// <summary>

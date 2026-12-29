@@ -180,8 +180,8 @@ public partial class InkEngine
         if (LibraryPanelVisibleNow && LibraryUseSelected != null
             && !InUiPopup(screenX, screenY) && !UiContains(screenX, screenY)
             && !PptBarContains(screenX, screenY)
-            && !TimerCardContains(screenX, screenY)
-            && !RollCardContains(screenX, screenY))
+            && !Timer.Contains(screenX, screenY)
+            && !Roll.Contains(screenX, screenY))
         {
             var picked = LibraryUseSelected;
             // 先按与虚影相同的 LibraryPlacementMode 落位，再清空 LibraryUseSelected，
@@ -215,7 +215,7 @@ public partial class InkEngine
             // 界面和 PPT 条、计时卡片都算"要接管"：先退出回放，这一下照常往下走
             //（点 PPT 条 = 翻页/长按菜单/跳页；点界面 = 换工具/开面板；点卡片 = 暂停/停）。
             if (UiContains(screenX, screenY) || PptBarContains(screenX, screenY)
-                || TimerCardContains(screenX, screenY) || RollCardContains(screenX, screenY))
+                || Timer.Contains(screenX, screenY) || Roll.Contains(screenX, screenY))
             {
                 Replay.Stop("点界面或 PPT 条");
                 // 不 return：这一下照常给下面的界面 / PPT 条处理
@@ -362,7 +362,7 @@ public partial class InkEngine
         // 和 PPT 条同一条规矩：看得见的那一块就是点得到的（穿透/放映下也要能暂停/停）。
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 600, 600))
         {
-            _timerCapturing = true;   // 旧拖动判据；捕获生命周期仍归管理器
+            Timer.Capturing = true;   // 旧拖动判据；捕获生命周期仍归管理器
             TakeLayerPress(hWnd);
             return;
         }
@@ -370,7 +370,7 @@ public partial class InkEngine
         // 课堂点名卡片（引擎侧浮层）：和计时卡同一槽位规则。
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 590, 590))
         {
-            _rollCapturing = true;    // 旧拖动判据；捕获生命周期仍归管理器
+            Roll.Capturing = true;    // 旧拖动判据；捕获生命周期仍归管理器
             TakeLayerPress(hWnd);
             return;
         }
@@ -1644,7 +1644,7 @@ public partial class InkEngine
         }
 
         // 课堂计时卡片：拖动跟手 / 悬停（排在 PPT 条之前、穿透之前——同按下顺序）。
-        if (!_drawing && TimerCardPointerMove(screenX, screenY))
+        if (!_drawing && Timer.PointerMove(screenX, screenY))
         {
             ClearEngineTooltip();
             ApplyCursor();
@@ -1653,7 +1653,7 @@ public partial class InkEngine
         }
 
         // 课堂点名卡片：同上。
-        if (!_drawing && RollCardPointerMove(screenX, screenY))
+        if (!_drawing && Roll.PointerMove(screenX, screenY))
         {
             ClearEngineTooltip();
             ApplyCursor();
@@ -1968,8 +1968,8 @@ public partial class InkEngine
                 OverlayLayers.PointerUp(mx, my, id);
             else
                 OverlayLayers.PointerUp(0, 0, id);
-            _timerCapturing = false;
-            _rollCapturing = false;
+            Timer.Capturing = false;
+            Roll.Capturing = false;
             _pptCapturing = false;
             EndLayerPress();
             return;
@@ -1977,21 +1977,21 @@ public partial class InkEngine
 
         // 课堂计时卡片：**只要按下归过它，就无条件放开捕获**（哪怕卡片已经被 ✕ 关掉、
         // 或者 ReadPointer 这一次失败）——漏掉这一句就是"整机鼠标挂在我们窗口上"。
-        if (_timerCapturing && matchesOverlayCapture)
+        if (Timer.Capturing && matchesOverlayCapture)
         {
             if (ReadPointer(id, out float tx, out float ty, out _, out _, out _))
-                TimerCardPointerUp(tx, ty);
-            _timerCapturing = false;
+                Timer.PointerUp(tx, ty);
+            Timer.Capturing = false;
             EndLayerPress();
             return;
         }
 
         // 课堂点名卡片：同上。
-        if (_rollCapturing && matchesOverlayCapture)
+        if (Roll.Capturing && matchesOverlayCapture)
         {
             if (ReadPointer(id, out float rx2, out float ry2, out _, out _, out _))
-                RollCardPointerUp(rx2, ry2);
-            _rollCapturing = false;
+                Roll.PointerUp(rx2, ry2);
+            Roll.Capturing = false;
             EndLayerPress();
             return;
         }
@@ -2225,7 +2225,7 @@ public partial class InkEngine
         // 界面地盘（工具条 / 面板 / 各浮层）不当手掌擦，也不吞这一下——
         // 交给后面的界面逻辑照常处理（和展台"压在铬上不算擦"同一个意思）。
         if (UiContains(screenX, screenY) || PptBarContains(screenX, screenY)
-            || TimerCardContains(screenX, screenY) || RollCardContains(screenX, screenY)
+            || Timer.Contains(screenX, screenY) || Roll.Contains(screenX, screenY)
             || InUiPopup(screenX, screenY))
             return false;
 
