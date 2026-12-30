@@ -516,8 +516,8 @@ internal sealed class TextBoxLine
 
     /// <summary>Toggle 的按钮矩形（局部坐标）；Text/Divider 不用。</summary>
     public RectF Box;
-    /// <summary>独立公式行的透明位图；Math 行才有。</summary>
-    public ImageData MathImage;
+    /// <summary>独立公式行的纯 D2D 矢量布局；Math 行才有。</summary>
+    public D2dMathBox MathBox;
     public float MathW, MathH;
     /// <summary>题目配图；Image 行才有。</summary>
     public ImageData Image;
@@ -530,14 +530,14 @@ internal sealed class TextBoxLine
 internal sealed class TextBoxRun
 {
     public string Text = "";
-    public ImageData MathImage;
+    public D2dMathBox MathBox;
     public float X, Y, Width, Height, Ascent, Descent;
     public float Size;
     public bool Bold;
     public bool Italic;
     /// <summary>这一段自己的墨色（逐字改色）；null = 跟随整行 / 文本框。</summary>
     public Color4? Tint;
-    public bool IsMath => MathImage != null;
+    public bool IsMath => MathBox != null;
 }
 
 /// <summary>
@@ -1030,7 +1030,7 @@ internal static class TextBoxLayout
     private static void AddMathImageRun(List<TextBoxRun> runs, string latex, float size, Color4 ink)
     {
         if (string.IsNullOrEmpty(latex)) return;
-        var math = MathRenderer.RenderImage(latex, size, ink, 2f);
+        var math = MathRenderer.Measure(latex, size);
         if (math == null)
         {
             AddStyledTextRuns(runs, "（公式）", size, false);
@@ -1038,12 +1038,13 @@ internal static class TextBoxLayout
         }
         runs.Add(new TextBoxRun
         {
-            MathImage = math.Image,
-            Width = math.LogicalWidth,
-            Height = math.LogicalHeight,
-            Ascent = math.LogicalAscent,
-            Descent = math.LogicalDescent,
+            MathBox = math,
+            Width = math.Width,
+            Height = math.Height,
+            Ascent = math.Ascent,
+            Descent = math.Descent,
             Size = size,
+            Tint = ink,
         });
     }
 
@@ -1298,15 +1299,15 @@ internal static class TextBoxLayout
         foreach (var (isText, _) in segments) hasText |= isText;
         if (!hasText)
         {
-            var math = MathRenderer.RenderImage(latex, size, ink, 2f);
+            var math = MathRenderer.Measure(latex, size);
             if (math == null)
             {
                 Console.WriteLine("[math] 未能渲染：" + latex);
-            AddText(lines, "（公式）", pad, y, size, size * 1.55f, TextBoxInk.Muted);
+                AddText(lines, "（公式）", pad, y, size, size * 1.55f, TextBoxInk.Muted);
                 y += size * 1.55f;
                 return;
             }
-            float mw = math.LogicalWidth, mh = math.LogicalHeight;
+            float mw = math.Width, mh = math.Height;
             if (mw > textW)
             {
                 float k = textW / mw;
@@ -1318,9 +1319,10 @@ internal static class TextBoxLayout
             {
                 Kind = TextBoxLineKind.Math,
                 X = mx, Y = y, Size = size, Height = mh,
-                MathImage = math.Image,
+                MathBox = math,
                 MathW = mw,
                 MathH = mh,
+                Tint = ink,
             });
             y += mh + 8f * u;
             return;

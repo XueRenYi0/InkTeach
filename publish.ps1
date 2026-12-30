@@ -219,22 +219,18 @@ $bundlePdfiumForPublish = $false
 if ($isFull) {
     $pluginDist = Join-Path $root "dist\plugins"
     $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $pdfZip -or -not $aiZip) {
-        Write-Host "  全量版：未在 dist\plugins 找到全套插件包，自动构建中…" -ForegroundColor Cyan
-        & (Join-Path $root "tools\publish-plugin.ps1") -Plugin all -NoManifest
-        if ($LASTEXITCODE -ne 0) { throw "全量版自动构建插件失败（退出码 $LASTEXITCODE）" }
+    if (-not $pdfZip) {
+        Write-Host "  全量版：未在 dist\plugins 找到 pdfium 组件包，自动构建中…" -ForegroundColor Cyan
+        & (Join-Path $root "tools\publish-plugin.ps1") -Plugin pdfium -NoManifest
+        if ($LASTEXITCODE -ne 0) { throw "全量版自动构建 pdfium 失败（退出码 $LASTEXITCODE）" }
         $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     }
     $dstPlugins = Join-Path $outDir "plugins"
-    foreach ($pair in @(@{ Id = "pdfium"; Zip = $pdfZip }, @{ Id = "ai"; Zip = $aiZip })) {
-        if (-not $pair.Zip) { throw "全量版缺少 $($pair.Id) 插件包" }
-        $targetDir = Join-Path $dstPlugins $pair.Id
-        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
-        Expand-Archive -Path $pair.Zip.FullName -DestinationPath $targetDir -Force
-        Write-Host ("  全量版预置插件 plugins\{0}\ ← {1}（{2:N2} MB zip）" -f $pair.Id, $pair.Zip.Name, ($pair.Zip.Length / 1MB)) -ForegroundColor Green
-    }
+    if (-not $pdfZip) { throw "全量版缺少 pdfium 组件包" }
+    $targetDir = Join-Path $dstPlugins "pdfium"
+    New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+    Expand-Archive -Path $pdfZip.FullName -DestinationPath $targetDir -Force
+    Write-Host ("  全量版预置组件 plugins\pdfium\ ← {0}（{1:N2} MB zip；AI 与公式引擎已内置主程序，不再携带 13.4MB SkiaSharp）" -f $pdfZip.Name, ($pdfZip.Length / 1MB)) -ForegroundColor Green
 } elseif ($BundlePdfium) {
     $bundlePdfiumForPublish = $true
 }
@@ -337,22 +333,18 @@ foreach ($icoName in @("InkTeach-Board.ico", "InkTeach-DocCam.ico")) {
 if ($isFull) {
     $pluginDist = Join-Path $root "dist\plugins"
     $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $pdfZip -or -not $aiZip) {
-        Write-Host "  全量版：未在 dist\plugins 找到全套插件包，自动构建中…" -ForegroundColor Cyan
-        & (Join-Path $root "tools\publish-plugin.ps1") -Plugin all -NoManifest
-        if ($LASTEXITCODE -ne 0) { throw "全量版自动构建插件失败（退出码 $LASTEXITCODE）" }
+    if (-not $pdfZip) {
+        Write-Host "  全量版：未在 dist\plugins 找到 pdfium 组件包，自动构建中…" -ForegroundColor Cyan
+        & (Join-Path $root "tools\publish-plugin.ps1") -Plugin pdfium -NoManifest
+        if ($LASTEXITCODE -ne 0) { throw "全量版自动构建 pdfium 失败（退出码 $LASTEXITCODE）" }
         $pdfZip = Get-ChildItem $pluginDist -Filter "inkteach-plugin-pdfium-*.zip" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        $aiZip  = Get-ChildItem $pluginDist -Filter "inkteach-plugin-ai-*.zip"     | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     }
     $dstPlugins = Join-Path $outDir "plugins"
-    foreach ($pair in @(@{ Id = "pdfium"; Zip = $pdfZip }, @{ Id = "ai"; Zip = $aiZip })) {
-        if (-not $pair.Zip) { throw "全量版缺少 $($pair.Id) 插件包" }
-        $targetDir = Join-Path $dstPlugins $pair.Id
-        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
-        Expand-Archive -Path $pair.Zip.FullName -DestinationPath $targetDir -Force
-        Write-Host ("  全量版预置插件 plugins\{0}\ ← {1}（{2:N2} MB zip）" -f $pair.Id, $pair.Zip.Name, ($pair.Zip.Length / 1MB)) -ForegroundColor Green
-    }
+    if (-not $pdfZip) { throw "全量版缺少 pdfium 组件包" }
+    $targetDir = Join-Path $dstPlugins "pdfium"
+    New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+    Expand-Archive -Path $pdfZip.FullName -DestinationPath $targetDir -Force
+    Write-Host ("  全量版预置组件 plugins\pdfium\ ← {0}（{1:N2} MB zip；AI 与公式引擎已内置主程序，不再携带 13.4MB SkiaSharp）" -f $pdfZip.Name, ($pdfZip.Length / 1MB)) -ForegroundColor Green
 } elseif ($BundlePdfium) {
     $pdfiumSrc = Join-Path $root "vendor\pdfium-win-x64\bin\pdfium.dll"
     if (-not (Test-Path $pdfiumSrc)) {

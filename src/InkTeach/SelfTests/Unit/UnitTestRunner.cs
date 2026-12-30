@@ -740,6 +740,7 @@ internal static class UnitTestRunner
         (nameof(UnitTestsAiCore.AiRegistry_StateMemory_AndPersistenceRoundTrip), UnitTestsAiCore.AiRegistry_StateMemory_AndPersistenceRoundTrip),
         (nameof(UnitTestsAiCore.SelectionHandles_AiSplitButton_GeometryAndHitTest), UnitTestsAiCore.SelectionHandles_AiSplitButton_GeometryAndHitTest),
         (nameof(UnitTestsAiCore.AiPlotMapper_Functions_Conics_Solids_Planes_MapToNativeV11), UnitTestsAiCore.AiPlotMapper_Functions_Conics_Solids_Planes_MapToNativeV11),
+        (nameof(UnitTestsAiCore.D2dMathEngine_ParsesAndMeasuresHighSchoolFormulas_ZeroPlugin), UnitTestsAiCore.D2dMathEngine_ParsesAndMeasuresHighSchoolFormulas_ZeroPlugin),
     };
 
     public static int Run(string[] args)

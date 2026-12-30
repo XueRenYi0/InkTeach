@@ -277,4 +277,39 @@ internal static class UnitTestsAiCore
         Check.True(tri.FuncShowAreaRect, "三角形应启用 PlaneGeom2 schema");
         Check.Equal(3, tri.Points.Count);
     }
+
+    public static void D2dMathEngine_ParsesAndMeasuresHighSchoolFormulas_ZeroPlugin()
+    {
+        // AI 现为原生内置，无需外部 plugins\ai 子进程
+        Check.True(PluginHost.Shared.IsInstalled("ai"), "AI 应为原生内置能力，无需独立插件");
+
+        string[] samples =
+        {
+            @"\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}",
+            @"\sqrt[3]{x^2 + 1}",
+            @"\sum_{i=1}^{n} a_i = \frac{n(a_1+a_n)}{2}",
+            @"\int_{0}^{\pi} \sin x \, dx = 2",
+            @"\lim_{x \to 0} \frac{\sin x}{x} = 1",
+            @"\vec{AB} \cdot \vec{AC} = |\vec{AB}||\vec{AC}|\cos\theta",
+            @"f(x) = \begin{cases} 2^x, & x \ge 0 \\ x^2, & x < 0 \end{cases}",
+            @"\left( \frac{x}{a} \right)^2 + \left( \frac{y}{b} \right)^2 = 1",
+            @"\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}",
+            @"\overline{AB} \parallel \overline{CD}, \angle ABC = 90^\circ",
+        };
+        foreach (string latex in samples)
+        {
+            var box = D2dMathEngine.Measure(latex, 18f);
+            Check.True(box != null && box.Width > 8f && box.Height > 10f && box.Ascent > 0f,
+                $"纯 D2D 公式引擎应能解析并测量：{latex}");
+        }
+
+        // 畸形公式不抛异常、不死循环
+        var malformed = D2dMathEngine.Measure(@"\frac{1}{ + \sqrt{ \left( x", 18f);
+        Check.True(malformed != null && malformed.Width > 0f, "不完整 LaTeX 应容错返回有效布局");
+
+        // 分式高度应显著大于普通单行文本高度（真正二维排版）
+        var plain = D2dMathEngine.Measure("x + 1", 18f);
+        var frac = D2dMathEngine.Measure(@"\frac{x+1}{x-1}", 18f);
+        Check.True(frac.Height > plain.Height * 1.4f, "分式应具备二维上下结构高度");
+    }
 }

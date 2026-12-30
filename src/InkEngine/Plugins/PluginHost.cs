@@ -65,7 +65,8 @@ internal sealed class PluginHost
     }
 
     private static bool IsBuiltinNative(string id)
-        => string.Equals(id, "doccam", StringComparison.OrdinalIgnoreCase);
+        => string.Equals(id, "doccam", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(id, "ai", StringComparison.OrdinalIgnoreCase);
 
     public bool IsInstalled(string pluginId)
     {
@@ -392,72 +393,6 @@ internal sealed class PluginHost
         Pdfium.InvalidateAvailability();
         lock (_lock) { _installed = installed; RebuildInstalledFastLocked(); MarkItemsDirty(); }
         RaiseChanged();
-    }
-
-    /// <summary>
-    /// 若已安装 <c>ai</c> 插件，则经由命名管道请求独立插件进程将 LaTeX 公式渲染为透明 PNG。
-    /// 未安装时 O(1) 返回 false，不启动任何外部进程。
-    /// </summary>
-    public bool TryRenderAiFormulaPng(
-        string latex,
-        float fontSizePx,
-        uint argb,
-        float scale,
-        out byte[] png,
-        out int width,
-        out int height)
-    {
-        png = null;
-        width = 0;
-        height = 0;
-        if (string.IsNullOrWhiteSpace(latex) || !IsInstalled("ai")) return false;
-
-        EnsureInitialized();
-        InstalledPluginInfo info;
-        lock (_lock)
-        {
-            if (!_installed.TryGetValue("ai", out info) || info.Manifest.Kind != PluginKind.Process)
-                return false;
-            if (!PluginVersioning.IsHostCompatible(info.Manifest.MinHostVersion, out _))
-                return false;
-        }
-
-        try
-        {
-            var (ok, _) = _procs.EnsureStartedAsync(info).GetAwaiter().GetResult();
-            if (!ok) return false;
-
-            using var ms = new MemoryStream();
-            using (var w = new System.Text.Json.Utf8JsonWriter(ms))
-            {
-                w.WriteStartObject();
-                w.WriteString("latex", latex);
-                w.WriteNumber("fontSize", fontSizePx);
-                w.WriteNumber("argb", argb);
-                w.WriteNumber("scale", scale);
-                w.WriteEndObject();
-            }
-            string reqJson = System.Text.Encoding.UTF8.GetString(ms.ToArray());
-            var resp = _procs.SendRequestAsync("ai", PluginIpcMethods.RenderCard, reqJson)
-                .GetAwaiter().GetResult();
-            if (resp == null || !string.IsNullOrEmpty(resp.Error) || string.IsNullOrWhiteSpace(resp.PayloadJson))
-                return false;
-
-            var card = System.Text.Json.JsonSerializer.Deserialize(
-                resp.PayloadJson, PluginJsonContext.Compact.PluginInsertCardPayload);
-            if (card == null || string.IsNullOrWhiteSpace(card.ImageBase64))
-                return false;
-
-            png = Convert.FromBase64String(card.ImageBase64);
-            float sc = Math.Clamp(scale, 1f, 4f);
-            width = Math.Max(1, (int)MathF.Round(card.LogicalWidth * sc));
-            height = Math.Max(1, (int)MathF.Round(card.LogicalHeight * sc));
-            return png.Length > 16;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     public void LaunchAsync(string pluginId)

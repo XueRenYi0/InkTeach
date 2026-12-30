@@ -1272,10 +1272,11 @@ internal sealed partial class OverlayWindow
                             float ry = scrolledY + line.Y + run.Y;
                             if (run.IsMath)
                             {
-                                var bmp = run.MathImage.GetBitmap(_ctx);
-                                if (bmp == null) continue;
-                                _ctx.DrawBitmap(bmp, new Vortice.RawRectF(rx, ry, rx + run.Width, ry + run.Height),
-                                                1f, Vortice.Direct2D1.InterpolationMode.Linear, null, null);
+                                Color4 ink = run.Tint
+                                    ?? line.Tint
+                                    ?? (card.Role == TextBoxRole.Normal ? s.Color : AiColor(line.Ink));
+                                D2dMathEngine.Draw(_ctx, run.MathBox, rx, ry, ink, _scratch,
+                                    (sz, bld, itl) => AiTextFormat(sz, bld, false, itl, "Cambria Math"));
                             }
                             else
                             {
@@ -1302,11 +1303,14 @@ internal sealed partial class OverlayWindow
 
                     case TextBoxLineKind.Math:
                     {
-                        var bmp = line.MathImage?.GetBitmap(_ctx);
-                        if (bmp == null) break;
-                        var dst = new Vortice.RawRectF(o.X + line.X, scrolledY + line.Y,
-                                                       o.X + line.X + line.MathW, scrolledY + line.Y + line.MathH);
-                        _ctx.DrawBitmap(bmp, dst, 1f, Vortice.Direct2D1.InterpolationMode.Linear, null, null);
+                        if (line.MathBox == null) break;
+                        Color4 ink = line.Tint ?? AiColor(line.Ink);
+                        float scale = line.MathBox.Width > 0.5f
+                            ? MathF.Min(1f, line.MathW / line.MathBox.Width) : 1f;
+                        D2dMathEngine.Draw(_ctx, line.MathBox, o.X + line.X, scrolledY + line.Y,
+                            ink, _scratch,
+                            (sz, bld, itl) => AiTextFormat(sz, bld, false, itl, "Cambria Math"),
+                            scale);
                         break;
                     }
 

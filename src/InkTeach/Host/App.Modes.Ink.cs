@@ -273,19 +273,6 @@ internal sealed partial class App
             _quit = true;
             return null;
         }),
-        new("--handbbox", "", args =>
-        {
-            _autoExitAt = double.MaxValue;
-            _nextLogAt = double.MaxValue;
-            SetUiFactory(() => new InkUi.FullUi());
-            SettleFrames(200);
-            HandBboxPng(args.Length > 1 ? args[1] : "",
-                        args.Length > 2 ? args[2] : "",
-                        args.Length > 3 ? args[3] : "reports/handbbox.png",
-                        !args.Contains("--safe"));
-            _quit = true;
-            return null;
-        }),
         new("--handletest", "", args =>
         {
             _autoExitAt = double.MaxValue;

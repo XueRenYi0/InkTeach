@@ -200,7 +200,7 @@ internal sealed partial class App
             var mathLines = mathBox.EnsureLayout();
             bool hasMath = false;
             foreach (var l in mathLines)
-                if (l.Kind == TextBoxLineKind.Math && l.MathImage != null) { hasMath = true; break; }
+                if (l.Kind == TextBoxLineKind.Math && l.MathBox != null) { hasMath = true; break; }
             Check(!hasMath && mathBox.Text.Contains("$$\\frac{\\sqrt{2}}{3}$$"),
                   "普通文本框：整行 $$...$$ 按字面显示");
 
