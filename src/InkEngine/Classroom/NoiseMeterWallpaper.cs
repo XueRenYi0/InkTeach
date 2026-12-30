@@ -92,6 +92,16 @@ internal sealed class NoiseMeterWallpaper : IDisposable
         NoiseWallpaperTheme.MinimalAurora => "墨黑极光", _ => "数海星穹",
     };
     internal static string ThemeName(NoiseWallpaperTheme theme) => Loc.Tr(ThemeKey(theme));
+    internal static NoiseWallpaperTheme EffectiveTheme(NoiseMeterConfig cfg)
+        => cfg != null && cfg.IsMinimalMode && cfg.WallpaperTheme == NoiseWallpaperTheme.XianxiaScroll
+            ? NoiseWallpaperTheme.MathCosmos : (cfg?.WallpaperTheme ?? NoiseWallpaperTheme.MathCosmos);
+    internal static NoiseWallpaperTheme NextTheme(NoiseWallpaperTheme cur, bool minimalMode)
+    {
+        var next = (NoiseWallpaperTheme)(((int)cur + 1) % ThemeCount);
+        if (minimalMode && next == NoiseWallpaperTheme.XianxiaScroll)
+            next = (NoiseWallpaperTheme)(((int)next + 1) % ThemeCount);
+        return next;
+    }
     internal NoiseWallpaperQuote CurrentQuote(NoiseWallpaperTheme theme) => GetQuote(theme, _quoteIndex);
     internal void ResetQuote(int index = 0)
     { _quoteIndex = ((index % QuotesPerTheme) + QuotesPerTheme) % QuotesPerTheme; _quoteBaseMs = double.NaN; }
@@ -135,7 +145,7 @@ internal sealed class NoiseMeterWallpaper : IDisposable
     internal void PrepareCache(ID2D1DeviceContext ctx, InkEngine engine, NoiseMeterLogic logic, int width, int height, bool eco = false)
     {
         if (ctx == null || logic == null || width <= 0 || height <= 0 || Gfx.Device == null) { ReleaseCache(); return; }
-        var theme = logic.Config.WallpaperTheme;
+        var theme = EffectiveTheme(logic.Config);
         var (cw, ch) = NoisePowerPolicy.WallpaperCacheSize(width, height, eco);
         if (!EnsureBrush(ctx)) { ReleaseCache(); return; }
         if (_bgSource != null && _bgW == cw && _bgH == ch && _bgTheme == (int)theme && _bgEco == eco) return;
@@ -228,17 +238,18 @@ internal sealed class NoiseMeterWallpaper : IDisposable
         var screen = new RectF { MinX = 0, MinY = 0, MaxX = fw, MaxY = fh };
         ctx.Transform = Matrix3x2.Identity;
         ctx.DrawBitmap(_bgSource, new RawRectF(0, 0, fw, fh), 1f, InterpolationMode.Linear, null, null);
-        float frontFade = logic.FinaleActive ? Math.Clamp(1f - logic.FinaleTimeSec / 0.8f, 0f, 1f) : 1f;
+        bool minimal = logic.Config.IsMinimalMode;
+        float frontFade = (!minimal && logic.FinaleActive) ? Math.Clamp(1f - logic.FinaleTimeSec / 0.8f, 0f, 1f) : 1f;
         _vfx.RenderCompanion(ctx, logic, fw, fh, u, frontFade, eco);
-        _vfx.RenderTopBanner(ctx, logic, fw, fh, u, now);
+        if (!minimal) _vfx.RenderTopBanner(ctx, logic, fw, fh, u, now);
         if (frontFade > 0.002f)
         {
             DrawClockBlock(ctx, logic, fw, fh, u, now, frontFade);
-            if (NoiseWallpaperVfx.IsReportCardShown(logic)) _vfx.RenderReportCard(ctx, logic, fw, fh, u);
+            if (!minimal && NoiseWallpaperVfx.IsReportCardShown(logic)) _vfx.RenderReportCard(ctx, logic, fw, fh, u);
             else
             {
                 DrawQuoteBlock(ctx, logic, fw, fh, u, frontFade, out float quoteDivY);
-                _vfx.RenderPledgeLine(ctx, logic, fw, quoteDivY, u, frontFade);
+                if (!minimal) _vfx.RenderPledgeLine(ctx, logic, fw, quoteDivY, u, frontFade);
             }
         }
         DrawDock(ctx, logic, screen, u);
@@ -251,8 +262,8 @@ internal sealed class NoiseMeterWallpaper : IDisposable
     private void DrawClockBlock(ID2D1DeviceContext ctx, NoiseMeterLogic logic, float w, float h, float u, DateTime now, float fade)
     {
         if (fade <= 0.002f) return;
-        var cfg = logic.Config; Color4 accent = Accent(cfg.WallpaperTheme);
-        bool sprint = logic.FinalSprintActive && !logic.FinalSprintFailed;
+        var cfg = logic.Config; bool minimal = cfg.IsMinimalMode; Color4 accent = Accent(EffectiveTheme(cfg));
+        bool sprint = !minimal && logic.FinalSprintActive && !logic.FinalSprintFailed;
         Color4 barCol = sprint ? Hex(0xFDE047) : accent;
         float clockPx = MathF.Max(44f, 104f * u), clockTop = MathF.Max(172f * u, h * 0.205f);
         var glowRect = new RectF { MinX = w * 0.5f - 360f * u, MinY = clockTop, MaxX = w * 0.5f + 360f * u, MaxY = clockTop + clockPx * 1.55f };
@@ -261,9 +272,18 @@ internal sealed class NoiseMeterWallpaper : IDisposable
         TextInRect(ctx, clock, glowRect, clockPx, Hex(0xF7F1E3, 0.95f * fade), true);
         float dateY = clockTop + 156f * u;
         string date = string.Format(CultureInfo.InvariantCulture, "{0}月{1}日 · 周{2}", now.Month, now.Day, WeekNames[(int)now.DayOfWeek]);
+        var dateRect = new RectF { MinX = w * 0.5f - 420f * u, MinY = dateY, MaxX = w * 0.5f + 420f * u, MaxY = dateY + 30f * u };
+        if (minimal)
+        {
+            string studyText = date + " · " + Loc.T("已自习 {0}", NoisePowerPolicy.FormatElapsed(logic.MinimalElapsedSec));
+            TextInRect(ctx, studyText, dateRect, MathF.Max(10f, 15.5f * u), Hex(0xD9DEE8, 0.80f * fade), false);
+            float divW = 72f * u, divY = dateY + 42f * u;
+            _brush.Color = Fade(accent, 0.42f * fade);
+            ctx.DrawLine(new Vector2(w * 0.5f - divW * 0.5f, divY), new Vector2(w * 0.5f + divW * 0.5f, divY), _brush, MathF.Max(1f, 1.8f * u));
+            return;
+        }
         string rem = logic.Phase == NoiseSessionPhase.Break ? Loc.T("课间 {0}", FormatTime(logic.ActiveRemainingSeconds))
             : Loc.T("距离下课 {0}", FormatTime(logic.RemainingSeconds));
-        var dateRect = new RectF { MinX = w * 0.5f - 420f * u, MinY = dateY, MaxX = w * 0.5f + 420f * u, MaxY = dateY + 30f * u };
         TextInRect(ctx, date + " · " + rem, dateRect, MathF.Max(10f, 15f * u), Hex(0xD9DEE8, 0.78f * fade), false);
         float barW = MathF.Min(w - 120f * u, 560f * u), barH = MathF.Max(2.5f, 3f * u), barY = dateY + 42f * u;
         var track = new RectF { MinX = (w - barW) * 0.5f, MinY = barY, MaxX = (w + barW) * 0.5f, MaxY = barY + barH };
@@ -280,7 +300,7 @@ internal sealed class NoiseMeterWallpaper : IDisposable
     {
         divY = 0f;
         if (fade <= 0.002f) return;
-        var quote = CurrentQuote(logic.Config.WallpaperTheme);
+        var quote = CurrentQuote(EffectiveTheme(logic.Config));
         float top = MathF.Max(h * 0.585f, 540f * u), quotePx = MathF.Max(14f, 22f * u), width = MathF.Max(300f * u, w - 160f * u);
         var box = new RectF { MinX = w * 0.5f - width * 0.5f, MinY = top, MaxX = w * 0.5f + width * 0.5f, MaxY = top + quotePx * 1.7f };
         var shadow = new RectF { MinX = box.MinX, MinY = box.MinY + 2f * u, MaxX = box.MaxX, MaxY = box.MaxY + 2f * u };

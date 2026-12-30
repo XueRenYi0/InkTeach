@@ -33,7 +33,9 @@ internal sealed class NoiseMeterConfig
     public bool SoundAlertOn { get; set; }
     public bool FinaleSoundOn { get; set; } = true;
     public bool ScreenFlashOn { get; set; } = true;
-    public NoiseEffectStyle EffectStyle { get; set; } = NoiseEffectStyle.ThreeFlowers;
+    public NoiseEffectStyle EffectStyle { get; set; } = NoiseEffectStyle.None;
+    public NoiseEffectStyle XianxiaStyle { get; private set; } = NoiseEffectStyle.ThreeFlowers;
+    public bool IsMinimalMode => EffectStyle == NoiseEffectStyle.None;
     public int TargetMinutes { get; private set; } = DefaultTargetMinutes;
     public NoiseDrainLevel DrainLevel { get; set; } = NoiseDrainLevel.Standard;
     public NoisePreset Preset { get; private set; } = NoisePreset.SelfStudy;
@@ -42,14 +44,32 @@ internal sealed class NoiseMeterConfig
     public NoiseScheduleMode ScheduleMode { get; set; } = NoiseScheduleMode.ManualCycle;
     public int ScheduleStartMinuteOfDay { get; private set; } = DefaultScheduleStartMinute;
     public int SchedulePeriodCount { get; private set; } = DefaultSchedulePeriodCount;
-    public int TitleStyle { get; private set; }
+    public int TitleStyle => IsMinimalMode ? 0 : 1;
     public bool AutoLectureOn { get; set; } = true;
     public bool WallpaperOn { get; set; }
     public NoiseWallpaperTheme WallpaperTheme { get; set; } = NoiseWallpaperTheme.MathCosmos;
     public bool FinalSprintOn { get; set; } = true;
-    public void SetTitleStyle(int v) => TitleStyle = ((v % 3) + 3) % 3;
-    public void CycleTitleStyle() => TitleStyle = (TitleStyle + 1) % 3;
-    public static string TitleName(int style) => style switch { 1 => "自习神器", 2 => "自习静修", _ => "自习修仙" };
+    public void SetMinimalMode()
+    {
+        if (EffectStyle != NoiseEffectStyle.None) XianxiaStyle = EffectStyle;
+        EffectStyle = NoiseEffectStyle.None;
+    }
+    public void SetXianxiaMode()
+    {
+        if (XianxiaStyle == NoiseEffectStyle.None) XianxiaStyle = NoiseEffectStyle.ThreeFlowers;
+        EffectStyle = XianxiaStyle;
+    }
+    public void SetXianxiaStyle(NoiseEffectStyle style)
+    {
+        if (style == NoiseEffectStyle.None) style = NoiseEffectStyle.ThreeFlowers;
+        XianxiaStyle = style;
+        EffectStyle = style;
+    }
+    public void SetSavedXianxiaStyle(NoiseEffectStyle style)
+    {
+        if (style != NoiseEffectStyle.None) XianxiaStyle = style;
+    }
+    public static string TitleName(int style) => style == 1 ? "自习修仙" : "极简分贝";
     public void ApplyPreset(NoisePreset p)
     {
         if (p == NoisePreset.SelfStudy) { YellowDb = 45; RedDb = 55; HoldSeconds = 5; }
@@ -101,14 +121,17 @@ internal sealed class NoiseMeterConfig
     }
     public void ResetDefaults()
     {
+        bool keepMinimal = IsMinimalMode;
         YellowDb = DefaultYellowDb; RedDb = DefaultRedDb; HoldSeconds = DefaultHoldSec;
         CalibrationOffsetDb = 0f; UserScale = 1.0f; SoundAlertOn = false; FinaleSoundOn = true; ScreenFlashOn = true;
-        EffectStyle = NoiseEffectStyle.ThreeFlowers; TargetMinutes = DefaultTargetMinutes;
+        XianxiaStyle = NoiseEffectStyle.ThreeFlowers;
+        EffectStyle = keepMinimal ? NoiseEffectStyle.None : NoiseEffectStyle.ThreeFlowers;
+        TargetMinutes = DefaultTargetMinutes;
         DrainLevel = NoiseDrainLevel.Standard; Preset = NoisePreset.SelfStudy; DeviceId = "";
         BreakMinutes = DefaultBreakMinutes; ScheduleMode = NoiseScheduleMode.ManualCycle;
         ScheduleStartMinuteOfDay = DefaultScheduleStartMinute; SchedulePeriodCount = DefaultSchedulePeriodCount;
         AutoLectureOn = true; WallpaperOn = false; WallpaperTheme = NoiseWallpaperTheme.MathCosmos; FinalSprintOn = true;
-        // TitleStyle 保留用户选中的功能名字，不随阈值/偏好复位。
+        // 顶层工作模式（极简分贝 / 自习修仙）保留用户当前选择，不因恢复阈值默认而切走。
     }
     public float DrainMultiplier()
     {
@@ -168,6 +191,8 @@ internal sealed class NoiseMeterLogic
     public float BreakElapsedSec { get; private set; }
     public float BreakTargetSec => Config.BreakMinutes * 60f;
     public float SessionElapsedSec { get; private set; }
+    public float MinimalElapsedSec { get; private set; }
+    public void ResetMinimalTimer() => MinimalElapsedSec = 0f;
     public float SessionTargetSec => Config.TargetMinutes * 60f;
     public float TimeProgress => SessionTargetSec <= 0f ? 0f : Math.Clamp(SessionElapsedSec / SessionTargetSec, 0f, 1f);
     public float RemainingSeconds => MathF.Max(0f, SessionTargetSec - SessionElapsedSec);
@@ -320,7 +345,7 @@ internal sealed class NoiseMeterLogic
         bool wasFinaleActive = FinaleActive;
         if (Config.EffectStyle == NoiseEffectStyle.None)
         {
-            InDailyScheduleWindow = false; FinalSprintActive = false;
+            InDailyScheduleWindow = false; FinalSprintActive = false; MinimalElapsedSec += dt;
             if (IsLectureProtected) SuppressAlert();
             else UpdateAlertAndZone(dt, nowMs, ref sound);
         }
@@ -754,6 +779,7 @@ internal sealed class NoiseMeterLogic
         AutoLectureRemainSec = 0f;
         ManualLectureOn = false;
         ResetEnergySession();
+        MinimalElapsedSec = 0f;
         CurrentPeriodIndex = 1;
         InDailyScheduleWindow = false;
         LastPeriodReport = null;

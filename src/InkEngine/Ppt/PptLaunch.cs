@@ -29,6 +29,9 @@ namespace InkEngine;
 /// <summary>PPT 的启动路由（纯枚举，自检直接测）。</summary>
 internal enum PptRoute { None, Office, Wps }
 
+/// <summary>当前放映窗 / 自动化实例属于哪一家宿主（跨宿主仲裁用）。</summary>
+internal enum PptShowHost { None = 0, Office = 1, Wps = 2 }
+
 internal static class PptLaunch
 {
     /// <summary>"打开文档…"过滤器 / 扩展名判断共用的一份口径（见 ExportFileDialog.DocumentFilter）。</summary>
@@ -204,30 +207,85 @@ internal static class PptLaunch
     internal static IntPtr ShowWindowForTest;
 
     /// <summary>
-    /// 这个放映窗的进程是不是 PowerPoint / WPS。COM 读不到放映状态时，
-    /// 用它和"屏幕上确实有放映窗"交叉验证，避免把别的同名窗口当成放映。
+    /// 自检开关：假放映窗没有真实进程号，用它显式指定宿主（默认 None，
+    /// 保证现有 `--ppttest` 的假放映窗仍按旧行为工作）。
     /// </summary>
-    internal static bool IsPptShowProcess(uint pid)
+    internal static PptShowHost ShowWindowHostForTest;
+
+    /// <summary>进程名 → 宿主（纯函数，忽略大小写）。</summary>
+    internal static PptShowHost HostOfProcessName(string processName)
     {
-        if (pid == 0) return false;
+        if (string.IsNullOrEmpty(processName)) return PptShowHost.None;
+        if (processName.Equals("POWERPNT", StringComparison.OrdinalIgnoreCase)
+            || processName.Equals("PPTVIEW", StringComparison.OrdinalIgnoreCase))
+            return PptShowHost.Office;
+        if (processName.Equals("wpp", StringComparison.OrdinalIgnoreCase)
+            || processName.Equals("wps", StringComparison.OrdinalIgnoreCase)
+            || processName.Equals("wpspresentation", StringComparison.OrdinalIgnoreCase))
+            return PptShowHost.Wps;
+        return PptShowHost.None;
+    }
+
+    /// <summary>进程号 → 宿主；进程已退出 / 无权限访问当 None。</summary>
+    internal static PptShowHost HostOfProcessId(uint pid)
+    {
+        if (pid == 0) return PptShowHost.None;
         try
         {
             using var p = Process.GetProcessById((int)pid);
-            string n = p.ProcessName;
-            return n.Equals("POWERPNT", StringComparison.OrdinalIgnoreCase)
-                || n.Equals("wpp", StringComparison.OrdinalIgnoreCase)
-                || n.Equals("wps", StringComparison.OrdinalIgnoreCase)
-                || n.Equals("wpspresentation", StringComparison.OrdinalIgnoreCase)
-                || n.Equals("PPTVIEW", StringComparison.OrdinalIgnoreCase);
+            return HostOfProcessName(p.ProcessName);
         }
-        catch { return false; }
+        catch { /* 进程已退出或无权访问：当作没有宿主 */ return PptShowHost.None; }
     }
 
-    internal static IntPtr FindShowWindow(out uint pid)
+    /// <summary>
+    /// 这个放映窗的进程是不是 PowerPoint / WPS。COM 读不到放映状态时，
+    /// 用它和"屏幕上确实有放映窗"交叉验证，避免把别的同名窗口当成放映。
+    /// </summary>
+    internal static bool IsPptShowProcess(uint pid) => HostOfProcessId(pid) != PptShowHost.None;
+
+    /// <summary>ProgID → 宿主（纯函数，忽略大小写）。</summary>
+    internal static PptShowHost HostOfProgId(string progId)
     {
-        if (NoShowWindowForTest || ShowWindowForTest != IntPtr.Zero) { pid = 0; return ShowWindowForTest; }
+        if (string.IsNullOrEmpty(progId)) return PptShowHost.None;
+        if (progId.StartsWith("PowerPoint", StringComparison.OrdinalIgnoreCase))
+            return PptShowHost.Office;
+        if (progId.StartsWith("KWPP", StringComparison.OrdinalIgnoreCase)
+            || progId.StartsWith("WPP", StringComparison.OrdinalIgnoreCase)
+            || progId.StartsWith("Kingsoft", StringComparison.OrdinalIgnoreCase))
+            return PptShowHost.Wps;
+        return PptShowHost.None;
+    }
+
+    /// <summary>
+    /// Application.Name → 宿主（纯函数）。文件 moniker 没有 ProgID 时靠它辨识真实宿主。
+    /// </summary>
+    internal static PptShowHost HostOfAppName(string appName)
+    {
+        if (string.IsNullOrEmpty(appName)) return PptShowHost.None;
+        if (appName.IndexOf("PowerPoint", StringComparison.OrdinalIgnoreCase) >= 0)
+            return PptShowHost.Office;
+        if (appName.IndexOf("WPS", StringComparison.OrdinalIgnoreCase) >= 0
+            || appName.IndexOf("Kingsoft", StringComparison.OrdinalIgnoreCase) >= 0)
+            return PptShowHost.Wps;
+        return PptShowHost.None;
+    }
+
+    internal static IntPtr FindShowWindow(out uint pid) => FindShowWindow(out pid, out _);
+
+    /// <summary>找"正在放映"的窗口，并返回它属于哪家宿主（跨宿主仲裁用）。</summary>
+    internal static IntPtr FindShowWindow(out uint pid, out PptShowHost host)
+    {
+        if (NoShowWindowForTest || ShowWindowForTest != IntPtr.Zero)
+        {
+            pid = 0;
+            host = ShowWindowHostForTest;
+            return ShowWindowForTest;
+        }
         IntPtr found = IntPtr.Zero;
         uint foundPid = 0;
+        PptShowHost foundHost = PptShowHost.None;
+        IntPtr fg = Native.GetForegroundWindow();
         Native.EnumWindows((h, _) =>
         {
             if (!Native.IsWindowVisible(h)) return true;
@@ -245,11 +303,27 @@ internal static class PptLaunch
                     && t.IndexOf("Slide Show", StringComparison.OrdinalIgnoreCase) < 0)
                     return true;
             }
-            found = h;
-            Native.GetWindowThreadProcessId(h, out foundPid);
-            return false;
+            Native.GetWindowThreadProcessId(h, out uint winPid);
+            var winHost = HostOfProcessId(winPid);
+            if (winHost == PptShowHost.None) return true;   // 过滤同名无关进程的窗口
+            if (h == fg)
+            {
+                found = h;
+                foundPid = winPid;
+                foundHost = winHost;
+                return false;
+            }
+            if (found == IntPtr.Zero)
+            {
+                // 先记后备候选并继续扫：多宿主同时残留窗口时优先命中前景放映的那一家。
+                found = h;
+                foundPid = winPid;
+                foundHost = winHost;
+            }
+            return true;
         }, IntPtr.Zero);
         pid = foundPid;
+        host = foundHost;
         return found;
     }
 

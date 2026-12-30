@@ -78,6 +78,8 @@ public enum KeyAction
     ToggleHud,
     /// <summary>切换当前工具粗细（Ctrl+6 循环档位）。</summary>
     CycleWidth,
+    /// <summary>切换颜色（默认跟随画笔/荧光笔键，可绑独立键或清空关闭同键换色）。</summary>
+    CycleColor,
 
     // —— 批注内（编辑类）——
     Redo,
@@ -265,7 +267,11 @@ internal sealed class KeyMap
         public KeyChord Chord;
         public string Note;         // 界面上给用户看的一句话
         public KeyChord DefaultChord;
-        public bool IsDefault => Chord.Equals(DefaultChord);
+        /// <summary>默认未绑定时仍隐式跟随其它键行为（仅 CycleColor 启用：默认同画笔键换色）。</summary>
+        public bool FollowDefaultImplicit;
+        /// <summary>用户显式点清空或配置写 "None"（用于区分“默认跟随”和“已关闭”）。</summary>
+        public bool ExplicitCleared;
+        public bool IsDefault => Chord.Equals(DefaultChord) && !ExplicitCleared;
     }
 
     public readonly List<Binding> Bindings = new();
@@ -280,6 +286,16 @@ internal sealed class KeyMap
 
     public Binding Find(KeyScope scope, KeyAction action)
         => Bindings.FirstOrDefault(b => b.Scope == scope && b.Action == action);
+
+    /// <summary>按画笔/荧光笔键连按是否仍触发循环换色（只有 CycleColor 处于默认“同画笔键”态时为 true）。</summary>
+    public bool ToolKeyCyclesColor
+    {
+        get
+        {
+            var b = Find(KeyScope.Annotation, KeyAction.CycleColor);
+            return b == null || (b.FollowDefaultImplicit && !b.Chord.IsValid && !b.ExplicitCleared);
+        }
+    }
 
     /// <summary>按作用域 + 和弦查当前绑定的动作（null = 没绑）。定格 WM_KEYDOWN 分发与界面优先判断用。</summary>
     public Binding Match(KeyScope scope, KeyChord chord)
@@ -372,6 +388,7 @@ internal sealed class KeyMap
         }
 
         b.Chord = chord;
+        b.ExplicitCleared = false;
         Dirty = true;
         return true;
     }
@@ -384,6 +401,7 @@ internal sealed class KeyMap
         {
             if (b.Scope != scope || b.Action != action) continue;
             b.Chord = default;
+            b.ExplicitCleared = b.FollowDefaultImplicit;
             Dirty = true;
             found = true;
         }
@@ -397,6 +415,7 @@ internal sealed class KeyMap
         {
             if (b.Scope != scope || b.Action != action) continue;
             b.Chord = b.DefaultChord;
+            b.ExplicitCleared = false;
             found = true;
         }
         if (found) Dirty = true;
@@ -405,7 +424,7 @@ internal sealed class KeyMap
     /// <summary>整张表恢复到出厂默认键位（设置页「全部恢复默认」）。</summary>
     public void ResetAllToDefault()
     {
-        foreach (var b in Bindings) b.Chord = b.DefaultChord;
+        foreach (var b in Bindings) { b.Chord = b.DefaultChord; b.ExplicitCleared = false; }
         Dirty = true;
     }
 
@@ -453,6 +472,7 @@ internal sealed class KeyMap
         KeyAction.Clear => "清空当前页墨迹",
         KeyAction.ToggleHud => "性能面板开关",
         KeyAction.CycleWidth => "切换当前工具粗细",
+        KeyAction.CycleColor => "切换颜色",
         KeyAction.ToggleKeyboardMode => "批注键盘模式开关",
         KeyAction.ToggleBoard => "白板开关",
         KeyAction.ToggleFreeze => "定格（锁住笔迹）",
@@ -608,6 +628,12 @@ internal sealed class KeyMap
         // **已经是它** → 再按只对**笔 / 荧光笔**换色（2026-10-05 用户定：
         // 橡皮整笔/面积、框选矩形/套索不再同键切换，子类型一律去面板上带里选）。
         m.Add(A, KeyAction.ToolPen, "Ctrl+P", "换成笔（已经是笔→再按换色）");
+        m.Bindings.Add(new Binding
+        {
+            Scope = A, Action = KeyAction.CycleColor,
+            Note = "切换颜色（默认跟随画笔/荧光笔键；可绑独立键拆分，或清空关闭同键换色）",
+            FollowDefaultImplicit = true,
+        });
         m.Add(A, KeyAction.ToolHighlighter, "Ctrl+I", "换成荧光笔（半透明大笔；单击语义同笔）");
         m.Add(A, KeyAction.ToolLaser, "Ctrl+L", "换成激光笔（只留痕迹，不留墨）");
         m.Add(A, KeyAction.ToolEraser, "Ctrl+E", "换成橡皮擦（碰到哪一条就整条删掉；整笔/像素橡皮看上带）");

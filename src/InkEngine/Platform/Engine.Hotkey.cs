@@ -116,18 +116,13 @@ public partial class InkEngine
 
         switch (action)
         {
-            // 穿透开关（全局 Ctrl+Alt+Shift+T 这条同一条路）：退出时恢复进穿透前的板态，
-            // 见 SetPassThrough 的 restoreBoard。用户主动退出 = 回到画笔（2026-10-24）。
+            // 穿透开关（Ctrl+Alt+Shift+T）：退出恢复板态并回画笔。
             case KeyAction.TogglePassThrough:
                 if (BarSuppressedNow) break;
-                // 文档模式里用户入口不开穿透（2026-11-15；和主条那格同一条判据）。
                 if (!PassThrough && BlockUserPassThroughInDoc()) break;
-                // 和点箭头同一条路：进穿透前按设置清桌面（白板/PPT/文档不动）。
                 if (!PassThrough) ClearDesktopOnArrowFromUi();
                 SetPassThrough(!PassThrough, restoreBoard: true, toPen: PassThrough);
                 break;
-            // 呼出盘：按住才出来的"标迹菜单"（松手确认，见 OpenRadialPalette）。
-            // 设置里关了总开关：不呼出，留一句状态 / 日志（免得老师以为键位坏了，2026-12-20）。
             case KeyAction.RadialPalette:
                 if (BarSuppressedNow) break;
                 if (!RadialPaletteEnabled) { SetInkStatus("呼出盘已在设置里关闭"); Console.WriteLine("呼出盘：已在设置里关闭，快捷键不响应"); }
@@ -184,6 +179,7 @@ public partial class InkEngine
             case KeyAction.ToggleFreeze: ToggleFreezeFromUi(); break;
             case KeyAction.ToggleHud: ShowHud = !ShowHud; break;
             case KeyAction.CycleWidth: CycleWidth(); break;
+            case KeyAction.CycleColor: CycleActiveColorFromKey(); break;
             case KeyAction.ToggleKeyboardMode: SetKeyboardMode(!KeyboardMode); break;
             case KeyAction.Quit: _quit = true; break;
 

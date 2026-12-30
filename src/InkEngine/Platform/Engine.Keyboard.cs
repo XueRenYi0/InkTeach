@@ -292,12 +292,22 @@ public partial class InkEngine
     /// 子类型去面板的上带里选（"再点同一格换档"也随之取消，见 FullUi.Activate）。</summary>
     private void DoToolKeyRepeat(KeyAction a)
     {
+        if (!Keys.ToolKeyCyclesColor) return;
         switch (a)
         {
             case KeyAction.ToolPen: CycleBandColor(highlighter: false); break;
             case KeyAction.ToolHighlighter: CycleBandColor(highlighter: true); break;
             // 橡皮 / 框选：连按不做事（子类型固定，面板上带里选）。
         }
+    }
+
+    /// <summary>独立「切换颜色」键：只切当前书写工具的颜色，不切工具本身。</summary>
+    internal void CycleActiveColorFromKey()
+    {
+        if (Tool == Tool.Pen) CycleBandColor(highlighter: false);
+        else if (Tool == Tool.Highlighter) CycleBandColor(true);
+        else if (Tool == Tool.Laser && LaserSwatchColors.Length > 0)
+            SelectLaserSwatchFromUi((LaserSwatchSelected + 1) % LaserSwatchColors.Length);
     }
 
     /// <summary>长按：回第一个颜色（只对笔 / 荧光笔；子类型不再由键盘改）。</summary>

@@ -149,10 +149,11 @@ internal sealed class NoiseWallpaperVfx : IDisposable
     internal void RenderCompanion(ID2D1DeviceContext ctx, NoiseMeterLogic logic, float w, float h, float u, float fade, bool eco = false)
     {
         if (ctx == null || logic == null || w <= 1f || h <= 1f || fade <= 0.002f || !EnsureCtx(ctx)) return;
-        float t = logic.BreathPhase, energy = Math.Clamp(logic.Energy, 0f, 1f);
+        float t = logic.BreathPhase;
+        float energy = logic.Config.IsMinimalMode ? 0.55f : Math.Clamp(logic.Energy, 0f, 1f);
         bool alert = logic.InAlert, lecture = logic.LectureActive && logic.Phase != NoiseSessionPhase.Break;
         float uw = MathF.Max(u, 0.01f);
-        switch (logic.Config.WallpaperTheme)
+        switch (NoiseMeterWallpaper.EffectiveTheme(logic.Config))
         {
             case NoiseWallpaperTheme.PoetryInk: DrawPoetryInkCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade, eco); break;
             case NoiseWallpaperTheme.XianxiaScroll: DrawXianxiaCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade, eco); break;

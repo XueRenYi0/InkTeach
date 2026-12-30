@@ -111,7 +111,7 @@ internal static class NoiseMeterTest
         app.PassThrough = false;
         s.SetMockCaptureStatusForTest(null);
         s.OpenFromUi(app);
-        s.Logic.ResetAllToDefaults();
+        s.Logic.ResetAllToDefaults(); s.Logic.Config.SetXianxiaMode();
         s.SetPopoverForTest(false, NoisePopoverTab.Monitor);
         var l = s.Logic;
         double now = 1000.0;
@@ -161,20 +161,20 @@ internal static class NoiseMeterTest
         Check("角标缩放（右下热区拖拽）", MathF.Abs(s.Logic.Config.UserScale - scale0) > 0.05f, $"scale {scale0:F2}->{s.Logic.Config.UserScale:F2}");
         if (s.PopoverOpen) s.DismissPopover(app);
         ClickBadge(app);
-        Check("点徽章展开弹层（监测与阈值）", s.PopoverOpen && s.ActiveTab == NoisePopoverTab.Monitor, $"open={s.PopoverOpen} tab={s.ActiveTab}");
+        Check("点徽章展开弹层（极简默认一屏）", s.PopoverOpen && s.ActiveTab == NoisePopoverTab.Monitor, $"open={s.PopoverOpen} tab={s.ActiveTab}");
+        ClickZone(app, NoiseHitZone.ModeXianxia);
         ClickZone(app, NoiseHitZone.TabEffects);
-        Check("弹层切页签 → 能量与特效", s.PopoverOpen && s.ActiveTab == NoisePopoverTab.Effects);
-        ClickZone(app, NoiseHitZone.EffectNone);
-        var bMinimal = s.BadgeRectNow(app);
-        Check("特效切换：极简分贝", s.Logic.Config.EffectStyle == NoiseEffectStyle.None);
+        Check("切修仙并进页签 → 作息壁纸", s.PopoverOpen && !s.Logic.Config.IsMinimalMode && s.ActiveTab == NoisePopoverTab.Effects);
         ClickZone(app, NoiseHitZone.EffectFiveElements);
         var bFive = s.BadgeRectNow(app);
         Check("特效切换：五气朝元", s.Logic.Config.EffectStyle == NoiseEffectStyle.FiveElements);
         ClickZone(app, NoiseHitZone.EffectThreeFlowers);
         var bThree = s.BadgeRectNow(app);
         Check("特效切换：三花聚顶", s.Logic.Config.EffectStyle == NoiseEffectStyle.ThreeFlowers);
-        Check("切模式零跳动（极简/五气/三花徽章位置与尺寸完全一致）", SameRect(bMinimal, bFive) && SameRect(bFive, bThree),
-            $"minimal=({bMinimal.MinX:F1},{bMinimal.MinY:F1},{bMinimal.MaxX - bMinimal.MinX:F1}x{bMinimal.MaxY - bMinimal.MinY:F1})");
+        ClickZone(app, NoiseHitZone.ModeMinimal);
+        var bMinimal = s.BadgeRectNow(app);
+        Check("顶栏切极简：隐藏页签且零跳动", s.Logic.Config.IsMinimalMode && SameRect(bMinimal, bFive) && SameRect(bFive, bThree));
+        ClickZone(app, NoiseHitZone.ModeXianxia); ClickZone(app, NoiseHitZone.TabEffects);
         ClickZone(app, NoiseHitZone.PreviewFinale);
         Check("预览圆满特效开启", s.Logic.FinaleActive && s.Logic.FinaleIsPreview && s.HasFullScreenEffect);
         ClickZone(app, NoiseHitZone.PreviewFinale);
@@ -245,42 +245,31 @@ internal static class NoiseMeterTest
     }
     private static void TestTitleAndSchedule(App app)
     {
-        Console.WriteLine("--- 4b. 三名自选 + 晚自习作息表与课间休息状态机 ---");
+        Console.WriteLine("--- 4b. 双档真模式切换（极简分贝 / 自习修仙）+ 晚自习作息表与课间状态机 ---");
         var s = app.NoiseMeter;
         if (!s.Open) s.OpenFromUi(app);
         app.PassThrough = false;
         s.ClearSimulatedDbForTest(); s.SetMockCaptureStatusForTest(null);
-        s.Logic.ResetAllToDefaults(); app.SettleFrames(60);
+        s.Logic.Config.SetMinimalMode(); s.Logic.ResetAllToDefaults(); s.SavePrefs(app); app.NotifyUiStateChanged(); app.SettleFrames(60);
         var ui = app.CurrentUi as FullUi;
-        bool catalogOk = UiCatalog.TryGet("class.noise", out var act) && act.Label == "自习修仙";
+        bool catalogOk = UiCatalog.TryGet("class.noise", out var act) && act.Label == "极简分贝";
         if (!s.PopoverOpen) ClickBadge(app);
-        if (s.ActiveTab != NoisePopoverTab.Monitor) ClickZone(app, NoiseHitZone.TabMonitor);
-        s.Logic.Config.SetTitleStyle(0); s.SavePrefs(app);
-        ClickZone(app, NoiseHitZone.TitleCycle);
-        Check("三名切换 1：自习神器 + 持久化 + UiState 同步",
-            s.Logic.Config.TitleStyle == 1 && app.GetUiPref("noiseTitle") == "1" && app.Host.State.NoiseMeterTitleStyle == 1
-            && ui?.HubTileLabelForTest(14) == "自习神器" && catalogOk,
-            $"style={s.Logic.Config.TitleStyle} pref={app.GetUiPref("noiseTitle")} ui={app.Host.State.NoiseMeterTitleStyle}");
-        ClickZone(app, NoiseHitZone.TitleCycle);
-        Check("三名切换 2：自习静修 + 持久化 + UiState 同步",
-            s.Logic.Config.TitleStyle == 2 && app.GetUiPref("noiseTitle") == "2" && app.Host.State.NoiseMeterTitleStyle == 2
-            && ui?.HubTileLabelForTest(14) == "自习静修",
-            $"style={s.Logic.Config.TitleStyle} pref={app.GetUiPref("noiseTitle")} ui={app.Host.State.NoiseMeterTitleStyle}");
-        ClickZone(app, NoiseHitZone.TitleCycle);
-        Check("三名切换 3：轮回自习修仙 + 默认 0 不写键 + UiState 同步",
-            s.Logic.Config.TitleStyle == 0 && app.GetUiPref("noiseTitle") == null && app.Host.State.NoiseMeterTitleStyle == 0
-            && ui?.HubTileLabelForTest(14) == "自习修仙",
-            $"style={s.Logic.Config.TitleStyle} pref={app.GetUiPref("noiseTitle")} ui={app.Host.State.NoiseMeterTitleStyle}");
+        Check("默认极简分贝：无页签 + 入口同步「极简分贝」",
+            s.Logic.Config.IsMinimalMode && app.GetUiPref("noiseEffect") == null && app.Host.State.NoiseMeterTitleStyle == 0
+            && ui?.HubTileLabelForTest(14) == "极简分贝" && catalogOk && PopRects(app).TabEffects.IsEmpty);
+        ClickZone(app, NoiseHitZone.ModeXianxia);
+        Check("顶栏切「自习修仙」：展开三页签 + 持久化 + 入口同步",
+            !s.Logic.Config.IsMinimalMode && app.GetUiPref("noiseEffect") == "1" && app.Host.State.NoiseMeterTitleStyle == 1
+            && ui?.HubTileLabelForTest(14) == "自习修仙" && !PopRects(app).TabEffects.IsEmpty);
+        ClickZone(app, NoiseHitZone.TabEffects); ClickZone(app, NoiseHitZone.EffectFiveElements);
+        ClickZone(app, NoiseHitZone.ModeMinimal);
+        bool memMin = s.Logic.Config.IsMinimalMode && app.GetUiPref("noiseXianxiaStyle") == "2" && ui?.HubTileLabelForTest(14) == "极简分贝";
+        ClickZone(app, NoiseHitZone.ModeXianxia);
+        Check("切回修仙记住「五气朝元」", memMin && s.Logic.Config.EffectStyle == NoiseEffectStyle.FiveElements);
         var rebuilt = new NoiseMeterSession();
-        try
-        {
-            s.Logic.Config.SetTitleStyle(2); s.SavePrefs(app); rebuilt.LoadPrefs(app);
-            Check("三名标题 SavePrefs/LoadPrefs 往返（2 = 自习静修）",
-                rebuilt.Logic.Config.TitleStyle == 2 && NoiseMeterConfig.TitleName(2) == "自习静修",
-                $"style={rebuilt.Logic.Config.TitleStyle}");
-        }
+        try { s.SavePrefs(app); rebuilt.LoadPrefs(app); Check("双档模式持久化往返", rebuilt.Logic.Config.EffectStyle == NoiseEffectStyle.FiveElements); }
         finally { rebuilt.Dispose(); }
-        s.Logic.Config.SetTitleStyle(0); s.SavePrefs(app);
+        s.Logic.Config.SetMinimalMode(); s.SavePrefs(app); app.NotifyUiStateChanged();
         var l = s.Logic;
         l.ResetAllToDefaults();
         l.Config.EffectStyle = NoiseEffectStyle.ThreeFlowers;
@@ -312,7 +301,7 @@ internal static class NoiseMeterTest
         app.Host.Commands.SetBoard(false); app.SetPassThrough(false, restoreBoard: false);
         app.SettleFrames(60);
         s.ClearSimulatedDbForTest(); s.SetMockCaptureStatusForTest(null); s.SetMockLocalSecondsOfDayForTest(null);
-        var l = s.Logic; l.ResetAllToDefaults(); s.SetPopoverForTest(true, NoisePopoverTab.Monitor);
+        var l = s.Logic; l.Config.SetXianxiaMode(); l.ResetAllToDefaults(); s.SetPopoverForTest(true, NoisePopoverTab.Monitor);
         ClickZone(app, NoiseHitZone.PopLecture);
         Check("弹层「讲题」一键开启手动免检", l.ManualLectureOn && l.LectureActive);
         s.InjectSimulatedDbForTest(76f);
@@ -379,7 +368,7 @@ internal static class NoiseMeterTest
     {
         Console.WriteLine("--- 4d. 九境境界年谱：三页签切换 / 5 秒二次确认封存 / 一键续修找回 ---");
         var s = app.NoiseMeter; if (!s.Open) s.OpenFromUi(app); app.PassThrough = false;
-        s.Logic.ResetAllToDefaults(); var st = s.Logic.Cultivation; st.Load(true, new DateTime(2026, 9, 1));
+        s.Logic.Config.SetXianxiaMode(); s.Logic.ResetAllToDefaults(); var st = s.Logic.Cultivation; st.Load(true, new DateTime(2026, 9, 1));
         var d = new DateTime(2026, 12, 1);
         for (int i = 0; i < 15; i++) st.RecordSessionCompletion(NoiseEffectStyle.ThreeFlowers, 3, d, out _, out _);
         s.SetPopoverForTest(true, NoisePopoverTab.Monitor); app.SettleFrames(40);
@@ -446,7 +435,7 @@ internal static class NoiseMeterTest
     { var s = app.NoiseMeter; var b = s.BadgeRectNow(app); float x = (b.MinX + b.MaxX) * 0.5f, y = (b.MinY + b.MaxY) * 0.5f; s.PointerDown(app, x, y); s.PointerUp(app, x, y); }
     private static NoisePopoverRects PopRects(App app)
     { var s = app.NoiseMeter; var screen = new RectF { MinX = app._virtualX, MinY = app._virtualY, MaxX = app._virtualX + app._virtualW, MaxY = app._virtualY + app._virtualH };
-      return NoiseMeterLayout.BuildPopover(screen, s.BadgeRectNow(app), app.UiUnit, s.ActiveTab, s.Logic.Config.ScheduleMode, s.ShowSystemMicActionNow); }
+      return NoiseMeterLayout.BuildPopover(screen, s.BadgeRectNow(app), app.UiUnit, s.ActiveTab, s.Logic.Config.ScheduleMode, s.ShowSystemMicActionNow, s.Logic.Config.IsMinimalMode); }
     private static void ClickZone(App app, NoiseHitZone zone)
     { var s = app.NoiseMeter; var r = PopRects(app).RectFor(zone); if (r.IsEmpty) return; float x = (r.MinX + r.MaxX) * 0.5f, y = (r.MinY + r.MaxY) * 0.5f; s.PointerDown(app, x, y); s.PointerUp(app, x, y); }
     private static Native.INPUT MouseInput(App app, int x, int y, uint extraFlags)
@@ -512,8 +501,8 @@ internal static class NoiseMeterTest
         app.DpiScale = 1f;
         app.UiScale = scale;
         app.SetFloatingThemeFromUi(MakeTheme(dark));
+        s.Logic.Config.SetXianxiaMode();
         s.Logic.ResetAllToDefaults();
-        s.Logic.Config.SetTitleStyle(0);
         s.Logic.SetPaused(false);
         s.SetPopoverForTest(false, NoisePopoverTab.Monitor);
         s.SetMockCaptureStatusForTest(null);
@@ -584,9 +573,9 @@ internal static class NoiseMeterTest
     private static void ShowPopoverShots(App app, ID2D1DeviceContext ctx, NoiseMeterSession s, string dir)
     {
         void P(string f, string cap, bool dark, Action cfg) => Shot(app, ctx, s, dir, f, cap, dark, 1f, cfg);
-        P("10-popover-monitor-light.png", "10 · 浅色 · 精简 6 行「课堂监测」弹层 + 顶栏「自习修仙 ▾」", false, () =>
-        { s.InjectSimulatedDbForTest(42f); Warm(s.Logic, 42f, 0f); s.SetPopoverForTest(true, NoisePopoverTab.Monitor); });
-        P("11-popover-schedule-dark.png", "11 · 深色 · 精简 6 行「自习作息与特效」弹层 · 晚自习作息表 19:00-19:40 · 19:50-20:30 · 20:40-21:20", true, () =>
+        P("10-popover-monitor-light.png", "10 · 浅色 · 默认「极简分贝」无页签纯净弹层（顶栏双档开关 + 噪音标准 + 麦克风提醒 + 励志壁纸 + 退出悬浮窗）", false, () =>
+        { s.Logic.Config.SetMinimalMode(); s.InjectSimulatedDbForTest(42f); Warm(s.Logic, 42f, 0f); s.SetPopoverForTest(true, NoisePopoverTab.Monitor); });
+        P("11-popover-schedule-dark.png", "11 · 深色 · 「自习修仙」第 2 页签：三花聚顶/五气朝元二选一 + 晚自习作息表 + 壁纸与主操作", true, () =>
         {
             s.InjectSimulatedDbForTest(39f); var l = s.Logic; l.Config.ScheduleMode = NoiseScheduleMode.DailySchedule;
             l.Config.SetTargetMinutes(40); l.Config.SetBreakMinutes(10); l.Config.SetScheduleStartMinute(19 * 60); l.Config.SetSchedulePeriodCount(3);
@@ -630,8 +619,8 @@ internal static class NoiseMeterTest
             NoiseWallpaperTheme.PoetryInk, () => PrepareWallpaperStudy(app, s, 39f));
         WallpaperShot(app, ctx, s, dir, "16-wp-xianxia-scroll.png", "16 · 丹青修仙 · 静修书院壁纸：玄金夜境飞檐祥云 + 诸葛亮名句",
             NoiseWallpaperTheme.XianxiaScroll, () => PrepareWallpaperStudy(app, s, 39f));
-        WallpaperShot(app, ctx, s, dir, "17-wp-minimal-aurora.png", "17 · 墨黑极光 · 极简护眼壁纸：柔和双色极光 + 励志短句",
-            NoiseWallpaperTheme.MinimalAurora, () => PrepareWallpaperStudy(app, s, 39f));
+        WallpaperShot(app, ctx, s, dir, "17-wp-minimal-aurora.png", "17 · 极简分贝 · 纯励志护眼壁纸（无修仙境界条/无倒计时，仅大时钟 + 日期 + 励志名言 + 极简分贝框）",
+            NoiseWallpaperTheme.MinimalAurora, () => { s.Logic.Config.SetMinimalMode(); s.InjectSimulatedDbForTest(39f); s.StepAtForTest(app, 1000.0); });
         WallpaperShot(app, ctx, s, dir, "18-wp-with-three-flowers.png", "18 · 丹青修仙壁纸 + 中央时钟淡出 + 2.0 三花聚顶 + ✦ 破境成功 · 晋升「金丹期」 ✦（晚自习下课高光瞬间）",
             NoiseWallpaperTheme.XianxiaScroll, () => PrepareWallpaperFinale(app, s), finale: true);
     }

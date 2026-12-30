@@ -187,8 +187,8 @@ internal sealed class NoisePopoverRender : IDisposable
         FillRound(ctx, pop, rad, Solid(theme.Panel));
         StrokeRound(ctx, pop, rad, dark ? WithAlpha(White, 0.14f) : theme.PanelBorder, MathF.Max(1f, u));
         DrawHeader(ctx, session, theme, rects, u, dark);
-        DrawSegmentedTabs(ctx, session, theme, rects, u, dark);
-        if (rects.Tab == NoisePopoverTab.Monitor) DrawMonitorTab(ctx, session, theme, rects, u, dark);
+        if (!rects.MinimalMode) DrawSegmentedTabs(ctx, session, theme, rects, u, dark);
+        if (rects.MinimalMode || rects.Tab == NoisePopoverTab.Monitor) DrawMonitorTab(ctx, session, theme, rects, u, dark);
         else if (rects.Tab == NoisePopoverTab.Effects) DrawEffectsTab(ctx, session, theme, rects, u, dark);
         else _cultRender.DrawRealmTab(ctx, session, theme, rects, u, nowMs);
         DrawFooter(ctx, session, theme, rects, u, dark);
@@ -203,20 +203,13 @@ internal sealed class NoisePopoverRender : IDisposable
     private void DrawHeader(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
         in NoisePopoverRects rects, float u, bool dark)
     {
-        var title = rects.TitleCycle;
-        if (!title.IsEmpty)
+        var track = rects.ModeTrack;
+        if (!track.IsEmpty)
         {
-            float trad = 9f * u;
-            FillRound(ctx, title, trad, CardBg(theme, dark));
-            StrokeRound(ctx, title, trad, CardBorder(theme, dark), MathF.Max(1f, u));
-            var tr = new RectF { MinX = title.MinX + 10f * u, MinY = title.MinY, MaxX = title.MaxX - 24f * u, MaxY = title.MaxY };
-            TextFit(ctx, NoiseMeterConfig.TitleName(session.Logic.Config.TitleStyle), tr,
-                MathF.Max(11.5f, 14f * u), theme.Text, true, TextAlignment.Leading, 0f);
-            float tx = title.MaxX - 13f * u, ty = (title.MinY + title.MaxY) * 0.5f + 0.5f * u;
-            float tw = MathF.Max(1.2f, 1.6f * u);
-            _brush.Color = WithAlpha(theme.TextMuted, 0.90f);
-            ctx.DrawLine(new Vector2(tx - 3.4f * u, ty - 1.6f * u), new Vector2(tx, ty + 2.0f * u), _brush, tw);
-            ctx.DrawLine(new Vector2(tx, ty + 2.0f * u), new Vector2(tx + 3.4f * u, ty - 1.6f * u), _brush, tw);
+            FillRound(ctx, track, 9.5f * u, TrackBg(theme, dark));
+            StrokeRound(ctx, track, 9.5f * u, WithAlpha(CardBorder(theme, dark), 0.72f), MathF.Max(1f, u));
+            DrawSegmentItem(ctx, rects.ModeMinimal, "极简分贝", rects.MinimalMode, theme, u, dark, 11.5f, isTab: false);
+            DrawSegmentItem(ctx, rects.ModeXianxia, "自习修仙", !rects.MinimalMode, theme, u, dark, 11.5f, isTab: false);
         }
         DrawLectureButton(ctx, session, theme, rects.PopLecture, u, dark);
         DrawPauseButton(ctx, session, theme, rects.PopPause, u, dark);
@@ -281,7 +274,7 @@ internal sealed class NoisePopoverRender : IDisposable
 
         string info;
         bool showEcoDot = false;
-        if (rects.Tab == NoisePopoverTab.Realm && session.Logic.Cultivation != null)
+        if (!rects.MinimalMode && rects.Tab == NoisePopoverTab.Realm && session.Logic.Cultivation != null)
         {
             var store = session.Logic.Cultivation;
             info = Loc.T("已陪伴 {0} 学年 · 累计静修 {1} 节", store.TotalYearsTaught, store.CareerSessions);
@@ -291,7 +284,7 @@ internal sealed class NoisePopoverRender : IDisposable
             info = Loc.Tr("低配自动省电中");
             showEcoDot = true;
         }
-        else if (rects.Tab == NoisePopoverTab.Monitor)
+        else if (rects.MinimalMode || rects.Tab == NoisePopoverTab.Monitor)
         {
             info = Loc.Tr(session.ActiveDeviceName);
         }
@@ -328,8 +321,10 @@ internal sealed class NoisePopoverRender : IDisposable
             "安静自习", "考试午休", "小组讨论",
             cfg.Preset == NoisePreset.SelfStudy ? 0 : cfg.Preset == NoisePreset.Exam ? 1 : cfg.Preset == NoisePreset.Discussion ? 2 : -1,
             theme, u, dark, 11.5f);
+        DrawFramedStepper(ctx, rects.YellowMinus, rects.YellowPlus,
+            Loc.T("黄区 {0} dB", cfg.YellowDb), theme, u, dark, 11.5f, bold: true);
         DrawFramedStepper(ctx, rects.RedMinus, rects.RedPlus,
-            Loc.T("警戒 {0} dB · 黄 {1}", cfg.RedDb, cfg.YellowDb), theme, u, dark, 12.5f, bold: true);
+            Loc.T("红区 {0} dB", cfg.RedDb), theme, u, dark, 11.5f, bold: true);
         DrawFramedStepper(ctx, rects.HoldMinus, rects.HoldPlus,
             Loc.T("持续 {0} 秒触红", cfg.HoldSeconds), theme, u, dark, 12f, bold: false);
 
@@ -342,6 +337,13 @@ internal sealed class NoisePopoverRender : IDisposable
         DrawOutlineButton(ctx, rects.ResetExceedCount,
             Loc.T("超标 {0} 次 · 清零", session.Logic.ExceedCount), theme, u, dark, 11f, raw: true);
         DrawOutlineButton(ctx, rects.ResetDefaults, "恢复默认", theme, u, dark, 11f);
+        if (rects.MinimalMode && !rects.Card2.IsEmpty)
+        {
+            DrawSectionCard(ctx, rects.Card2, "励志自习壁纸", theme, u, dark);
+            DrawTogglePill(ctx, rects.ToggleWallpaper, "自习壁纸", cfg.WallpaperOn, theme, u, dark, 11.5f);
+            DrawOutlineButton(ctx, rects.WallpaperThemeCycle,
+                NoiseMeterWallpaper.ThemeName(NoiseMeterWallpaper.EffectiveTheme(cfg)) + " ▾", theme, u, dark, 11.5f, raw: true);
+        }
 
         if (rects.ShowSystemMicAction)
         {
@@ -360,12 +362,12 @@ internal sealed class NoisePopoverRender : IDisposable
         var logic = session.Logic;
         var cfg = logic.Config;
         DrawSectionCard(ctx, rects.Card0, "下课结算特效", theme, u, dark);
-        DrawSegmentedGroup3(ctx, rects.EffectNone, rects.EffectThreeFlowers, rects.EffectFiveElements,
-            "极简分贝", "三花聚顶", "五气朝元", (int)cfg.EffectStyle, theme, u, dark, 11.5f);
+        DrawSegmentedGroup2(ctx, rects.EffectThreeFlowers, rects.EffectFiveElements,
+            "三花聚顶", "五气朝元", cfg.EffectStyle == NoiseEffectStyle.FiveElements ? 1 : 0, theme, u, dark, 12f);
 
         DrawSectionCard(ctx, rects.Card1, "晚自习作息", theme, u, dark);
         bool daily = cfg.ScheduleMode == NoiseScheduleMode.DailySchedule;
-        float dim = cfg.EffectStyle == NoiseEffectStyle.None ? 0.56f : 1f;
+        float dim = 1f;
         DrawSegmentedGroup2(ctx, rects.SchedManual, rects.SchedDaily,
             "立即计时", "晚自习作息表", daily ? 1 : 0, theme, u, dark, 11.5f, dim);
         if (daily)

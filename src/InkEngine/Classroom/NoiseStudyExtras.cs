@@ -463,4 +463,14 @@ internal static class NoisePowerPolicy
             return (Math.Max(16, (w + 1) / 2), Math.Max(16, (h + 1) / 2));
         return (w, h);
     }
+
+    /// <summary>正计时格式化（向下取整，从 00:00 起步；超过 1 小时显示 H:MM:SS）。</summary>
+    internal static string FormatElapsed(float seconds)
+    {
+        int total = Math.Max(0, (int)MathF.Floor(float.IsNaN(seconds) || seconds < 0f ? 0f : seconds));
+        int h = total / 3600, m = (total % 3600) / 60, s = total % 60;
+        return h > 0
+            ? string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}:{2:00}", h, m, s)
+            : string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}", m, s);
+    }
 }

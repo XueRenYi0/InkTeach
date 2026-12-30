@@ -250,36 +250,17 @@ public sealed partial class FullUi
     private sealed class HelpPage : MorePageBase
     {
         public HelpPage(FullUi ui)
-            : base(ui, "more.help", "使用说明", new PageSize(0f, ui.MoreHelpH()), canBack: true) { }
+            : base(ui, "more.help", "更新说明", new PageSize(0f, ui.MoreHelpH()), canBack: true) { }
 
         public override void Render(ID2D1DeviceContext ctx, in PageFrame frame)
         {
-            for (int i = 0; i < HelpTabCount; i++)
-            {
-                var tab = Ui.HelpTabRect(i);
-                bool active = i == Ui._helpTab;
-                bool hot = Ui._moreHover == HelpHitTabBase + i;
-                var rr = new RoundedRectangle(
-                    new Vortice.RawRectF(tab.MinX, tab.MinY, tab.MaxX, tab.MaxY), 11f, 11f);
-                if (active) ctx.FillRoundedRectangle(rr, Ui.Brush(ctx, Tokens.Accent));
-                else if (hot) ctx.FillRoundedRectangle(rr, Ui.Brush(ctx, Ui.HoverCol));
-                ctx.DrawRoundedRectangle(rr, Ui.Brush(ctx, active ? Tokens.Accent : Ui.BorderCol), 1f);
-                Ui._widgets.Text(ctx, HelpTabNames[i], tab, HelpTabFont,
-                              Ui.Brush(ctx, active ? Tokens.AccentInk : Ui.InkCol));
-            }
-
             var viewport = Ui.HelpViewportRect();
             Ui._helpScroll = Math.Clamp(Ui._helpScroll, 0f, Ui.HelpMaxScroll());
             ctx.PushAxisAlignedClip(
                 new Vortice.RawRectF(viewport.MinX, viewport.MinY, viewport.MaxX, viewport.MaxY),
                 AntialiasMode.Aliased);
             var content = Ui.HelpFullContentRect();
-            switch (Ui._helpTab)
-            {
-                case 0: Ui.DrawHelpQuick(ctx, content); break;
-                case 1: Ui.DrawHelpGestures(ctx, content); break;
-                default: Ui.DrawHelpShortcuts(ctx, content); break;
-            }
+            Ui.DrawReleaseNotes(ctx, content);
             ctx.PopAxisAlignedClip();
 
             // 内容超过视口时，右侧给一条很轻的滚动提示；不抢面板内容。
@@ -297,12 +278,7 @@ public sealed partial class FullUi
             }
         }
 
-        protected override int HitCode(float x, float y)
-        {
-            for (int i = 0; i < HelpTabCount; i++)
-                if (Ui.HelpTabRect(i).Contains(x, y)) return HelpHitTabBase + i;
-            return MoreHitInside;
-        }
+        protected override int HitCode(float x, float y) => MoreHitInside;
     }
 
     private sealed class LogPage : MorePageBase

@@ -1622,6 +1622,10 @@ public readonly struct HotkeyView
     public bool IsDefault { get; init; }
     public bool HasFailure { get; init; }
     public string Failure { get; init; }
+    /// <summary>未绑定时展示的文字（普通动作“未绑定”，CycleColor 默认跟随态“同画笔键”）。</summary>
+    public string UnboundText { get; init; }
+    /// <summary>清空按钮（✕）是否可点（CycleColor 在默认“同画笔键”态也可点清空关闭）。</summary>
+    public bool CanClear { get; init; }
 }
 
 /// <summary>界面录键时传给引擎的修饰键位（与 Windows / KeyChord 的 0x0001/0x0002/0x0004 对齐）。</summary>
@@ -2017,6 +2021,8 @@ public readonly struct UiState
     public UpdateStage UpdateStage { get; init; }
     /// <summary>自动更新的一行状态文字（"未配置更新源" / "检查中…" / "已是最新" / "下载 42%" …）。</summary>
     public string UpdateText { get; init; }
+    /// <summary>发现新版本时清单里的简要更新说明（来自 update.json 的 notes）。</summary>
+    public string UpdateNotes { get; init; }
 
     /// <summary>
     /// 「墨迹」页的状态行（上次保存/打开的结果；没做过事就是空串）。

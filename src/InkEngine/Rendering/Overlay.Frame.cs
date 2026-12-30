@@ -158,10 +158,11 @@ internal sealed partial class OverlayWindow
             return;
         }
 
-        // **窗口整体透明度**（2026-11-25）：合成期属性，只在档位真的变了时提交一次。
-        // 设在根视觉上 → 交换链和系统湿墨轨迹一起淡出：笔迹 / 工具栏 / 面板整体半透明。
-        // 命中测试与穿透按窗口样式 + WM_NCHITTEST 判定，不受它影响。
-        _opacityFx.Apply(_dcomp, app.WindowOpacity);
+        // **覆盖层根视觉恒为 100% 不透明**（2026-12-30）：窗口透明度设置改为只调
+        // 悬浮批注栏外框透明度（界面自己按 WindowOpacity 淡化卡片），笔迹、图标、文字
+        // 与系统湿墨轨迹绝不变透明。保留 `_opacityFx` 的 Apply 调用点与 MultiMonitorSkip
+        // 的 LastWindowOpacity 脏检，档位变化仍会触发界面重绘。
+        _opacityFx.Apply(_dcomp, 1f);
 
         // 回放：推进"现在演到哪"必须**排在 SyncTiles 之前**。
         //

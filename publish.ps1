@@ -60,7 +60,9 @@ param(
     # 发布分支：**10.5.3 起默认且正式发布只用 Full**（预装 pdfium + ai 插件进便携 plugins\）。
     # Slim 保留为内部/历史兼容分支，正式发版不再使用（用户侧不再需要下载插件）。
     [ValidateSet("Slim", "Full")]
-    [string]$Edition = "Full"
+    [string]$Edition = "Full",
+    # 可选：更新说明 markdown 文件（写入包内 使用说明\更新说明.txt 与 update.json notes 摘要）
+    [string]$NotesFile = ""
 )
 if ($Jit -and $Aot) { throw "-Jit 和 -Aot 只能选一个（默认就是 AOT）" }
 $useAot = -not $Jit
@@ -367,91 +369,30 @@ if ($isFull) {
     Write-Host "  PDF 组件：按需下载（不随主包捆绑 pdfium.dll；加 -BundlePdfium 可打包）" -ForegroundColor Cyan
 }
 
-# ---- 随手塞一份"怎么用"，省得拷过去之后没人知道怎么退出 ------------------------------
-$readme = @"
-InkTeach $pkgTag（win-x64$(if ($isTest) { "，测试版；内部版本号 $ver" } else { "" })）
-
-怎么用：双击**和「使用说明」文件夹并排的 InkTeach.exe**（装了安装包的话，桌面/开始菜单的快捷方式就是它）。
-它是一层透明的批注覆盖层，屏幕底部中间那条就是工具条。
-
-几个最常用的：
-  · 写一笔       —— 直接画（默认就是画笔）
-  · 定格         —— Ctrl+Q：冻结当前屏幕当背景；再按一次取消，墨迹保留（文档/白板/放映也可用）
-  · 让它"过手"   —— 点工具条上的「鼠标（穿透）」，鼠标就还给下面的 PPT / 软件
-    （穿透 = **全让开**：批注 / 白板 / 文档的墨迹都会**暂时让开**，屏幕上只剩下面
-      那层和我们的工具条，不会几层墨叠着分不清；退出穿透原样回来）
-  · 退出         —— 点工具条的「更多」（最右那格）→「退出」
-
-两块板（2026-10-16 起）：
-  · **白板（Ctrl+B）是一块独立的板**：写在上面的墨会**自动留存**
-    （写错清掉也能去「更多→墨迹→历史板书」找回）；
-  · **桌面上的随手批注不保存**（退出即消失、也不进历史）——想留下的内容请写到白板上。
-
-打开图片 / PDF 批注（2026-10-07 新）：
-  · 「更多」→「墨迹」组 →「打开…」：图片**可以多选**（一次铺一叠）、PDF 一次一份；
-    以前存的板书（.inkb）也从这里打开（会先自动备份当前板书）；
-  · 「保存…」把整块板书存成图片（jpg / png，好发微信）或**板书文件（.inkb，以后能再打开）**；
-  · 打开后纵向铺成一叠页：滚轮细滚着看，PageUp / PageDown 按页翻；
-  · 批注照旧写在页面上（笔 / 荧光笔 / 橡皮 / 撤销……全都能用）；
-  · 「关闭文档」把页收起来（批注留在画布上）；想换一份，直接再「打开…」即可。
-
-打开 PPT 直接放映（2026-10-09 新）：
-  · 同一个「打开…」里选 .pptx / .ppt / .ppsx —— 会调用本机已装的 PowerPoint/WPS
-    直接进放映（不用再按 F5）；Esc 结束返回。
-  · 放映时屏幕下方有控制条：翻页、点页码跳页、每页批注自动分开存；
-  · 没装 PowerPoint / WPS 的机器会退回"普通打开"，自己按 F5 放映即可。
-
-新版本：点「更多」→「检查更新」（会在后台查，按提示点第二下才开始下载，
-下载完校验完自己换壳重启；也会自动从国内加速站取，连不上 GitHub 也能用）。
-
-遇到问题要排查：点「更多」→「日志」——先**直接传到云端**给开发排查（成功后显示
-  一个编号，报给开发即可）；没有网络 / 上传失败时，会**自动改成「存 zip」**，
-  存 U 盘或发回来都行。日志里是运行信息（版本 / 系统 / 型号 / 键位表 / 状态切换），
-  **不含板书内容**。9.9.0 起**匿名设备统计默认开启**：只上传安装 ID / 版本 / 界面语言 /
-  Windows 国家地区 / 机型与性能，**不取 IP、不取省市**；首次只给一条提示，不弹模态框；
-  欧盟/英国/瑞士默认关闭。可在「设置 → 关于 → 匿名设备统计」关闭，关闭即删除本机设备卡。
-  日志上传仍是单独确认，不会因为设备统计开启就自动发日志。详见官网隐私说明或
-  安装目录的 使用说明\PRIVACY.md。
-
-快捷键（默认键盘归批注层，直接按就行）：
-  笔 Ctrl+P ／ 荧光笔 Ctrl+I ／ 激光笔 Ctrl+L ／ 橡皮 Ctrl+E ／ 选中 Ctrl+M
-  ★ 已经是那个工具时，再按一次只有笔/荧光笔会换颜色（转圈）；
-    橡皮（整笔擦／面积擦）和选中（矩形框／自由套索）的子类型在面板上带里选。
-  ★ 穿透开着时这五个工具键不响应（先退出穿透再画）；面板上的工具格照常——
-    点一格会顺手把穿透关掉，并切到点的那一个工具；**直接退出穿透会回到画笔**（9.3.2）。
-  ★ 触摸模式（设置 → 书写 → 触摸模式）：手势（默认，双指/三指/长按可用）/ 单指（只写、无手势）。
-  ★ 呼出盘 Ctrl+Alt+Shift+Q（全局）：按住不放 → 光标处出八扇面 → 划向要的工具/颜色 → 松手切换
-    （正北是笔；上下左右＝笔/红/橡皮/荧光笔，四个角＝黑/蓝/框选/激光）。
-    开着穿透也能按：选一个扇区就退出穿透并切到它；想继续用下面的程序就把鼠标松在盘心。
-  撤销 Ctrl+Z ／ 重做 Ctrl+Y（也认 Ctrl+Shift+Z）／ 截图 Ctrl+Shift+A ／ 清空 Ctrl+Shift+C ／
-  换粗细 Ctrl+6 ／ 白板开关 Ctrl+B
-  白板翻上一屏/下一屏 PageUp / PageDown；**没选中对象时 ←→ 也是翻屏、↑↓ 滚画布**
-  微调选中对象 方向键（Shift+方向 = 10 像素）；放大/缩小选中对象 Ctrl+= / Ctrl+-
-  ★ 连续微调或缩放会合并成一步撤销：按住方向键试，松开后按一次 Ctrl+Z 就回退整段
-全局热键（任何程序在前台都生效）：穿透 Ctrl+Alt+Shift+T ／ 退出 Ctrl+Alt+Shift+X ／
-  呼出盘 Ctrl+Alt+Shift+Q
-放映 PPT/WPS 时：Ctrl+P/I/L/E 同样有效（程序会自动把工具键临时升级为全局热键）；
-  ←→ 翻页、↑↓ 滚画布（有选中对象时改成微调）。开穿透时这 8 个键让给 PPT/WPS 自己
-  （原生翻页、Ctrl+P/E/L/Z 恢复），退出穿透立刻收回。
-
-系统要求：Windows 10 / 11，64 位。**不需要装 .NET**（运行时已经打进来了）。
-
-⚠ 组件说明：**10.5.3 起所有版本都是全量版**，PDF 引擎已随包预装（plugins\ 目录），AI 助手与矢量公式引擎已原生内置主程序，
-   不需要联网下载、也不需要导入离线包。右键打开方式：设置 → 常规 →「右键打开方式」
-   可以把 InkTeach 加进 PDF / PPT 的右键菜单（不改变系统默认打开程序）。
-
-数据在哪：设置和自动存档都在 %LOCALAPPDATA%\InkTeach\ 与 %APPDATA%\InkTeach\，
-绿色版请解压到专用独立文件夹。不要把桌面、Downloads 或其他含有个人文件的目录整体删除。
-如需迁移旧版，请先关闭旧程序，再手动安装或解压新版到新的独立目录；首次安全升级必须手动完成。
-
-PPT 批注：需要这台机器装了 PowerPoint 或 WPS，放映时工具条会跟着翻页。
-（没装也能正常批注，只是不联动。）
-"@
-# 使用说明与协议/声明类文件收进子文件夹（AGENTS.md §9）：绿色版解压后
-# 根目录一眼就能看到 InkTeach.exe，不把协议文件散落在 exe 旁边。
+# ---- 生成简洁的「更新说明.txt」（替代旧版冗长使用说明），协议/隐私文件收进「使用说明」目录 ----
 $docDir = Join-Path $outDir "使用说明"
 New-Item -ItemType Directory -Path $docDir -Force | Out-Null
-Set-Content -Path (Join-Path $docDir "使用说明.txt") -Value $readme -Encoding UTF8
+$notesRaw = ""
+$notesSummary = ""
+if ($NotesFile -and (Test-Path -LiteralPath $NotesFile)) {
+    $notesRaw = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $NotesFile).Path, [System.Text.Encoding]::UTF8)
+    $summaryParts = @($notesRaw -split "`r?`n" | ForEach-Object {
+        $l = $_.Trim()
+        if (-not $l -or $l.StartsWith("#")) { return }
+        $l = $l -replace '^[-*·]\s+', ''
+        $l = $l -replace '\*\*', ''
+        if ($l) { $l }
+    })
+    $joined = ($summaryParts -join '；').Trim()
+    if ($joined.Length -gt 160) { $joined = $joined.Substring(0, 159) + '…' }
+    $notesSummary = $joined.Replace('\', '\\').Replace('"', '\"').Replace("`r", '').Replace("`n", ' ')
+}
+$notesBody = if ($notesRaw.Trim().Length -gt 0) {
+    $notesRaw
+} else {
+    "InkTeach $pkgTag（win-x64）`r`n`r`n可在软件内「更多 → 更新说明」查看本版与近期版本的简要更新内容。`r`n数据目录：%LOCALAPPDATA%\InkTeach\ 与 %APPDATA%\InkTeach\`r`n"
+}
+Set-Content -Path (Join-Path $docDir "更新说明.txt") -Value $notesBody -Encoding UTF8
 
 # 隐私说明随包带一份：首次同意弹窗和设置页都会指向它（2026-10-24）
 $privacySrc = Join-Path $root "PRIVACY.md"
@@ -607,7 +548,7 @@ else {
         $stableUrl = $url
         $stableCn = $cn
         $stableSha = $hash
-        $stableNotes = ""
+        $stableNotes = $notesSummary
     }
     $body = @"
 {
@@ -615,7 +556,7 @@ else {
   "url": "$url",
   "cn": "$cn",
   "sha256": "$hash",
-  "notes": "",
+  "notes": "$notesSummary",
   "minVersion": "",
   "stableVersion": "$stableVer",
   "stableUrl": "$stableUrl",
@@ -635,7 +576,7 @@ else {
   "version": "$ver",
   "url": "$cn",
   "sha256": "$hash",
-  "notes": "",
+  "notes": "$notesSummary",
   "minVersion": "",
   "stableVersion": "$stableVer",
   "stableUrl": "$mirrorStableUrl",

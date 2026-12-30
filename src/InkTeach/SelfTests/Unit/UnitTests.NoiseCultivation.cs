@@ -250,7 +250,7 @@ internal static class UnitTestsNoiseCultivation
                 Check.True(MathF.Abs((rects.CycleYear.MaxX - rects.CycleYear.MinX) - (rects.CycleSemester.MaxX - rects.CycleSemester.MinX)) < 0.05f, "周期两钮应等宽");
                 Check.Near(60f * u, rects.RestoreYear0.MaxX - rects.RestoreYear0.MinX, 0.05f);
                 Check.Equal(NoiseHitZone.PopoverBody, NoiseMeterLayout.HitTestPopover(rects, (pop.MinX + pop.MaxX) * 0.5f, rects.CareerSummary.MinY - 4f * u));
-                Check.True(rects.RectFor(NoiseHitZone.EffectNone).IsEmpty && rects.RectFor(NoiseHitZone.CalibrateBtn).IsEmpty, "非当前页签控件为空");
+                Check.True(rects.RectFor(NoiseHitZone.EffectThreeFlowers).IsEmpty && rects.RectFor(NoiseHitZone.CalibrateBtn).IsEmpty, "非当前页签控件为空");
                 var monitor = NoiseMeterLayout.BuildPopover(screen, b, u, NoisePopoverTab.Monitor, NoiseScheduleMode.ManualCycle, false);
                 Check.True(monitor.RectFor(NoiseHitZone.CycleYear).IsEmpty && monitor.RectFor(NoiseHitZone.ArchiveYear).IsEmpty && monitor.RectFor(NoiseHitZone.RestoreYear0).IsEmpty, "非境界页签不暴露年谱命中");
             }

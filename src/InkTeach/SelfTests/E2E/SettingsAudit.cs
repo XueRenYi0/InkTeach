@@ -350,10 +350,9 @@ internal static class SettingsAudit
                   $"zone {zone0} → {zone1}（应保持主栏 0）");
         }
 
-        // 7.2 帮助页也能双指滚（不是只有设置页）
+        // 7.2 更新说明页也能双指滚（不是只有设置页）
         {
             ui.SetMorePageForTest(2);
-            ui.SetHelpTabForTest(2);   // 快捷键页内容最长，确保有可滚内容
             ui.PrepareFrame();
             var vp = ui.HelpViewportRectForTest;
             float before = ui.HelpScrollForTest;
@@ -513,16 +512,16 @@ internal static class SettingsAudit
             ui.OpenSettingsPageForTest();
         }
 
-        // 10) 说明页：绘制已搬到 HelpPage，页签/正文仍能出图。
+        // 10) 更新说明页：卡片时间线渲染、可滚动、视口命中与出图。
         {
             ui.OpenHelpPageForTest();
-            var tab = ui.HelpTabRectForTest(0);
-            int tabHit = ui.MoreHitAtForTest(
-                (tab.MinX + tab.MaxX) * 0.5f, (tab.MinY + tab.MaxY) * 0.5f);
-            Check("说明页绘制/命中",
-                  ui.MorePageIdForTest == "more.help" && tabHit == 40
-                  && RenderSettingsPng(ui, "settings-help.png"),
-                  $"page={ui.MorePageIdForTest} hit={tabHit} reports/settings-help.png");
+            var vp = ui.HelpViewportRectForTest;
+            int bodyHit = ui.MoreHitAtForTest(
+                (vp.MinX + vp.MaxX) * 0.5f, (vp.MinY + vp.MaxY) * 0.5f);
+            Check("更新说明页绘制/命中",
+                  ui.MorePageIdForTest == "more.help" && ui.HelpMaxScrollForTest > 1f
+                  && bodyHit == 0 && RenderSettingsPng(ui, "settings-help.png"),
+                  $"page={ui.MorePageIdForTest} maxScroll={ui.HelpMaxScrollForTest:F0} hit={bodyHit} reports/settings-help.png");
             ui.OpenSettingsPageForTest();
         }
 

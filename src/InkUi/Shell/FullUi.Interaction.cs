@@ -103,7 +103,7 @@ public sealed partial class FullUi
 
     private float HubSysPrimaryTopY() => HubStatusRect().MaxY + 10f;
 
-    /// <summary>主系统行 3 格（设置 / 组件 / 使用说明），满宽三等分，间距 12。</summary>
+    /// <summary>主系统行 3 格（设置 / 组件 / 更新说明），满宽三等分，间距 12。</summary>
     private RectF HubPrimarySysRect(int col)
     {
         float w = (HubContentW() - 2f * HubSysPrimaryGap) / 3f;
@@ -489,13 +489,6 @@ public sealed partial class FullUi
         if (hit == MoreHitClose) return new HitTarget(HitKind.PageClose, "page.close");
         if (hit == MoreHitBack) return new HitTarget(HitKind.PageBack, "page.back");
 
-        if (_morePage == MorePage.Help
-            && hit >= HelpHitTabBase && hit < HelpHitTabBase + HelpTabCount)
-        {
-            int i = hit - HelpHitTabBase;
-            return new HitTarget(HitKind.HelpTab, $"page.help.tab{i}", i);
-        }
-
         if (_morePage == MorePage.Settings
             && hit >= MoreHitProfile && hit < MoreHitProfile + 3)
         {
@@ -765,7 +758,7 @@ public sealed partial class FullUi
             MorePage.Recent => "最近文档",
             MorePage.Plugins => "组件",
             MorePage.Pressure => "压感曲线",
-            _ => "使用说明",
+            _ => "更新说明",
         };
         bool showBack = _morePage != MorePage.Home;
         _widgets.Text(ctx, title,
@@ -911,14 +904,14 @@ public sealed partial class FullUi
                   ? "PDF / PPT / 板书历史；最近用过的都在这儿"
                   : "PPT / 板书历史；最近用过的都在这儿",
               true, false),
-        NoiseTileCode => ((_host?.State.NoiseMeterTitleStyle ?? 0) switch { 1 => "自习神器", 2 => "自习静修", _ => "自习修仙" },
-              "实时分贝悬浮监测；安静绿 / 偏高黄 / 持续超标红光警示，支持三花聚顶与五气朝元",
+        NoiseTileCode => ((_host?.State.NoiseMeterTitleStyle ?? 0) == 1 ? "自习修仙" : "极简分贝",
+              "实时分贝悬浮监测；极简分贝与自习修仙双档随心切换",
               true, false),
         DocCamTileCode => ("视频展台",
               "高拍仪 / 摄像头高清展示、多图对比，并可一键发到白板或叠加批注",
               true, false),
-        HelpTileCode => ("使用说明",
-              "4 步上手 / 手势 / 快捷键；F1 也能打开",
+        HelpTileCode => ("更新说明",
+              "查看本版及近期版本的简要更新内容",
               true, false),
         PluginsTileCode => ("组件",
               "查看已预装组件；AI 助手从这里打开（组件随安装包提供，无需下载）",
@@ -1030,7 +1023,7 @@ public sealed partial class FullUi
     }
 
     /// <summary>
-    /// 底部系统栏（两行）：1px 极淡分隔线 + 版本/状态行 + 主行 3 胶囊（设置/组件/使用说明）
+    /// 底部系统栏（两行）：1px 极淡分隔线 + 版本/状态行 + 主行 3 胶囊（设置/组件/更新说明）
     /// + 底端轻量工具行 4 格（日志/检查更新/重启软件/退出）。绘制与命中共用几何函数。
     /// </summary>
     private void DrawHubSystemBar(ID2D1DeviceContext ctx)
@@ -1370,7 +1363,7 @@ public sealed partial class FullUi
                 _moreH.To(MoreRecentPageH(), Tokens.MoreOpenMs);
                 Invalidate();
                 break;
-            case HelpTileCode:                        // 使用说明（2026-10-19）
+            case HelpTileCode:                        // 更新说明（原使用说明页位，2026-12-31 切换）
                 // 和「设置」一样留在 More 面板里换页，不另开一层——DPI、遮罩、
                 // 命中、居中都沿用 More，200% 缩放下不会再错位。
                 SetMorePage(MorePage.Help, push: true);
@@ -1954,11 +1947,6 @@ public sealed partial class FullUi
                 ActivateLog(hit);
                 return true;
             }
-            if (_morePage == MorePage.Help && hit >= HelpHitTabBase && hit < HelpHitTabBase + HelpTabCount)
-            {
-                SetHelpTab(hit - HelpHitTabBase);
-                return true;
-            }
             if (hit >= MoreHitProfile && hit < MoreHitProfile + 3)
             { SetProfile((Profile)(hit - MoreHitProfile)); return true; }
             // 区间必须**按表的长度收口**：宫格 30+1..30+12、行 60+0..60+8、启动器格子 140+0..140+5。
@@ -2297,8 +2285,10 @@ public sealed partial class FullUi
             // 拖动判定一律用**屏幕坐标**：贴边隐藏展开时 `Shift()` 在变，`Local(e)` 跟着变，
             // 手指没动也会被算成移动 > 阈值（红外屏按住露头把手必现"工具栏乱跳"）。
             var screenPos = new Vector2(e.X, e.Y);
+            float dragThreshold = (e.FromTouch || e.FromPen)
+                ? Tokens.BarDragThresholdTouch : Tokens.BarDragThreshold;
             if (draggable && !_dragging
-                && Vector2.Distance(screenPos, _pressScreenPos) > Tokens.DragThreshold)
+                && Vector2.Distance(screenPos, _pressScreenPos) > dragThreshold)
             {
                 _dragging = true;
                 _peek.Jump(1f);          // 拖起来了：冻结贴边隐藏动画，别和拖动打架

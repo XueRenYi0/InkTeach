@@ -977,6 +977,7 @@ public partial class InkEngine
         }
         ColorPickHoverValid = false;
         ColorPickActive = true;
+        SyncFreezeHotkeys();
         // 吸管取的是**底下真正的内容**：不能把老师自己的墨迹拍进去挡住要取的颜色。
         // 复用截图偏好会把“隐藏墨迹”这个开关带进来，这里临时强制为 true，抓完恢复。
         bool oldHideInk = CaptureHideInk;
@@ -986,6 +987,7 @@ public partial class InkEngine
         if (!CaptureFrozen)
         {
             ColorPickActive = false;
+            SyncFreezeHotkeys();
             Console.WriteLine("吸管：抓屏失败，取消");
             _dirty = true;
             NotifyUiStateChanged();
@@ -1057,6 +1059,7 @@ public partial class InkEngine
         ColorPickTargetLaser = false;
         ColorPickActive = false;
         ReleaseCaptureFrozen();
+        SyncFreezeHotkeys();
         if (c.HasValue)
         {
             if (laser)
@@ -1080,6 +1083,7 @@ public partial class InkEngine
         ColorPickTargetSlot = -1;
         ColorPickTargetLaser = false;
         ReleaseCaptureFrozen();
+        SyncFreezeHotkeys();
         _dirty = true;
         ApplyCursor();
         RegainKeyboardFocus();

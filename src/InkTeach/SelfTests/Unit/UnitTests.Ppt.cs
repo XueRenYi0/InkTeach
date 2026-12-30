@@ -301,6 +301,119 @@ internal static class UnitTestsPpt
                                         && e.Mod == InkEngine.Native.MOD_CONTROL && e.Vk == 0x5A));
     }
 
+    /// <summary>放映临时热键纳入 Clear / ToolMarquee / 独立 CycleColor，并避开常驻全局热键（防 1409）。</summary>
+    [UnitTest]
+    internal static void BuildPptHotkeys_ExpandsAnnotationActionsAndSkipsGlobalConflicts()
+    {
+        var keys = KeyMap.Default();
+        Check.True(keys.TrySet(KeyScope.Annotation, KeyAction.CycleColor,
+            new KeyChord(KeyChord.ModAlt, 0x43 /*C*/), out string e1), e1);
+        Check.True(keys.TrySet(KeyScope.Global, KeyAction.ToolPen,
+            new KeyChord(KeyChord.ModCtrl, 0x50 /*P*/), out string e2), e2);
+
+        var table = InkEngine.InkEngine.BuildPptHotkeys(keys);
+        const uint Ctrl = InkEngine.Native.MOD_CONTROL;
+        const uint Alt = InkEngine.Native.MOD_ALT;
+        const uint Shift = InkEngine.Native.MOD_SHIFT;
+        Check.True(table.Any(e => e.Act == KeyAction.Clear && e.Mod == (Ctrl | Shift) && e.Vk == 0x43),
+            "放映临时热键应纳入 Clear Ctrl+Shift+C");
+        Check.True(table.Any(e => e.Act == KeyAction.ToolMarquee && e.Mod == Ctrl && e.Vk == 0x4D),
+            "放映临时热键应纳入 ToolMarquee Ctrl+M");
+        Check.True(table.Any(e => e.Act == KeyAction.CycleColor && e.Mod == Alt && e.Vk == 0x43),
+            "放映临时热键应纳入独立 CycleColor Alt+C");
+        Check.True(!table.Any(e => e.Mod == Ctrl && e.Vk == 0x50),
+            "与全局热键冲突的 Ctrl+P 不应重复进放映临时热键表");
+    }
+
+    /// <summary>
+    /// 2026-12-30：宿主分类纯逻辑——进程名 / ProgID / Application.Name 都能区分
+    /// Office 与 WPS，避免 WPS 与 PowerPoint 混开时把宿主认错。
+    /// </summary>
+    [UnitTest]
+    internal static void PptLaunch_HostClassification_MapsOfficeAndWps()
+    {
+        // 进程名（忽略大小写）
+        Check.Equal(PptShowHost.Office, PptLaunch.HostOfProcessName("POWERPNT"));
+        Check.Equal(PptShowHost.Office, PptLaunch.HostOfProcessName("powerpnt"));
+        Check.Equal(PptShowHost.Office, PptLaunch.HostOfProcessName("PPTVIEW"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfProcessName("wpp"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfProcessName("WPS"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfProcessName("WpsPresentation"));
+        Check.Equal(PptShowHost.None, PptLaunch.HostOfProcessName("WINWORD"));
+        Check.Equal(PptShowHost.None, PptLaunch.HostOfProcessName(""));
+        Check.Equal(PptShowHost.None, PptLaunch.HostOfProcessId(0));
+
+        // ProgID
+        Check.Equal(PptShowHost.Office, PptLaunch.HostOfProgId("PowerPoint.Application"));
+        Check.Equal(PptShowHost.Office, PptLaunch.HostOfProgId("powerpoint.slide"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfProgId("KWPP.Application"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfProgId("WPP.Application"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfProgId("Wpp.Application"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfProgId("Kingsoft.Presentation"));
+        Check.Equal(PptShowHost.None, PptLaunch.HostOfProgId("Word.Application"));
+        Check.Equal(PptShowHost.None, PptLaunch.HostOfProgId(null));
+
+        // Application.Name（文件 moniker 没有 ProgID 时用）
+        Check.Equal(PptShowHost.Office, PptLaunch.HostOfAppName("Microsoft PowerPoint"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfAppName("WPS 演示"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfAppName("WpsPresentation"));
+        Check.Equal(PptShowHost.Wps, PptLaunch.HostOfAppName("Kingsoft Office"));
+        Check.Equal(PptShowHost.None, PptLaunch.HostOfAppName("Microsoft Word"));
+        Check.Equal(PptShowHost.None, PptLaunch.HostOfAppName(""));
+    }
+
+    /// <summary>
+    /// 2026-12-30：跨宿主仲裁——WPS 后台残留 ViewType=9（优先级 2）遇上
+    /// 前台 PowerPoint 放映时，绝不能给 WPS 赋同优先级并靠 PreferTie 偏袒它。
+    /// </summary>
+    [UnitTest]
+    internal static void PptComSource_CrossHostArbitration_PrefersActiveShowHost()
+    {
+        Check.True(PptComSource.HostMatches(PptShowHost.Office, PptShowHost.Office));
+        Check.True(PptComSource.HostMatches(PptShowHost.Wps, PptShowHost.Wps));
+        Check.True(PptComSource.HostMatches(PptShowHost.None, PptShowHost.Office));
+        Check.True(!PptComSource.HostMatches(PptShowHost.Office, PptShowHost.Wps));
+        Check.True(!PptComSource.HostMatches(PptShowHost.Office, PptShowHost.None));
+        Check.True(!PptComSource.HostMatches(PptShowHost.None, PptShowHost.None));
+
+        Check.True(PptComSource.IsCrossHostConflict(PptShowHost.Wps, PptShowHost.Office));
+        Check.True(PptComSource.IsCrossHostConflict(PptShowHost.Office, PptShowHost.Wps));
+        Check.True(!PptComSource.IsCrossHostConflict(PptShowHost.Office, PptShowHost.Office));
+        Check.True(!PptComSource.IsCrossHostConflict(PptShowHost.None, PptShowHost.Office));
+        Check.True(!PptComSource.IsCrossHostConflict(PptShowHost.Wps, PptShowHost.None));
+
+        // 前台 PowerPoint 放映 vs 后台 WPS 残留 ViewType=9（同为 priority=2）
+        // 偏好 Office：PowerPoint 胜出（旧 PreferTie 会偏袒 KWPP，这里必须返回 true）
+        Check.True(PptComSource.ShouldPreferCandidate(
+            2, "PowerPoint.Application", PptShowHost.Office,
+            2, "KWPP.Application", PptShowHost.Wps, PptShowHost.Office),
+            "偏好 Office 时 PowerPoint 同优先级应胜过 WPS 残留");
+        Check.True(!PptComSource.ShouldPreferCandidate(
+            2, "KWPP.Application", PptShowHost.Wps,
+            2, "PowerPoint.Application", PptShowHost.Office, PptShowHost.Office),
+            "偏好 Office 时 WPS 残留不得反超 PowerPoint");
+
+        // 偏好 WPS：WPS 胜出
+        Check.True(PptComSource.ShouldPreferCandidate(
+            2, "KWPP.Application", PptShowHost.Wps,
+            2, "PowerPoint.Application", PptShowHost.Office, PptShowHost.Wps),
+            "偏好 WPS 时 WPS 应胜出");
+        Check.True(!PptComSource.ShouldPreferCandidate(
+            2, "PowerPoint.Application", PptShowHost.Office,
+            2, "KWPP.Application", PptShowHost.Wps, PptShowHost.Wps),
+            "偏好 WPS 时 PowerPoint 不应胜出");
+
+        // 无偏好：优先级高者胜；同优先级跨宿主冲突不得让 WPS 的 PreferTie 翻盘
+        Check.True(PptComSource.ShouldPreferCandidate(
+            3, "PowerPoint.Application", PptShowHost.Office,
+            2, "KWPP.Application", PptShowHost.Wps, PptShowHost.None),
+            "优先级 3 应高于优先级 2");
+        Check.True(!PptComSource.ShouldPreferCandidate(
+            2, "KWPP.Application", PptShowHost.Wps,
+            2, "PowerPoint.Application", PptShowHost.Office, PptShowHost.None),
+            "无偏好时跨宿主冲突不应走 PreferTie 偏袒 WPS");
+    }
+
     /// <summary>
     /// 2026-12-16：结束放映首次返回失败（模拟 COM 静默打空）时，watcher 到点复核并重试，
     /// 直到真的退出；不再“发出去就算、按钮点了没反应”。

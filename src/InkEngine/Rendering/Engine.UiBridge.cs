@@ -254,8 +254,7 @@ public partial class InkEngine
         UndoDepth = PolylineDraft?.Points.Count ?? Doc.UndoDepth,
         RedoDepth = PolylineActive ? 0 : Doc.RedoDepth,
         StrokeCount = Doc.Strokes.Count, SelectionCount = Doc.Selected.Count,
-        UpdateStage = UpdateState,
-        UpdateText = UpdateText,
+        UpdateStage = UpdateState, UpdateText = UpdateText, UpdateNotes = _updNotes,
         InkStatus = InkStatus,                  // 界面「墨迹」页的状态行
         DocOpen = DocView.IsOpen, DocPanMode = DocPanMode, // 文档开着时主条那格画手 / 亮不亮（2026-11-15）
         DocZoom = DocZoom,                      // 文档缩放档（1 = 100%；v1 只缩文档）
@@ -1523,12 +1522,15 @@ public partial class InkEngine
                 if (f.Contains(tag, StringComparison.Ordinal)) { failure = f; break; }
         }
         bool bound = b.Chord.IsValid;
+        bool followImplicit = b.FollowDefaultImplicit && !bound && !b.ExplicitCleared;
         return new HotkeyView
         {
             IsGlobal = isGlobal, Action = action, IsBound = bound,
             ChordText = bound ? b.Chord.ToString() : "",
             IsDefault = b.IsDefault,
             HasFailure = failure.Length > 0, Failure = failure,
+            UnboundText = followImplicit ? "同画笔键" : "未绑定",
+            CanClear = bound || followImplicit,
         };
     }
 }

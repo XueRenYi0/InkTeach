@@ -113,4 +113,45 @@ internal static class UnitTestsFreezeHotkeys
         foreach (var e in table)
             Check.True(pairs.Add((e.Mod, e.Vk)), $"定格临时热键表有重复组合：{e.Mod}/{e.Vk:X2}");
     }
+
+    /// <summary>独立「切换颜色」三态：默认同画笔键 / 自定义独立键 / 显式清空落盘 "None" 并在重启后保持关闭。</summary>
+    [UnitTest]
+    internal static void CycleColor_ThreeStates_AndPersistence()
+    {
+        var keys = KeyMap.Default();
+        var b = keys.Find(KeyScope.Annotation, KeyAction.CycleColor);
+        Check.True(b != null && b.FollowDefaultImplicit && b.IsDefault && !b.Chord.IsValid, "CycleColor 默认应为隐式跟随态");
+        Check.True(keys.ToolKeyCyclesColor, "默认状态画笔键应继续循环换色");
+
+        Check.True(keys.TrySet(KeyScope.Annotation, KeyAction.CycleColor,
+            new KeyChord(KeyChord.ModAlt, 0x43 /*C*/), out string err), "绑 Alt+C 失败：" + err);
+        Check.True(!keys.ToolKeyCyclesColor && !b.IsDefault, "绑独立键后画笔键不得再换色");
+        Check.True(InkEngine.InkEngine.BuildFreezeHotkeys(keys).Any(e => e.Act == KeyAction.CycleColor),
+            "独立换色键应进入临时全局热键表");
+
+        Check.True(keys.TryClear(KeyScope.Annotation, KeyAction.CycleColor), "清空 CycleColor 失败");
+        Check.True(!keys.ToolKeyCyclesColor && b.ExplicitCleared && !b.IsDefault, "清空后应关闭同键换色且记为非默认");
+
+        string tmp = Path.Combine(SelfTestTemp.Root, "cycle-color-" + Guid.NewGuid().ToString("N") + ".json");
+        string oldOverride = InkSettings.PathOverride;
+        try
+        {
+            InkSettings.PathOverride = tmp;
+            Check.True(InkSettings.TrySave(keys, null, null, out string saveErr), "保存失败：" + saveErr);
+            Check.True(File.ReadAllText(tmp).Contains("\"Annotation.CycleColor\": \"None\""), "清空应写盘 None");
+            var reloaded = KeyMap.Default();
+            var warns = InkSettings.Load(reloaded);
+            Check.Equal(0, warns.Count, "加载不应报警");
+            Check.True(!reloaded.ToolKeyCyclesColor && reloaded.Find(KeyScope.Annotation, KeyAction.CycleColor).ExplicitCleared,
+                "重启读回后应仍保持关闭同键换色");
+        }
+        finally
+        {
+            InkSettings.PathOverride = oldOverride;
+            try { File.Delete(tmp); } catch { /* 有意忽略：清理临时测试文件 */ }
+        }
+
+        keys.ResetToDefault(KeyScope.Annotation, KeyAction.CycleColor);
+        Check.True(keys.ToolKeyCyclesColor && b.IsDefault && !b.ExplicitCleared, "恢复默认应回到同画笔键");
+    }
 }

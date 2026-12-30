@@ -1619,6 +1619,7 @@ public partial class InkEngine
         }
 
         if (freeze) BeginCaptureFreeze();
+        SyncFreezeHotkeys();
         _dirty = true;
         ApplyCursor();
         NotifyUiStateChanged();

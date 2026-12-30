@@ -903,6 +903,8 @@ public partial class InkEngine
                 File.Delete(done);
                 UpdateState = UpdateStage.UpToDate;
                 UpdateText = $"已更新到 {UpdateFeed.CurrentVersion}";
+                if (!SelfCheckMode && !StartupMode)
+                    ShowToast($"已更新到 v{UpdateFeed.CurrentVersion} · 可在「更多 → 更新说明」查看本次更新内容", 6000);
                 Console.WriteLine($"自动更新：本次启动是换壳更新上来的（{UpdateFeed.CurrentVersion}）");
             }
         }
@@ -1482,17 +1484,19 @@ public partial class InkEngine
     {
         var list = new List<(uint Mod, uint Vk, KeyAction Act, bool NoRepeat)>();
         var seen = new HashSet<(uint Mod, uint Vk)>();
+        // 先避开常驻全局热键（例如用户把全局呼出画笔改成 Ctrl+P 时不再重复注册 1409）。
+        foreach (var gb in keys.For(KeyScope.Global))
+        {
+            var gc = gb.Chord;
+            if (gc.IsValid) seen.Add((ChordMod(gc), gc.Vk));
+        }
         foreach (var b in keys.For(KeyScope.Annotation))
         {
-            if (b.Action is not (KeyAction.ToolPen or KeyAction.ToolHighlighter or KeyAction.ToolLaser
-                or KeyAction.ToolEraser or KeyAction.Undo or KeyAction.Redo or KeyAction.ToggleBoard))
-                continue;
+            if (IsFreezeUnderlyingNavAction(b.Action)) continue;
             var c = b.Chord;
-            if (!c.IsValid || !c.HasModifier) continue;
-            uint mod = 0;
-            if ((c.Modifiers & KeyChord.ModCtrl) != 0) mod |= Native.MOD_CONTROL;
-            if ((c.Modifiers & KeyChord.ModAlt) != 0) mod |= Native.MOD_ALT;
-            if ((c.Modifiers & KeyChord.ModShift) != 0) mod |= Native.MOD_SHIFT;
+            if (!c.IsValid) continue;
+            if (!c.HasModifier && !(c.Vk >= 0x70 && c.Vk <= 0x87)) continue;
+            uint mod = ChordMod(c);
             if (!seen.Add((mod, c.Vk))) continue;
             bool noRepeat = b.Action != KeyAction.Undo && b.Action != KeyAction.Redo;
             list.Add((mod, c.Vk, b.Action, noRepeat));
@@ -1708,8 +1712,13 @@ public partial class InkEngine
     internal bool FreezeHotkeysWantedNow =>
         FreezeOn && !PassThrough && !_textBoxEditing && !UiOverlayOpen;
 
+    /// <summary>定格态或纯桌面批注态（非穿透、无模态编辑/浮层/截图/吸管）统一挂载批注临时全局键，避免 WPS 抢占。</summary>
+    internal bool AnnotationTempHotkeysWantedNow =>
+        (FreezeOn || PureDesktopAnnotation) && !PassThrough
+        && !_textBoxEditing && !UiOverlayOpen && !CaptureActive && !ColorPickActive;
+
     private bool FreezeHotkeysWanted =>
-        !SelfCheckMode && FreezeHotkeysWantedNow && _windows.Count > 0;
+        !SelfCheckMode && AnnotationTempHotkeysWantedNow && _windows.Count > 0;
 
     /// <summary>自检用：定格临时全局热键当前是否挂着。</summary>
     internal bool FreezeHotkeysOnForTest => _freezeHotkeysOn;
@@ -1796,7 +1805,7 @@ public partial class InkEngine
     /// <summary>定格临时全局键槽 → 执行（与普通批注快捷键 / 鼠标点击同一条 RunAction）。</summary>
     private void HandleFreezeHotkey(int slot)
     {
-        if (!FreezeHotkeysWantedNow) return;              // 状态切换后的滞后消息兜底忽略
+        if (!AnnotationTempHotkeysWantedNow) return;      // 状态切换后的滞后消息兜底忽略
         if (slot < 0 || slot >= _freezeActiveHotkeys.Count) return;
         var (fmod, fvk, fact, _) = _freezeActiveHotkeys[slot];
         if (fact == KeyAction.None) return;

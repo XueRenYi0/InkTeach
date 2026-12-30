@@ -29,7 +29,7 @@ internal static class NoiseStudyV5Test
         app.SetPassThrough(false, restoreBoard: false); app.Host.Commands.SetBoard(false);
         var l = s.Logic;
         // 1) 班级/大考弹窗 AutoConfirm 链路
-        l.ResetAllToDefaults(); var st = l.Cultivation; st.Load(true, DateTime.Now.Date);
+        l.Config.SetXianxiaMode(); l.ResetAllToDefaults(); var st = l.Cultivation; st.Load(true, DateTime.Now.Date);
         s.SetPopoverForTest(true, NoisePopoverTab.Realm); app.SettleFrames(30);
         string dateIso = DateTime.Now.Date.AddDays(25).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         NoiseClassProfileDialog.AutoCancelForTest = false;
@@ -65,7 +65,7 @@ internal static class NoiseStudyV5Test
             $"shown={shown} hit={hit} down={down} visible={visibleBefore} card={l.ReportCardVisible}");
         l.ResetAllToDefaults(); l.Config.WallpaperOn = false; s.WallpaperForTest.ReleaseCache(); s.ClearSimulatedDbForTest();
         // 3) 9 枚成就条与 Tab 3 布局无重叠
-        s.SetPopoverForTest(true, NoisePopoverTab.Realm); app.SettleFrames(30);
+        l.Config.SetXianxiaMode(); s.SetPopoverForTest(true, NoisePopoverTab.Realm); app.SettleFrames(30);
         var rects = PopRects(app);
         var zones = new[]
         {
@@ -90,7 +90,7 @@ internal static class NoiseStudyV5Test
             $"inside={inside} overlap={overlap} zone={zoneOk} badges={badges9} h={height:F0}");
         s.DismissPopover(app); l.ResetAllToDefaults(); app.SettleFrames(20);
         // 4) 方案 A：第 2 页签「特效音」开关 + 预览圆满立即出声/停止静音
-        l.ResetAllToDefaults(); NoiseSoundSynth.ResetTestStats();
+        l.Config.SetXianxiaMode(); l.ResetAllToDefaults(); NoiseSoundSynth.ResetTestStats();
         s.SetPopoverForTest(true, NoisePopoverTab.Effects); app.SettleFrames(20);
         ClickZone(app, NoiseHitZone.ToggleFinaleSound);
         bool off1 = !l.Config.FinaleSoundOn;
@@ -121,13 +121,20 @@ internal static class NoiseStudyV5Test
     private static void VerifyCloseExitAndAutoEco(App app, NoiseMeterSession s, Action<string, bool, string> check)
     {
         var l = s.Logic;
-        l.ResetAllToDefaults();
+        l.Config.SetXianxiaMode(); l.ResetAllToDefaults();
         s.SetPopoverForTest(true, NoisePopoverTab.Effects); app.SettleFrames(20);
         var er = PopRects(app);
         bool wpRowOk = !er.ToggleWallpaper.IsEmpty && !er.WallpaperThemeCycle.IsEmpty
             && !Intersects(er.ToggleWallpaper, er.WallpaperThemeCycle)
             && Inside(er.Popover, er.ToggleWallpaper) && Inside(er.Popover, er.WallpaperThemeCycle)
             && !er.PopExit.IsEmpty && Inside(er.Popover, er.PopExit) && !Intersects(er.FooterText, er.PopExit);
+        // 极简模式隐藏三页签且壁纸主题自动跳过丹青修仙
+        ClickZone(app, NoiseHitZone.ModeMinimal);
+        var mr = PopRects(app);
+        l.Config.WallpaperTheme = NoiseWallpaperTheme.PoetryInk;
+        ClickZone(app, NoiseHitZone.WallpaperThemeCycle);
+        bool minPureOk = l.Config.IsMinimalMode && mr.TabMonitor.IsEmpty && mr.TabEffects.IsEmpty
+            && !mr.ToggleWallpaper.IsEmpty && l.Config.WallpaperTheme == NoiseWallpaperTheme.MinimalAurora;
         // 顶栏 × 仅收起弹层，徽章仍在运行
         ClickZone(app, NoiseHitZone.PopClose);
         bool collapsedOnly = !s.PopoverOpen && s.Open;
@@ -149,16 +156,16 @@ internal static class NoiseStudyV5Test
         s.SetPopoverForTest(true, NoisePopoverTab.Monitor); app.SettleFrames(20);
         ClickZone(app, NoiseHitZone.PopExit);
         bool exited = !s.Open && !s.PopoverOpen;
-        s.OpenFromUi(app); l.Config.WallpaperOn = false; l.ResetAllToDefaults(); s.DismissPopover(app); app.SettleFrames(20);
-        check("弹层重构：× 仅收起 + 退出悬浮窗关闭 + 低配全自动后台省电",
-            wpRowOk && collapsedOnly && autoEcoOk && exited,
-            $"wpRow={wpRowOk} collapse={collapsedOnly} eco={ecoOn}/{ecoOff} wait={ecoWait}/{normalWait} exit={exited}");
+        s.OpenFromUi(app); l.Config.WallpaperOn = false; l.Config.SetMinimalMode(); l.ResetAllToDefaults(); s.DismissPopover(app); app.SettleFrames(20);
+        check("双档重构：极简纯励志壁纸 + × 仅收起 + 退出悬浮窗 + 低配全自动省电",
+            wpRowOk && minPureOk && collapsedOnly && autoEcoOk && exited,
+            $"wpRow={wpRowOk} minPure={minPureOk} collapse={collapsedOnly} eco={ecoOn}/{ecoOff} wait={ecoWait}/{normalWait} exit={exited}");
     }
     private static NoisePopoverRects PopRects(App app)
     {
         var s = app.NoiseMeter;
         var screen = new RectF { MinX = app._virtualX, MinY = app._virtualY, MaxX = app._virtualX + app._virtualW, MaxY = app._virtualY + app._virtualH };
-        return NoiseMeterLayout.BuildPopover(screen, s.BadgeRectNow(app), app.UiUnit, s.ActiveTab, s.Logic.Config.ScheduleMode, s.ShowSystemMicActionNow);
+        return NoiseMeterLayout.BuildPopover(screen, s.BadgeRectNow(app), app.UiUnit, s.ActiveTab, s.Logic.Config.ScheduleMode, s.ShowSystemMicActionNow, s.Logic.Config.IsMinimalMode);
     }
     private static void ClickZone(App app, NoiseHitZone zone)
     {
@@ -237,7 +244,7 @@ internal static class NoiseStudyV5Test
     private static void PrepareShot(App app, NoiseMeterSession s, bool dark)
     {
         app.DpiScale = 1f; app.UiScale = 1f; app.SetFloatingThemeFromUi(MakeTheme(dark));
-        s.Logic.ResetAllToDefaults(); s.Logic.Config.SetTitleStyle(0); s.Logic.SetPaused(false);
+        s.Logic.Config.SetXianxiaMode(); s.Logic.ResetAllToDefaults(); s.Logic.SetPaused(false);
         s.SetPopoverForTest(false, NoisePopoverTab.Monitor); s.SetMockCaptureStatusForTest(null);
         s.SetMockLocalSecondsOfDayForTest(null); s.ClearSimulatedDbForTest(); s.InjectSimulatedDbForTest(40f);
         s.SetAnchorForTest(float.NaN, float.NaN); s.SetMockWallClockForTest(null); s.ResetWallpaperQuoteForTest();

@@ -151,7 +151,7 @@ internal sealed class NoiseMeterRender : IDisposable
         if (session.PopoverOpen)
         {
             var rects = NoiseMeterLayout.BuildPopover(screen, badge, u, session.ActiveTab,
-                session.Logic.Config.ScheduleMode, session.ShowSystemMicActionNow);
+                session.Logic.Config.ScheduleMode, session.ShowSystemMicActionNow, session.Logic.Config.IsMinimalMode);
             if (clipScreen.Intersects(rects.Popover.Inflate(28f * u)))
                 _popoverRender.DrawPopover(ctx, session, theme, rects, u, dark, engine.NowMs);
         }
@@ -294,7 +294,7 @@ internal sealed class NoiseMeterRender : IDisposable
         float numW = Measure(db, numPx, true), unitW = Measure("dB", dbPx, true);
         float gap = MathF.Max(1.5f * u, numPx * 0.05f);
         float total = numW + gap + unitW;
-        float centerX = badge.MinX + w * (energyStyle ? 0.435f : (lecture ? 0.36f : 0.535f));
+        float centerX = badge.MinX + w * 0.435f;
         float leftX = centerX - total * 0.5f;
         float numTop = badge.MinY + 5f * u;
         float numBottom = badge.MinY + (energyStyle ? h * 0.66f : h * 0.82f);
@@ -309,7 +309,7 @@ internal sealed class NoiseMeterRender : IDisposable
             MaxX = leftX + numW + gap + unitW + 8f * u, MaxY = numBottom - 2f * u,
         };
         TextRaw(ctx, "dB", unitRect, dbPx, WithAlpha(textCol, 0.9f), true, TextAlignment.Leading);
-        if (energyStyle) DrawBadgeTimer(ctx, session, theme, badge, u, h, dark, alert, breakState);
+        DrawBadgeTimer(ctx, session, theme, badge, u, h, dark, alert, breakState);
     }
     private void DrawProblemTop(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
         in RectF badge, float u, string problem)
@@ -374,9 +374,11 @@ internal sealed class NoiseMeterRender : IDisposable
             TextRaw(ctx, ltxt, lr, lpx, dark ? LectureDark : LectureLight, true, TextAlignment.Center);
             return;
         }
-        string text = breakState
-            ? Loc.T("课间 {0}", FormatTime(logic.ActiveRemainingSeconds))
-            : FormatTime(logic.RemainingSeconds);
+        string text = logic.Config.EffectStyle == NoiseEffectStyle.None
+            ? NoisePowerPolicy.FormatElapsed(logic.MinimalElapsedSec)
+            : breakState
+                ? Loc.T("课间 {0}", FormatTime(logic.ActiveRemainingSeconds))
+                : FormatTime(logic.RemainingSeconds);
         float tw = Measure(text, rpx, breakState);
         float right = badge.MaxX - pad;
         float top = badge.MinY + 4.5f * u;

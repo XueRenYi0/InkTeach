@@ -80,7 +80,7 @@ if ($ReuseDist -and $missing.Count -eq 0) {
         Write-Host "  -ReuseDist：缺 $($missing -join ' / ')，照常重建" -ForegroundColor Yellow
     }
     Run { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'publish-plugin.ps1') -Plugin all -NoManifest }
-    $pubArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'publish.ps1'))
+    $pubArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'publish.ps1'), '-NotesFile', $Notes)
     if ($SkipChecks) { $pubArgs += '-SkipChecks' }
     if ($StableLatest) { $pubArgs += '-StableLatest' }
     Run { & powershell @pubArgs }

@@ -1832,7 +1832,7 @@ public sealed partial class FullUi
     // ---- 设置 → 快捷键（可视化改键）-----------------------------------------
     private static readonly (bool IsGlobal, KeyAction Action, string Label)[] HotkeyRows =
     {
-        (true, KeyAction.TogglePassThrough, "穿透开关"),
+        (true, KeyAction.TogglePassThrough, "穿透开关（退出回画笔）"),
         (true, KeyAction.RadialPalette, "呼出盘"),
         (true, KeyAction.ToolPen, "全局呼出画笔"),
         (true, KeyAction.ToolEraser, "全局呼出橡皮"),
@@ -1840,6 +1840,7 @@ public sealed partial class FullUi
         (true, KeyAction.ToolCapture, "全局截图"),
         (true, KeyAction.Quit, "退出"),
         (false, KeyAction.ToolPen, "画笔"),
+        (false, KeyAction.CycleColor, "切换颜色"),
         (false, KeyAction.ToolHighlighter, "荧光笔"),
         (false, KeyAction.ToolLaser, "激光笔"),
         (false, KeyAction.ToolEraser, "橡皮擦"),
@@ -4682,8 +4683,8 @@ public sealed partial class FullUi
         }
         _widgets.TextLeftMiddle(ctx, infoText, info, 11.5f, Brush(ctx, infoCol));
 
-        DrawHotkeysGroup(ctx, 0, "全局热键");
-        DrawHotkeysGroup(ctx, 1, "批注模式快捷键");
+        DrawHotkeysGroup(ctx, 0, "全局热键（穿透与任意软件中生效）");
+        DrawHotkeysGroup(ctx, 1, "批注模式快捷键（批注中优先于底层，穿透时还给底层）");
         for (int i = 0; i < HotkeyRows.Length; i++) DrawHotkeyRow(ctx, i);
     }
 
@@ -4752,11 +4753,12 @@ public sealed partial class FullUi
                        : view.HasFailure ? new Color4(0.85f, 0.22f, 0.22f, 1f)
                        : _moreHover == MoreHitHotkeyRowBase + i ? Tokens.Accent : BorderCol;
         ctx.DrawRoundedRectangle(cr, Brush(ctx, border), recording ? 1.8f : 1f);
-        string text = recording ? "请按组合键…" : view.IsBound ? (view.ChordText ?? "") : "未绑定";
+        string unbound = string.IsNullOrEmpty(view.UnboundText) ? "未绑定" : view.UnboundText;
+        string text = recording ? "请按组合键…" : view.IsBound ? (view.ChordText ?? "") : unbound;
         Color4 textCol = recording ? Tokens.Accent : view.IsBound ? InkCol : MutedCol;
         _widgets.Text(ctx, text, cap, 11.5f, Brush(ctx, textCol), center: true);
 
-        DrawHotkeySmallButton(ctx, clear, "✕", enabled: view.IsBound, hover: _moreHover == MoreHitHotkeyClearBase + i);
+        DrawHotkeySmallButton(ctx, clear, "✕", enabled: view.CanClear, hover: _moreHover == MoreHitHotkeyClearBase + i);
         DrawHotkeySmallButton(ctx, reset, "↺", enabled: !view.IsDefault, hover: _moreHover == MoreHitHotkeyResetBase + i);
     }
 

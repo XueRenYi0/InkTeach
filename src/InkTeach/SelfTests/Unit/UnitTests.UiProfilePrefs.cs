@@ -320,4 +320,19 @@ internal static class UnitTestsUiProfilePrefs
         var legacyOnly = UiProfilePreferences.Resolve(profileB, GetLegacy, false);
         Check.True(!legacyOnly.RadialPalette && !legacyOnly.CanvasTopmost, "未启用 Profile 偏好时保留旧配置状态");
     }
+
+    [UnitTest]
+    internal static void UiProfilePrefs_WindowOpacityTiers_LowTiersAndSnap()
+    {
+        // 批注栏外框透明度档表（2026-12-30）：末尾追加 20% 与 0%（0% = 纯悬浮无框透明），
+        // 旧值 0.6 仍吸附到 55%；0% 落盘写 "0"。
+        Check.True(System.Array.IndexOf(WindowOpacityPresets.Tiers, 0.20f) >= 0
+                   && System.Array.IndexOf(WindowOpacityPresets.Tiers, 0f) >= 0,
+            "WindowOpacityPresets.Tiers 应包含 0.20 与 0");
+        Check.Near(0.55f, WindowOpacityPresets.Snap(0.6f));
+        Check.Near(0.40f, WindowOpacityPresets.Snap(0.40f));
+        Check.Near(0.20f, WindowOpacityPresets.Snap(0.19f));
+        Check.Near(0f, WindowOpacityPresets.Snap(0.05f));
+        Check.Equal("0", WindowOpacityPresets.StoreValue(0f));
+    }
 }

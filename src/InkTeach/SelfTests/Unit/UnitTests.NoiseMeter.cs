@@ -147,7 +147,9 @@ internal static class UnitTestsNoiseMeter
         Check.Equal(45, cfg.YellowDb); Check.Equal(55, cfg.RedDb); Check.Equal(5, cfg.HoldSeconds);
         Check.Equal(45, cfg.TargetMinutes); Check.Equal(NoisePreset.SelfStudy, cfg.Preset);
         Check.Equal(0f, cfg.CalibrationOffsetDb); Check.Near(1f, cfg.UserScale); Check.True(!cfg.SoundAlertOn && cfg.ScreenFlashOn);
-        Check.Equal(NoiseEffectStyle.ThreeFlowers, cfg.EffectStyle); Check.Equal(NoiseDrainLevel.Standard, cfg.DrainLevel);
+        Check.True(cfg.EffectStyle == NoiseEffectStyle.None && cfg.IsMinimalMode
+            && cfg.XianxiaStyle == NoiseEffectStyle.ThreeFlowers && cfg.TitleStyle == 0, "默认应为极简分贝档位");
+        Check.Equal(NoiseDrainLevel.Standard, cfg.DrainLevel);
         Check.True(cfg.AutoLectureOn && !cfg.WallpaperOn && cfg.WallpaperTheme == NoiseWallpaperTheme.MathCosmos,
             "讲题免检/壁纸默认值不符");
         cfg.ApplyPreset(NoisePreset.Exam);
@@ -183,22 +185,22 @@ internal static class UnitTestsNoiseMeter
         cfg.DrainLevel = NoiseDrainLevel.Standard; Check.Near(3.0f, cfg.DrainMultiplier());
         cfg.DrainLevel = NoiseDrainLevel.Strict; Check.Near(5.0f, cfg.DrainMultiplier());
         cfg.SoundAlertOn = true; cfg.ScreenFlashOn = false; cfg.DeviceId = "mic-x";
-        cfg.EffectStyle = NoiseEffectStyle.FiveElements; cfg.ApplyPreset(NoisePreset.Exam); cfg.SetTargetMinutes(120);
-        cfg.SetTitleStyle(2); cfg.ResetDefaults();
+        cfg.SetXianxiaStyle(NoiseEffectStyle.FiveElements); cfg.ApplyPreset(NoisePreset.Exam); cfg.SetTargetMinutes(120);
+        cfg.ResetDefaults();
         Check.True(cfg.YellowDb == 45 && cfg.RedDb == 55 && cfg.HoldSeconds == 5 && cfg.TargetMinutes == 45, "ResetDefaults 数值未复位");
         Check.True(!cfg.SoundAlertOn && cfg.ScreenFlashOn && cfg.Preset == NoisePreset.SelfStudy, "ResetDefaults 偏好未复位");
-        Check.True(cfg.EffectStyle == NoiseEffectStyle.ThreeFlowers && cfg.DrainLevel == NoiseDrainLevel.Standard && cfg.DeviceId == "", "ResetDefaults 外观/设备未复位");
-        Check.True(cfg.AutoLectureOn && !cfg.WallpaperOn && cfg.WallpaperTheme == NoiseWallpaperTheme.MathCosmos,
-            "ResetDefaults 未复位讲题免检/壁纸默认值");
-        Check.Equal(2, cfg.TitleStyle);
-        cfg.SetTitleStyle(-1); Check.Equal(2, cfg.TitleStyle); cfg.CycleTitleStyle(); Check.Equal(0, cfg.TitleStyle);
-        Check.True(NoiseMeterConfig.TitleName(0) == "自习修仙" && NoiseMeterConfig.TitleName(1) == "自习神器"
-            && NoiseMeterConfig.TitleName(2) == "自习静修", "三名标题名不符");
-        cfg.SetTitleStyle(0);
+        Check.True(cfg.EffectStyle == NoiseEffectStyle.ThreeFlowers && cfg.DrainLevel == NoiseDrainLevel.Standard && cfg.DeviceId == "", "修仙态 ResetDefaults 应留在修仙并恢复三花");
+        Check.True(cfg.AutoLectureOn && !cfg.WallpaperOn && cfg.WallpaperTheme == NoiseWallpaperTheme.MathCosmos, "ResetDefaults 未复位讲题免检/壁纸默认值");
+        cfg.SetXianxiaStyle(NoiseEffectStyle.FiveElements); cfg.SetMinimalMode();
+        Check.True(cfg.IsMinimalMode && cfg.TitleStyle == 0 && cfg.XianxiaStyle == NoiseEffectStyle.FiveElements, "切极简应记住五气");
+        cfg.ResetDefaults(); Check.True(cfg.IsMinimalMode && cfg.TitleStyle == 0, "极简态 ResetDefaults 应留在极简");
+        cfg.SetXianxiaStyle(NoiseEffectStyle.FiveElements); cfg.SetMinimalMode(); cfg.SetXianxiaMode();
+        Check.True(!cfg.IsMinimalMode && cfg.TitleStyle == 1 && cfg.EffectStyle == NoiseEffectStyle.FiveElements, "切回修仙应恢复五气");
+        Check.True(NoiseMeterConfig.TitleName(0) == "极简分贝" && NoiseMeterConfig.TitleName(1) == "自习修仙", "双档标题名不符");
         Check.Near(0f, cfg.CalibrationOffsetDb); Check.Near(1f, cfg.UserScale);
         var logic = new NoiseMeterLogic();
         logic.Config.ApplyPreset(NoisePreset.Exam);
-        logic.Config.EffectStyle = NoiseEffectStyle.FiveElements;
+        logic.Config.SetXianxiaStyle(NoiseEffectStyle.FiveElements);
         logic.Config.SetTargetMinutes(10);
         double now = 0;
         Feed(logic, ref now, 80f, 8.0);
@@ -209,22 +211,14 @@ internal static class UnitTestsNoiseMeter
         Check.Equal(45, logic.Config.YellowDb); Check.Equal(NoisePreset.SelfStudy, logic.Config.Preset);
         Check.Equal(NoiseEffectStyle.ThreeFlowers, logic.Config.EffectStyle);
         var preview = new NoiseMeterLogic();
-        preview.Config.EffectStyle = NoiseEffectStyle.ThreeFlowers;
-        preview.TriggerPreviewFinale();
+        preview.Config.EffectStyle = NoiseEffectStyle.ThreeFlowers; preview.TriggerPreviewFinale();
         Check.True(preview.FinaleActive && preview.FinaleIsPreview, "预览应启动结算特效");
-        Check.Equal(3, preview.FinaleStageCount);
-        Check.Equal(NoiseEffectStyle.ThreeFlowers, preview.ActiveFinaleStyle);
-        preview.StopFinale();
-        preview.Config.EffectStyle = NoiseEffectStyle.FiveElements;
-        preview.TriggerPreviewFinale();
-        Check.Equal(5, preview.FinaleStageCount);
-        Check.Equal(NoiseEffectStyle.FiveElements, preview.ActiveFinaleStyle);
-        preview.StopFinale();
-        preview.Config.EffectStyle = NoiseEffectStyle.None;
-        preview.TriggerPreviewFinale();
+        Check.Equal(3, preview.FinaleStageCount); Check.Equal(NoiseEffectStyle.ThreeFlowers, preview.ActiveFinaleStyle);
+        preview.StopFinale(); preview.Config.EffectStyle = NoiseEffectStyle.FiveElements; preview.TriggerPreviewFinale();
+        Check.Equal(5, preview.FinaleStageCount); Check.Equal(NoiseEffectStyle.FiveElements, preview.ActiveFinaleStyle);
+        preview.StopFinale(); preview.Config.EffectStyle = NoiseEffectStyle.None; preview.TriggerPreviewFinale();
         Check.True(preview.FinaleActive && preview.FinaleIsPreview, "极简模式预览应展示完整三花");
-        Check.Equal(3, preview.FinaleStageCount);
-        Check.Equal(NoiseEffectStyle.ThreeFlowers, preview.ActiveFinaleStyle);
+        Check.Equal(3, preview.FinaleStageCount); Check.Equal(NoiseEffectStyle.ThreeFlowers, preview.ActiveFinaleStyle);
         preview.StopFinale();
         Check.Equal(NoiseEffectStyle.None, preview.ActiveFinaleStyle);
         VerifyScheduleConfigAndPreview();
@@ -261,7 +255,7 @@ internal static class UnitTestsNoiseMeter
     {
         int[] expected = { 40, 45, 60, 120 };
         Check.Equal(expected.Length, NoiseMeterConfig.QuickMinutes.Length);
-        var logic = new NoiseMeterLogic();
+        var logic = new NoiseMeterLogic(); logic.Config.SetXianxiaMode();
         for (int i = 0; i < expected.Length; i++)
         {
             Check.Equal(expected[i], NoiseMeterConfig.QuickMinutes[i]);
@@ -297,7 +291,7 @@ internal static class UnitTestsNoiseMeter
     [UnitTest]
     internal static void NoiseMeter_ForgivingEnergy_BriefSlipRecoversToFullThreeFlowers()
     {
-        var logic = new NoiseMeterLogic();
+        var logic = new NoiseMeterLogic(); logic.Config.SetXianxiaMode();
         logic.Config.SetBreakMinutes(0);
         double now = 0;
         bool sawDraining = false, sawRepairing = false;
@@ -493,11 +487,10 @@ internal static class UnitTestsNoiseMeter
             NoiseMeterLayout.HitTestPopover(rects, (pop.MinX + pop.MaxX) * 0.5f, pop.MaxY - 4f * u));
         Check.Equal(NoiseHitZone.None,
             NoiseMeterLayout.HitTestPopover(rects, pop.MinX - 2f * u, pop.MinY - 2f * u));
-        RectF tc = rects.RectFor(NoiseHitZone.TitleCycle);
-        Check.True(!tc.IsEmpty && MathF.Abs((tc.MaxY - tc.MinY) - 34f * u) < 0.05f
-            && tc.MaxX <= rects.PopLecture.MinX - 8f * u + 0.05f, "标题胶囊应位于顶栏左侧且与讲题键留 8u 间距");
-        Check.True(!rects.PopLecture.IsEmpty && MathF.Abs((rects.PopLecture.MaxX - rects.PopLecture.MinX) - 56f * u) < 0.05f
-            && rects.PopLecture.MaxX <= rects.PopPause.MinX - 5f * u + 0.05f, "顶栏讲题键 56u 且在暂停键左侧留 5u");
+        RectF m0 = rects.RectFor(NoiseHitZone.ModeMinimal), m1 = rects.RectFor(NoiseHitZone.ModeXianxia);
+        Check.True(!m0.IsEmpty && !m1.IsEmpty && m1.MaxX <= rects.PopLecture.MinX - 8f * u + 0.05f, "顶栏双档开关应位于左侧且与讲题键留 8u 间距");
+        Check.True(!rects.PopLecture.IsEmpty && MathF.Abs((rects.PopLecture.MaxX - rects.PopLecture.MinX) - 50f * u) < 0.05f
+            && rects.PopLecture.MaxX <= rects.PopPause.MinX - 5f * u + 0.05f, "顶栏讲题键 50u 且在暂停键左侧留 5u");
         Check.True(!rects.PopExit.IsEmpty && MathF.Abs((rects.PopExit.MaxX - rects.PopExit.MinX) - 92f * u) < 0.05f
             && !Overlaps(rects.FooterText, rects.PopExit), "底栏退出悬浮窗键 92u 且与状态文不重叠");
         if (tab == NoisePopoverTab.Monitor)
@@ -516,8 +509,12 @@ internal static class UnitTestsNoiseMeter
                 && MathF.Abs((wp.MaxX - wp.MinX) / usable - 0.46f) < 0.02f
                 && MathF.Abs((th.MaxX - th.MinX) / usable - 0.54f) < 0.02f, "页签 2 壁纸行 46%+54% 双钮 6u 间距");
         }
-        NoiseHitZone inactive = tab == NoisePopoverTab.Monitor ? NoiseHitZone.EffectNone : NoiseHitZone.CalibrateBtn;
+        NoiseHitZone inactive = tab == NoisePopoverTab.Monitor ? NoiseHitZone.EffectThreeFlowers : NoiseHitZone.CalibrateBtn;
         Check.True(rects.RectFor(inactive).IsEmpty, "非当前页签控件矩形应为空");
+        var minRects = NoiseMeterLayout.BuildPopover(screen, badge, u, NoisePopoverTab.Monitor, schedMode, showSys, minimalMode: true);
+        Check.True(minRects.TabMonitor.IsEmpty && minRects.RectFor(NoiseHitZone.TabEffects).IsEmpty && minRects.RectFor(NoiseHitZone.TabRealm).IsEmpty
+            && !minRects.ToggleWallpaper.IsEmpty && !minRects.WallpaperThemeCycle.IsEmpty && !Overlaps(minRects.ToggleWallpaper, minRects.WallpaperThemeCycle),
+            "极简模式应隐藏三页签并保留励志壁纸双钮");
         if (tab == NoisePopoverTab.Effects)
         {
             NoiseHitZone modeInactive = schedMode == NoiseScheduleMode.DailySchedule
@@ -534,8 +531,12 @@ internal static class UnitTestsNoiseMeter
     private static void VerifyScheduleConfigAndPreview()
     {
         var def = new NoiseMeterConfig();
-        Check.True(def.BreakMinutes == 10 && def.ScheduleMode == NoiseScheduleMode.ManualCycle
-            && def.ScheduleStartMinuteOfDay == 1140 && def.SchedulePeriodCount == 3, "新增作息默认值不符");
+        Check.True(def.BreakMinutes == 10 && def.ScheduleMode == NoiseScheduleMode.ManualCycle && def.ScheduleStartMinuteOfDay == 1140 && def.SchedulePeriodCount == 3, "新增作息默认值不符");
+        var logicT = new NoiseMeterLogic(); logicT.Step(0, -60f, true, out _); logicT.Step(5000, -60f, true, out _);
+        Check.Near(0.25f, logicT.MinimalElapsedSec, 0.01f); // single-step dt clamp = 0.25s
+        logicT.SetPaused(true); logicT.Step(5200, -60f, true, out _); Check.Near(0.25f, logicT.MinimalElapsedSec, 0.01f);
+        logicT.ResetMinimalTimer(); Check.Near(0f, logicT.MinimalElapsedSec, 0.001f);
+        Check.Equal("00:00", NoisePowerPolicy.FormatElapsed(0f)); Check.Equal("00:59", NoisePowerPolicy.FormatElapsed(59.9f)); Check.Equal("1:02:03", NoisePowerPolicy.FormatElapsed(3723f));
         def.SetBreakMinutes(-5); Check.Equal(0, def.BreakMinutes);
         def.SetBreakMinutes(99); Check.Equal(30, def.BreakMinutes);
         def.SetScheduleStartMinute(-10); Check.Equal(0, def.ScheduleStartMinuteOfDay);
@@ -543,14 +544,12 @@ internal static class UnitTestsNoiseMeter
         def.SetSchedulePeriodCount(0); Check.Equal(1, def.SchedulePeriodCount);
         def.SetSchedulePeriodCount(99); Check.Equal(6, def.SchedulePeriodCount);
         var cfg = new NoiseMeterConfig();
+        cfg.SetYellowDb(40); cfg.SetRedDb(60); Check.True(cfg.YellowDb == 40 && cfg.RedDb == 60, "黄/红独立调节");
         cfg.SetRedDbLinked(60);
         Check.True(cfg.RedDb == 60 && cfg.YellowDb == 50 && cfg.Preset == NoisePreset.Custom, "SetRedDbLinked 60 联动不符");
-        cfg.SetRedDbLinked(999);
-        Check.True(cfg.RedDb == 95 && cfg.YellowDb == 80 && cfg.Preset == NoisePreset.Custom, "SetRedDbLinked 上限不符");
-        cfg.SetRedDbLinked(0);
-        Check.True(cfg.RedDb == 35 && cfg.YellowDb == 25 && cfg.Preset == NoisePreset.Custom, "SetRedDbLinked 下限不符");
-        cfg.SetRedDbLinked(42);
-        Check.True(cfg.RedDb == 42 && cfg.YellowDb == 32, $"SetRedDbLinked 42 联动不符: {cfg.RedDb}/{cfg.YellowDb}");
+        cfg.SetRedDbLinked(999); Check.True(cfg.RedDb == 95 && cfg.YellowDb == 80, "SetRedDbLinked 上限不符");
+        cfg.SetRedDbLinked(0); Check.True(cfg.RedDb == 35 && cfg.YellowDb == 25, "SetRedDbLinked 下限不符");
+        cfg.SetRedDbLinked(42); Check.True(cfg.RedDb == 42 && cfg.YellowDb == 32, $"SetRedDbLinked 42 联动不符: {cfg.RedDb}/{cfg.YellowDb}");
         Check.Equal("00:00", NoiseMeterLogic.FormatMinuteOfDay(0));
         Check.Equal("19:00", NoiseMeterLogic.FormatMinuteOfDay(1140));
         Check.Equal("00:00", NoiseMeterLogic.FormatMinuteOfDay(1440));
@@ -715,7 +714,7 @@ internal static class UnitTestsNoiseMeter
     }
     private static void VerifyLectureGuardAndWallpaper()
     {
-        var logic = new NoiseMeterLogic();
+        var logic = new NoiseMeterLogic(); logic.Config.SetXianxiaMode();
         logic.Config.SetTargetMinutes(1); logic.Config.SetBreakMinutes(0);
         double now = 0;
         Feed(logic, ref now, 30f, 12.0);
@@ -750,6 +749,10 @@ internal static class UnitTestsNoiseMeter
         Check.True(!off.LectureActive && off.AutoLectureRemainSec <= 0f, "关闭落笔免检后不自动续期");
         Check.Equal(28, NoiseMeterWallpaper.QuoteCount);
         Check.Equal(4, NoiseMeterWallpaper.ThemeCount);
+        var minCfg = new NoiseMeterConfig { WallpaperTheme = NoiseWallpaperTheme.XianxiaScroll };
+        Check.Equal(NoiseWallpaperTheme.MathCosmos, NoiseMeterWallpaper.EffectiveTheme(minCfg));
+        Check.Equal(NoiseWallpaperTheme.MinimalAurora, NoiseMeterWallpaper.NextTheme(NoiseWallpaperTheme.PoetryInk, minimalMode: true));
+        Check.Equal(NoiseWallpaperTheme.XianxiaScroll, NoiseMeterWallpaper.NextTheme(NoiseWallpaperTheme.PoetryInk, minimalMode: false));
         string[] themeNames = { "数海星穹", "墨韵青绿", "丹青修仙", "墨黑极光" };
         for (int t = 0; t < 4; t++)
         {

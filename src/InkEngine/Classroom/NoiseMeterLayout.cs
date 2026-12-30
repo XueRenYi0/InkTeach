@@ -1,4 +1,4 @@
-// [职责] 课堂实时分贝仪纯几何排版与命中：统一尺寸徽章、352u 高清晰分组卡片弹层（分段页签/分组卡片/×仅收起/底栏退出悬浮窗）与零重叠命中（零 Win32/D2D 依赖）
+// [职责] 课堂实时分贝仪纯几何排版与命中：统一尺寸徽章、352u 双档弹层（极简分贝无页签纯监测+纯励志壁纸 / 自习修仙完整 3 页签与三花五气二选一）与零重叠命中（零 Win32/D2D 依赖）
 // [测试] --unittest NoiseMeter
 
 using System;
@@ -9,12 +9,12 @@ internal enum NoisePopoverTab { Monitor = 0, Effects = 1, Realm = 2 }
 
 internal enum NoiseHitZone
 {
-    None = 0, BadgeBody, ResizeGrip, TitleCycle, PopLecture, PopPause, PopClose, PopExit, TabMonitor, TabEffects,
+    None = 0, BadgeBody, ResizeGrip, ModeMinimal, ModeXianxia, PopLecture, PopPause, PopClose, PopExit, TabMonitor, TabEffects,
     PresetSelfStudy, PresetExam, PresetDiscussion,
-    RedMinus, RedPlus, HoldMinus, HoldPlus,
+    YellowMinus, YellowPlus, RedMinus, RedPlus, HoldMinus, HoldPlus,
     MicCycle, CalibrateBtn, ToggleScreenFlash, ToggleAutoLecture, ToggleSound,
     ResetExceedCount, ResetDefaults, OpenSystemMic,
-    EffectNone, EffectThreeFlowers, EffectFiveElements,
+    EffectThreeFlowers, EffectFiveElements,
     SchedManual, SchedDaily, StartTimeMinus, StartTimePlus, PeriodMinus, PeriodPlus,
     BreakMinus, BreakPlus,
     DurPreset0, DurPreset1, DurPreset2, DurPreset3,
@@ -24,14 +24,17 @@ internal enum NoiseHitZone
     OpenClassProfile,
 }
 
-/// <summary>弹层内所有视觉分区与可交互控件的矩形快照；RectFor 对非当前页签/非当前计时模式返回 Empty。</summary>
+/// <summary>弹层内所有视觉分区与可交互控件的矩形快照；RectFor 对非当前模式/非当前页签返回 Empty。</summary>
 internal readonly struct NoisePopoverRects
 {
+    public bool MinimalMode { get; init; }
     public NoisePopoverTab Tab { get; init; }
     public NoiseScheduleMode SchedMode { get; init; }
     public bool ShowSystemMicAction { get; init; }
     public RectF Popover { get; init; }
-    public RectF TitleCycle { get; init; }
+    public RectF ModeTrack { get; init; }
+    public RectF ModeMinimal { get; init; }
+    public RectF ModeXianxia { get; init; }
     public RectF PopLecture { get; init; }
     public RectF PopPause { get; init; }
     public RectF PopClose { get; init; }
@@ -48,6 +51,8 @@ internal readonly struct NoisePopoverRects
     public RectF PresetSelfStudy { get; init; }
     public RectF PresetExam { get; init; }
     public RectF PresetDiscussion { get; init; }
+    public RectF YellowMinus { get; init; }
+    public RectF YellowPlus { get; init; }
     public RectF RedMinus { get; init; }
     public RectF RedPlus { get; init; }
     public RectF HoldMinus { get; init; }
@@ -61,7 +66,6 @@ internal readonly struct NoisePopoverRects
     public RectF ResetDefaults { get; init; }
     public RectF OpenSystemMic { get; init; }
 
-    public RectF EffectNone { get; init; }
     public RectF EffectThreeFlowers { get; init; }
     public RectF EffectFiveElements { get; init; }
     public RectF SchedManual { get; init; }
@@ -98,25 +102,29 @@ internal readonly struct NoisePopoverRects
 
     public RectF RectFor(NoiseHitZone zone)
     {
-        bool m = Tab == NoisePopoverTab.Monitor;
-        bool e = Tab == NoisePopoverTab.Effects;
-        bool r = Tab == NoisePopoverTab.Realm;
+        bool m = MinimalMode || Tab == NoisePopoverTab.Monitor;
+        bool e = !MinimalMode && Tab == NoisePopoverTab.Effects;
+        bool r = !MinimalMode && Tab == NoisePopoverTab.Realm;
+        bool wp = MinimalMode || e;
         bool daily = SchedMode == NoiseScheduleMode.DailySchedule;
         switch (zone)
         {
             case NoiseHitZone.None: return RectF.Empty;
             case NoiseHitZone.PopoverBody: return Popover;
-            case NoiseHitZone.TitleCycle: return TitleCycle;
+            case NoiseHitZone.ModeMinimal: return ModeMinimal;
+            case NoiseHitZone.ModeXianxia: return ModeXianxia;
             case NoiseHitZone.PopLecture: return PopLecture;
             case NoiseHitZone.PopPause: return PopPause;
             case NoiseHitZone.PopClose: return PopClose;
             case NoiseHitZone.PopExit: return PopExit;
-            case NoiseHitZone.TabMonitor: return TabMonitor;
-            case NoiseHitZone.TabEffects: return TabEffects;
-            case NoiseHitZone.TabRealm: return TabRealm;
+            case NoiseHitZone.TabMonitor: return MinimalMode ? RectF.Empty : TabMonitor;
+            case NoiseHitZone.TabEffects: return MinimalMode ? RectF.Empty : TabEffects;
+            case NoiseHitZone.TabRealm: return MinimalMode ? RectF.Empty : TabRealm;
             case NoiseHitZone.PresetSelfStudy: return m ? PresetSelfStudy : RectF.Empty;
             case NoiseHitZone.PresetExam: return m ? PresetExam : RectF.Empty;
             case NoiseHitZone.PresetDiscussion: return m ? PresetDiscussion : RectF.Empty;
+            case NoiseHitZone.YellowMinus: return m ? YellowMinus : RectF.Empty;
+            case NoiseHitZone.YellowPlus: return m ? YellowPlus : RectF.Empty;
             case NoiseHitZone.RedMinus: return m ? RedMinus : RectF.Empty;
             case NoiseHitZone.RedPlus: return m ? RedPlus : RectF.Empty;
             case NoiseHitZone.HoldMinus: return m ? HoldMinus : RectF.Empty;
@@ -129,7 +137,6 @@ internal readonly struct NoisePopoverRects
             case NoiseHitZone.ResetExceedCount: return m ? ResetExceedCount : RectF.Empty;
             case NoiseHitZone.ResetDefaults: return m ? ResetDefaults : RectF.Empty;
             case NoiseHitZone.OpenSystemMic: return m && ShowSystemMicAction ? OpenSystemMic : RectF.Empty;
-            case NoiseHitZone.EffectNone: return e ? EffectNone : RectF.Empty;
             case NoiseHitZone.EffectThreeFlowers: return e ? EffectThreeFlowers : RectF.Empty;
             case NoiseHitZone.EffectFiveElements: return e ? EffectFiveElements : RectF.Empty;
             case NoiseHitZone.SchedManual: return e ? SchedManual : RectF.Empty;
@@ -148,8 +155,8 @@ internal readonly struct NoisePopoverRects
             case NoiseHitZone.DurPlus: return e ? DurPlus : RectF.Empty;
             case NoiseHitZone.ResetEnergy: return e ? ResetEnergy : RectF.Empty;
             case NoiseHitZone.PreviewFinale: return e ? PreviewFinale : RectF.Empty;
-            case NoiseHitZone.ToggleWallpaper: return e ? ToggleWallpaper : RectF.Empty;
-            case NoiseHitZone.WallpaperThemeCycle: return e ? WallpaperThemeCycle : RectF.Empty;
+            case NoiseHitZone.ToggleWallpaper: return wp ? ToggleWallpaper : RectF.Empty;
+            case NoiseHitZone.WallpaperThemeCycle: return wp ? WallpaperThemeCycle : RectF.Empty;
             case NoiseHitZone.ToggleFinaleSound: return e ? ToggleFinaleSound : RectF.Empty;
             case NoiseHitZone.CycleYear: return r ? CycleYear : RectF.Empty;
             case NoiseHitZone.CycleSemester: return r ? CycleSemester : RectF.Empty;
@@ -173,46 +180,60 @@ internal static class NoiseMeterLayout
     internal const float PopWidth = 352f;
     private const float PopPadX = 14f, PopPadTop = 12f, PopPadBottom = 12f;
     private const float HeaderH = 34f, HeaderGap = 8f, TabTrackH = 34f, TabPad = 3f, TabGap = 10f;
-    private const float HeaderLectureW = 56f, HeaderPauseW = 56f, HeaderCloseW = 32f, HeaderBtnGap = 5f;
+    private const float HeaderLectureW = 50f, HeaderPauseW = 50f, HeaderCloseW = 32f, HeaderBtnGap = 5f;
     private const float CardPad = 8f, CardGap = 8f, SecTitleH = 16f, SecTitleGap = 5f;
     private const float RowH = 30f, RowH32 = 32f, RowGap = 6f, ActionH = 34f, InfoH = 20f, PopGapV = 6f;
     private const float FooterGap = 10f, FooterH = 30f, FooterExitW = 92f;
 
-    private const float PopTopBlock = PopPadTop + HeaderH + HeaderGap + TabTrackH + TabGap; // 98
+    private const float PopTopXianxia = PopPadTop + HeaderH + HeaderGap + TabTrackH + TabGap; // 98
+    private const float PopTopMinimal = PopPadTop + HeaderH + 10f; // 56（极简分贝无页签栏）
     private const float FooterBlock = FooterGap + FooterH + PopPadBottom; // 52
 
-    // Tab 1（监测）：Card0（噪音警戒标准 145）+ 8 + Card1（麦克风与提醒 141）
+    // 监测核心卡：Card0（噪音警戒标准 145）+ 8 + Card1（麦克风与提醒 141）
     private const float MonitorCard0H = CardPad + SecTitleH + SecTitleGap + 3f * RowH32 + 2f * RowGap + CardPad; // 145
     private const float MonitorCard1H = CardPad + SecTitleH + SecTitleGap + RowH32 + RowGap + RowH + RowGap + RowH + CardPad; // 141
-    private const float MonitorHeightNoSystem = PopTopBlock + MonitorCard0H + CardGap + MonitorCard1H + FooterBlock; // 444
+    private const float MinimalWpCardH = CardPad + SecTitleH + SecTitleGap + RowH32 + CardPad; // 69（极简纯励志壁纸）
+    private const float MinimalHeightNoSystem = PopTopMinimal + MonitorCard0H + CardGap + MonitorCard1H + CardGap + MinimalWpCardH + FooterBlock; // 479
+    private const float MinimalHeightWithSystem = MinimalHeightNoSystem + CardGap + ActionH; // 521
+    private const float MonitorHeightNoSystem = PopTopXianxia + MonitorCard0H + CardGap + MonitorCard1H + FooterBlock; // 444
     private const float MonitorHeightWithSystem = MonitorHeightNoSystem + CardGap + ActionH; // 486
 
-    // Tab 2（作息壁纸）：Card0（结算特效 69）+ 8 + Card1（晚自习作息 164）+ 8 + Card2（壁纸与操作 88）= 487
+    // 修仙 Tab 2（作息壁纸）：Card0（结算特效 69）+ 8 + Card1（晚自习作息 164）+ 8 + Card2（壁纸与操作 88）= 487
     private const float EffectsCard0H = CardPad + SecTitleH + SecTitleGap + RowH32 + CardPad; // 69
     private const float EffectsCard1H = CardPad + SecTitleH + SecTitleGap + 3f * RowH + 2f * RowGap + 5f + InfoH + CardPad; // 164
     private const float EffectsCard2H = CardPad + RowH32 + RowGap + ActionH + CardPad; // 88
-    private const float EffectsHeight = PopTopBlock + EffectsCard0H + CardGap + EffectsCard1H + CardGap + EffectsCard2H + FooterBlock; // 487
+    private const float EffectsHeight = PopTopXianxia + EffectsCard0H + CardGap + EffectsCard1H + CardGap + EffectsCard2H + FooterBlock; // 487
 
-    // Tab 3（境界年谱）：RealmCard(84) + 5 + BadgeStrip(28) + 8 + Card1(周期+年谱+双钮 212) = 487（与 Tab 2 等高零跳动）
+    // 修仙 Tab 3（境界年谱）：RealmCard(84) + 5 + BadgeStrip(28) + 8 + Card1(周期+年谱+双钮 212) = 487（与 Tab 2 等高零跳动）
     private const float RealmCardH = 84f, BadgeStripH = 28f, YearRowH = 31f, YearRowGap = 4f;
     private const float RealmCard1H = CardPad + SecTitleH + SecTitleGap + RowH + RowGap + (3f * YearRowH + 2f * YearRowGap) + RowGap + RowH32 + CardPad; // 212
-    private const float RealmHeight = PopTopBlock + RealmCardH + 5f + BadgeStripH + CardGap + RealmCard1H + FooterBlock; // 487
+    private const float RealmHeight = PopTopXianxia + RealmCardH + 5f + BadgeStripH + CardGap + RealmCard1H + FooterBlock; // 487
+
+    private static readonly NoiseHitZone[] MinimalZones =
+    {
+        NoiseHitZone.ModeMinimal, NoiseHitZone.ModeXianxia, NoiseHitZone.PopLecture, NoiseHitZone.PopPause, NoiseHitZone.PopClose, NoiseHitZone.PopExit,
+        NoiseHitZone.PresetSelfStudy, NoiseHitZone.PresetExam, NoiseHitZone.PresetDiscussion,
+        NoiseHitZone.YellowMinus, NoiseHitZone.YellowPlus, NoiseHitZone.RedMinus, NoiseHitZone.RedPlus, NoiseHitZone.HoldMinus, NoiseHitZone.HoldPlus,
+        NoiseHitZone.MicCycle, NoiseHitZone.CalibrateBtn, NoiseHitZone.ToggleScreenFlash, NoiseHitZone.ToggleAutoLecture, NoiseHitZone.ToggleSound,
+        NoiseHitZone.ResetExceedCount, NoiseHitZone.ResetDefaults,
+        NoiseHitZone.ToggleWallpaper, NoiseHitZone.WallpaperThemeCycle, NoiseHitZone.OpenSystemMic,
+    };
 
     private static readonly NoiseHitZone[] MonitorZones =
     {
-        NoiseHitZone.TitleCycle, NoiseHitZone.PopLecture, NoiseHitZone.PopPause, NoiseHitZone.PopClose, NoiseHitZone.PopExit,
+        NoiseHitZone.ModeMinimal, NoiseHitZone.ModeXianxia, NoiseHitZone.PopLecture, NoiseHitZone.PopPause, NoiseHitZone.PopClose, NoiseHitZone.PopExit,
         NoiseHitZone.TabMonitor, NoiseHitZone.TabEffects, NoiseHitZone.TabRealm,
         NoiseHitZone.PresetSelfStudy, NoiseHitZone.PresetExam, NoiseHitZone.PresetDiscussion,
-        NoiseHitZone.RedMinus, NoiseHitZone.RedPlus, NoiseHitZone.HoldMinus, NoiseHitZone.HoldPlus,
+        NoiseHitZone.YellowMinus, NoiseHitZone.YellowPlus, NoiseHitZone.RedMinus, NoiseHitZone.RedPlus, NoiseHitZone.HoldMinus, NoiseHitZone.HoldPlus,
         NoiseHitZone.MicCycle, NoiseHitZone.CalibrateBtn, NoiseHitZone.ToggleScreenFlash, NoiseHitZone.ToggleAutoLecture, NoiseHitZone.ToggleSound,
         NoiseHitZone.ResetExceedCount, NoiseHitZone.ResetDefaults, NoiseHitZone.OpenSystemMic,
     };
 
     private static readonly NoiseHitZone[] EffectsZones =
     {
-        NoiseHitZone.TitleCycle, NoiseHitZone.PopLecture, NoiseHitZone.PopPause, NoiseHitZone.PopClose, NoiseHitZone.PopExit,
+        NoiseHitZone.ModeMinimal, NoiseHitZone.ModeXianxia, NoiseHitZone.PopLecture, NoiseHitZone.PopPause, NoiseHitZone.PopClose, NoiseHitZone.PopExit,
         NoiseHitZone.TabMonitor, NoiseHitZone.TabEffects, NoiseHitZone.TabRealm,
-        NoiseHitZone.EffectNone, NoiseHitZone.EffectThreeFlowers, NoiseHitZone.EffectFiveElements,
+        NoiseHitZone.EffectThreeFlowers, NoiseHitZone.EffectFiveElements,
         NoiseHitZone.SchedManual, NoiseHitZone.SchedDaily,
         NoiseHitZone.StartTimeMinus, NoiseHitZone.StartTimePlus, NoiseHitZone.PeriodMinus, NoiseHitZone.PeriodPlus,
         NoiseHitZone.BreakMinus, NoiseHitZone.BreakPlus,
@@ -223,18 +244,21 @@ internal static class NoiseMeterLayout
 
     private static readonly NoiseHitZone[] RealmZones =
     {
-        NoiseHitZone.TitleCycle, NoiseHitZone.PopLecture, NoiseHitZone.PopPause, NoiseHitZone.PopClose, NoiseHitZone.PopExit,
+        NoiseHitZone.ModeMinimal, NoiseHitZone.ModeXianxia, NoiseHitZone.PopLecture, NoiseHitZone.PopPause, NoiseHitZone.PopClose, NoiseHitZone.PopExit,
         NoiseHitZone.TabMonitor, NoiseHitZone.TabEffects, NoiseHitZone.TabRealm,
         NoiseHitZone.CycleYear, NoiseHitZone.CycleSemester,
         NoiseHitZone.RestoreYear0, NoiseHitZone.RestoreYear1, NoiseHitZone.RestoreYear2,
         NoiseHitZone.OpenClassProfile, NoiseHitZone.ArchiveYear,
     };
 
-    internal static NoiseHitZone[] ZonesFor(NoisePopoverTab tab)
-        => tab == NoisePopoverTab.Effects ? EffectsZones : tab == NoisePopoverTab.Realm ? RealmZones : MonitorZones;
+    internal static NoiseHitZone[] ZonesFor(NoisePopoverTab tab, bool minimalMode = false)
+        => minimalMode ? MinimalZones
+         : tab == NoisePopoverTab.Effects ? EffectsZones
+         : tab == NoisePopoverTab.Realm ? RealmZones : MonitorZones;
 
-    internal static float PopoverLogicalHeight(NoisePopoverTab tab, bool showSystemMicAction)
+    internal static float PopoverLogicalHeight(NoisePopoverTab tab, bool showSystemMicAction, bool minimalMode = false)
     {
+        if (minimalMode) return showSystemMicAction ? MinimalHeightWithSystem : MinimalHeightNoSystem;
         if (tab == NoisePopoverTab.Effects) return EffectsHeight;
         if (tab == NoisePopoverTab.Realm) return RealmHeight;
         return showSystemMicAction ? MonitorHeightWithSystem : MonitorHeightNoSystem;
@@ -277,11 +301,12 @@ internal static class NoiseMeterLayout
         return new RectF { MinX = badge.MaxX - w, MinY = badge.MaxY - h, MaxX = badge.MaxX, MaxY = badge.MaxY };
     }
 
-    public static RectF PopoverRect(in RectF screen, in RectF badge, float uiUnit, NoisePopoverTab tab, bool showSystemMicAction)
+    public static RectF PopoverRect(in RectF screen, in RectF badge, float uiUnit, NoisePopoverTab tab,
+        bool showSystemMicAction, bool minimalMode = false)
     {
         float u = MathF.Max(uiUnit, 0.01f);
         float w = PopWidth * u;
-        float h = PopoverLogicalHeight(tab, showSystemMicAction) * u;
+        float h = PopoverLogicalHeight(tab, showSystemMicAction, minimalMode) * u;
         float margin = ScreenMargin * u;
         float left = badge.MaxX - w;
         if (left < screen.MinX + margin) left = badge.MinX;
@@ -297,12 +322,13 @@ internal static class NoiseMeterLayout
     }
 
     public static NoisePopoverRects BuildPopover(in RectF screen, in RectF badge, float uiUnit, NoisePopoverTab tab,
-        NoiseScheduleMode schedMode, bool showSystemMicAction)
+        NoiseScheduleMode schedMode, bool showSystemMicAction, bool minimalMode = false)
     {
         float u = MathF.Max(uiUnit, 0.01f);
-        RectF pop = PopoverRect(screen, badge, u, tab, showSystemMicAction);
+        RectF pop = PopoverRect(screen, badge, u, tab, showSystemMicAction, minimalMode);
+        if (minimalMode) return BuildMonitorRects(pop, u, schedMode, showSystemMicAction, minimalMode: true);
         return tab == NoisePopoverTab.Monitor
-            ? BuildMonitorRects(pop, u, schedMode, showSystemMicAction)
+            ? BuildMonitorRects(pop, u, schedMode, showSystemMicAction, minimalMode: false)
             : tab == NoisePopoverTab.Effects
                 ? BuildEffectsRects(pop, u, schedMode, showSystemMicAction)
                 : BuildRealmRects(pop, u, schedMode, showSystemMicAction);
@@ -311,8 +337,9 @@ internal static class NoiseMeterLayout
     private static RectF Make(float x, float y, float w, float h)
         => new() { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
 
-    private static (RectF Title, RectF Lecture, RectF Pause, RectF Close, RectF TabTrack,
-        RectF TabMonitor, RectF TabEffects, RectF TabRealm, RectF FooterText, RectF PopExit) FrameRects(RectF pop, float u)
+    private static (RectF ModeTrack, RectF ModeMin, RectF ModeXian, RectF Lecture, RectF Pause, RectF Close,
+        RectF TabTrack, RectF TabMonitor, RectF TabEffects, RectF TabRealm, RectF FooterText, RectF PopExit)
+        FrameRects(RectF pop, float u, bool minimalMode)
     {
         float x0 = pop.MinX + PopPadX * u;
         float innerW = (PopWidth - 2f * PopPadX) * u;
@@ -320,34 +347,47 @@ internal static class NoiseMeterLayout
         RectF close = Make(pop.MaxX - PopPadX * u - HeaderCloseW * u, headerY, HeaderCloseW * u, headerH);
         RectF pause = Make(close.MinX - HeaderBtnGap * u - HeaderPauseW * u, headerY, HeaderPauseW * u, headerH);
         RectF lecture = Make(pause.MinX - HeaderBtnGap * u - HeaderLectureW * u, headerY, HeaderLectureW * u, headerH);
-        RectF title = Make(x0, headerY, MathF.Max(0f, lecture.MinX - 8f * u - x0), headerH);
-        float tabY = headerY + headerH + HeaderGap * u;
-        RectF track = Make(x0, tabY, innerW, TabTrackH * u);
-        float tp = TabPad * u, th = (TabTrackH - 2f * TabPad) * u, tg = 3f * u;
-        float tw = (innerW - 2f * tp - 2f * tg) / 3f;
-        RectF tm = Make(x0 + tp, tabY + tp, tw, th);
-        RectF te = Make(tm.MaxX + tg, tabY + tp, tw, th);
-        RectF tr = Make(te.MaxX + tg, tabY + tp, tw, th);
+        float modeW = MathF.Max(0f, lecture.MinX - 8f * u - x0);
+        RectF modeTrack = Make(x0, headerY, modeW, headerH);
+        float mp = TabPad * u, mh = (HeaderH - 2f * TabPad) * u, mg = 2f * u;
+        float mw = MathF.Max(0f, (modeW - 2f * mp - mg) * 0.5f);
+        RectF modeMin = Make(x0 + mp, headerY + mp, mw, mh);
+        RectF modeXian = Make(modeMin.MaxX + mg, headerY + mp, mw, mh);
+
+        RectF track = RectF.Empty, tm = RectF.Empty, te = RectF.Empty, tr = RectF.Empty;
+        if (!minimalMode)
+        {
+            float tabY = headerY + headerH + HeaderGap * u;
+            track = Make(x0, tabY, innerW, TabTrackH * u);
+            float tp = TabPad * u, th = (TabTrackH - 2f * TabPad) * u, tg = 3f * u;
+            float tw = (innerW - 2f * tp - 2f * tg) / 3f;
+            tm = Make(x0 + tp, tabY + tp, tw, th);
+            te = Make(tm.MaxX + tg, tabY + tp, tw, th);
+            tr = Make(te.MaxX + tg, tabY + tp, tw, th);
+        }
         float footerY = pop.MaxY - PopPadBottom * u - FooterH * u;
         RectF exit = Make(pop.MaxX - PopPadX * u - FooterExitW * u, footerY, FooterExitW * u, FooterH * u);
         RectF ftext = Make(x0, footerY, MathF.Max(0f, exit.MinX - 8f * u - x0), FooterH * u);
-        return (title, lecture, pause, close, track, tm, te, tr, ftext, exit);
+        return (modeTrack, modeMin, modeXian, lecture, pause, close, track, tm, te, tr, ftext, exit);
     }
 
-    private static NoisePopoverRects BuildMonitorRects(RectF pop, float u, NoiseScheduleMode schedMode, bool showSystemMicAction)
+    private static NoisePopoverRects BuildMonitorRects(RectF pop, float u, NoiseScheduleMode schedMode,
+        bool showSystemMicAction, bool minimalMode)
     {
-        var fr = FrameRects(pop, u);
+        var fr = FrameRects(pop, u, minimalMode);
         float x0 = pop.MinX + PopPadX * u, innerW = (PopWidth - 2f * PopPadX) * u;
         float pad = CardPad * u, cx = x0 + pad, cw = innerW - 2f * pad, gap = RowGap * u;
-        float y = pop.MinY + PopTopBlock * u;
+        float y = pop.MinY + (minimalMode ? PopTopMinimal : PopTopXianxia) * u;
         RectF card0 = Make(x0, y, innerW, MonitorCard0H * u);
         float cy = y + pad + (SecTitleH + SecTitleGap) * u;
-        float rh32 = RowH32 * u, rh30 = RowH * u, pw = (cw - 2f * 4f * u) / 3f;
+        float rh32 = RowH32 * u, rh30 = RowH * u, pw = (cw - 8f * u) / 3f;
         RectF p0 = Make(cx, cy, pw, rh32), p1 = Make(p0.MaxX + 4f * u, cy, pw, rh32), p2 = Make(p1.MaxX + 4f * u, cy, pw, rh32);
         cy += rh32 + gap;
-        float sw = 42f * u;
-        RectF redM = Make(cx, cy, sw, rh32), redP = Make(cx + cw - sw, cy, sw, rh32);
+        float halfStepW = (cw - 6f * u) * 0.5f, stepBtnW = 32f * u;
+        RectF yelM = Make(cx, cy, stepBtnW, rh32), yelP = Make(cx + halfStepW - stepBtnW, cy, stepBtnW, rh32);
+        RectF redM = Make(cx + halfStepW + 6f * u, cy, stepBtnW, rh32), redP = Make(cx + cw - stepBtnW, cy, stepBtnW, rh32);
         cy += rh32 + gap;
+        float sw = 42f * u;
         RectF holdM = Make(cx, cy, sw, rh32), holdP = Make(cx + cw - sw, cy, sw, rh32);
 
         y = card0.MaxY + CardGap * u;
@@ -356,36 +396,50 @@ internal static class NoiseMeterLayout
         float sep = 6f * u, usable2 = cw - sep;
         RectF mic = Make(cx, cy, usable2 * 0.52f, rh32), calib = Make(cx + usable2 * 0.52f + sep, cy, usable2 * 0.48f, rh32);
         cy += rh32 + gap;
-        float thirdW = (cw - 2f * 5f * u) / 3f;
+        float thirdW = (cw - 10f * u) / 3f;
         RectF flash = Make(cx, cy, thirdW, rh30), autoL = Make(flash.MaxX + 5f * u, cy, thirdW, rh30), sound = Make(autoL.MaxX + 5f * u, cy, thirdW, rh30);
         cy += rh30 + gap;
         float halfW = usable2 * 0.5f;
         RectF resetE = Make(cx, cy, halfW, rh30), resetD = Make(cx + halfW + sep, cy, halfW, rh30);
-        RectF openSys = showSystemMicAction ? Make(x0, card1.MaxY + CardGap * u, innerW, ActionH * u) : RectF.Empty;
+
+        RectF card2 = RectF.Empty, toggleWp = RectF.Empty, wpTheme = RectF.Empty;
+        float afterCardsY = card1.MaxY;
+        if (minimalMode)
+        {
+            y = card1.MaxY + CardGap * u;
+            card2 = Make(x0, y, innerW, MinimalWpCardH * u);
+            cy = y + pad + (SecTitleH + SecTitleGap) * u;
+            toggleWp = Make(cx, cy, usable2 * 0.46f, rh32);
+            wpTheme = Make(toggleWp.MaxX + sep, cy, usable2 * 0.54f, rh32);
+            afterCardsY = card2.MaxY;
+        }
+        RectF openSys = showSystemMicAction ? Make(x0, afterCardsY + CardGap * u, innerW, ActionH * u) : RectF.Empty;
         return new NoisePopoverRects
         {
-            Tab = NoisePopoverTab.Monitor, SchedMode = schedMode, ShowSystemMicAction = showSystemMicAction, Popover = pop,
-            TitleCycle = fr.Title, PopLecture = fr.Lecture, PopPause = fr.Pause, PopClose = fr.Close, PopExit = fr.PopExit,
+            MinimalMode = minimalMode, Tab = NoisePopoverTab.Monitor, SchedMode = schedMode, ShowSystemMicAction = showSystemMicAction, Popover = pop,
+            ModeTrack = fr.ModeTrack, ModeMinimal = fr.ModeMin, ModeXianxia = fr.ModeXian,
+            PopLecture = fr.Lecture, PopPause = fr.Pause, PopClose = fr.Close, PopExit = fr.PopExit,
             TabTrack = fr.TabTrack, TabMonitor = fr.TabMonitor, TabEffects = fr.TabEffects, TabRealm = fr.TabRealm,
-            Card0 = card0, Card1 = card1, FooterText = fr.FooterText,
+            Card0 = card0, Card1 = card1, Card2 = card2, FooterText = fr.FooterText,
             PresetSelfStudy = p0, PresetExam = p1, PresetDiscussion = p2,
-            RedMinus = redM, RedPlus = redP, HoldMinus = holdM, HoldPlus = holdP,
+            YellowMinus = yelM, YellowPlus = yelP, RedMinus = redM, RedPlus = redP, HoldMinus = holdM, HoldPlus = holdP,
             MicCycle = mic, CalibrateBtn = calib, ToggleScreenFlash = flash, ToggleAutoLecture = autoL, ToggleSound = sound,
-            ResetExceedCount = resetE, ResetDefaults = resetD, OpenSystemMic = openSys,
+            ResetExceedCount = resetE, ResetDefaults = resetD,
+            ToggleWallpaper = toggleWp, WallpaperThemeCycle = wpTheme, OpenSystemMic = openSys,
         };
     }
 
     private static NoisePopoverRects BuildEffectsRects(RectF pop, float u, NoiseScheduleMode schedMode, bool showSystemMicAction)
     {
-        var fr = FrameRects(pop, u);
+        var fr = FrameRects(pop, u, minimalMode: false);
         float x0 = pop.MinX + PopPadX * u, innerW = (PopWidth - 2f * PopPadX) * u;
         float pad = CardPad * u, cx = x0 + pad, cw = innerW - 2f * pad, gap = RowGap * u;
         float rh30 = RowH * u, rh32 = RowH32 * u;
-        float y = pop.MinY + PopTopBlock * u;
+        float y = pop.MinY + PopTopXianxia * u;
         RectF card0 = Make(x0, y, innerW, EffectsCard0H * u);
         float cy = y + pad + (SecTitleH + SecTitleGap) * u;
-        float ew = (cw - 8f * u) / 3f;
-        RectF e0 = Make(cx, cy, ew, rh32), e1 = Make(e0.MaxX + 4f * u, cy, ew, rh32), e2 = Make(e1.MaxX + 4f * u, cy, ew, rh32);
+        float ew = (cw - 6f * u) * 0.5f;
+        RectF e1 = Make(cx, cy, ew, rh32), e2 = Make(e1.MaxX + 6f * u, cy, ew, rh32);
 
         y = card0.MaxY + CardGap * u;
         RectF card1 = Make(x0, y, innerW, EffectsCard1H * u);
@@ -426,11 +480,12 @@ internal static class NoiseMeterLayout
         RectF preview = Make(finSnd.MaxX + actGap, cy, actUsable * 0.45f, ActionH * u);
         return new NoisePopoverRects
         {
-            Tab = NoisePopoverTab.Effects, SchedMode = schedMode, ShowSystemMicAction = showSystemMicAction, Popover = pop,
-            TitleCycle = fr.Title, PopLecture = fr.Lecture, PopPause = fr.Pause, PopClose = fr.Close, PopExit = fr.PopExit,
+            MinimalMode = false, Tab = NoisePopoverTab.Effects, SchedMode = schedMode, ShowSystemMicAction = showSystemMicAction, Popover = pop,
+            ModeTrack = fr.ModeTrack, ModeMinimal = fr.ModeMin, ModeXianxia = fr.ModeXian,
+            PopLecture = fr.Lecture, PopPause = fr.Pause, PopClose = fr.Close, PopExit = fr.PopExit,
             TabTrack = fr.TabTrack, TabMonitor = fr.TabMonitor, TabEffects = fr.TabEffects, TabRealm = fr.TabRealm,
             Card0 = card0, Card1 = card1, Card2 = card2, FooterText = fr.FooterText,
-            EffectNone = e0, EffectThreeFlowers = e1, EffectFiveElements = e2,
+            EffectThreeFlowers = e1, EffectFiveElements = e2,
             SchedManual = sMan, SchedDaily = sDay,
             StartTimeMinus = stM, StartTimePlus = stP, PeriodMinus = pM, PeriodPlus = pP,
             BreakMinus = brkM, BreakPlus = brkP,
@@ -443,10 +498,10 @@ internal static class NoiseMeterLayout
 
     private static NoisePopoverRects BuildRealmRects(RectF pop, float u, NoiseScheduleMode schedMode, bool showSystemMicAction)
     {
-        var fr = FrameRects(pop, u);
+        var fr = FrameRects(pop, u, minimalMode: false);
         float x0 = pop.MinX + PopPadX * u, innerW = (PopWidth - 2f * PopPadX) * u;
         float pad = CardPad * u, cx = x0 + pad, cw = innerW - 2f * pad, gap = RowGap * u;
-        float y = pop.MinY + PopTopBlock * u;
+        float y = pop.MinY + PopTopXianxia * u;
         RectF realmCard = Make(x0, y, innerW, RealmCardH * u);
         y += RealmCardH * u + 5f * u;
         RectF badgeStrip = Make(x0, y, innerW, BadgeStripH * u);
@@ -468,8 +523,9 @@ internal static class NoiseMeterLayout
         RectF archive = Make(cx + leftW + sep, cy, usable - leftW, RowH32 * u);
         return new NoisePopoverRects
         {
-            Tab = NoisePopoverTab.Realm, SchedMode = schedMode, ShowSystemMicAction = showSystemMicAction, Popover = pop,
-            TitleCycle = fr.Title, PopLecture = fr.Lecture, PopPause = fr.Pause, PopClose = fr.Close, PopExit = fr.PopExit,
+            MinimalMode = false, Tab = NoisePopoverTab.Realm, SchedMode = schedMode, ShowSystemMicAction = showSystemMicAction, Popover = pop,
+            ModeTrack = fr.ModeTrack, ModeMinimal = fr.ModeMin, ModeXianxia = fr.ModeXian,
+            PopLecture = fr.Lecture, PopPause = fr.Pause, PopClose = fr.Close, PopExit = fr.PopExit,
             TabTrack = fr.TabTrack, TabMonitor = fr.TabMonitor, TabEffects = fr.TabEffects, TabRealm = fr.TabRealm,
             Card1 = card1, FooterText = fr.FooterText, CareerSummary = fr.FooterText,
             RealmCard = realmCard, BadgeStrip = badgeStrip, CycleYear = cycYear, CycleSemester = cycSem,
@@ -486,7 +542,7 @@ internal static class NoiseMeterLayout
 
     public static NoiseHitZone HitTestPopover(in NoisePopoverRects rects, float x, float y)
     {
-        var zones = ZonesFor(rects.Tab);
+        var zones = ZonesFor(rects.Tab, rects.MinimalMode);
         for (int i = 0; i < zones.Length; i++)
         {
             RectF r = rects.RectFor(zones[i]);

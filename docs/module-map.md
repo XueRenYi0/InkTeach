@@ -49,7 +49,7 @@
 | 回放 | `InkEngine/Replay/Replay.cs` | `Rendering/Overlay.Readout.cs` 回放段 | `--replaytest` |
 | AI 题卡 | `InkEngine/Ai/AiCard.cs` | `AiQuestionClient.cs` · `Shapes/FigureRenderer.cs` | `--imgcardtest` |
 | 左右边缘翻页条 | `InkEngine/Ppt/PageEdge.cs`（几何，绘制 / 命中 / 脏区共用一份） | `InkEngine/Ppt/PageEdgeBar.cs`（悬停高亮 + 穿透下的两块接输入小窗） · `Doc/DocImport.Pan.cs` 的 `PageEdgeVisible` / `PageEdgePress` · 绘制在 `Rendering/Overlay.Readout.cs` 的 `DrawPageEdges` · 脏区在 `Rendering/Overlay.Frame.cs` · 每条形状的开关落 `ui.pageEdge`（2026-12-16 起默认开；关写 `"0"`） | `--ppttest` |
-| 窗口整体透明度 | `InkEngine/Platform/WindowOpacityPresets.cs`（五档表，唯一来源） | `InkEngine/Rendering/WindowOpacityFx.cs`（DirectComposition 效果组） · `Rendering/Overlay.Frame.cs` 的 `_opacityFx.Apply` · 落 `windowOpacity`（默认档不写项） | `--settingsaudit` |
+| 批注栏外框透明度 | `InkEngine/Platform/WindowOpacityPresets.cs`（七档表，唯一来源） | `InkUi/Panels/FullUi.MorePanel.cs`（主栏/副栏/尾钮外框透明度与图标文字对比度光晕；笔迹与弹窗恒 100%） · `Rendering/Overlay.Frame.cs`（根视觉固定 1f） · 落 `windowOpacity`（默认档不写项） | `--settingsaudit` / `--paneltest` |
 | 非课件时工具栏（收球贴边 / 仅 PPT 显示+托盘） | `InkEngine/Core/Engine.cs` 的 `BarIdleMode` | `InkEngine/Platform/TrayIcon.cs`（系统托盘） · `InkUi/Shell/FullUi.cs` / `FullUi.Interaction.cs`（两阶段收球贴边 + `BarSuppressed` 桌面零痕迹） · 落 `barOnlyPpt` | `--traytest` |
 | **窗口置顶 / 让位给会议小窗** | `InkEngine/Core/Engine.Host.cs` 的 `ReassertTopmost`（每 250ms 重申层级）+ `SyncOverlayZOrder`（状态切换时按 `Platform/WindowZOrderPolicy.cs` 归位） | 桌面批注 / PPT 放映**始终置顶**；白板 / PDF / 展台跟着「白板 / PDF 窗口置顶」偏好走——**2026-12-20 起默认开 = 强制置顶**（任务栏有时盖在白板上，用户反馈），关 = 普通全屏应用窗礼让会议 / 录屏置顶窗。策略见 **`docs/architecture.md` ADR-007** · 临时让位 `EnterSystemDialogMode(ms)` · 样式在 `Rendering/Overlay.cs` 的 `Create` | `--topmosttest` · `--unittest WindowZOrder` / `UiProfile` · 真机：开置顶的会议小窗 + 普通窗口各一个对照 |
 | OCR / 手写优化 | `InkEngine/Ai/OcrClient.cs` | `InkEngine/Text/HandwritingOptimize.cs` | `--handocr` / `--handreplace` |
@@ -58,7 +58,7 @@
 | 图形卡 / 图形库 | `InkEngine/Shapes/ShapeCatalog.cs` | `ShapePreview.cs` | `--shapepaneltest` |
 | 图形面积擦除（熔墨零变形） | `InkEngine/Core/Model.Stroke.cs`（`InkPieces` / `MeltToInkParts`） | `Model.Stroke.Tangent.cs`（`ShapeOutlineCore`）· `Model.Stroke.Solids.cs`（`BuildCenterlineCore`）· `Model.InkDocument.cs`（`ApplyErase`） | `--shapemelttest` / `--pixelerasetest` |
 | 设置页 | `InkUi/Panels/FullUi.Settings.cs` | `InkEngine/Core/Settings.cs`（`TrySave` 成败 + 原因） · `InkEngine/Rendering/Engine.UiBridge.cs`（`SettingsGate` 排期自动写盘 / 失败提示 / 关机与 `WM_QUERYENDSESSION` 兜底） · `InkUi/Framework/GestureWheelSettingsLayout.cs`（手势与滚轮布局） | `--settingsaudit` |
-| 更多面板 / 日志页 | `InkUi/Panels/FullUi.MorePanel.cs` | `InkUi/Shell/FullUi.Interaction.cs` | `--paneltest` |
+| 更多面板 / 日志页 / 更新说明页 | `InkUi/Panels/FullUi.MorePanel.cs` · `InkUi/Panels/HelpUi.cs` | `InkUi/Shell/FullUi.Interaction.cs` | `--paneltest` / `--settingsaudit` |
 | 最近文档（更多 → 最近文档） | `InkUi/Panels/FullUi.Pages.cs`（那一小条） | `InkEngine/Doc/DocImport.cs` 打开成功时记一条 · `Doc/DocStore.cs` 的 `RecentDocs` 线格式 | `--paneltest` / `--doctest` |
 | 键位 / 热键 | `InkEngine/Platform/KeyBindings.cs` | `InkEngine/Platform/Engine.Hotkey.cs` · 文档 `H` / 按住 `空格`（不在键位表）在 `InkEngine/Doc/DocImport.Pan.cs` | `--keytest` |
 | 自动更新（有清单的文件级事务） | `InkEngine/Platform/Update.cs` | `InkEngine/Platform/UpdateInstall.cs` · `InkEngine/Platform/UpdateSafety.cs`（历史备份只读提示） · `InkEngine/Platform/Engine.Update.cs` · `publish.ps1` · `installer/InkTeach.iss` | `--updatetest` |

@@ -123,6 +123,12 @@ internal static class Tokens
     /// <summary>拖动的判定阈值：超过它才算"拖动"，否则算"点了一下"。</summary>
     public const float DragThreshold = 4f;
 
+    /// <summary>主条拖动防误触：鼠标移动超过 8 逻辑像素才算起拖，避免点击时手抖拖偏工具条。</summary>
+    public const float BarDragThreshold = 8f;
+
+    /// <summary>主条拖动防误触（触摸 / 手写笔）：抖动更大，需移动超过 14 逻辑像素才算起拖。</summary>
+    public const float BarDragThresholdTouch = 14f;
+
     /// <summary>圆角一律"高 ÷ 2"：球→条是一次连续变形，不会先变圆角再变长。</summary>
     public static float PillRadius(float height) => height * 0.5f;
 
