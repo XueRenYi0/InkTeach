@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using InkEngine;
 
 namespace InkTeach;
@@ -63,7 +64,126 @@ internal static class UnitTestsPpt
         finally
         {
             PptStore.DeleteAll(key);
+            // 补丁 3 后 DeleteAll 会保留 identity/lineage/归档：测试临时键目录必须显式收掉。
+            try { Directory.Delete(Path.Combine(PptStore.Root, key), recursive: true); }
+            catch { /* 有意忽略：清理失败不影响结论 */ }
         }
+    }
+
+    /// <summary>写一份最小 pptx：每页一段文字，creationId 可省（模拟 WPS 不写的情况）。</summary>
+    private static void WriteDeck(string path, bool withIds, params string[] slides)
+    {
+        File.Delete(path);
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        for (int i = 0; i < slides.Length; i++)
+        {
+            string id = withIds ? $"<p14:creationId xmlns:p14=\"m\" val=\"{slides[0].Length * 1000 + i}\"/>" : "";
+            using var w = new StreamWriter(zip.CreateEntry($"ppt/slides/slide{i + 1}.xml").Open());
+            w.Write($"<p:sld><a:t>{slides[i]}</a:t>{id}</p:sld>");
+        }
+    }
+
+    /// <summary>
+    /// 老师改一个字再保存：批注必须还在；真换成另一份同名课件：旧批注归档、不加载。
+    /// 两种课件都测：带 creationId（PowerPoint）和不带（只靠没动过的页认）。
+    /// </summary>
+    [UnitTest]
+    internal static void PptStore_Prepare_KeepsNotesWhenDeckIsEdited()
+    {
+        foreach (bool withIds in new[] { true, false })
+        {
+            string key = "ut-edit-" + Guid.NewGuid().ToString("N");
+            string deck = Path.Combine(Path.GetTempPath(), key + ".pptx");
+            try
+            {
+                WriteDeck(deck, withIds, "第一课", "例题一", "例题二", "小结");
+                PptStore.SavePage(key, 256, new byte[] { 1, 2, 3 });
+                Check.True(!PptStore.Prepare(key, deck), "首次绑定被当成换文件");
+
+                WriteDeck(deck, withIds, "第一课", "例题一（改）", "例题二", "小结");
+                Check.True(!PptStore.Prepare(key, deck), "改一页再保存被当成换文件");
+                WriteDeck(deck, withIds, "第一课", "例题一（改）", "例题二（再改）", "小结");
+                Check.True(!PptStore.Prepare(key, deck), "第二次改动被当成换文件");
+                Check.True(PptStore.HasPageFile(key, 256), "改过课件后批注不见了");
+
+                WriteDeck(deck, withIds, "另一门课的开头", "导入", "实验", "作业");
+                Check.True(PptStore.Prepare(key, deck), "换成另一份课件没认出来");
+                Check.True(!PptStore.HasPageFile(key, 256), "另一份课件读到了旧批注");
+            }
+            finally
+            {
+                PptStore.DeleteAll(key);
+                // 补丁 3 后 DeleteAll 会保留 identity/lineage/归档：测试临时键目录必须显式收掉。
+                try { Directory.Delete(Path.Combine(PptStore.Root, key), recursive: true); }
+                catch { /* 有意忽略：清理失败不影响结论 */ }
+                File.Delete(deck);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 批注文件被占用 / 损坏时：不许当成空页删掉；写新内容前先把原文件挪到一边。
+    /// 清空只删批注本身，归档留着。
+    /// </summary>
+    [UnitTest]
+    internal static void UnreadableNotes_AreNeverDeletedOrOverwritten()
+    {
+        string key = "ut-unreadable-" + Guid.NewGuid().ToString("N");
+        var old = new byte[] { 1, 2, 3 };
+        var fresh = new byte[] { 9, 9 };
+        string Aside(string root) => Directory.GetDirectories(Path.Combine(root, key), "unreadable-*")
+            .SelectMany(d => Directory.GetFiles(d)).Single();
+        try
+        {
+            // PPT：一页解析失败 → 写新内容，旧字节在归档里，新字节在原位
+            PptStore.SavePage(key, 256, old);
+            PptStore.MarkUnreadable(key, 256);
+            PptStore.SavePage(key, 256, fresh);
+            Check.True(PptStore.LoadPage(key, 256).AsSpan().SequenceEqual(fresh), "新批注没写进去");
+            Check.True(File.ReadAllBytes(Aside(PptStore.Root)).AsSpan().SequenceEqual(old), "旧批注没保住");
+            PptStore.DeleteAll(key);
+            Check.True(!PptStore.HasPageFile(key, 256), "清空后页还在");
+            Check.True(File.Exists(Aside(PptStore.Root)), "清空把归档也删了");
+
+            // 文档：同一套规则；读成功一次就解除保护
+            DocStore.Save(key, old);
+            DocStore.MarkUnreadable(key);
+            DocStore.Delete(key);
+            Check.True(DocStore.Load(key) == null, "清空后还读得到旧批注");
+            Check.True(File.ReadAllBytes(Aside(DocStore.Root)).AsSpan().SequenceEqual(old), "旧批注没保住");
+            DocStore.Save(key, fresh);
+            DocStore.MarkUnreadable(key);
+            Check.True(DocStore.Load(key) != null && !DocStore.IsUnreadable(key), "读回来后没解除保护");
+        }
+        finally
+        {
+            foreach (string root in new[] { PptStore.Root, DocStore.Root })
+                try { Directory.Delete(Path.Combine(root, key), true); }
+                catch { /* 有意忽略：清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>PDF：增量保存 /ID 第一个值不变 → 同一份；换了 ID → 另一份；没有 ID → 认不出。</summary>
+    [UnitTest]
+    internal static void NoteLineage_Pdf_UsesPermanentId()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "ut-" + Guid.NewGuid().ToString("N") + ".pdf");
+        string Of(string body)
+        {
+            File.WriteAllText(path, "%PDF-1.7\n" + body);
+            return NoteSourceIdentity.LineageOf(new[] { path });
+        }
+        try
+        {
+            string first = Of("trailer << /ID [<00112233AABBCCDD><00112233AABBCCDD>] >>");
+            Check.True(NoteSourceIdentity.SameLineage(first,
+                Of("x trailer << /ID [ <00112233aabbccdd> <99> ] >>")), "增量保存后没认出同一份");
+            Check.True(!NoteSourceIdentity.SameLineage(first,
+                Of("trailer << /ID [<FF112233AABBCCDD><00>] >>")), "换了 PDF 却认成同一份");
+            string none = Of("trailer << >>");
+            Check.True(!NoteSourceIdentity.SameLineage(none, none), "认不出的文件不许当成同一份");
+        }
+        finally { File.Delete(path); }
     }
 
     /// <summary>

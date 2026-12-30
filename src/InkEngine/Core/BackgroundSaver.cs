@@ -113,6 +113,27 @@ internal static class BackgroundSaver
         }
     }
 
+    /// <summary>
+    /// 读字节并带短重试（与写盘同一组退避间隔：杀软 / 网盘短暂占用）。
+    /// 文件不存在返回 null；**读不出来抛异常**——“没有”和“读失败”必须分得开。
+    /// </summary>
+    internal static byte[] ReadBytesWithRetry(string path)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return File.ReadAllBytes(path); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return null;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException)
+                                       && attempt < RetryDelaysMs.Length)
+            {
+                Thread.Sleep(RetryDelaysMs[attempt]);
+            }
+        }
+    }
+
     /// <summary>原子写文本（默认无 BOM UTF-8），底层与 <see cref="WriteBytesAtomic"/> 同源。</summary>
     internal static void WriteTextAtomic(string path, string text, Encoding encoding = null)
         => WriteBytesAtomic(path, (encoding ?? new UTF8Encoding(false)).GetBytes(text ?? ""));

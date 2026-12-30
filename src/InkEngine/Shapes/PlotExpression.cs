@@ -180,27 +180,28 @@ internal sealed class PlotExpression
 
         private Node ParseTerm()
         {
-            var left = ParsePower();
+            var left = ParseUnary();
             while (true)
             {
-                if (Take('*')) left = new BinaryNode('*', left, ParsePower());
-                else if (Take('/')) left = new BinaryNode('/', left, ParsePower());
+                if (Take('*')) left = new BinaryNode('*', left, ParseUnary());
+                else if (Take('/')) left = new BinaryNode('/', left, ParseUnary());
                 else return left;
             }
         }
 
-        private Node ParsePower()
-        {
-            var left = ParseUnary();
-            if (Take('^')) return new BinaryNode('^', left, ParsePower());
-            return left;
-        }
-
+        // 一元正负号**比乘方松**：-x^2 = -(x^2)；指数里可带负号（2^-x），乘方右结合。
         private Node ParseUnary()
         {
             if (Take('+')) return ParseUnary();
             if (Take('-')) return new UnaryNode('-', ParseUnary());
-            return ParsePrimary();
+            return ParsePower();
+        }
+
+        private Node ParsePower()
+        {
+            var left = ParsePrimary();
+            if (Take('^')) return new BinaryNode('^', left, ParseUnary());
+            return left;
         }
 
         private Node ParsePrimary()

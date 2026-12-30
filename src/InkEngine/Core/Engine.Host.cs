@@ -1914,6 +1914,7 @@ public partial class InkEngine
             StepPpt();                        // PPT 放映联动（没变化时只读一个 bool，不碰 COM）
             StepDocPageReady();               // 文档页后台渲染完一页：置脏（这一拍会采纳它）
             StepDocAutoSave();                // 文档批注的节流保存（自动保存开着才写）
+            MaybeAutoSave();                  // 停笔后没有新帧也要走到（RenderAll 里那一句空闲时不跑）
             StepDocResume();                  // 文档阅读位置的节流保存（跨会话"继续"用）
             StepPptBar();                     // 底部那条：引导过期 / "再点确认"过期（没有长按了）
             StepCaptureAutoSave();            // 全屏截图：抓完自动弹「另存为」
@@ -3277,7 +3278,12 @@ public partial class InkEngine
                 FlushSettings();
                 return new IntPtr(1);
             case Native.WM_ENDSESSION:
-                if (wParam != IntPtr.Zero) FlushSettings();
+                if (wParam != IntPtr.Zero)
+                {
+                    FlushSettings();
+                    // 多屏时每个覆盖窗口都会收到，只由第一个窗口存一次。
+                    if (_windows.Count > 0 && hWnd == _windows[0].Hwnd) SaveInkForSessionEnd();
+                }
                 return IntPtr.Zero;
 
             case Native.WM_INKTRAY:
@@ -3285,6 +3291,26 @@ public partial class InkEngine
                 return IntPtr.Zero;
         }
         return Native.DefWindowProc(hWnd, msg, wParam, lParam);
+    }
+
+    /// <summary>
+    /// 关机 / 注销前把笔迹存好：这条消息返回后系统随时会结束进程，走不到 <see cref="Shutdown"/>。
+    /// 内容和 Shutdown 存的是同一批，只是不收窗口；系统大约只等 5 秒，所以等写盘的上限给 3 秒。
+    /// </summary>
+    private void SaveInkForSessionEnd()
+    {
+        try
+        {
+            if (_textBoxEditing) EndTextBoxEditFromUi(true);
+            SaveDocInk();
+            if (PptMode) SaveAllPptPages();
+            SaveDocResumeOnClose();
+            var board = Doc.StrokesOf(InkDocument.BoardPageKey);
+            if (BoardFingerprint(board) != _autoSavedBoardFp) AutoSaveNow();
+            BackgroundSaver.Flush(3000);
+            WriteBoardHistory(board, sync: true);
+        }
+        catch (Exception ex) { Console.WriteLine("[关机] 笔迹保存失败：" + ex.Message); }
     }
 
     /// <summary>

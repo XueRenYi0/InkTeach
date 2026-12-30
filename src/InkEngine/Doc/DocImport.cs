@@ -235,7 +235,8 @@ public partial class InkEngine
     ///
     /// 为什么“没文件”也要清槽：同一个哈希槽可能在本次运行里被别的路径先塞过内容
     /// （历史版本 PPT 整份保存就干过），不清就会把上一份笔记当成这一份的空白继承下来。
-    /// 读坏也走“当作没有”，绝不合并。
+    /// 读坏也先显示空白、绝不合并，但原文件受保护（见 <see cref="UnreadableNotes"/>），
+    /// 也不拿 PDF 内嵌的旧笔记顶替——老师会以为那就是全部。
     ///
     /// **自动保存只关侧车，不关内嵌数据**：导出 PDF 里的笔记是文件本身的一部分，
     /// 老师关掉“自动保存墨迹”也不该让回编失效；只有侧车读写受这个开关影响。
@@ -254,15 +255,31 @@ public partial class InkEngine
                 var blob = DocStore.Load(storeKey);
                 if (blob != null)
                 {
-                    var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
-                    Doc.LoadPageContent(slot, strokes, maxId);
-                    Console.WriteLine($"[文档] 读回批注 {strokes.Count} 个对象");
+                    List<Stroke> strokes = null;
+                    int maxId = 0;
+                    try { strokes = InkSerializer.LoadStrokes(blob, out maxId); }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("[文档] 批注文件解析失败（原文件保留）：" + ex.Message);
+                        DocStore.MarkUnreadable(storeKey);
+                    }
+                    if (strokes != null)
+                    {
+                        Doc.LoadPageContent(slot, strokes, maxId);
+                        Console.WriteLine($"[文档] 读回批注 {strokes.Count} 个对象");
+                        return;
+                    }
+                }
+                if (DocStore.IsUnreadable(storeKey))
+                {
+                    ShowToast("这份文档以前的批注没读出来，原文件已保留", 5000);
                     return;
                 }
             }
             else
             {
                 Console.WriteLine("[文档] 自动保存关着：不读本机侧车；仍尝试 PDF 内嵌笔记");
+                DocStore.MarkNotLoaded(storeKey);
             }
 
             // 侧车没有 / 自动保存关着时，再试 PDF 内嵌的“可回编笔记包”。
@@ -302,7 +319,8 @@ public partial class InkEngine
             // 白板或幻灯片写进 PDF。`StrokesOf` 没有该槽时按“空文档”处理。
             var strokes = Doc.StrokesOf(CurrentDocSlot) ?? new List<Stroke>();
             if (strokes.Count > 0) DocStore.Save(DocStoreKey, InkSerializer.SaveStrokes(strokes));
-            else DocStore.Delete(DocStoreKey);
+            // 没读进来的旧批注：内存里空着不等于老师清空了，只有明确清空（force）才动它。
+            else if (force || !DocStore.IsUnreadable(DocStoreKey)) DocStore.Delete(DocStoreKey);
             _docSavedVersion = Doc.Version;
         }
         catch (Exception ex) { Console.WriteLine("[文档] 批注写盘失败：" + ex.Message); }

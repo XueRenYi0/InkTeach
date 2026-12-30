@@ -296,12 +296,13 @@ public partial class InkEngine
     /// 判据用文档版本号（`Doc.Version`）——它在每次增删改时都会加一，
     /// 比"每 15 秒无条件写一遍"省得多（一万笔的全量序列化不是白给的）。
     ///
-    /// **偏好关着就一次都不写**：默认档不读那个文件（见 <see cref="RestoreAutoSaveIfAny"/>），
+    /// **偏好关着就一次都不写白板**：默认档不读那个文件（见 <see cref="RestoreAutoSaveIfAny"/>），
     /// 写一个没人读的文件只是白白序列化 + 在用户的盘上留一份板书。
+    /// 放映中写的是 PPT 页自己的文件，跟这个偏好无关，只看“自动保存墨迹”开关。
     /// </summary>
     private void MaybeAutoSave()
     {
-        if (!RestoreInkOnStartup) return;
+        if (PptMode ? !PptAutoSaveOn : !RestoreInkOnStartup) return;
         if (NowMs < _nextAutoSaveAtMs) return;
 
         // 2026-10-15（低配机"书写偶尔迟缓"）：**只挑书写间隙写**——到点时手还在写、

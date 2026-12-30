@@ -33,10 +33,10 @@
       - `NoiseWallpaperVfx.cs` 560 行 — 自习修仙 V5 壁纸动态伴生特效（四主题星象/流萤/灵尘/极光）、顶部状态集群胶囊、破境约定、课间 90 点分贝心电图战报卡与穿透态关闭键接…
 
     **InkEngine/Core/**
-      - `BackgroundSaver.cs` 200 行
+      - `BackgroundSaver.cs` 221 行
       - `BoardHistory.cs` 189 行
-      - `Engine.cs` 3,455 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 4,178 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.cs` 3,456 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.Host.cs` 4,204 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 796 行 — 选择手势 / 统一上下文面板交互（开关、下拉、更多溢出、立体面板动作与撤销）。
       - `Engine.Selection.Gesture.cs` 1,901 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -60,7 +60,7 @@
       - `Model.Stroke.Tangent.cs` 3,303 行 — 正切曲线的几何构建。
       - `Model.Stroke.UnitCircle.cs` 385 行 — 高中「单位圆（三角函数线）」：终边角 / 特殊角吸附与根式读数、正弦线 / 余弦线 / 正切线解析几何、持久开关映射与辅助外接。
       - `Model.Types.cs` 995 行 — Tool / StrokeKind / CurveAxis / RectF / InkPoint 等基础类型。
-      - `NoteSourceIdentity.cs` 156 行 — 笔记缓存的源文件身份：路径相同但文件被换掉时，拒绝继承旧笔记。
+      - `NoteSourceIdentity.cs` 320 行 — 笔记缓存的源文件身份：路径相同但文件被换掉时，拒绝继承旧笔记。
       - `ProfileSwitch.cs` 77 行 — 单实例 Profile 交接协议（WM_COPYDATA magic/负载校验）与运行时切换安全门（纯逻辑）。
       - `Recovery.cs` 184 行
       - `Selection.cs` 4,340 行 — 选择框、手柄、变换矩阵、紧框与命中。
@@ -70,12 +70,13 @@
       - `StartupTrace.cs` 144 行 — 启动分阶段计时：记录 Run() 各阶段的墙钟耗时，供 --report / 日志排查"启动慢在哪"。
       - `TempRoot.cs` 105 行 — 可写临时目录解析：%TEMP% 不可写时自动退到程序数据目录 / 工作目录。
       - `ToolNames.cs` 68 行
+      - `UnreadableNotes.cs` 62 行 — 没读进来的笔记文件：登记、禁止覆盖和删除；要写新内容或老师清空时先把原文件挪到一边。
       - `UserDataPaths.cs` 109 行 — 统一用户数据根目录：系统盘兼容旧 AppData，非系统盘安装随程序保存，支持启动参数覆盖。
 
     **InkEngine/Doc/**
       - `BoardPanBounds.cs` 30 行 — 白板/文档拖页的纯数学夹紧判据：位移阈值、横向解锁倍率、惯性停轴判定。
       - `DocImageSource.cs` 292 行
-      - `DocImport.cs` 986 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
+      - `DocImport.cs` 1,004 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
       - `DocImport.Pan.cs` 797 行 — 文档「手掌」拖页 + 双指捏合缩放 / 放大后平移 / 触控板捏合缩放（文档相机）。
       - `DocMemory.cs` 86 行
       - `DocPages.cs` 690 行 — 文档页底层：页配方、惰性生成、视口窗口回收；缩放只记相机倍率（页位图恒 1×）。
@@ -84,7 +85,7 @@
       - `DocResume.cs` 342 行 — 文档「上次看到第 N 页」恢复提示：读写位置、卡片命中、继续/从头、落盘节流。
       - `DocResumeLayout.cs` 97 行 — 文档恢复提示卡的几何：卡片 / 两行字 / 两个按钮的矩形（画与命中同一份）。
       - `DocResumeStore.cs` 134 行 — 文档「上次看到第几页」的落盘：一文档一目录一小文本文件（跨会话恢复用）。
-      - `DocStore.cs` 318 行
+      - `DocStore.cs` 352 行
       - `Pdfium.cs` 563 行
 
     **InkEngine/DocCam/**
@@ -191,7 +192,7 @@
       - `PageBarFade.cs` 77 行 — 翻页/缩放条待机半透明的纯状态机（42% 待机、淡入 120ms、淡出 240ms、悬停停留 1.2s、点击停留 2.0s）。
       - `PageEdge.cs` 159 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
       - `PageEdgeBar.cs` 349 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
-      - `Ppt.cs` 3,498 行 — PPT 批注：放映联动、按页落盘、翻页。
+      - `Ppt.cs` 3,545 行 — PPT 批注：放映联动、按页落盘、翻页。
       - `PptBar.cs` 661 行 — 合并翻页与缩放条几何（横/竖排热区、菜单/页号/缩放浮层定位）。
       - `PptComLate.cs` 383 行
       - `PptComSource.cs` 1,023 行 — PPT 放映联动：真实 COM 源（ROT / GetActiveObject / ViewType + 放映窗交叉验证）。
@@ -282,7 +283,7 @@
       - `FuncExprEditorState.cs` 556 行 — 自定义函数一体化公式编辑器纯状态与编辑逻辑（零 UI / Win32 依赖）：选区/光标编辑、实时校验预览、4 组母图模板、最近使用历史（手…
       - `LibraryLayout.cs` 554 行
       - `MathTemplates.cs` 266 行 — 收藏库一键导入「初高中数学常用模板」：6 组课堂高价值原生 Stroke 组合，写入「数学模板」分类（自动指纹去重、不覆盖用户收藏）。
-      - `PlotExpression.cs` 272 行
+      - `PlotExpression.cs` 273 行
       - `PlotRenderer.cs` 59 行 — AI 作图数据模型（PlotSpec / PlotSeries / PlotConic）与无 Skia 渲染桩（ADR-006）。
       - `PlotSampling.cs` 335 行
       - `PlotSpecJson.cs` 462 行
@@ -487,7 +488,7 @@
         - `UnitTests.ConicProperties.FuncClip.cs` 137 行 — 圆锥曲线试点阶段 3 扩展回归（拆分）：全部函数隐藏坐标系四向裁剪手柄、拖动局部裁剪与一步撤销。
         - `UnitTests.Core.cs` 708 行 — L1 纯逻辑单元测试：序列化 / 编辑动作 / 几何包围盒 / 原子写盘。
         - `UnitTests.CustomFuncAnalysis.cs` 630 行 — M3 含参函数参数滑块与 M4 导数教学三件套纯逻辑回归：a 检测 / 量程 / 滑块几何吸附反解、导函数采样缓存、零点极值扫描、水平穿线 …
-        - `UnitTests.CustomFuncAndTemplates.cs` 597 行 — 自定义函数与收藏库 6 组数学模板纯逻辑回归：表达式解析 / 隐式乘号 / 四向采样断枝 / 中心差分求导 / 区间最值 / 对话框预设 /…
+        - `UnitTests.CustomFuncAndTemplates.cs` 607 行 — 自定义函数与收藏库 6 组数学模板纯逻辑回归：表达式解析 / 隐式乘号 / 四向采样断枝 / 中心差分求导 / 区间最值 / 对话框预设 /…
         - `UnitTests.CustomFuncEditor.cs` 495 行 — M2 自定义函数公式编辑器回归：自然写法容错（竖线绝对值 / Unicode / 无括号函数 / 参数 a 词法）、一体化浮层状态编辑 / …
         - `UnitTests.DocCam.cs` 483 行 — 视频展台交互的零窗口逻辑自检：工具/移动互斥、浮层不吞第一笔、橡皮两态与档位路由、
         - `UnitTests.ElemFunc.cs` 605 行 — 初等函数（反比例 / 指数 / 对数 / 幂函数）阶段 1 纯逻辑回归：默认参数与采样数学精度、严格框内裁剪、解析式文案、v41 存档往返与…
@@ -509,7 +510,7 @@
         - `UnitTests.Perf.cs` 557 行 — L1 纯逻辑测试：多屏跳帧判定 / 高压保险丝 / 三段式点抽稀 / 熔墨精确折线 / 顶点圆心吸附 + Shift 正比例。
         - `UnitTests.PlaneGeom2.cs` 503 行 — P2 阶段 1 平面几何 2.0 纯逻辑回归：三角形规整 / 三心四线两圆 / 直角判定、圆切线垂直性 / 垂径定理 / 圆周角定理、手柄位…
         - `UnitTests.Plugins.cs` 664 行 — L1 纯逻辑测试：插件 JSON 源生成、双目录优先级、离线包导入与 Zip-Slip 防护、命名管道 IPC、闲置休眠判定。
-        - `UnitTests.Ppt.cs` 207 行
+        - `UnitTests.Ppt.cs` 327 行
         - `UnitTests.R12.cs` 203 行 — R12 单元测试：笔锋追赶段 / 空闲内存回收节奏 / 展台相册压实 / 翻页条待机淡出。
         - `UnitTests.RadialDot.cs` 192 行 — 阶段 4-1 呼出盘目录 / 小白点纯逻辑单测。
         - `UnitTests.RelationSnap.cs` 357 行 — L1 纯逻辑测试：几何关系吸附 2.0（垂直 / 相切 / 平行 / 共线 / 优先级）。

@@ -8,7 +8,7 @@ namespace InkEngine;
 /// 与 <see cref="PptStore"/> 的关系：**同构但故意分开**——
 ///   · 那边"一页一个文件"（每张幻灯片一套墨迹），这边墨迹**整套**，一个文件就够；
 ///   · 目录分开的理由是生命周期不同（文档 ≠ 演示文稿），将来单独清理/迁移都方便。
-/// 原子写（先 .tmp 再换名）、读不出当没有（同 PptStore / Recovery 的规矩）。
+/// 原子写（先 .tmp 再换名）；读不出来**不当没有**（见 <see cref="UnreadableNotes"/>）。
 ///
 /// 键：把"打开时那批文件的完整路径"排序拼接后过 FNV-1a，取 8 位十六进制——
 /// 同一批文件（无论点选顺序）永远同一个键；目录名就是它（不含文件名，避免
@@ -74,13 +74,20 @@ internal static class DocStore
         if (current.Length == 0) return false;
 
         string identityPath = IdentityFileOf(key);
-        bool changed = false;
+        bool changed = false, rebind = false;
         try
         {
             if (File.Exists(identityPath))
             {
                 string bound = File.ReadAllText(identityPath);
                 changed = !string.Equals(bound, current, StringComparison.Ordinal);
+                // 内容变了但还是同一份文档（改过再保存）：笔记留着，只把身份重新绑一遍。
+                if (changed && NoteSourceIdentity.SameDocument(Path.Combine(Root, key), sourcePaths))
+                {
+                    changed = false;
+                    rebind = true;
+                    Console.WriteLine("[文档] 源文件改过、仍是同一份：笔记保留");
+                }
             }
             else if (File.Exists(FileOf(key)))
             {
@@ -97,11 +104,13 @@ internal static class DocStore
             }
 
             // 首次打开 / 换过文件才写；同一份文件反复打开不产生无意义的 IO。
-            if (changed || !File.Exists(identityPath))
+            rebind |= changed || !File.Exists(identityPath);
+            if (rebind)
             {
                 Directory.CreateDirectory(Path.Combine(Root, key));
                 BackgroundSaver.WriteTextAtomic(identityPath, current);
             }
+            NoteSourceIdentity.SaveLineage(Path.Combine(Root, key), sourcePaths, force: rebind);
         }
         catch (Exception ex)
         {
@@ -134,6 +143,7 @@ internal static class DocStore
     {
         if (string.IsNullOrEmpty(key)) return;
         var path = FileOf(key);
+        if (!UnreadableNotes.SetAside(path)) throw new IOException("旧批注文件被占用，暂不覆盖");
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         string tmp = path + ".tmp";
@@ -141,27 +151,51 @@ internal static class DocStore
         File.Move(tmp, path, overwrite: true);
     }
 
-    /// <summary>读。读不出来返回 null（当作"这份文档还没有批注"）。</summary>
+    /// <summary>读。没有文件返回 null；**有文件但读不出来**也返回 null，并登记进
+    /// <see cref="UnreadableNotes"/>（之后不许删、不许直接覆盖）。</summary>
     public static byte[] Load(string key)
     {
         if (string.IsNullOrEmpty(key)) return null;
+        var path = FileOf(key);
         try
         {
-            var path = FileOf(key);
-            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+            var blob = BackgroundSaver.ReadBytesWithRetry(path);
+            UnreadableNotes.Clear(path);
+            return blob;
         }
-        catch { return null; }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[文档] 批注文件读不出来（原文件保留）：" + ex.Message);
+            UnreadableNotes.Mark(path);
+            return null;
+        }
     }
 
+    /// <summary>字节读到了、但解析失败（更新版本写的 / 已损坏）：同样按“读不出来”保护。</summary>
+    public static void MarkUnreadable(string key) => UnreadableNotes.Mark(FileOf(key));
+
+    /// <summary>自动保存关着、这次不读：盘上若有批注就登记，免得之后打开开关时被空内容顶掉。</summary>
+    public static void MarkNotLoaded(string key)
+    {
+        if (!string.IsNullOrEmpty(key) && File.Exists(FileOf(key))) MarkUnreadable(key);
+    }
+
+    public static bool IsUnreadable(string key)
+        => !string.IsNullOrEmpty(key) && UnreadableNotes.Contains(FileOf(key));
+
     /// <summary>把这份文档的批注从盘上删掉（"清空文档墨迹"用——必须真的删文件，
-    /// 不能指望"写一份空内容"那条间接路，理由同 PptStore.DeleteAll）。</summary>
+    /// 不能指望"写一份空内容"那条间接路，理由同 PptStore.DeleteAll）。
+    /// **不碰** `stale-*` / `unreadable-*` 归档；没读进来的文件只挪开、不删。</summary>
     public static void Delete(string key)
     {
-        if (string.IsNullOrEmpty(key)) return;
+        if (string.IsNullOrEmpty(key) || !UnreadableNotes.SetAside(FileOf(key))) return;
         try
         {
             var dir = Path.Combine(Root, key);
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.GetFiles(dir, "*.inkb*")) File.Delete(f);
+            // 没有归档就整个目录收掉（和以前一样不留空壳）；有归档就只删批注本身。
+            if (Directory.GetDirectories(dir).Length == 0) Directory.Delete(dir, recursive: true);
         }
         catch (Exception ex) { Console.WriteLine("删文档批注失败：" + ex.Message); }
     }

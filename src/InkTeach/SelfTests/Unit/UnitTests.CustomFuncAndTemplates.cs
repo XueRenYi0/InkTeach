@@ -62,6 +62,16 @@ internal static class UnitTestsCustomFuncAndTemplates
         Check.Near(0.75f, ElemFuncCustom.Eval("abs(x^2-2*x)", 0.5f), 1e-4f, file: "CustomFunc");
         Check.Near(MathF.Log(2f) / 2f, ElemFuncCustom.Eval("ln(x)/x", 2f), 1e-4f, file: "CustomFunc");
         Check.True(float.IsNaN(ElemFuncCustom.Eval("ln(x)", -1f)), "ln 负半轴返回 NaN", file: "CustomFunc");
+        // 一元负号比乘方松：-x^2 = -(x^2)；指数里的负号与右结合不受影响。
+        Check.Near(-4f, ElemFuncCustom.Eval("-x^2", 2f), 1e-4f, file: "CustomFunc");
+        Check.Near(0f, ElemFuncCustom.Eval("-x^2+4", 2f), 1e-4f, file: "CustomFunc");
+        Check.Near(MathF.Exp(-4f), ElemFuncCustom.Eval("exp(-x^2)", 2f), 1e-5f, file: "CustomFunc");
+        Check.Near(4f, ElemFuncCustom.Eval("(-x)^2", 2f), 1e-4f, file: "CustomFunc");
+        Check.Near(0.25f, ElemFuncCustom.Eval("2^-x", 2f), 1e-5f, file: "CustomFunc");
+        Check.Near(-12f, ElemFuncCustom.Eval("3*-x^2", 2f), 1e-4f, file: "CustomFunc");
+        Check.Near(512f, ElemFuncCustom.Eval("2^3^x", 2f), 1e-2f, file: "CustomFunc");
+        Check.Near(-4f, ElemFuncCustom.Eval("-x²", 2f), 1e-4f, file: "CustomFunc");
+        Check.Near(1f / 16f, ElemFuncCustom.Eval("2^-x^2", 2f), 1e-5f, file: "CustomFunc");
         Check.True(float.IsNaN(ElemFuncCustom.Eval("1/x", 0f)), "1/0 返回 NaN", file: "CustomFunc");
 
         Check.Equal("y = x·eˣ", ElemFuncCustom.FormatFormula("x*exp(x)"), file: "CustomFunc");

@@ -68,8 +68,8 @@ internal static class PptStore
     /// <summary>
     /// 进入演示文稿前核对“同路径换文件”。返回 true = 旧稿页已归档，这次从空白开始。
     ///
-    /// 这里**故意只比创建时间**、不比文件内容：PowerPoint/WPS 正常保存会重写字节，
-    /// 内容哈希会让老师每保存一次就丢一次笔记；而复制/下载一份同名新课会生成新的创建时间。
+    /// 内容指纹变了不等于换了课件：PowerPoint/WPS 正常保存就会重写字节。所以再用
+    /// <see cref="NoteSourceIdentity.SameDocument"/> 认一次，改过再保存的同一份课件保留笔记。
     /// 旧版本目录没有 identity.txt 时，用“源文件创建时间晚于页文件最后写入”做保守迁移。
     /// </summary>
     public static bool Prepare(string key, string sourcePath)
@@ -83,10 +83,16 @@ internal static class PptStore
 
             string dir = DirOf(key);
             string idPath = IdentityFileOf(key);
-            bool changed = false;
+            bool changed = false, rebind = false;
             if (File.Exists(idPath))
             {
                 changed = !string.Equals(File.ReadAllText(idPath), current, StringComparison.Ordinal);
+                if (changed && NoteSourceIdentity.SameDocument(dir, new[] { sourcePath }))
+                {
+                    changed = false;
+                    rebind = true;
+                    Console.WriteLine("[PPT] 演示文稿改过、仍是同一份：批注保留");
+                }
             }
             else if (Directory.Exists(dir))
             {
@@ -109,11 +115,13 @@ internal static class PptStore
                 Console.WriteLine("[PPT] 检测到同路径演示文稿已更换：旧稿批注已归档，不自动加载");
             }
 
-            if (changed || !File.Exists(idPath))
+            rebind |= changed || !File.Exists(idPath);
+            if (rebind)
             {
                 Directory.CreateDirectory(dir);
                 BackgroundSaver.WriteTextAtomic(idPath, current);
             }
+            NoteSourceIdentity.SaveLineage(dir, new[] { sourcePath }, force: rebind);
             return changed;
         }
         catch (Exception ex)
@@ -161,6 +169,7 @@ internal static class PptStore
     public static void SavePage(string key, int pageKey, byte[] blob)
     {
         if (blob == null || blob.Length == 0) { DeletePage(key, pageKey); return; }
+        if (!UnreadableNotes.SetAside(FileOf(key, pageKey))) return;
         _diskOps++;
         BackgroundSaver.WriteBlocking("PPT 批注", FileOf(key, pageKey), blob);
     }
@@ -171,20 +180,34 @@ internal static class PptStore
     public static void SavePageDeferred(string key, int pageKey, byte[] blob)
     {
         if (blob == null || blob.Length == 0) return;
+        if (!UnreadableNotes.SetAside(FileOf(key, pageKey))) return;
         _diskOps++;
         BackgroundSaver.Post("PPT 批注", FileOf(key, pageKey), blob);
     }
 
-    /// <summary>读一页。读不出来返回 null（当作"这一页还没有批注"）。</summary>
+    /// <summary>读一页。没有文件返回 null；**有文件但读不出来**也返回 null，并登记进
+    /// <see cref="UnreadableNotes"/>（之后不许删、不许直接覆盖）。</summary>
     public static byte[] LoadPage(string key, int pageKey)
     {
+        var path = FileOf(key, pageKey);
         try
         {
-            var path = FileOf(key, pageKey);
-            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+            var blob = BackgroundSaver.ReadBytesWithRetry(path);
+            UnreadableNotes.Clear(path);
+            return blob;
         }
-        catch { return null; }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PPT] 第 {pageKey} 页批注读不出来（原文件保留）：{ex.Message}");
+            UnreadableNotes.Mark(path);
+            return null;
+        }
     }
+
+    /// <summary>字节读到了、但解析失败（更新版本写的 / 已损坏）：同样按“读不出来”保护。</summary>
+    public static void MarkUnreadable(string key, int pageKey) => UnreadableNotes.Mark(FileOf(key, pageKey));
+
+    public static bool IsUnreadable(string key, int pageKey) => UnreadableNotes.Contains(FileOf(key, pageKey));
 
     /// <summary>这份演示文稿已经存了哪几页（文件名就是页键）。</summary>
     public static List<int> ListPageKeys(string key)
@@ -233,6 +256,7 @@ internal static class PptStore
     /// （阻塞模式）——保证不会出现"删完之后，在途的旧快照又把它写回来"。</summary>
     public static void DeletePage(string key, int pageKey)
     {
+        if (IsUnreadable(key, pageKey)) { UnreadableNotes.SetAside(FileOf(key, pageKey)); return; }
         try
         {
             _diskOps++;
@@ -244,6 +268,7 @@ internal static class PptStore
     /// <summary>后台删一页（翻页时"曾经画过、后来整页清空"那条路用；空页没文件时不调）。</summary>
     public static void DeletePageDeferred(string key, int pageKey)
     {
+        if (IsUnreadable(key, pageKey)) { UnreadableNotes.SetAside(FileOf(key, pageKey)); return; }
         try
         {
             _diskOps++;
@@ -257,13 +282,18 @@ internal static class PptStore
     ///
     /// 产品里**只有这一条删盘的路**：清空必须真的把文件删了，不能指望"退出时写一份空内容"
     /// 那条间接路——那条要依赖"自动保存开着"，关着的时候老师会发现"我清了啊，怎么还有"。
+    ///
+    /// 只删页文件：`Position`、`stale-*` / `unreadable-*` 归档都留着；没读进来的页只挪开。
     /// </summary>
     public static void DeleteAll(string key)
     {
         try
         {
             var dir = DirOf(key);
-            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.GetFiles(dir, "*.inkb"))
+                if (!UnreadableNotes.Contains(f)) File.Delete(f);
+                else UnreadableNotes.SetAside(f);
         }
         catch (Exception ex) { Console.WriteLine("删 PPT 批注失败：" + ex.Message); }
     }
@@ -1232,7 +1262,6 @@ public partial class InkEngine
         if (!PptAutoSaveOn)
         {
             Console.WriteLine("[PPT] 自动保存关着：这次不读盘上的墨迹（盘上原样留着）");
-            return;
         }
         LoadPptPage(currentKey);
     }
@@ -1241,20 +1270,36 @@ public partial class InkEngine
     private void LoadPptPage(int key)
     {
         if (_pptKey.Length == 0 || !InkDocument.IsPptPageKey(key)) return;
-        if (!PptAutoSaveOn) return;
-        if (!_pptLoadedPages.Add(key)) return;
+        if (_pptLoadedPages.Contains(key)) return;
+        if (!PptAutoSaveOn)
+        {
+            // 不读，但记住盘上有：放映中途再打开开关时，空页不许把它顶掉。
+            if (PptStore.HasPageFile(_pptKey, key)) PptStore.MarkUnreadable(_pptKey, key);
+            return;
+        }
+        // 还没读过、内存里却已经有内容（上次没读进来，老师又写了新的）：不再读，免得盖掉。
+        if (Doc.StrokesOf(key)?.Count > 0) return;
 
         try
         {
             var blob = PptStore.LoadPage(_pptKey, key);
+            if (PptStore.IsUnreadable(_pptKey, key))
+            {
+                // 不记进 _pptLoadedPages：下次翻到这一页再试一次（多半只是临时被占用）。
+                ShowToast("这一页以前的批注没读出来，原文件已保留", 4000);
+                return;
+            }
+            _pptLoadedPages.Add(key);
             if (blob == null) return;
             var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
             Doc.LoadPageContent(key, strokes, maxId);
         }
         catch (Exception ex)
         {
-            // 读坏了只提示、照常进放映（批注读不回来比"功能不可用"轻得多）。
-            Console.WriteLine("读 PPT 批注失败（当作没有）：" + ex.Message);
+            // 读坏了只提示、照常进放映（批注读不回来比"功能不可用"轻得多）；原文件不许动。
+            PptStore.MarkUnreadable(_pptKey, key);
+            Console.WriteLine("读 PPT 批注失败（原文件保留）：" + ex.Message);
+            ShowToast("这一页以前的批注没读出来，原文件已保留", 4000);
         }
     }
 
@@ -1284,8 +1329,10 @@ public partial class InkEngine
                 var blob = InkSerializer.SaveStrokes(strokes);
                 if (deferred) PptStore.SavePageDeferred(_pptKey, key, blob);
                 else PptStore.SavePage(_pptKey, key, blob);
+                // 写进去了 = 盘上就是内存这一份，以后不用再读。
+                if (!PptStore.IsUnreadable(_pptKey, key)) _pptLoadedPages.Add(key);
             }
-            else if (PptStore.HasPageFile(_pptKey, key))
+            else if (!PptStore.IsUnreadable(_pptKey, key) && PptStore.HasPageFile(_pptKey, key))
             {
                 // 只有"曾经画过并落盘、后来整页清空"的极少数情况才真删。
                 if (deferred) PptStore.DeletePageDeferred(_pptKey, key);
