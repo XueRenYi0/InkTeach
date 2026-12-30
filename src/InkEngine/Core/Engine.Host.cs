@@ -2562,9 +2562,6 @@ public partial class InkEngine
             WindowSkipScheduler.Commit(_windows[0], this, scene, true);
         }
 
-        // 课堂实时分贝仪的脏区历史必须在所有窗口都渲染完之后统一消费一次（多屏同帧读取同一份上一帧历史）。
-        NoiseMeter.ConsumeDirtyHistory();
-
         // 本帧的页层版本水位（下一帧据此判断"页图是不是刚变过、要不要全画"）。
         if (scene.Valid) SkipFrameState.Host.PagesVersionBaseline = pagesVerAtFrameStart;
 

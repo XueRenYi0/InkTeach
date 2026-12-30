@@ -22,7 +22,7 @@ internal sealed partial class OverlayWindow
     /// 轻提示（toast）的卡片矩形：窗口顶部居中。**量宽、绘制、脏区都读这一份**。
     /// 用窗口坐标（0..Width/Height），不跟虚拟桌面原点走，多屏下也不会跑到别的屏上。
     /// </summary>
-    private RectF ToastRect(InkEngine app)
+    internal RectF ToastRect(InkEngine app)
     {
         float dpi = app.UiUnit;
         string text = Loc.Tr(app.ToastText ?? "");
@@ -175,7 +175,7 @@ internal sealed partial class OverlayWindow
     /// 纵向上**优先锚点上方 8 像素**，顶到屏幕上沿就翻到下方。
     /// 量宽、摆位、绘制、脏区**都读这一份**——各算一遍迟早差几个像素（浮层的老教训）。
     /// </summary>
-    private RectF TooltipCardRect(InkEngine app)
+    internal RectF TooltipCardRect(InkEngine app)
     {
         if (!app.TooltipShown || string.IsNullOrEmpty(app.TooltipTitle)) return RectF.Empty;
         float dpi = Dpi / 96f;

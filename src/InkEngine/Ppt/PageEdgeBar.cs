@@ -155,12 +155,6 @@ internal sealed class PageEdgeBar : IDisposable
         }
     }
 
-    /// <summary>
-    /// 上一帧画过的两块脏区（窗口坐标；由 Overlay 换算）。**左右分开存**：
-    /// 合成一块外接矩形会变成"横跨整屏的一条带子"，每次悬停都要重画半个屏幕。
-    /// 放组合对象里而不是 Overlay 的私有字段（ADR-005 D3）。
-    /// </summary>
-    internal RectF DirtyPrevL = RectF.Empty, DirtyPrevR = RectF.Empty;
 
     // ---- 穿透下的接输入小窗（1/255 透明，只收输入不画东西；左右各一块）----
     private readonly IntPtr[] _inputHwnd = new IntPtr[2];

@@ -68,7 +68,6 @@ internal sealed class FuncExprEditorState
     public string PrettyPreview = "";
     public bool IsValid;
     public int HoverSlot = -1;
-    public RectF DirtyPrev = RectF.Empty;
 
     public bool HasSelection => SelectAnchor >= 0 && SelectAnchor != Caret;
     public int SelStart => HasSelection ? Math.Min(Caret, SelectAnchor) : Caret;

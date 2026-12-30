@@ -35,7 +35,6 @@ internal sealed class NoiseMeterSession : IDisposable
     private IntPtr _badgeInputHwnd, _popoverInputHwnd;
     private bool _badgeInputShown, _popoverInputShown;
     private RectF _badgeInputRect = RectF.Empty, _popoverInputRect = RectF.Empty;
-    private RectF _dirtyPrev = RectF.Empty, _dirtyCur = RectF.Empty;
     public NoiseMeterLogic Logic { get; } = new();
     public bool Open => _open;
     internal bool PopoverOpen => _popoverOpen;
@@ -739,14 +738,6 @@ internal sealed class NoiseMeterSession : IDisposable
         if (_popoverOpen) r.Add(PopoverRectNow(engine).Inflate(pad));
         return r;
     }
-    internal RectF DirtyScreenRect(InkEngine engine)
-    {
-        _dirtyCur = BoundsScreenRect(engine);
-        RectF r = _dirtyCur;
-        r.Add(_dirtyPrev);
-        return _dirtyPrev.IsEmpty && _dirtyCur.IsEmpty ? RectF.Empty : r;
-    }
-    internal void ConsumeDirtyHistory() => _dirtyPrev = _dirtyCur;
     internal void RenderScreenEffects(ID2D1DeviceContext ctx, InkEngine engine, in RectF clipScreen)
     {
         if (!_open || engine == null) return;

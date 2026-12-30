@@ -89,6 +89,13 @@ internal sealed partial class OverlayWindow
         return n;
     }
 
+    /// <summary>角标占的矩形（窗口坐标）：盒子和绘制走同一个函数，它说有几颗就加几块。</summary>
+    internal void AddAnglePillRects(InkEngine app, FloatingRects into)
+    {
+        for (int i = 0, n = FillAnglePills(app, _anglePills); i < n; i++)
+            into.Add(CanvasRectToWindow(_anglePills[i].Rect.Inflate(3f)));
+    }
+
     /// <summary>画那一组角标（盒子与文案来自 <see cref="FillAnglePills"/>，和脏区同一份）。</summary>
     private void DrawAnglePills(InkEngine app)
     {
@@ -330,10 +337,6 @@ internal sealed partial class OverlayWindow
     /// 画法与操作条/其它面板同一套：`DrawPanelCard` 卡片 ＋ 主题色，圆角取界面推上来的
     /// `CornerRadius`（三块东西必须是一家）。
     /// </summary>
-    /// <summary>带投影的浮层脏区外扩：4px 余量 + 投影最远半径；unit = 逻辑→物理的倍数。</summary>
-    private static float FloatingDirtyPad(InkEngine app, float unit)
-        => (4f + app.FloatingTheme.ShadowReachLogical) * unit;
-
     private void DrawLibraryPanel(InkEngine app)
     {
         if (!app.LibraryPanelVisibleNow || app.LibraryPlacementMode)

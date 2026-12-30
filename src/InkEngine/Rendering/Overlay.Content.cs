@@ -579,7 +579,7 @@ internal sealed partial class OverlayWindow
     /// 这个坑踩过两次：第一次修的是"整层重建"那条路（RebuildAll），
     /// 但真正写字走的是"追加一笔"的快路径（DrawOnlyPatch）——没修到。
     /// </summary>
-    private RectF CanvasRectToWindow(in RectF r) => new()
+    internal RectF CanvasRectToWindow(in RectF r) => new()
     {
         MinX = CanvasToWindowX(r.MinX), MinY = CanvasToWindowY(r.MinY),
         MaxX = CanvasToWindowX(r.MaxX), MaxY = CanvasToWindowY(r.MaxY),
@@ -604,7 +604,7 @@ internal sealed partial class OverlayWindow
     /// 用和绘制同一个文字格式量一遍宽度——**量完要留着那点余量**，
     /// 所以宽度 = 文字宽 + 两侧内边距。
     /// </summary>
-    private RectF RotationReadoutRect(in SelectionFrame frame, float dpi, string text)
+    internal RectF RotationReadoutRect(in SelectionFrame frame, float dpi, string text)
     {
         const float minWidthLogical = 64f, heightLogical = 30f;
         float widthLogical = minWidthLogical;
@@ -643,7 +643,7 @@ internal sealed partial class OverlayWindow
     /// 旋转标签挂旋转柄，这个挂在**指针此刻所在的那个端点**上——拖到哪儿跟到哪儿，
     /// 眼睛不用在两个地方来回找。
     /// </summary>
-    private RectF InclinationReadoutRect(Vector2 anchor, float dpi, string text)
+    internal RectF InclinationReadoutRect(Vector2 anchor, float dpi, string text)
         => ReadoutPillRect(anchor, dpi, text, 30f, 84f, ReadoutFormat(dpi), PillPlace.Above);
 
     /// <summary>读数胶囊贴在锚点的哪一侧。</summary>

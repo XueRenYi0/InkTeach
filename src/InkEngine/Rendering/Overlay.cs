@@ -301,10 +301,10 @@ internal sealed partial class OverlayWindow : IDisposable
     private float CanvasToWindowY(float cy) => OverlayCoords.CanvasToWindow(cy, ViewScaleSafe, ViewOffsetY, OriginY);
 
     /// <summary>屏幕矩形 → 窗口矩形。界面矩形（物理像素、屏幕坐标）进 `_frameDirty` 前必须过它。</summary>
-    private RectF ScreenRectToWindow(in RectF r) => OverlayCoords.ScreenToWindow(r, OriginX, OriginY);
+    internal RectF ScreenRectToWindow(in RectF r) => OverlayCoords.ScreenToWindow(r, OriginX, OriginY);
 
     /// <summary>整个窗口（**窗口坐标** 0..Width × 0..Height）。整屏脏区一律用它。</summary>
-    private RectF FullWindowRect => OverlayCoords.FullWindow(Width, Height);
+    internal RectF FullWindowRect => OverlayCoords.FullWindow(Width, Height);
 
     /// <summary>
     /// 当前**看得见的那块画布**（画布坐标）。
@@ -496,27 +496,9 @@ internal sealed partial class OverlayWindow : IDisposable
     // 临时图元：**每类图元一块**（2026-11-16 残影评审 P1-1）。以前并成一个联合包围盒——
     // 左上角一个选中框 + 右下角一个 PPT 条就等于整屏，既白画像素，又把这一帧推到 >80% 的整屏兜底。
     // 三份 List 轮换复用（这一帧 / 上一帧 / 上上帧），每帧不分配。
-    private TransientRects _transientNow = new();
-    private readonly TransientRects[] _transientHistory = { new(), new() };
+    private FloatingRects _transientNow = new();
+    private readonly FloatingRects[] _transientHistory = { new(), new() };
 
-    /// <summary>一帧的临时图元矩形（窗口坐标）。空矩形不收；复用同一份 List。</summary>
-    private sealed class TransientRects
-    {
-        public readonly List<RectF> Items = new();
-        public void Add(RectF r) { if (!r.IsEmpty) Items.Add(r); }
-        public void Clear() => Items.Clear();
-
-        /// <summary>外接框（只给 Trace 打印用）。</summary>
-        public RectF Bounds
-        {
-            get
-            {
-                var b = RectF.Empty;
-                foreach (var r in Items) b.Add(r);
-                return b;
-            }
-        }
-    }
     /// <summary>
     /// 前两帧界面占的矩形（[0] = 上一帧，[1] = 上上帧）。界面移动 / 消失时得靠它把旧画面擦掉。
     ///
@@ -525,30 +507,6 @@ internal sealed partial class OverlayWindow : IDisposable
     /// 走整屏上屏时就原样交上去了（"拖动工具条留下旧画面"）。和 `_transientHistory` 同一套。
     /// </summary>
     private readonly RectF[] _uiBoundsHistory = new RectF[2];
-    /// <summary>上一帧图库面板占的矩形（窗口坐标）。面板关掉时要靠它把那张卡片擦掉。</summary>
-    private RectF _libraryRectPrev = RectF.Empty;
-    /// <summary>上一帧选中条弹层（AI/`⋯`）占的矩形（窗口坐标）。</summary>
-    private RectF _selMenuRectPrev = RectF.Empty;
-    /// <summary>上一帧字体下拉占的矩形（窗口坐标）。关掉/换位置时靠它擦旧画面。</summary>
-    private RectF _fontListRectPrev = RectF.Empty;
-    /// <summary>上一帧 α 读数胶囊（画直线/拖端点）占的矩形。</summary>
-    private RectF _inclPillRectPrev = RectF.Empty;
-    /// <summary>上一帧多笔吸附胶囊（棱柱）占的矩形。</summary>
-    private RectF _stepPillRectPrev = RectF.Empty;
-    /// <summary>上一帧拖顶点胶囊占的矩形。</summary>
-    private RectF _vertexPillRectPrev = RectF.Empty;
-    /// <summary>上一帧旋转读数占的矩形。</summary>
-    private RectF _rotReadoutRectPrev = RectF.Empty;
-
-    /// <summary>上一帧"自绘落点反馈"（橡皮框 / 圆环）占的矩形（窗口坐标）。
-    /// **必须并进脏区**：指针一帧里可能移动超过半径（快擦、面积擦的框还会随速度变大变小），
-    /// 只算当前位置的话，旧框留在原地的那一条就成了"擦不掉的竖线 / 变暗的带子"——
-    /// 用户 2026-09-30 报的"橡皮左侧 / 左上侧靠近墨迹时出现细密竖线、颜色变深"就是它。</summary>
-    private RectF _cursorRectPrev = RectF.Empty;
-    /// <summary>上一帧多指擦会话的落点反馈包围盒：结束那一帧再擦一次旧位置（"不消失"就出在这）。</summary>
-    private RectF _touchEraseRectPrev = RectF.Empty;
-    /// <summary>上一帧对象吸附短亮占的矩形（窗口坐标）：淡出结束那一帧要把它擦干净。</summary>
-    private RectF _alignPulseRectPrev = RectF.Empty;
 
     /// <summary>
     /// 右缘滚动条那一条。**单独成一块脏区**，不并进静止图元的联合包围盒
@@ -556,40 +514,11 @@ internal sealed partial class OverlayWindow : IDisposable
     /// </summary>
     private RectF _scrollbarRect = RectF.Empty;
 
-    /// <summary>上一帧的滚动条矩形：淡出结束那一帧还要把它擦掉（同 _cursorRectPrev 的做法）。</summary>
+    /// <summary>上一帧的滚动条矩形：淡出结束那一帧还要把它擦掉（它不在 `_transientHistory` 里，所以自己记一份）。</summary>
     private RectF _scrollbarRectPrev = RectF.Empty;
-
-    /// <summary>上一帧"截图取景"开着吗——收场那一帧要整窗重画，把遮罩擦干净（8.3.0）。</summary>
-    private bool _captureWasActive;
-
-    /// <summary>
-    /// 上一帧"屏幕吸管"开着吗——吸管也是整屏模态：放大镜每帧跟着指针跑，
-    /// 退出那一帧还要把镜片擦干净。只算 CaptureActive 不够（用户 2026-10-28 报的
-    /// "十字/镜片有残留"就是这里漏了 ColorPickActive）。
-    /// </summary>
-    private bool _colorPickWasActive;
 
     /// <summary>上一帧反馈群二维码开着吗——它画在脏区循环外、整屏半透明，开着的每一帧都要整屏重画。</summary>
     private bool _feedbackQrWasVisible;
-
-    // 下面这一组 `*Prev` 全是**窗口坐标**（几何函数给的是屏幕坐标，存进来之前过
-    // ScreenRectToWindow）：它们下一帧直接进 `_frameDirty`，而那边一律窗口坐标。
-
-    /// <summary>PPT 控件条上一帧的矩形（**窗口坐标**；退出放映 / 拖动那一帧要靠它把旧位置擦干净，
-    /// 同 `_libraryRectPrev` 的做法）。</summary>
-    private RectF _pptBarRectPrev = RectF.Empty;
-    /// <summary>回放控制条上一帧的矩形（**窗口坐标**；退出回放那一帧要把旧位置擦干净，同 PPT 条）。</summary>
-    private RectF _replayBarRectPrev = RectF.Empty;
-    /// <summary>计时卡片上一帧的矩形（**窗口坐标**；停下 / 收起 / 拖动那一帧要把旧位置擦干净）。</summary>
-    private RectF _timerRectPrev = RectF.Empty;
-    /// <summary>点名卡片上一帧的矩形（**窗口坐标**）。</summary>
-    private RectF _rollRectPrev = RectF.Empty;
-    /// <summary>上一帧文档恢复提示卡占的矩形（**窗口坐标**；关掉 / 换工具那一帧要把旧卡擦干净）。</summary>
-    private RectF _docResumeRectPrev = RectF.Empty;
-    /// <summary>引擎侧悬停提示上一帧的矩形（**窗口坐标**；换块 / 隐藏那一帧要把旧卡擦干净，同 PPT 条）。</summary>
-    private RectF _tipRectPrev = RectF.Empty;
-    /// <summary>上一帧轻提示占的矩形：提示到点消失那一帧要把它擦干净。</summary>
-    private RectF _toastRectPrev = RectF.Empty;
 
     /// <summary>页码那一段文字的格式（13 逻辑像素，见 `PptPageFormat`）。</summary>
     private IDWriteTextFormat _pptPageFmt;

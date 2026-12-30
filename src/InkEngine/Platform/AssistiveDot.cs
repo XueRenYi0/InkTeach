@@ -33,7 +33,6 @@ internal sealed class AssistiveDotBar : IDisposable
     internal bool Dragging;
     internal float PressX, PressY;
     internal float DragCenterX, DragCenterY;
-    internal RectF DirtyPrev = RectF.Empty;
 
     /// <summary>自定义 8 扇区动作 ID（存组合对象内，避免扩展 InkEngine 私有字段）。</summary>
     internal string[] Sectors = RadialCatalog.CloneDefault();

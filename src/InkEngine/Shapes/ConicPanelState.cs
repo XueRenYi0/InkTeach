@@ -29,7 +29,7 @@ internal sealed class ConicPanelState
     /// <summary>浮层拖拽起点（画布坐标）与起手偏移（两个浮层互斥，共用一套拖动账）。</summary>
     public Vector2 PopupDragStartCanvas;
     public Vector2 PopupDragStartOffset;
-    /// <summary>M2：自定义函数一体化公式编辑器状态（不落盘、不进快照；DirtyPrev 供脏区同步）。</summary>
+    /// <summary>M2：自定义函数一体化公式编辑器状态（不落盘、不进快照）。</summary>
     public readonly FuncExprEditorState FuncExprEditor = new();
     /// <summary>M2：公式编辑器打开期间是否借过焦点（关闭时归还）。</summary>
     public bool FuncExprEditorFocusBorrowed;
@@ -67,14 +67,6 @@ internal sealed class ConicPanelState
     public Stroke Owner;
     /// <summary>布局可见状态版本（演示态等改变时递增，缓存失效）。</summary>
     public int LayoutRevision;
-    /// <summary>上一帧下拉弹层矩形（脏区补擦旧位置用；不给 Overlay 加私有字段）。</summary>
-    public RectF DropdownDirtyPrev = RectF.Empty;
-    /// <summary>上一帧溢出弹层矩形（脏区补擦旧位置用）。</summary>
-    public RectF MoreDirtyPrev = RectF.Empty;
-    /// <summary>上一帧图像变换子面板矩形（脏区补擦旧位置用）。</summary>
-    public RectF FuncTransformDirtyPrev = RectF.Empty;
-    /// <summary>上一帧演示叠加层外接（脏区补擦用）。</summary>
-    public RectF DemoDirtyPrev = RectF.Empty;
 
     private readonly ContextPanelLayout _layout = new();
     private Stroke _layoutStroke;

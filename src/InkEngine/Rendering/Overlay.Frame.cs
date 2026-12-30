@@ -447,35 +447,6 @@ internal sealed partial class OverlayWindow
         // 记住这一帧界面的位置，后两帧靠它把"刚刚移走 / 消失"的界面擦干净（两个后缓冲各一次）。
         _uiBoundsHistory[1] = _uiBoundsHistory[0];
         _uiBoundsHistory[0] = uiVisible ? ScreenRectToWindow(_uiBounds) : RectF.Empty;
-        // 图库面板同理：下一帧用它把刚刚关掉的那张卡片从屏幕上擦掉。
-        // 抽屉可能比窄面板宽，也要一起并进来。
-        _libraryRectPrev = RectF.Empty;
-        if (app.LibraryPanelVisibleNow && !app.LibraryPlacementMode)
-        {
-            // 脏区必须带**投影最远半径**：只放 4px 时，面板往左拖，右侧旧投影擦不掉，
-            // 表现为“右侧一条虚影”；往右拖因为新面板盖住旧投影才看不出来。
-            float pad = FloatingDirtyPad(app, app.UiUnit);
-            var pr = CanvasRectToWindow(app.LibraryPanelRectNow()).Inflate(pad);
-            if (app.LibraryCategoriesOpen)
-            {
-                var dr = CanvasRectToWindow(app.LibraryDrawerRectNow()).Inflate(pad);
-                pr = new RectF
-                {
-                    MinX = MathF.Min(pr.MinX, dr.MinX), MinY = MathF.Min(pr.MinY, dr.MinY),
-                    MaxX = MathF.Max(pr.MaxX, dr.MaxX), MaxY = MathF.Max(pr.MaxY, dr.MaxY),
-                };
-            }
-            if (app.LibraryMenu != 0)
-            {
-                var mr = CanvasRectToWindow(app.LibraryMenuRect()).Inflate(pad);
-                pr = new RectF
-                {
-                    MinX = MathF.Min(pr.MinX, mr.MinX), MinY = MathF.Min(pr.MinY, mr.MinY),
-                    MaxX = MathF.Max(pr.MaxX, mr.MaxX), MaxY = MathF.Max(pr.MaxY, mr.MaxY),
-                };
-            }
-            _libraryRectPrev = pr;
-        }
     }
 
     /// <summary>请求整屏重画两帧（二维码这种覆盖层出现 / 消失时用）。</summary>
@@ -538,695 +509,30 @@ internal sealed partial class OverlayWindow
     }
 
     /// <summary>
-    /// 每帧都会重绘的元素的包围盒：正在书写的那一笔、激光轨迹、橡皮光标、
-    /// 框选矩形、性能面板。它们不进内容层，所以每帧都要重新画，
-    /// 也就必须每帧都算进脏区。
+    /// 每帧都会重绘的浮动图元（正在写的那一笔、激光、橡皮光标、各种条和卡片…）占了哪几块。
+    /// 它们不进内容层，所以每帧都要重新画，也就必须每帧都算进脏区。
     ///
-    /// 结果写进 <see cref="_transientNow"/>：**每处 `r.Add` 一块矩形**，不再并成一个联合包围盒
-    /// （2026-11-16 残影评审 P1-1）。各类图元"当前 + 上一帧"的账还是原样记在各自那一块里，
-    /// 上上帧由 UpdateFrameDirty 里的 `_transientHistory` 补齐——覆盖范围一块都没少，只是不再连带中间的空白。
+    /// 有哪些图元、各占多大，全在 <see cref="FloatingLayers.All"/> 那张表里，这里只收一遍。
+    /// 结果写进 <see cref="_transientNow"/>，**只记当前位置**；移走 / 消失之后的旧位置由
+    /// UpdateFrameDirty 里的 `_transientHistory`（最近两帧）擦，正好对应两个后缓冲。
     /// </summary>
     private void ComputeTransientBounds(InkEngine app)
     {
-        var r = _transientNow;
-        r.Clear();
-
-        // 自绘的落点反馈（橡皮方框 / 圆环 / 圆盘）：每帧都重画，而且**一帧可能移动超过半径**
-        //（快擦；面积擦的框还会随速度变大变小）。所以它必须走这条"最近三帧"的集合，
-        // 不能只算当帧或"当帧＋上一帧"——双缓冲里躺着的是**两帧前**的画面（见下面
-        // `_transientHistory` 那条注释）。用户 2026-09-30 报的"面积橡皮左侧出现一条条
-        // 细密的竖线、颜色像变深了"就是这个：旧框只有一帧的覆盖，第三帧那一条擦不掉。
-        if (app.DrawnCursor != InkEngine.ToolCursorShape.None)
-        {
-            float rad = app.DrawnCursorRadius;
-            var c = RectF.Empty;
-            c.Add(app.PointerX - rad, app.PointerY - rad);
-            c.Add(app.PointerX + rad, app.PointerY + rad);
-            r.Add(CanvasRectToWindow(c));
-        }
-
-        if (app.ActiveStroke != null)
-        {
-            r.Add(CanvasRectToWindow(app.ActiveStroke.PaddedBounds));
-            // B4（2026-10-08）：预测尾又回来了——它**伸在笔尖前面**，必须算进脏区，
-            // 否则被裁剪（那正是"尾巴在画、屏幕上看不见"的根因）。
-            if (app.PredictTailActive)
-            {
-                var tb = RectF.Empty;
-                foreach (var p in app.PredictTailPoints) tb.Add(p.X, p.Y);
-                if (!tb.IsEmpty)
-                    r.Add(CanvasRectToWindow(tb.Inflate(MathF.Max(2f, app.PredictTailWidth))));
-            }
-        }
-
-        // 折线草稿：已落点 ∪ 指针（末段预览跟着指针走，每一帧都要擦旧画新）。
-        if (app.PolylineActive)
-        {
-            var pb = app.PolylineDraftBounds();
-            if (!pb.IsEmpty) r.Add(CanvasRectToWindow(pb));
-        }
-
-        // 呼出盘（Ctrl+Q）：固定画在盘心，但轨迹线跟着指针、内容随扇区变——
-        // 脏区按"盘 ＋ 投影 ＋ 盘下那行字 ∪ 当前指针"给（盘一转、线一动，旧像素才擦得掉）。
-        if (app.RadialPaletteActive)
-        {
-            float rad = (96f + app.FloatingTheme.ShadowReachLogical + 4f) * app.DpiScale;
-            var box = RectF.Empty;
-            box.Add(app.RadialCenterX - rad, app.RadialCenterY - rad);
-            box.Add(app.RadialCenterX + rad, app.RadialCenterY + rad);
-            box.Add(app.RadialCenterX, app.RadialCenterY + rad + 56f * app.DpiScale);  // 悬停字条
-            box.Add(app.PointerX, app.PointerY);
-            r.Add(CanvasRectToWindow(box));
-        }
-
-        // 常驻小白点：常显 + 拖动会移动，当前矩形与上一帧 DirtyPrev 都要并进脏区。
-        {
-            var cur = RectF.Empty;
-            if (app.AssistiveDotVisible)
-            {
-                cur = ScreenRectToWindow(app.AssistiveDot.DotRect(app.AssistiveDotScreenRect(), app.UiUnit))
-                    .Inflate(8f * app.UiUnit);
-                r.Add(cur);
-            }
-            if (!app.AssistiveDot.DirtyPrev.IsEmpty) r.Add(app.AssistiveDot.DirtyPrev);
-            app.AssistiveDot.DirtyPrev = cur;
-        }
-
-        var laser = app.Laser;
-        if (laser.Visible)
-        {
-            // 轨迹只有红边 + 白芯，最外半径就是 0.5 × 主带直径；再加 12px
-            // 兜住抗锯齿、圆帽和转向处的斜接。以前那圈 1.6d 的柔光已经撤掉，
-            // 不能再按旧系数留 —— 那样会把脏区白放大两三倍，长轨迹时反而拖慢。
-            float d = MathF.Max(6f, laser.MaxWidthLogical * app.DpiScale);
-            float pad = d * 0.5f + 12f;
-            var b = RectF.Empty;
-            foreach (var s in laser.Strokes)
-                foreach (var p in s.Points) b.Add(p.X, p.Y);
-            if (!b.IsEmpty) r.Add(CanvasRectToWindow(b.Inflate(pad)));
-        }
-
-        // 自绘的落点反馈（橡皮圆环 / 笔尖环 / 荧光笔圆盘）。它比图形本身大一圈
-        // （描边 + 刻度），脏区要跟着放大，否则快速划过会留下残影。
-        //
-        // 画布坐标 → 窗口坐标必须过 CanvasRectToWindow：圆环跟着笔迹走，
-        // 滚动之后两者才会一致（漏了这一步，滚下去之后圆环就擦不干净）。
-        if (app.DrawnCursor != InkEngine.ToolCursorShape.None)
-        {
-            float rad = app.DrawnCursorRadius;
-            var c = RectF.Empty;
-            c.Add(app.PointerX - rad, app.PointerY - rad);
-            c.Add(app.PointerX + rad, app.PointerY + rad);
-            var cur = CanvasRectToWindow(c);
-            r.Add(cur);
-            // **上一帧那一份也要并进来**（同图库面板 / PPT 条的做法）：指针一帧里可能移动
-            // 超过半径（快擦；面积擦的框还会随速度变大变小），只算当前位置的话，旧框留在
-            // 原地的那一条就成了"擦不掉的竖线 / 变暗的带子"——正是用户报的那个现象。
-            if (!_cursorRectPrev.IsEmpty) r.Add(_cursorRectPrev);
-            _cursorRectPrev = cur;
-        }
-        else if (!_cursorRectPrev.IsEmpty)
-        {
-            // 落点反馈消失了（换工具 / 指针出界）：最后再擦一次它原来的位置。
-            r.Add(_cursorRectPrev);
-            _cursorRectPrev = RectF.Empty;
-        }
-
-        // 多指擦会话（三指 / 手掌）的落点反馈：落点 = 所有触点的中心，一个"鼠标同款"落点，
-        // 每帧重画、一帧里可能移动很远——脏区照上面 DrawnCursor 同一套账：当帧 ∪ 上一帧；
-        // 结束那一帧把最后的位置再擦一次（不然旧的圆环/方框就"留在屏幕上"）。
-        if (app.TouchEraseSessionActive && app.TouchEraseCenter(out var ec))
-        {
-            float pad = app.TouchEraseSessionPixel
-                ? MathF.Max(app.PixelEraserCursorHalfWidthPx, app.PixelEraserCursorHalfHeightPx) + 8f
-                : app.EraserRadius * 1.35f + 10f;
-            var box = RectF.Empty;
-            box.Add(ec.X - pad, ec.Y - pad);
-            box.Add(ec.X + pad, ec.Y + pad);
-            var cur = CanvasRectToWindow(box);
-            r.Add(cur);
-            if (!_touchEraseRectPrev.IsEmpty) r.Add(_touchEraseRectPrev);
-            _touchEraseRectPrev = cur;
-        }
-        else if (!_touchEraseRectPrev.IsEmpty)
-        {
-            r.Add(_touchEraseRectPrev);
-            _touchEraseRectPrev = RectF.Empty;
-        }
-
-        // 对象吸附的短亮：吸附瞬间只在目标处亮 220ms，不写字、不常驻。
-        // 和落点反馈一样，当前帧与上一帧都要并进脏区，否则淡出最后一帧会留一圈残影。
-        if (app.AlignSnapPulseActive && app.AlignSnapPulseKind != InkEngine.AlignSnapKind.None)
-        {
-            float dpi = app.DpiScale;
-            var p = app.AlignSnapPulsePoint;
-            var b = RectF.Empty;
-            if (app.AlignSnapPulseKind == InkEngine.AlignSnapKind.Point)
-            {
-                b.Add(p.X - 24f * dpi, p.Y - 24f * dpi);
-                b.Add(p.X + 24f * dpi, p.Y + 24f * dpi);
-            }
-            else if (app.AlignSnapPulseKind == InkEngine.AlignSnapKind.Horizontal)
-            {
-                float h = app.AlignSnapPulseHalfLen + 8f * dpi;
-                b.Add(p.X - h, p.Y - 8f * dpi);
-                b.Add(p.X + h, p.Y + 8f * dpi);
-            }
-            else
-            {
-                float h = app.AlignSnapPulseHalfLen + 8f * dpi;
-                b.Add(p.X - 8f * dpi, p.Y - h);
-                b.Add(p.X + 8f * dpi, p.Y + h);
-            }
-            var w = CanvasRectToWindow(b);
-            r.Add(w);
-            if (!_alignPulseRectPrev.IsEmpty) r.Add(_alignPulseRectPrev);
-            _alignPulseRectPrev = w;
-        }
-        else if (!_alignPulseRectPrev.IsEmpty)
-        {
-            r.Add(_alignPulseRectPrev);
-            _alignPulseRectPrev = RectF.Empty;
-        }
-
-        if (app.MarqueeActive)
-        {
-            var m = RectF.Empty;
-            m.Add(app.MqMinX, app.MqMinY);
-            m.Add(app.MqMaxX, app.MqMaxY);
-            m = CanvasRectToWindow(m);       // 框选矩形是画布坐标，脏区要窗口坐标
-            r.Add(m.Inflate(3f));
-        }
-
-        // 截图（8.3.0）：整屏遮罩 + 冻结帧挖洞 + 准线 + 取景框，**每帧都在动**，
-        // 所以取景期间干脆把整个窗口进脏区（这段时间本来就每帧全屏重画，一两秒的事）；
-        // **收场那一帧**同样要整窗——把遮罩擦干净。
-        if (app.CaptureActive || _captureWasActive)
-            r.Add(FullWindowRect);
-        _captureWasActive = app.CaptureActive;
-
-        // 屏幕吸管（2026-10-28）：冻结帧铺满整窗，放大镜跟着指针每帧移动，
-        // 退出后的第一帧还要把上一次的镜片/读数擦掉。和截图同理，短时模态，
-        // **整窗进脏区**最稳；按"旧镜 ∪ 新镜"抠细节省不了多少，还会漏。
-        if (app.ColorPickActive || _colorPickWasActive)
-            r.Add(FullWindowRect);
-        _colorPickWasActive = app.ColorPickActive;
+        FloatingLayers.CollectAll(app, this, _transientNow);
 
         // 反馈群二维码：整屏 55% 黑遮罩画在脏区循环**外面**（压住界面）。只要它开着，
         // 每帧都得整屏重画——否则没进脏区的地方是"上一帧已经叠过一层黑"的画面，再叠一层，
-        // 静止区域一帧比一帧暗（2026-11-16 残影评审 P2）。消失后的第一帧也整屏，再补一次两帧整屏
+        // 静止区域一帧比一帧暗（2026-11-16 残影评审 P2）。消失后再补一次两帧整屏
         // （HideFeedbackQr 那边也会请求，这里兜住别的关闭路径）。
-        if (app.FeedbackQrVisible || _feedbackQrWasVisible)
-            r.Add(FullWindowRect);
         if (_feedbackQrWasVisible && !app.FeedbackQrVisible)
             _fullFramesLeft = 2;
         _feedbackQrWasVisible = app.FeedbackQrVisible;
-
-        // 图库面板：开合、悬停高亮、勾选都会变，所以**每帧按当前矩形算进脏区**；
-        // 关掉之后旧位置也要擦干净——所以上一帧那份矩形同样并进来
-        //（和界面 `_uiBoundsHistory` 一模一样的做法：只算当前，屏幕会留一张擦不掉的卡片印子）。
-        if (app.LibraryPanelVisibleNow && !app.LibraryPlacementMode)
-        {
-            float pad = FloatingDirtyPad(app, app.UiUnit);
-            r.Add(CanvasRectToWindow(app.LibraryPanelRectNow()).Inflate(pad));
-            if (app.LibraryCategoriesOpen)
-                r.Add(CanvasRectToWindow(app.LibraryDrawerRectNow()).Inflate(pad));
-            if (app.LibraryMenu != 0)
-                r.Add(CanvasRectToWindow(app.LibraryMenuRect()).Inflate(pad));
-        }
-        if (!_libraryRectPrev.IsEmpty) r.Add(_libraryRectPrev);
-
-        // 跟随鼠标的收藏虚影：它每帧都在动，必须和光标圈同一套脏区，
-        // 否则只会画在上一块脏区里（表现为“虚影只能在屏幕某一块矩形里移动”）。
-        if (app.LibraryGhostVisibleNow && app.LibraryUseSelected?.Strokes != null)
-        {
-            var box = EditRegion.Of(app.LibraryUseSelected.Strokes);
-            if (!box.IsEmpty)
-            {
-                var move = app.LibraryPlacementMatrix(app.LibraryUseSelected.Strokes,
-                                                      app.PointerX, app.PointerY);
-                var world = new RectF
-                {
-                    MinX = box.MinX + move.M31, MinY = box.MinY + move.M32,
-                    MaxX = box.MaxX + move.M31, MaxY = box.MaxY + move.M32,
-                };
-                r.Add(CanvasRectToWindow(world).Inflate(8f * app.DpiScale));
-            }
-        }
-
-        // 底部页码条（含它上面的页号面板 / 菜单）：悬停、拖动每帧都在变，
-        // 必须按当前矩形算进脏区；**退出放映/关文档那一帧**旧位置也要擦掉，所以上一帧
-        // 那份矩形同样并进来（同图库面板、界面 `_uiBoundsHistory` 的做法）。
-        {
-            var cur = RectF.Empty;
-            if (app.PageBarVisible)
-            {
-                // 几何统一在 Ppt.PptChromeBounds（含白板背景二级浮层；2026-12-11 修）。
-                cur = ScreenRectToWindow(app.PptChromeBounds());
-                float barPad = 4f + app.FloatingTheme.ShadowReachLogical * Dpi / 96f;
-                r.Add(cur.Inflate(barPad));
-            }
-            if (!_pptBarRectPrev.IsEmpty) r.Add(_pptBarRectPrev);
-            _pptBarRectPrev = cur;      // 窗口坐标，下一帧直接加（擦旧位置）
-        }
-
-        // 左右边缘翻页条（2026-11-25，默认关）：悬停 / 淡入淡出每帧都在变，
-        // 按当前矩形算进脏区；**关开关 / 退出放映那一帧**旧位置也要擦掉，
-        // 所以上一帧那两份矩形同样并进来（同 PPT 条、图库面板的做法）。
-        // ⚠ **左右分开算**：合成一块外接矩形会变成"横跨整屏的一条带子"，
-        //    每次悬停都变成重画半个屏幕（自检量得出来）。
-        // 脏区记忆放在 PageEdgeBar 里（ADR-005 D3：不给 Overlay 再加私有字段）。
-        {
-            var pad = 2f + app.FloatingTheme.ShadowReachLogical * Dpi / 96f;
-            var curL = app.PageEdgeVisible ? ScreenRectToWindow(app.PageEdgeGroupRect(left: true)).Inflate(pad) : RectF.Empty;
-            var curR = app.PageEdgeVisible ? ScreenRectToWindow(app.PageEdgeGroupRect(left: false)).Inflate(pad) : RectF.Empty;
-            if (!curL.IsEmpty) r.Add(curL);
-            if (!curR.IsEmpty) r.Add(curR);
-            if (!app._pageEdge.DirtyPrevL.IsEmpty) r.Add(app._pageEdge.DirtyPrevL);
-            if (!app._pageEdge.DirtyPrevR.IsEmpty) r.Add(app._pageEdge.DirtyPrevR);
-            app._pageEdge.DirtyPrevL = curL;
-            app._pageEdge.DirtyPrevR = curR;
-        }
-
-        // 回放：控制条（悬停/拖动/数值都在变）＋ 正在长的那一条的前缀——都每帧在变，
-        // 必须按当前矩形算进脏区；退出回放那一帧旧位置也要擦（同 PPT 条、图库面板的套路）。
-        {
-            var cur = RectF.Empty;
-            if (app.ReplayActive)
-            {
-                cur = ScreenRectToWindow(app.ReplayBarRect());   // 屏幕坐标 → 窗口坐标
-                float pad = 4f + app.FloatingTheme.ShadowReachLogical * Dpi / 96f;
-                r.Add(cur.Inflate(pad));
-                int idx = app.ReplayCurrentIndexNow;
-                if (idx >= 0 && idx < app.ReplayStrokesNow.Count)
-                {
-                    var b = app.ReplayStrokesNow[idx].PaddedBounds.Inflate(4f * Dpi / 96f);
-                    r.Add(CanvasRectToWindow(b));
-                }
-            }
-            if (!_replayBarRectPrev.IsEmpty) r.Add(_replayBarRectPrev);
-            _replayBarRectPrev = cur;
-        }
-
-        // 课堂计时卡片：跑秒 / 到点闪烁 / 拖动都在变，按当前矩形算进脏区；
-        // 停下 / 收起 / 放大还原那一帧旧位置也要擦（同 PPT 条、回放条的套路）。
-        {
-            var cur = RectF.Empty;
-            if (app.TimerCardOpen)
-            {
-                cur = ScreenRectToWindow(app.TimerCardRect());   // 屏幕坐标 → 窗口坐标
-                float pad = 4f + app.FloatingTheme.ShadowReachLogical * Dpi / 96f;
-                r.Add(cur.Inflate(pad));
-            }
-            if (!_timerRectPrev.IsEmpty) r.Add(_timerRectPrev);
-            _timerRectPrev = cur;
-        }
-
-        // 课堂点名卡片：滚动/拖动/开合都在变；关掉那一帧旧位置也要擦（同计时卡）。
-        {
-            var cur = RectF.Empty;
-            if (app.RollCardOpen)
-            {
-                cur = ScreenRectToWindow(app.RollCardRect());    // 屏幕坐标 → 窗口坐标
-                float pad = 4f + app.FloatingTheme.ShadowReachLogical * Dpi / 96f;
-                r.Add(cur.Inflate(pad));
-            }
-            if (!_rollRectPrev.IsEmpty) r.Add(_rollRectPrev);
-            _rollRectPrev = cur;
-        }
-
-        // 文档恢复提示卡：显示 / 隐藏 / 悬停 / 按下都在变；旧位置也要擦（同图库 / PPT 条）。
-        {
-            var cur = RectF.Empty;
-            if (app.DocResumeVisible && app.DocView.IsOpen)
-            {
-                cur = ScreenRectToWindow(app.DocResumeCardRect());   // 屏幕坐标 → 窗口坐标
-                if (!cur.IsEmpty)
-                {
-                    float pad = 4f + app.FloatingTheme.ShadowReachLogical * Dpi / 96f;
-                    r.Add(cur.Inflate(pad));
-                }
-            }
-            if (!_docResumeRectPrev.IsEmpty) r.Add(_docResumeRectPrev);
-            _docResumeRectPrev = cur;
-        }
-
-        // 引擎侧悬停提示（选中操作条 / PPT 条与长按菜单）：显示、换块、收起都在变，
-        // 按当前矩形算进脏区；**收起那一帧**旧位置也要擦（同图库 / PPT 条的做法）。
-        {
-            var cur = RectF.Empty;
-            if (app.TooltipShown)
-            {
-                cur = ScreenRectToWindow(TooltipCardRect(app));   // 屏幕坐标 → 窗口坐标
-                float tipPad = 4f + app.FloatingTheme.ShadowReachLogical * Dpi / 96f;
-                if (!cur.IsEmpty) r.Add(cur.Inflate(tipPad));
-            }
-            if (!_tipRectPrev.IsEmpty) r.Add(_tipRectPrev);
-            _tipRectPrev = cur;
-        }
-
-        // 轻提示：显示、换文案、到点消失都在变；**消失那一帧**旧矩形也要擦。
-        {
-            var cur = RectF.Empty;
-            if (app.ToastVisible)
-            {
-                cur = ToastRect(app);
-                r.Add(cur.Inflate(4f * Dpi / 96f));
-            }
-            if (!_toastRectPrev.IsEmpty) r.Add(_toastRectPrev);
-            _toastRectPrev = cur;
-        }
-
-        // 选中高亮画在浮动层上、不进内容层，所以它的区域必须每帧算进脏区。
-        //
-        // 注意**不能只算对象自己的包围盒**：选中框这一套 UI 比对象大——
-        // 外侧的光晕、跨在边线上的手柄、以及伸到上边外侧的旋转手柄。
-        // 漏掉哪一块，哪一块就会在屏幕上留下擦不掉的残影（实测踩过：
-        // 旋转手柄旁边留了一小块红色的前帧残留）。
-        if (app.Doc.Selected.Count > 0)
-        {
-            // 拖动预览期间框是"实时"的（模型还没动，见 LiveSelectionFrame）：
-            // 脏区必须跟着它走，否则框和手柄会在新位置上留下擦不掉的残影。
-            var frame = app.LiveSelectionFrame;
-            var sb = frame.CanvasAabb;
-            float dpi = app.FurnitureDpi;      // 手柄 / 条 / 面板 / 读数：屏幕恒定
-            float margin = SelectionHandles.VisualSizeLogical * 0.5f * dpi + 6f * dpi;
-            // 手柄画在**最小操作框**上（小对象时比真实框大一圈），脏区也按它算。
-            var ui = SelectionHandles.UiBox(sb, dpi).Inflate(margin);
-
-            // **特殊点手柄可能落在选区外**（双曲线虚轴端点 / 焦点、抛物线焦点等在框外时）：
-            // 2026-12-23 实机："有时候选中以后再点击一下才出来特殊点"——漏算这一块，手柄会被脏区裁掉，
-            // 要等下一次点击（重新算脏区）才出现。把所有定义元素手柄的外接也并进脏区。
-            if (app.Doc.Selected.Count == 1
-                && SelectionHandles.ShapeEditable(app.Doc.Selected, out var shapeSel))
-            {
-                Span<ShapeHandle> shs = stackalloc ShapeHandle[12];
-                int sn = SelectionHandles.ShapeHandlesOf(shapeSel, shs);
-                float hr = SelectionHandles.VisualSizeLogical * 0.5f * dpi + 4f * dpi;
-                // 拖动预览（整体移动 / 旋转 / 四角等比缩放）：数学手柄实时跟着 DragPreviewMatrix 走，
-                // 脏区两块（旧位 ∪ 新位）都算进来，否则放大时手柄在旧位置留残影。
-                Matrix3x2? hPrev = app.DragPreviewActive ? app.DragPreviewMatrix : null;
-                for (int i = 0; i < sn; i++)
-                {
-                    var oldHp = SelectionHandles.ShapeHandleCanvasPosition(shapeSel, shs[i]);
-                    ui.Add(oldHp.X - hr, oldHp.Y - hr);
-                    ui.Add(oldHp.X + hr, oldHp.Y + hr);
-                    var hp = ShapeHandleDrawPosition(shapeSel, shs[i], hPrev);
-                    ui.Add(hp.X - hr, hp.Y - hr);
-                    ui.Add(hp.X + hr, hp.Y + hr);
-                }
-                // 立体几何四角等比缩放柄：撞到几何控制点时会被外扩到框外（见 SolidCornerGripPosition），
-                // 脏区必须把外扩后的新旧位置都收进来，否则平移 / 缩放后框角外侧会留下残影。
-                if (Stroke.UsesCornerGrips(shapeSel.Kind))
-                {
-                    float cr = 3.8f * dpi + 2.5f * dpi;
-                    Span<SelHandle> solidCorners = stackalloc SelHandle[]
-                    {
-                        SelHandle.TopLeft, SelHandle.TopRight,
-                        SelHandle.BottomLeft, SelHandle.BottomRight,
-                    };
-                    var oldFrame = SelectionHandles.FrameOf(app.Doc.Selected);
-                    for (int i = 0; i < solidCorners.Length; i++)
-                    {
-                        var curGrip = SelectionHandles.SolidCornerGripPosition(
-                            shapeSel, solidCorners[i], frame, dpi, hPrev);
-                        ui.Add(curGrip.X - cr, curGrip.Y - cr);
-                        ui.Add(curGrip.X + cr, curGrip.Y + cr);
-                        var prevGrip = SelectionHandles.SolidCornerGripPosition(
-                            shapeSel, solidCorners[i], oldFrame, dpi);
-                        ui.Add(prevGrip.X - cr, prevGrip.Y - cr);
-                        ui.Add(prevGrip.X + cr, prevGrip.Y + cr);
-                    }
-                }
-            }
-
-            var rot = SelectionHandles.CanvasPosition(SelHandle.Rotate, frame, dpi);
-            float grip = SelectionHandles.RotateGripLogical * 0.5f * dpi + 3f * dpi;
-            ui.Add(rot.X - grip, rot.Y - grip);
-            ui.Add(rot.X + grip, rot.Y + grip);
-            if (IsHiddenFuncClipDrag(app))
-            {
-                var clipFrame = HiddenAxesClipFrameCanvas(app);
-                if (!clipFrame.IsEmpty)
-                {
-                    var c = clipFrame.Inflate(8f * dpi);
-                    ui.Add(c.MinX, c.MinY);
-                    ui.Add(c.MaxX, c.MaxY);
-                }
-            }
-            r.Add(CanvasRectToWindow(ui));   // 选中框也是画布坐标（它跟着墨迹走）
-
-            // 操作条在选中框下方，也必须算进来，否则它自己会留下残影。
-            // **余量 = 4 ＋ 投影最远伸出多少**：操作条现在带投影（主题给的），
-            // 只放 4 像素的话投影会被脏区切掉、在屏幕上留一条印子。
-            float cardPad = (4f + app.FloatingTheme.ShadowReachLogical) * dpi;
-            r.Add(CanvasRectToWindow(app.SelectionBarCanvasRect.Inflate(cardPad)));
-            if (app.Doc.Selected.Count == 1)
-            {
-                var ds = app.Doc.Selected[0];
-                if (ds.ConicDemoOn)
-                {
-                    Matrix3x2? demoExtra = app.DragPreviewActive ? app.DragPreviewMatrix : null;
-                    var demoBounds = ElemFuncDemo.Handles(ds)
-                        ? ElemFuncDemo.BoundsCanvas(ds, app.DpiScale)
-                        : ConicDemo.BoundsCanvas(ds, app.DpiScale);
-                    r.Add(CanvasRectToWindow(DemoBoundsCanvas(demoBounds, demoExtra)));
-                }
-                else if (ds.Kind == StrokeKind.Parabola && ds.ParabolaShowDefinition)
-                {
-                    r.Add(CanvasRectToWindow(ConicDemo.BoundsCanvas(ds, app.DpiScale)));
-                }
-            }
-
-            // 交互矢量图的参数滑杆：浮在选中框上方，**必须每帧算进脏区**，
-            // 否则拖动参数时曲线变了、滑杆却停在旧值（2026-11-09 v2.1 实测踩到）。
-            if (app.Doc.Selected.Count == 1
-                && app.Doc.Selected[0].Kind == StrokeKind.Figure
-                && !app.Doc.Selected[0].Locked)
-            {
-                var keys = FigureParamBar.Keys(app.Doc.Selected[0]);
-                if (keys.Count > 0)
-                {
-                    var pr = FigureParamBar.PanelRect(sb, dpi, app.FurnitureViewport, keys.Count);
-                    r.Add(CanvasRectToWindow(pr.Inflate(4f * dpi)));
-                }
-            }
-
-            // 收起态的圆钮 / 打开的面板 / 提示条：都是"每帧都在变"的浮动层，
-            // 漏一块就在屏幕上留一块擦不掉的残影（这条踩过好几次了）。
-            r.Add(CanvasRectToWindow(app.SelectionDotCanvasRect.Inflate(cardPad)));
-            var barAnchor = app.SelectionPanelBarAnchor(sb);
-            if (app.SelPanelOpen == SelPanel.Ink)
-            {
-                r.Add(CanvasRectToWindow(SelectionHandles
-                    .PanelRect(sb, dpi, app.FurnitureViewport, SelectionHandles.SwatchCount,
-                               app.SingleTextBoxSelection, barAnchor)
-                    .Inflate(cardPad + 2f * dpi)));
-                if (app.CustomColorOpen)
-                    r.Add(CanvasRectToWindow(SelectionHandles
-                        .CustomPanelRect(sb, dpi, app.FurnitureViewport, SelectionHandles.SwatchCount,
-                                         app.SingleTextBoxSelection, barAnchor)
-                        .Inflate(cardPad + 2f * dpi)));
-            }
-            else if (app.SelPanelOpen == SelPanel.Layer)
-                r.Add(CanvasRectToWindow(SelectionHandles.LayerPanelRect(sb, dpi, app.FurnitureViewport,
-                        app.SingleTextBoxSelection)
-                    .Inflate(cardPad + 2f * dpi)));
-            else if (app.SelPanelOpen == SelPanel.FontSize && app.SingleTextBoxSelection)
-                r.Add(CanvasRectToWindow(SelectionHandles.FontPanelRect(sb, dpi, app.FurnitureViewport)
-                    .Inflate(cardPad + 2f * dpi)));
-
-            // AI / `⋯` 弹层：显示、换菜单、关闭都要擦旧位置。
-            var menu = app.SelectionMenuRectNow();
-            if (!menu.IsEmpty) r.Add(CanvasRectToWindow(menu.Inflate(cardPad)));
-            if (!_selMenuRectPrev.IsEmpty) r.Add(_selMenuRectPrev);
-            _selMenuRectPrev = menu.IsEmpty ? RectF.Empty : CanvasRectToWindow(menu);
-
-            // 统一上下文面板的两层弹层（方向下拉 + 数学区「更多」溢出）：当前 + 上一帧
-            // （打开 / 翻转 / 关闭那一帧都要擦旧位置；两处共用这一段，以前重复写了两遍）。
-            {
-                var layout = app.UnifiedPanelActive ? app.UnifiedPanelLayoutNow() : null;
-                var popup = layout?.DropdownPopup ?? RectF.Empty;
-                if (!popup.IsEmpty) r.Add(CanvasRectToWindow(popup.Inflate(cardPad)));
-                var prevPopup = app.ConicPanel.DropdownDirtyPrev;
-                if (!prevPopup.IsEmpty) r.Add(CanvasRectToWindow(prevPopup.Inflate(cardPad + 2f * dpi)));
-                app.ConicPanel.DropdownDirtyPrev = popup;
-
-                var more = layout?.MorePopup ?? RectF.Empty;
-                if (!more.IsEmpty) r.Add(CanvasRectToWindow(more.Inflate(cardPad)));
-                var prevMore = app.ConicPanel.MoreDirtyPrev;
-                if (!prevMore.IsEmpty) r.Add(CanvasRectToWindow(prevMore.Inflate(cardPad + 2f * dpi)));
-                app.ConicPanel.MoreDirtyPrev = more;
-
-                // 阶段 2：「图像变换」子面板同样当前 + 上一帧进脏区，防残影。
-                var ft = layout?.FuncTransformPopup ?? RectF.Empty;
-                if (!ft.IsEmpty) r.Add(CanvasRectToWindow(ft.Inflate(cardPad)));
-                var prevFt = app.ConicPanel.FuncTransformDirtyPrev;
-                if (!prevFt.IsEmpty) r.Add(CanvasRectToWindow(prevFt.Inflate(cardPad + 2f * dpi)));
-                app.ConicPanel.FuncTransformDirtyPrev = ft;
-
-                // M2：自定义函数一体化公式编辑器浮层同样当前 + 上一帧进脏区，关闭 / 移动后零残影。
-                var fe = layout?.FuncExprEditorPopup ?? RectF.Empty;
-                if (!fe.IsEmpty) r.Add(CanvasRectToWindow(fe.Inflate(cardPad)));
-                var prevFe = app.ConicPanel.FuncExprEditor.DirtyPrev;
-                if (!prevFe.IsEmpty) r.Add(CanvasRectToWindow(prevFe.Inflate(cardPad + 2f * dpi)));
-                app.ConicPanel.FuncExprEditor.DirtyPrev = fe;
-            }
-
-            // 字体下拉（「更多…」）：**整块都要进脏区**，否则右边那一截不重画，
-            // 看起来就是“显示不全 + 残影”（2026-11-11 用户反馈）。
-            {
-                var fl = app.FontListRectNow();
-                var cur = fl.IsEmpty ? RectF.Empty
-                                     : CanvasRectToWindow(fl.Inflate(cardPad + 4f * dpi));
-                if (!cur.IsEmpty) r.Add(cur);
-                if (!_fontListRectPrev.IsEmpty) r.Add(_fontListRectPrev);
-                _fontListRectPrev = cur;
-            }
-
-            // 旋转读数标签贴在旋转手柄外侧，比选中框本身还高出去一截，
-            // 同样必须进脏区；拖动中它每帧都在动，靠 _transientHistory 回溯两帧。
-            // **文案要和绘制用同一个函数**：单选直线时它是 `α = xx.x°`、别的对象是 `Δ`，
-            // 两者宽度不同——脏区按哪个文案算，就得画哪个文案。
-            // 2026-11-11：结束旋转那一帧也要擦旧位置（否则读数会在屏幕上留残影）。
-            {
-                var cur = RectF.Empty;
-                if (app.SelRotating)
-                {
-                    cur = CanvasRectToWindow(RotationReadoutRect(
-                        frame, dpi, CurrentRotationReadout(app)).Inflate(3f * dpi));
-                    r.Add(cur);
-                }
-                if (!_rotReadoutRectPrev.IsEmpty) r.Add(_rotReadoutRectPrev);
-                _rotReadoutRectPrev = cur;
-            }
-
-            // 拖定义元素 / 拖四角时的读数胶囊：挂在"正在拖的那个元素"上方，每帧都跟着指针走，
-            // 而且它在元素外侧、根本不在选中框里——漏了这一块就会在屏幕上留一行残影。
-            // **文案与绘制同一个函数**（圆的 `r = / d =`、直线的 `α = `、
-            // 吸住时的"等边/正方形"宽度都不一样）。
-            // 拖定义元素 / 拖四角时的读数胶囊：挂在"正在拖的那个元素"上方，每帧都跟着指针走，
-            // 而且它在元素外侧、根本不在选中框里——漏了这一块就会在屏幕上留一行残影。
-            // 2026-11-11：胶囊消失那一帧也要擦旧位置。
-            {
-                var vp = (app.VertexDragging || app.ShapeSnapKind != ShapeSnapKind.None)
-                    ? VertexPillRect(app) : RectF.Empty;
-                var cur = vp.IsEmpty ? RectF.Empty : CanvasRectToWindow(vp.Inflate(3f));
-                if (!cur.IsEmpty) r.Add(cur);
-                if (!_vertexPillRectPrev.IsEmpty) r.Add(_vertexPillRectPrev);
-                _vertexPillRectPrev = cur;
-            }
-
-            // 多边形角标（规格 9.7）：**拖顶点时**才有（三角形 / 平行四边形都是），而且每一颗
-            // 都挂在顶点外侧（横着让到边的外面）、根本不在选中框里——不单独加进来就会被脏区裁掉，
-            // 屏幕上留下几行擦不掉的数字。**盒子和绘制走同一个函数**（FillAnglePills），
-            // 所以它说这一帧有几颗，这里就加几块。
-            for (int i = 0, np = FillAnglePills(app, _anglePills); i < np; i++)
-                r.Add(CanvasRectToWindow(_anglePills[i].Rect.Inflate(3f)));
-        }
-
-        // 拖定义元素时的**临时几何**（ghost）比选区框大的那一圈：试点圆锥曲线（焦点椭圆 / 双曲线 /
-        // 抛物线）开着坐标系 / 焦点三角形时，辅助几何伸到主体框外面（坐标系轴到 1.495a）。
-        // 上面的 `ui` 只按选区框（主体）算——不补这一块，拖 a 手柄的过程中轴会被脏区裁掉一截、
-        // 外面留着旧轴（2026-12-23 实机："拖完轴不刷新、开关一次坐标系才对"）。
-        if (app.VertexDragging && app.VertexPreviewStroke is { } vps
-            && (ConicAuxGeometry.IsPilotOrFunc(vps) || Stroke.IsSolid2Kind(vps.Kind)
-                || Stroke.IsPlaneGeom2Kind(vps.Kind) || Stroke.IsUnitCircleKind(vps.Kind)))
-        {
-            var g = ConfigureVertexGhost(app);
-            if (g != null)
-            {
-                var pb = g.PaddedBounds;
-                if (!pb.IsEmpty) r.Add(CanvasRectToWindow(pb));
-                if (g.ConicDemoOn && ElemFuncDemo.Handles(g))
-                    r.Add(CanvasRectToWindow(ElemFuncDemo.BoundsCanvas(g, app.DpiScale)));
-            }
-        }
-
-        // 画线过程中的 α 读数（用户 2026-09-18 四条之一）。
-        // **必须在"有选中对象"那块之外**：画线的时候没有选中对象（没做画完自动选中），
-        // 挂在里面的话这块脏区永远不会被算进来，标签就会在屏幕上留一行残影。
-        //
-        // ⚠ 2026-11-11：**收起那一帧也要擦旧位置**。只算"当前还显示着"的矩形，
-        // 抬手/松开后标签消失，旧像素没人重画 → 用户看到"变直线后提示框有残影、
-        // 还显示不全"（脏区少一块，标签被裁掉一角）。
-        {
-            var cur = RectF.Empty;
-            if (app.ShapeInclinationActive)
-            {
-                cur = CanvasRectToWindow(InclinationReadoutRect(
-                    app.ShapeInclinationAnchor, app.DpiScale,
-                    ShapeLineReadout(app)).Inflate(3f));
-                r.Add(cur);
-            }
-            if (!_inclPillRectPrev.IsEmpty) r.Add(_inclPillRectPrev);
-            _inclPillRectPrev = cur;
-        }
-
-        // 多笔图形"这一笔吸到了什么"那颗胶囊（现在只有棱柱的「直棱柱」）。
-        // **同样必须在"有选中对象"那块之外**：画棱柱的时候一个对象都没选中。
-        {
-            var cur = RectF.Empty;
-            if (app.StepSnap != ShapeSnapKind.None)
-            {
-                var stepPill = StepSnapPillRect(app);
-                if (!stepPill.IsEmpty)
-                {
-                    cur = CanvasRectToWindow(stepPill.Inflate(3f));
-                    r.Add(cur);
-                }
-            }
-            if (!_stepPillRectPrev.IsEmpty) r.Add(_stepPillRectPrev);
-            _stepPillRectPrev = cur;
-        }
-
-        // 关键点吸附的那颗小圆环（2026-11-25 阶段 2）：它跟着指针每帧换位置，
-        // 抬笔 / 取消那一帧就消失 —— 靠 `_transientNow` + `_transientHistory` 那三帧兜住，
-        // **不另开"上一帧"字段**（ADR-005：不给 Overlay 新增私有字段）。
-        if (ShapeAnchorSnap.Active)
-        {
-            var box = ShapeAnchorSnapBoxCanvas(app.FurnitureDpi);
-            if (!box.IsEmpty) r.Add(CanvasRectToWindow(box));
-        }
-
-        // 几何关系吸附的轻量反馈（2026-12-25）：直角方框 / 相切双环与半径虚线 / 双斜杠 / 延长虚线
-        // 同样只在绘制或拖端点时出现，走同一份 transient 历史兜底，抬笔那一帧自动擦干净。
-        if (ShapeRelationSnap.Active && ShapeRelationSnap.Kind != ShapeRelationKind.None)
-        {
-            var box = ShapeRelationSnap.BoundsCanvas(app.FurnitureDpi);
-            if (!box.IsEmpty) r.Add(CanvasRectToWindow(box));
-        }
-
-        if (app.ShowHud)
-        {
-            // 面板区域每帧都要进脏区：后缓冲里躺着的是两帧前的画面，不重贴就会闪。
-            // 窗口坐标（面板本来就画在窗口局部的 (m, m)；以前这里加了原点，副屏上对不上）。
-            float m = HudMarginLogical * HudScale;
-            var h = RectF.Empty;
-            h.Add(m - 2, m - 2);
-            h.Add(m + HudWidthPx + 2, m + HudHeightPx + 2);
-            r.Add(h);
-        }
-
-        if (app.TouchHud)
-        {
-            // 触点诊断（8.3.3）：左下角的小浮层，同性能面板的道理——每帧都要进脏区。
-            var h = TouchHudRect(app);
-            if (!h.IsEmpty) r.Add(h);
-        }
-
-        if (app.EraserHud)
-        {
-            // 橡皮读数（8.3.7）：同一角落，每帧都要进脏区（数字一直在变）。
-            var h = EraserHudRect(app);
-            if (!h.IsEmpty) r.Add(h);
-        }
 
         // 滚动条画在右边缘，而且要淡出，所以画的那些帧必须算进脏区，
         // 否则它消失之后会在屏幕上留一条擦不掉的线。
         //
         // ⚠ **两条纪律**：
-        //   ① 它是**单独一块**，不能并进 `r`（静止图元的联合包围盒）——它整屏高，
+        //   ① 它是**单独一块**，不能并进静止图元的联合包围盒——它整屏高，
         //      只要当前有一笔在屏幕左半边，联合包围盒就会变成"从笔迹到屏幕右缘"，
         //      把"笔迹左边"整块排除在脏区外。2026-10-04 用户报的"滚完轮一按就闪/错位、
         //      只在左侧"就是它兜出来的（配合相机变化只重画一帧）。分开之后互不拖累。
@@ -1247,14 +553,6 @@ internal sealed partial class OverlayWindow
                   MaxY = Height,
               }
             : RectF.Empty;
-
-        // 选中被清空那一帧：上面那段 `Selected.Count > 0` 不再执行，
-        // 弹层的旧位置要在这里补擦一次，否则关菜单会留一块卡片。
-        if (app.Doc.Selected.Count == 0 && !_selMenuRectPrev.IsEmpty)
-        {
-            r.Add(_selMenuRectPrev);
-            _selMenuRectPrev = RectF.Empty;
-        }
     }
 
     /// <summary>汇总这一帧要上屏的矩形交给 Present1。</summary>
@@ -1338,10 +636,6 @@ internal sealed partial class OverlayWindow
         for (int i = 0; i < _uiBoundsHistory.Length; i++)
             if (!_uiBoundsHistory[i].IsEmpty) AddClipped(_frameDirty, _uiBoundsHistory[i]);
 
-        // 课堂实时分贝仪：角落徽章 / 弹层 / 全屏特效，含上一帧旧矩形（关闭/移位/缩小零残影）。
-        var noiseDirty = app.NoiseMeter.DirtyScreenRect(app);
-        if (!noiseDirty.IsEmpty) AddClipped(_frameDirty, ScreenRectToWindow(noiseDirty));
-
         // 兜底：真要是一个矩形都没有，就整屏来一次，避免出现没擦干净的画面
         if (_frameDirty.Count == 0) _frameDirty.Add(full);
 
@@ -1375,7 +669,7 @@ internal sealed partial class OverlayWindow
             Console.WriteLine($"    [dirtysrc] now={RL(_contentDirtyNow)} prev={RL(_contentDirtyPrev)} "
                               + $"trans={RL(_transientNow.Items)} h0={R(_transientHistory[0].Bounds)} h1={R(_transientHistory[1].Bounds)} "
                               + $"ui={R(_uiBounds)} uiprev={R(_uiBoundsHistory[0])} uiprev2={R(_uiBoundsHistory[1])} "
-                              + $"cursor={R(_cursorRectPrev)} uiVis={uiVisible} fullRedraw={plan.Full}");
+                              + $"uiVis={uiVisible} fullRedraw={plan.Full}");
         }
 
         // 三份 List 轮换（不分配）：最老那份腾出来，下一帧 ComputeTransientBounds 先 Clear 再填
@@ -1470,7 +764,7 @@ internal sealed partial class OverlayWindow
     /// （<see cref="ComputeTransientBounds"/>：试点圆锥曲线拖动时辅助几何会伸出选区框）。
     /// 返回 null = 现在不该画预览。
     /// </summary>
-    private Stroke ConfigureVertexGhost(InkEngine app)
+    internal Stroke ConfigureVertexGhost(InkEngine app)
     {
         var src = app.VertexPreviewStroke;
         if (src == null) return null;
@@ -1561,7 +855,7 @@ internal sealed partial class OverlayWindow
     }
 
     /// <summary>拖动预览矩阵叠加到演示叠加层画布外接（整体移动/缩放时脏区跟上，零残影）。</summary>
-    private static RectF DemoBoundsCanvas(in RectF box, Matrix3x2? extra)
+    internal static RectF DemoBoundsCanvas(in RectF box, Matrix3x2? extra)
     {
         if (box.IsEmpty || !extra.HasValue || extra.Value.IsIdentity) return box;
         var m = extra.Value;
@@ -1746,7 +1040,7 @@ internal sealed partial class OverlayWindow
     /// **绘制与脏区共用这一个函数**：两边各算一份就会差一帧、留残影。
     /// 同一份盒子并入语义胶囊（右侧小字），保证抬笔后胶囊也擦得干净。
     /// </summary>
-    private RectF ShapeAnchorSnapBoxCanvas(float dpi)
+    internal RectF ShapeAnchorSnapBoxCanvas(float dpi)
     {
         if (!ShapeAnchorSnap.Active || ShapeAnchorSnap.Kind == ShapeAnchorKind.None) return RectF.Empty;
         float d = 8.5f * dpi;      // 5.5 半径 + 0.7 白边 + 半个线宽 + 抗锯齿余量
@@ -1914,11 +1208,11 @@ internal sealed partial class OverlayWindow
                or ShapeHandle.AxisTop or ShapeHandle.AxisBottom;
 
     /// <summary>当前这一拖是不是隐藏坐标系函数的四向裁剪手柄。</summary>
-    private static bool IsHiddenFuncClipDrag(InkEngine app)
+    internal static bool IsHiddenFuncClipDrag(InkEngine app)
         => app.VertexDragging && IsHiddenFuncClipHandle(app.VertexPreviewStroke, app.VertexActiveHandle);
 
     /// <summary>隐藏坐标系裁剪框（预览几何的局部窗口经对象变换后的画布外接矩形）。</summary>
-    private RectF HiddenAxesClipFrameCanvas(InkEngine app)
+    internal RectF HiddenAxesClipFrameCanvas(InkEngine app)
     {
         var g = ConfigureVertexGhost(app);
         if (g == null) return RectF.Empty;
@@ -2393,7 +1687,7 @@ internal sealed partial class OverlayWindow
     /// **绘制与脏区都走它**，免得两边文案不一致
     /// （文案不一致 → 盒子宽度不一致 → 脏区盖不住标签 → 屏幕上留残影）。
     /// </summary>
-    private static string CurrentRotationReadout(InkEngine app)
+    internal static string CurrentRotationReadout(InkEngine app)
         => app.SelRotationReadsPose
             ? SelectionHandles.FormatPose(app.SelRotationPose)
             : app.SelRotationReadsInclination
@@ -2419,7 +1713,7 @@ internal sealed partial class OverlayWindow
 
     /// <summary>画线中的读数文案：**α ＋ 长度**（同一颗胶囊，和 α 同一个"边画边看"逻辑；
     /// 长度是 2026-10-05 用户要加的）。绘制与脏区必须共用这一份——分开写就会留下擦不掉的边。</summary>
-    private static string ShapeLineReadout(InkEngine app)
+    internal static string ShapeLineReadout(InkEngine app)
         => $"{InclinationLabel(app.ShapeInclinationDegrees)}  长 {app.ShapeLength:F0}";
 
     /// <summary>
@@ -2599,7 +1893,7 @@ internal sealed partial class OverlayWindow
     /// 脏区按一个宽度算、画按另一个画，屏幕上就会剩下一条擦不掉的边。
     /// 锚点也在这里定：吸住时贴"吸住的那个点"，否则贴被拖的元素。
     /// </summary>
-    private RectF VertexPillRect(InkEngine app)
+    internal RectF VertexPillRect(InkEngine app)
     {
         string text = VertexReadoutLabel(app);
         if (string.IsNullOrEmpty(text)) return RectF.Empty;
@@ -2621,7 +1915,7 @@ internal sealed partial class OverlayWindow
     /// 锚点取"吸完之后那个顶面中心"（`Engine.StepSnapAnchor`）——不能这里另算一份，
     /// 两边差一帧的话屏幕上就会留一条擦不掉的边。
     /// </summary>
-    private RectF StepSnapPillRect(InkEngine app)
+    internal RectF StepSnapPillRect(InkEngine app)
     {
         if (app.StepSnap == ShapeSnapKind.None) return RectF.Empty;
         string text = SelectionHandles.ShapeSnapLabel(app.StepSnap);

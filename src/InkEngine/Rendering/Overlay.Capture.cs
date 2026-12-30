@@ -456,7 +456,7 @@ internal sealed partial class OverlayWindow
         return _capInfoFmt;
     }
 
-    private float HudScale => Dpi / 96f;
+    internal float HudScale => Dpi / 96f;
     public float HudWidthPx => HudWidthLogical * HudScale;
     public float HudHeightPx => HudHeightLogical * HudScale;
 
@@ -569,7 +569,7 @@ internal sealed partial class OverlayWindow
     private const float TouchHudHeightLogical = 86f;
 
     /// <summary>触点诊断浮层的**窗口坐标**矩形（脏区用；和绘制同一个位置。2026-11-16 前是屏幕坐标）。</summary>
-    private RectF TouchHudRect(InkEngine app)
+    internal RectF TouchHudRect(InkEngine app)
     {
         float s = Dpi / 96f;
         float m = HudMarginLogical * s;
@@ -620,7 +620,7 @@ internal sealed partial class OverlayWindow
     private const float EraserHudHeightLogical = 62f;
 
     /// <summary>橡皮读数浮层的**窗口坐标**矩形（脏区用）。放在左下角（触点浮层开着就让到它上面）。</summary>
-    private RectF EraserHudRect(InkEngine app)
+    internal RectF EraserHudRect(InkEngine app)
     {
         float s = Dpi / 96f;
         float m = HudMarginLogical * s;

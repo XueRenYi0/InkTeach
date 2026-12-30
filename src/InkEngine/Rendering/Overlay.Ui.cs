@@ -2284,7 +2284,6 @@ internal sealed partial class OverlayWindow
 
         _uiBoundsHistory[0] = RectF.Empty;
         _uiBoundsHistory[1] = RectF.Empty;
-        _libraryRectPrev = RectF.Empty;
     }
 
 

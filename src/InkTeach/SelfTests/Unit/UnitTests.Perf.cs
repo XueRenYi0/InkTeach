@@ -17,6 +17,16 @@ internal static class UnitTestsPerf
     //  1. 多屏按窗跳帧
     // ======================================================================
 
+    /// <summary>浮动图元登记表：Id 不重复；管输入的每个浮层都有一行，否则它能点、却不进脏区。</summary>
+    [UnitTest]
+    internal static void FloatingLayers_CoverEveryInputLayer()
+    {
+        var ids = FloatingLayers.All.Select(l => l.Id).ToHashSet();
+        Check.True(ids.Count == FloatingLayers.All.Length, "登记表里有重复的 Id");
+        foreach (var layer in new global::InkEngine.InkEngine().OverlayLayers.Layers)
+            Check.True(ids.Contains(layer.Id), $"浮层 {layer.Id} 没进登记表");
+    }
+
     /// <summary>
     /// 干净的副屏必须跳过；指针离开那一帧**必须再画一帧**把光标擦掉（防残影）；
     /// 单屏 / 自检永远不跳。

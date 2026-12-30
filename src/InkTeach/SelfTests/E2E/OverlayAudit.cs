@@ -81,7 +81,8 @@ internal static class OverlayAudit
                   $"block={block.DownCount} low={low.DownCount}");
         }
 
-        // 6) 引擎适配器：七个旧浮层都注册，优先级按表
+        // 6) 引擎适配器：管输入的浮层都注册，优先级按表；每一个在浮动图元登记表里都有一行
+        //    （漏了那一行 = 能点、但不进脏区，屏幕上留残影）
         {
             var engine = new global::InkEngine.InkEngine();
             var layers = engine.OverlayLayers.Layers;
@@ -95,8 +96,11 @@ internal static class OverlayAudit
             bool captureOk = layers.Any(l => l.Id == "capture" && l.Priority == 850 && l.WantsCapture);
             var priorities = layers.Select(l => l.Priority).ToArray();
             bool ordered = priorities.SequenceEqual(priorities.OrderBy(p => p));
-            Check("引擎浮层适配器注册", layers.Count == 7 && hasAll && captureOk && ordered,
+            Check("引擎浮层适配器注册", hasAll && captureOk && ordered,
                   $"count={layers.Count} ids={string.Join(",", layers.Select(l => l.Id))}");
+            var unpainted = layers.Select(l => l.Id)
+                .Except(FloatingLayers.All.Select(l => l.Id)).ToArray();
+            Check("管输入的浮层都进脏区登记表", unpainted.Length == 0, $"缺 {string.Join(",", unpainted)}");
         }
 
         // 7) 优先级范围过滤：切某一层时不会误问更高/更低层
