@@ -86,7 +86,7 @@ internal static class NoiseStudyV5Test
         bool badges9 = NoiseBadgeCatalog.All.Length == 9 && NoiseBadgeCatalog.CountBits(NoiseBadgeCatalog.AllMask) == 9;
         float height = rects.Popover.MaxY - rects.Popover.MinY;
         check("V5 第 3 页签布局：9 成就条与双钮不重叠且全在弹层内",
-            inside && !overlap && zoneOk && badges9 && MathF.Abs(height - 374f * app.UiUnit) < 1f,
+            inside && !overlap && zoneOk && badges9 && MathF.Abs(height - 487f * app.UiUnit) < 1f,
             $"inside={inside} overlap={overlap} zone={zoneOk} badges={badges9} h={height:F0}");
         s.DismissPopover(app); l.ResetAllToDefaults(); app.SettleFrames(20);
         // 4) 方案 A：第 2 页签「特效音」开关 + 预览圆满立即出声/停止静音
@@ -115,6 +115,44 @@ internal static class NoiseStudyV5Test
             off1 && on1 && previewPlays && stopStops && off2 && silentPreview,
             $"off1={off1} on1={on1} play={play0}->{play1} kind={kind} stop={stop0}->{stop1} off2={off2} play2={play2}->{NoiseSoundSynth.PlayCountForTest}");
         ClickZone(app, NoiseHitZone.PreviewFinale); s.DismissPopover(app); l.ResetAllToDefaults(); app.SettleFrames(20);
+        // 5) 顶栏 × 仅收起弹层 + 底栏「退出悬浮窗」关闭整套监测 + 低配全自动省电节流
+        VerifyCloseExitAndAutoEco(app, s, check);
+    }
+    private static void VerifyCloseExitAndAutoEco(App app, NoiseMeterSession s, Action<string, bool, string> check)
+    {
+        var l = s.Logic;
+        l.ResetAllToDefaults();
+        s.SetPopoverForTest(true, NoisePopoverTab.Effects); app.SettleFrames(20);
+        var er = PopRects(app);
+        bool wpRowOk = !er.ToggleWallpaper.IsEmpty && !er.WallpaperThemeCycle.IsEmpty
+            && !Intersects(er.ToggleWallpaper, er.WallpaperThemeCycle)
+            && Inside(er.Popover, er.ToggleWallpaper) && Inside(er.Popover, er.WallpaperThemeCycle)
+            && !er.PopExit.IsEmpty && Inside(er.Popover, er.PopExit) && !Intersects(er.FooterText, er.PopExit);
+        // 顶栏 × 仅收起弹层，徽章仍在运行
+        ClickZone(app, NoiseHitZone.PopClose);
+        bool collapsedOnly = !s.PopoverOpen && s.Open;
+        // 低配全自动后台降帧（无手动按钮，由系统压力自动激活）
+        l.Config.WallpaperOn = true;
+        bool wpVisible = s.WallpaperVisibleNow(app);
+        double t0 = 1000000000.0;
+        s.ForceEcoForTest = true;
+        s.StepAtForTest(app, t0);
+        bool ecoOn = s.EcoActiveNow;
+        int ecoWait = s.NextWaitMs(t0 + 1.0);
+        s.ForceEcoForTest = false;
+        s.StepAtForTest(app, t0 + 50.0);
+        bool ecoOff = !s.EcoActiveNow;
+        int normalWait = s.NextWaitMs(t0 + 51.0);
+        s.ForceEcoForTest = null;
+        bool autoEcoOk = wpVisible && ecoOn && ecoOff && ecoWait > 150 && ecoWait <= 200 && normalWait >= 1 && normalWait <= 65;
+        // 底栏「退出悬浮窗」才真正退出整套分贝悬浮窗
+        s.SetPopoverForTest(true, NoisePopoverTab.Monitor); app.SettleFrames(20);
+        ClickZone(app, NoiseHitZone.PopExit);
+        bool exited = !s.Open && !s.PopoverOpen;
+        s.OpenFromUi(app); l.Config.WallpaperOn = false; l.ResetAllToDefaults(); s.DismissPopover(app); app.SettleFrames(20);
+        check("弹层重构：× 仅收起 + 退出悬浮窗关闭 + 低配全自动后台省电",
+            wpRowOk && collapsedOnly && autoEcoOk && exited,
+            $"wpRow={wpRowOk} collapse={collapsedOnly} eco={ecoOn}/{ecoOff} wait={ecoWait}/{normalWait} exit={exited}");
     }
     private static NoisePopoverRects PopRects(App app)
     {

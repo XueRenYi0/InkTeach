@@ -99,25 +99,13 @@
 | 15 | `internal sealed class NoiseMeterConfig` |
 | 121 | `internal sealed class NoiseMeterLogic` |
 
-## src/InkEngine/Classroom/NoiseMeterRender.cs（786 行）
-
-| 行 | 顶层类型 |
-| --- | --- |
-| 14 | `internal sealed class NoiseMeterRender : IDisposable` |
-
-| 行 | 段落 |
-| --- | --- |
-| 137 | 渲染入口 |
-| 159 | 角落分贝徽章 |
-| 576 | 双页签设置弹层 |
-
-## src/InkEngine/Classroom/NoiseMeterSession.cs（793 行）
+## src/InkEngine/Classroom/NoiseMeterSession.cs（798 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 11 | `internal sealed class NoiseMeterSession : IDisposable` |
 
-## src/InkEngine/Classroom/NoiseMeterWallpaper.cs（756 行）
+## src/InkEngine/Classroom/NoiseMeterWallpaper.cs（759 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -125,15 +113,28 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 103 | 右下角 4 钮底栏布局与命中 |
-| 129 | 离屏背景位图缓存（必须在 BeginDraw 之前调用） |
-| 185 | 动态前景绘制 |
-| 312 | 4 套纯矢量离屏背景 |
-| 447 | 数海星穹 |
-| 543 | 墨韵青绿 |
-| 601 | 丹青修仙 |
-| 691 | 墨黑极光 |
-| 700 | 穿透态底栏接输入小窗（WS_EX_NOACTIVATE） |
+| 106 | 右下角 4 钮底栏布局与命中 |
+| 132 | 离屏背景位图缓存（必须在 BeginDraw 之前调用） |
+| 188 | 动态前景绘制 |
+| 315 | 4 套纯矢量离屏背景 |
+| 450 | 数海星穹 |
+| 546 | 墨韵青绿 |
+| 604 | 丹青修仙 |
+| 694 | 墨黑极光 |
+| 703 | 穿透态底栏接输入小窗（WS_EX_NOACTIVATE） |
+
+## src/InkEngine/Classroom/NoiseSoundSynth.cs（641 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 10 | `internal static class NoiseSoundSynth` |
+
+| 行 | 段落 |
+| --- | --- |
+| 54 | 统一协调与 NativeAOT 安全异步播放 |
+| 133 | 四组立体声电影级音效编排（轻量缓存） |
+| 303 | 六大物理与电影级 DSP 发声器 |
+| 534 | 立体声仙山大殿混响（4-Comb + 2-Allpass）与 44.1kHz Stereo WAV 封装 |
 
 ## src/InkEngine/Core/Engine.cs（3,455 行）
 
@@ -2487,13 +2488,13 @@
 | --- | --- |
 | 11 | `internal static class UnitTestsFuncTransform` |
 
-## src/InkTeach/SelfTests/Unit/UnitTests.NoiseCultivation.cs（694 行）
+## src/InkTeach/SelfTests/Unit/UnitTests.NoiseCultivation.cs（726 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 11 | `internal static class UnitTestsNoiseCultivation` |
 
-## src/InkTeach/SelfTests/Unit/UnitTests.NoiseMeter.cs（790 行）
+## src/InkTeach/SelfTests/Unit/UnitTests.NoiseMeter.cs（795 行）
 
 | 行 | 顶层类型 |
 | --- | --- |

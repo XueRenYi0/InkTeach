@@ -431,6 +431,8 @@
     "主题：{0} ▾": "Tema: {0} ▾",
     "自习壁纸：开": "Fondo estudio: Sí",
     "自习壁纸：关": "Fondo estudio: No",
+    "壁纸：开": "Fondo: Sí",
+    "壁纸：关": "Fondo: No",
     "监测": "Monitor",
     "作息壁纸": "Horario y fondo",
     "境界年谱": "Crónica de reinos",
@@ -517,6 +519,14 @@
     "结丹成道": "Formación del núcleo dorado",
     "金榜题名": "Honores dorados",
     "这份文档以前的批注没读出来，原文件已保留": "No se pudieron leer las anotaciones anteriores de este documento; se conservó el archivo original",
-    "这一页以前的批注没读出来，原文件已保留": "No se pudieron leer las anotaciones anteriores de esta página; se conservó el archivo original"
+    "这一页以前的批注没读出来，原文件已保留": "No se pudieron leer las anotaciones anteriores de esta página; se conservó el archivo original",
+    "退出悬浮窗": "Cerrar flotante",
+    "噪音警戒标准": "Umbrales de ruido",
+    "麦克风与提醒": "Micrófono y avisos",
+    "下课结算特效": "Efecto de cierre",
+    "晚自习作息": "Horario de estudio",
+    "执教年谱 · 永久留存": "Crónica docente · Guardado permanente",
+    "低配自动省电中": "Ahorro automático activo",
+    "下课自动结算 · 课间休息免打扰": "Cierre automático · Silencio en descansos"
   }
 }

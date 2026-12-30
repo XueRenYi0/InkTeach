@@ -10,13 +10,13 @@ using Vortice.Direct2D1;
 namespace InkEngine;
 internal sealed class NoiseMeterSession : IDisposable
 {
-    private const double ThrottleMs = 65.0;
+    private double _curThrottleMs = NoisePowerPolicy.SmoothThrottleMs;
     private readonly NoiseAudioCapture _capture = new();
     private readonly NoiseMeterRender _render = new();
     private readonly NoiseMeterEffects _effects = new();
     private readonly NoiseMeterWallpaper _wallpaper = new();
     private readonly List<NoiseMicDevice> _devices = new();
-    private bool _prefsLoaded, _disposed, _popoverOpen;
+    private bool _prefsLoaded, _disposed, _popoverOpen, _ecoActive;
     private int _lastUndoDepth, _lastFinaleSeq;
     private DateTime? _mockWallClock;
     private volatile bool _open;
@@ -48,16 +48,17 @@ internal sealed class NoiseMeterSession : IDisposable
     internal bool ShowResizeGrip => _hoverBadge || _popoverOpen || _resizing || _pressing;
     internal bool ShowSystemMicActionNow => !_simDb.HasValue
         && EffectiveCaptureStatus is NoiseCaptureStatus.AccessDenied or NoiseCaptureStatus.NoDevice;
-    internal bool WantsFrame => _open && (_dragging || _resizing || Logic.InAlert || Logic.FinaleActive || Logic.Calibrating
-        || (Logic.AlertAnim > 0.001f && Logic.AlertAnim < 0.999f) || Logic.StagePulseAnim > 0f);
+    internal bool WantsFrame => _open && (_dragging || _resizing || _pressing || (!_ecoActive && (Logic.InAlert || Logic.FinaleActive || Logic.Calibrating
+        || (Logic.AlertAnim > 0.001f && Logic.AlertAnim < 0.999f) || Logic.StagePulseAnim > 0f)));
     internal bool InputWindowsShownForTest => _badgeInputShown || _popoverInputShown || _wallpaper.DockInputShownForTest;
     internal bool BadgeInputShownForTest => _badgeInputShown;
     internal bool PopoverInputShownForTest => _popoverInputShown;
     internal bool DockInputShownForTest => _wallpaper.DockInputShownForTest;
     internal bool ReportCloseInputShownForTest => _wallpaper.ReportCloseInputShownForTest;
+    internal bool EcoActiveNow => _ecoActive;
+    internal bool? ForceEcoForTest { get; set; }
     internal bool WallpaperCachedForTest => _wallpaper.HasCache;
-    internal int WallpaperQuoteIndexForTest => _wallpaper.QuoteIndex;
-    internal NoiseMeterWallpaper WallpaperForTest => _wallpaper;
+    internal int WallpaperQuoteIndexForTest => _wallpaper.QuoteIndex; internal NoiseMeterWallpaper WallpaperForTest => _wallpaper;
     public void Toggle(InkEngine engine)
     {
         if (_open) Close(engine); else OpenFromUi(engine);
@@ -254,15 +255,17 @@ internal sealed class NoiseMeterSession : IDisposable
             if (_wallpaper.AdvanceQuote(nowMs)) engine._dirty = true;
         }
         else if (_wallpaper.HasCache) _wallpaper.ReleaseCache();
-        bool continuous = _dragging || _resizing || _pressing || Logic.InAlert || Logic.FinaleActive
-            || Logic.Calibrating || Logic.StagePulseAnim > 0f
+        bool lowMem = ForceEcoForTest ?? DocMemory.Low;
+        bool highPressure = ForceEcoForTest == false ? false : FramePressureValve.Host.HighPressure;
+        _ecoActive = NoisePowerPolicy.IsEcoActive(lowMem, highPressure);
+        bool anim = Logic.InAlert || Logic.FinaleActive || Logic.Calibrating || Logic.StagePulseAnim > 0f
             || (Logic.AlertAnim > 0.001f && Logic.AlertAnim < 0.999f);
+        _curThrottleMs = NoisePowerPolicy.ResolveThrottleMs(WallpaperVisibleNow(engine), anim,
+            lowMem, highPressure, engine._virtualW, engine._virtualH);
+        bool immediate = _dragging || _resizing || _pressing || _curThrottleMs <= 0.5;
         double delta = nowMs - _lastThrottleDirtyMs;
-        if (continuous || double.IsInfinity(delta) || double.IsNaN(delta) || delta >= ThrottleMs - 0.5)
-        {
-            engine._dirty = true;
-            _lastThrottleDirtyMs = nowMs;
-        }
+        if (immediate || double.IsInfinity(delta) || double.IsNaN(delta) || delta >= _curThrottleMs - 0.5)
+        { engine._dirty = true; _lastThrottleDirtyMs = nowMs; }
         SyncInputWindows(engine);
     }
     internal int NextWaitMs(double nowMs)
@@ -270,7 +273,7 @@ internal sealed class NoiseMeterSession : IDisposable
         if (!_open || _disposed || WantsFrame) return 0;
         double delta = nowMs - _lastThrottleDirtyMs;
         if (double.IsInfinity(delta) || double.IsNaN(delta)) return 1;
-        return Math.Clamp((int)Math.Ceiling(ThrottleMs - delta), 1, (int)ThrottleMs);
+        return Math.Clamp((int)Math.Ceiling(_curThrottleMs - delta), 1, (int)Math.Ceiling(_curThrottleMs));
     }
     internal void SyncInputWindows(InkEngine engine)
     {
@@ -571,9 +574,11 @@ internal sealed class NoiseMeterSession : IDisposable
         return true;
     }
     internal void PrepareWallpaper(ID2D1DeviceContext ctx, InkEngine engine, int width, int height)
-        => _wallpaper.PrepareCache(ctx, engine, Logic, width, height);
+        => _wallpaper.PrepareCache(ctx, engine, Logic, width, height, IsEcoActiveNow(engine));
     internal void RenderWallpaper(ID2D1DeviceContext ctx, InkEngine engine, int width, int height)
-        => _wallpaper.Render(ctx, engine, Logic, width, height, _mockWallClock ?? DateTime.Now);
+        => _wallpaper.Render(ctx, engine, Logic, width, height, _mockWallClock ?? DateTime.Now, IsEcoActiveNow(engine));
+    private bool IsEcoActiveNow(InkEngine engine)
+        => NoisePowerPolicy.IsEcoActive(ForceEcoForTest ?? DocMemory.Low, ForceEcoForTest == false ? false : FramePressureValve.Host.HighPressure);
     private void CycleWallpaperTheme(InkEngine engine)
     {
         Logic.Config.WallpaperTheme = (NoiseWallpaperTheme)(((int)Logic.Config.WallpaperTheme + 1) % NoiseMeterWallpaper.ThemeCount);
@@ -614,7 +619,8 @@ internal sealed class NoiseMeterSession : IDisposable
                 engine.NotifyUiStateChanged();
                 engine._dirty = true;
                 return;
-            case NoiseHitZone.PopClose: Close(engine); return;
+            case NoiseHitZone.PopClose: DismissPopover(engine); return;
+            case NoiseHitZone.PopExit: Close(engine); return;
             case NoiseHitZone.PopLecture: Logic.ToggleManualLecture(); break;
             case NoiseHitZone.PopPause: Logic.SetPaused(!Logic.Paused); break;
             case NoiseHitZone.TabMonitor: _activeTab = NoisePopoverTab.Monitor; break;
@@ -781,8 +787,7 @@ internal sealed class NoiseMeterSession : IDisposable
     internal void SetPopoverForTest(bool open, NoisePopoverTab tab)
     { _popoverOpen = open; _activeTab = tab; }
     internal void SetAnchorForTest(float x, float y) { _anchorX = x; _anchorY = y; }
-    internal void SetMockWallClockForTest(DateTime? dt) => _mockWallClock = dt;
-    internal void ResetWallpaperQuoteForTest() => _wallpaper.ResetQuote();
+    internal void SetMockWallClockForTest(DateTime? dt) => _mockWallClock = dt; internal void ResetWallpaperQuoteForTest() => _wallpaper.ResetQuote();
     private static RectF ScreenRectPhysical(InkEngine engine) => new()
     {
         MinX = engine._virtualX, MinY = engine._virtualY,

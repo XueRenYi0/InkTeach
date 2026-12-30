@@ -18,6 +18,7 @@ internal static class UnitTestsNoiseCultivation
         VerifyExamBoostCurveAndCatchUp(); VerifySparklineAndReportGrades(); VerifySprintBonusAndCancel();
         VerifyNineBadgesAndDedupe(); VerifyPersistenceV5AndLegacyCompat();
         VerifySoundSynth();
+        VerifyPowerPolicy();
     }
 
     private static string NewTempPath()
@@ -221,9 +222,9 @@ internal static class UnitTestsNoiseCultivation
             {
                 var rects = NoiseMeterLayout.BuildPopover(screen, b, u, NoisePopoverTab.Realm, NoiseScheduleMode.ManualCycle, false);
                 RectF pop = rects.Popover;
-                Check.Near(308f * u, pop.MaxX - pop.MinX, 0.05f); Check.Near(374f * u, pop.MaxY - pop.MinY, 0.05f);
+                Check.Near(352f * u, pop.MaxX - pop.MinX, 0.05f); Check.Near(487f * u, pop.MaxY - pop.MinY, 0.05f);
                 float effectsH = NoiseMeterLayout.PopoverRect(screen, b, u, NoisePopoverTab.Effects, false).MaxY - NoiseMeterLayout.PopoverRect(screen, b, u, NoisePopoverTab.Effects, false).MinY;
-                Check.True(pop.MaxY - pop.MinY >= effectsH, "境界页签高度应不小于其余页签（V5 成就条扩展）");
+                Check.Near(effectsH, pop.MaxY - pop.MinY, 0.05f);
                 Check.True(pop.MinX >= screen.MinX + 8f * u - 0.01f && pop.MaxX <= screen.MaxX - 8f * u + 0.01f && pop.MinY >= screen.MinY + 8f * u - 0.01f && pop.MaxY <= screen.MaxY - 8f * u + 0.01f, "弹层出屏");
                 float tw0 = rects.TabMonitor.MaxX - rects.TabMonitor.MinX, tw1 = rects.TabEffects.MaxX - rects.TabEffects.MinX, tw2 = rects.TabRealm.MaxX - rects.TabRealm.MinX;
                 Check.True(MathF.Abs(tw0 - tw1) < 0.05f && MathF.Abs(tw1 - tw2) < 0.05f, "三页签应三等分");
@@ -246,9 +247,9 @@ internal static class UnitTestsNoiseCultivation
                     Check.True(!all[i].Rect.IsEmpty, $"{all[i].Name} 应为非空矩形");
                     for (int j = i + 1; j < all.Count; j++) Check.True(!Overlaps(all[i].Rect, all[j].Rect), $"区域重叠: {all[i].Name} vs {all[j].Name}");
                 }
-                Check.True(rects.CycleYear.MaxX - rects.CycleYear.MinX == rects.CycleSemester.MaxX - rects.CycleSemester.MinX, "周期两钮应等宽");
-                Check.Near(56f * u, rects.RestoreYear0.MaxX - rects.RestoreYear0.MinX, 0.05f);
-                Check.Equal(NoiseHitZone.PopoverBody, NoiseMeterLayout.HitTestPopover(rects, (pop.MinX + pop.MaxX) * 0.5f, rects.CareerSummary.MinY - 2f * u));
+                Check.True(MathF.Abs((rects.CycleYear.MaxX - rects.CycleYear.MinX) - (rects.CycleSemester.MaxX - rects.CycleSemester.MinX)) < 0.05f, "周期两钮应等宽");
+                Check.Near(60f * u, rects.RestoreYear0.MaxX - rects.RestoreYear0.MinX, 0.05f);
+                Check.Equal(NoiseHitZone.PopoverBody, NoiseMeterLayout.HitTestPopover(rects, (pop.MinX + pop.MaxX) * 0.5f, rects.CareerSummary.MinY - 4f * u));
                 Check.True(rects.RectFor(NoiseHitZone.EffectNone).IsEmpty && rects.RectFor(NoiseHitZone.CalibrateBtn).IsEmpty, "非当前页签控件为空");
                 var monitor = NoiseMeterLayout.BuildPopover(screen, b, u, NoisePopoverTab.Monitor, NoiseScheduleMode.ManualCycle, false);
                 Check.True(monitor.RectFor(NoiseHitZone.CycleYear).IsEmpty && monitor.RectFor(NoiseHitZone.ArchiveYear).IsEmpty && monitor.RectFor(NoiseHitZone.RestoreYear0).IsEmpty, "非境界页签不暴露年谱命中");
@@ -552,33 +553,34 @@ internal static class UnitTestsNoiseCultivation
     }
     private static void VerifySoundSynth()
     {
-        VerifyWav(NoiseSoundSynth.BuildAlertWav(), 0.45, 0.65, "alert");
-        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 3);
-        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 2);
-        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 1);
-        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 0);
-        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 5);
-        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 3);
-        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 0);
+        VerifyWav(NoiseSoundSynth.BuildAlertWav(), 0.55, 0.85, "alert");
+        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 3, requireStereoWidth: true);
+        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 2, requireStereoWidth: true);
+        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 1, requireStereoWidth: false);
+        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 0, requireStereoWidth: false);
+        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 5, requireStereoWidth: true);
+        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 3, requireStereoWidth: true);
+        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 0, requireStereoWidth: false);
         VerifySoundDispatchAndDefaults();
     }
-    private static void VerifyFinaleVariant(NoiseEffectStyle style, int stage)
+    private static void VerifyFinaleVariant(NoiseEffectStyle style, int stage, bool requireStereoWidth)
     {
         byte[] normal = NoiseSoundSynth.BuildFinaleWav(style, stage, false);
         byte[] bt = NoiseSoundSynth.BuildFinaleWav(style, stage, true);
-        double nDur = VerifyWav(normal, 1.5, 4.6, $"{style}-{stage}");
-        double bDur = VerifyWav(bt, 1.5, 4.6, $"{style}-{stage}-bt");
+        double nDur = VerifyWav(normal, 1.9, 5.5, $"{style}-{stage}", requireStereoWidth);
+        double bDur = VerifyWav(bt, 1.9, 5.5, $"{style}-{stage}-bt", requireStereoWidth);
         (double lo, double hi) spec = style == NoiseEffectStyle.FiveElements
-            ? stage >= 5 ? (4.1, 4.6) : stage == 3 ? (2.6, 3.2) : (1.6, 2.1)
-            : stage >= 3 ? (3.6, 4.0) : stage == 2 ? (2.4, 2.8) : stage == 1 ? (1.8, 2.2) : (1.6, 2.0);
+            ? stage >= 5 ? (4.8, 5.5) : stage == 3 ? (2.9, 3.6) : (1.9, 2.5)
+            : stage >= 3 ? (4.4, 5.1) : stage == 2 ? (3.0, 3.7) : stage == 1 ? (2.2, 2.8) : (1.9, 2.5);
         Check.True(nDur >= spec.lo && nDur <= spec.hi, $"{style}-{stage} 普通版时长 {nDur:F2}s 应落在 {spec.lo}~{spec.hi}s");
         Check.True(bDur >= nDur - 0.001, $"{style}-{stage} 破境版不应短于普通版: {bDur:F2} < {nDur:F2}");
         Check.True(!normal.AsSpan().SequenceEqual(bt.AsSpan()), $"{style}-{stage} 破境版应与普通版不同");
-        double normalTail = TailHighEnergy(normal, 1.55);
-        double btTail = TailHighEnergy(bt, 1.55);
+        double tailStart = style == NoiseEffectStyle.FiveElements ? 1.90 : 1.70;
+        double normalTail = TailHighEnergy(normal, tailStart);
+        double btTail = TailHighEnergy(bt, tailStart);
         Check.True(btTail > normalTail * 1.01, $"{style}-{stage} 破境玉磬应增强高音尾韵: {normalTail:F2} -> {btTail:F2}");
     }
-    private static double VerifyWav(byte[] wav, double minSec, double maxSec, string tag)
+    private static double VerifyWav(byte[] wav, double minSec, double maxSec, string tag, bool requireStereoWidth = false)
     {
         Check.True(wav != null && wav.Length > 44, $"{tag} WAV 为空");
         if (wav == null || wav.Length <= 44) return 0.0;
@@ -589,39 +591,42 @@ internal static class UnitTestsNoiseCultivation
         int riffSize = BitConverter.ToInt32(wav, 4), fmtSize = BitConverter.ToInt32(wav, 16), dataSize = BitConverter.ToInt32(wav, 40);
         int fmt = BitConverter.ToInt16(wav, 20), ch = BitConverter.ToInt16(wav, 22), sr = BitConverter.ToInt32(wav, 24);
         int br = BitConverter.ToInt32(wav, 28), ba = BitConverter.ToInt16(wav, 32), bits = BitConverter.ToInt16(wav, 34);
-        Check.True(riffSize == wav.Length - 8 && fmtSize == 16 && dataSize == wav.Length - 44 && (dataSize & 1) == 0,
+        Check.True(riffSize == wav.Length - 8 && fmtSize == 16 && dataSize == wav.Length - 44 && (dataSize & 3) == 0,
             $"{tag} WAV 尺寸字段不匹配: riff={riffSize} fmt={fmtSize} data={dataSize} len={wav.Length}");
-        Check.True(fmt == 1 && ch == 1 && sr == 24000 && br == 48000 && ba == 2 && bits == 16,
+        Check.True(fmt == 1 && ch == 2 && sr == 44100 && br == 176400 && ba == 4 && bits == 16,
             $"{tag} PCM 格式头错误: fmt={fmt} ch={ch} sr={sr} br={br} ba={ba} bits={bits}");
-        int n = dataSize / 2; double seconds = n / 24000.0;
+        int frames = dataSize / 4; double seconds = frames / 44100.0;
         Check.True(seconds >= minSec && seconds <= maxSec, $"{tag} 时长越界: {seconds:F2}s");
-        int peak = 0; long energy = 0; bool clipped = false;
-        for (int i = 0; i < n; i++)
+        int peak = 0; long energy = 0, stereoDiff = 0; bool clipped = false;
+        for (int i = 0; i < frames; i++)
         {
-            int v = BitConverter.ToInt16(wav, 44 + i * 2);
-            int a = Math.Abs(v);
+            int l = BitConverter.ToInt16(wav, 44 + i * 4), r = BitConverter.ToInt16(wav, 44 + i * 4 + 2);
+            int a = Math.Max(Math.Abs(l), Math.Abs(r));
             if (a > peak) peak = a;
             if (a >= 32767) clipped = true;
-            energy += (long)v * v;
+            energy += (long)l * l + (long)r * r;
+            stereoDiff += Math.Abs(l - r);
         }
-        int first = BitConverter.ToInt16(wav, 44), last = BitConverter.ToInt16(wav, wav.Length - 2);
-        Check.True(peak > 100 && energy > 0, $"{tag} 采样应非全零（peak={peak}）");
+        int firstL = BitConverter.ToInt16(wav, 44), firstR = BitConverter.ToInt16(wav, 46);
+        int lastL = BitConverter.ToInt16(wav, wav.Length - 4), lastR = BitConverter.ToInt16(wav, wav.Length - 2);
+        Check.True(peak > 1000 && energy > 0, $"{tag} 采样应非全零且响度充足（peak={peak}）");
         Check.True(!clipped && peak < 32760, $"{tag} 采样应无削波（peak={peak}）");
-        Check.True(first == 0 && last == 0, $"{tag} 淡入/淡出应以零起止（{first}/{last}）");
+        Check.True(firstL == 0 && firstR == 0 && lastL == 0 && lastR == 0, $"{tag} 淡入/淡出应以零起止（{firstL},{firstR}/{lastL},{lastR}）");
+        if (requireStereoWidth) Check.True(stereoDiff > (long)frames * 40, $"{tag} 应具明显立体声声场分离度（diff={stereoDiff}）");
         return seconds;
     }
     private static double TailHighEnergy(byte[] wav, double fromSec)
     {
-        int n = (wav.Length - 44) / 2;
-        int start = Math.Clamp((int)Math.Round(fromSec * 24000.0), 2, Math.Max(2, n - 1));
+        int frames = (wav.Length - 44) / 4;
+        int start = Math.Clamp((int)Math.Round(fromSec * 44100.0), 2, Math.Max(2, frames - 1));
         double sum = 0.0; int count = 0;
-        for (int i = start; i < n; i++)
+        for (int i = start; i < frames; i++)
         {
-            double s0 = BitConverter.ToInt16(wav, 44 + i * 2);
-            double s1 = BitConverter.ToInt16(wav, 44 + (i - 1) * 2);
-            double s2 = BitConverter.ToInt16(wav, 44 + (i - 2) * 2);
-            double d = s0 - 2.0 * s1 + s2;
-            sum += d * d; count++;
+            double l0 = BitConverter.ToInt16(wav, 44 + i * 4), r0 = BitConverter.ToInt16(wav, 44 + i * 4 + 2);
+            double l1 = BitConverter.ToInt16(wav, 44 + (i - 1) * 4), r1 = BitConverter.ToInt16(wav, 44 + (i - 1) * 4 + 2);
+            double l2 = BitConverter.ToInt16(wav, 44 + (i - 2) * 4), r2 = BitConverter.ToInt16(wav, 44 + (i - 2) * 4 + 2);
+            double dl = l0 - 2.0 * l1 + l2, dr = r0 - 2.0 * r1 + r2;
+            sum += dl * dl + dr * dr; count++;
         }
         return count > 0 ? sum / count : 0.0;
     }
@@ -688,6 +693,33 @@ internal static class UnitTestsNoiseCultivation
                 && NoiseSoundSynth.StopCountForTest == 0, "ResetTestStats 应清零观测字段");
         }
         finally { NoiseCultivationStore.PathOverride = old; Cleanup(path); }
+    }
+    private static void VerifyPowerPolicy()
+    {
+        Check.True(NoisePowerPolicy.IsHighRes4k(3840, 2160) && NoisePowerPolicy.IsHighRes4k(3840, 2000)
+            && !NoisePowerPolicy.IsHighRes4k(2560, 1600) && !NoisePowerPolicy.IsHighRes4k(1920, 1080) && !NoisePowerPolicy.IsHighRes4k(0, 0), "4K 判定");
+        Check.True(NoisePowerPolicy.IsEcoActive(true, false) && NoisePowerPolicy.IsEcoActive(false, true)
+            && NoisePowerPolicy.IsEcoActive(true, true) && !NoisePowerPolicy.IsEcoActive(false, false), "全自动省电激活规则");
+        // 仅徽章：低内存/高压自动 160ms，正常机 65ms（含 4K 无壁纸）
+        Check.Near(65f, (float)NoisePowerPolicy.ResolveThrottleMs(false, false, false, false, 1920, 1080), 0.001f);
+        Check.Near(65f, (float)NoisePowerPolicy.ResolveThrottleMs(false, false, false, false, 3840, 2160), 0.001f);
+        Check.Near(160f, (float)NoisePowerPolicy.ResolveThrottleMs(false, false, true, false, 1920, 1080), 0.001f);
+        Check.Near(160f, (float)NoisePowerPolicy.ResolveThrottleMs(false, false, false, true, 1920, 1080), 0.001f);
+        // 壁纸态：正常 4K 自动 125ms / 非 4K 65ms；低配省电自动 200ms
+        Check.Near(125f, (float)NoisePowerPolicy.ResolveThrottleMs(true, false, false, false, 3840, 2160), 0.001f);
+        Check.Near(65f, (float)NoisePowerPolicy.ResolveThrottleMs(true, false, false, false, 1920, 1080), 0.001f);
+        Check.Near(200f, (float)NoisePowerPolicy.ResolveThrottleMs(true, false, true, false, 1920, 1080), 0.001f);
+        Check.Near(200f, (float)NoisePowerPolicy.ResolveThrottleMs(true, false, false, true, 3840, 2160), 0.001f);
+        // 活跃动画（红光/下课/校准/阶跃）：正常机 0ms 即时，低配省电自动封顶 33ms
+        Check.Near(0f, (float)NoisePowerPolicy.ResolveThrottleMs(false, true, false, false, 3840, 2160), 0.001f);
+        Check.Near(33f, (float)NoisePowerPolicy.ResolveThrottleMs(false, true, true, false, 1920, 1080), 0.001f);
+        Check.Near(33f, (float)NoisePowerPolicy.ResolveThrottleMs(true, true, false, true, 3840, 2160), 0.001f);
+        var c4kEco = NoisePowerPolicy.WallpaperCacheSize(3840, 2160, true);
+        Check.True(c4kEco.CacheW == 1920 && c4kEco.CacheH == 1080, $"4K 省电应半分辨率: {c4kEco.CacheW}x{c4kEco.CacheH}");
+        var c4kFull = NoisePowerPolicy.WallpaperCacheSize(3840, 2160, false);
+        Check.True(c4kFull.CacheW == 3840 && c4kFull.CacheH == 2160, $"4K 非省电应原分辨率: {c4kFull.CacheW}x{c4kFull.CacheH}");
+        var c1080Eco = NoisePowerPolicy.WallpaperCacheSize(1920, 1080, true);
+        Check.True(c1080Eco.CacheW == 1920 && c1080Eco.CacheH == 1080, $"1080p 省电不降档: {c1080Eco.CacheW}x{c1080Eco.CacheH}");
     }
     private static bool Overlaps(RectF a, RectF b)
         => a.MinX < b.MaxX - 0.01f && a.MaxX > b.MinX + 0.01f && a.MinY < b.MaxY - 0.01f && a.MaxY > b.MinY + 0.01f;
