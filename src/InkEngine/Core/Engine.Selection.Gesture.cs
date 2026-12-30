@@ -1805,9 +1805,7 @@ public partial class InkEngine
         if (next >= range) { next = range; cp.ParamAnimDir = -1; }
         else if (next <= -range) { next = -range; cp.ParamAnimDir = 1; }
         if (!s.SetCustomFuncParam(next, range)) return;
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(s.PaddedBounds);
     }
 
     /// <summary>点 [−] / [+]：步进 ±0.1，一步撤销。</summary>
@@ -1867,9 +1865,7 @@ public partial class InkEngine
         float nextA = UnifiedShapePanel.ParamAFromX(lay, x, range);
         if (MathF.Abs(nextA - s.CustomFuncParamA) < 1e-4f) return;
         if (!s.SetCustomFuncParam(nextA, range)) return;
-        Doc.Dirty.Add(s.PaddedBounds);
-        Doc.Version++;
-        _dirty = true;
+        MarkDocChanged(s.PaddedBounds);
     }
 
     /// <summary>松手：从起手 a 到最终 a 提交一条 SetCustomFuncParamAction（一步撤销）。</summary>

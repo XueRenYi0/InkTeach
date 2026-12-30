@@ -2694,7 +2694,10 @@ internal sealed partial class App
         float targetX = UnifiedShapePanel.ParamXOfValue(layd, MathF.E, 5f);
         bool dragDown = SelectionGestureForTest(startX, trackY);
         bool dragging = ConicPanel.ParamSliderDragging && SelDragging;
+        Doc.StructureChangedSinceRender = false;
         PanelDragMoveForTest(targetX, trackY);
+        Check("含参自定义函数·拖动中曲线所在的块标成要重画（不标的话曲线松手才动）",
+              Doc.StructureChangedSinceRender, $"structure={Doc.StructureChangedSinceRender}");
         bool liveSnapped = NearF(s.CustomFuncParamA, MathF.E, 2e-3f);
         bool noUndoYet = Doc.UndoDepth == 0;
         bool notMoved = s.Transform.Equals(transform0)
