@@ -1,4 +1,4 @@
-// [职责] 课堂自习系统 Direct2D 渲染器：宝石级呼吸灯珠徽章、宝石光晕卡片、微型三花/五气、精简双页签弹层与三名标题胶囊（主题适配、缓存刷与字体）。
+// [职责] 课堂自习系统 Direct2D 徽章渲染器：宝石级呼吸灯珠徽章、宝石光晕卡片、微型三花/五气，并将弹层渲染委托给 NoisePopoverRender。
 // [测试] --noisetest
 using System;
 using System.Collections.Generic;
@@ -42,7 +42,7 @@ internal sealed class NoiseMeterRender : IDisposable
     private static readonly float[] HaloAlpha = { 0.035f, 0.065f, 0.11f, 0.17f };
     private ID2D1DeviceContext _boundCtx;
     private ID2D1SolidColorBrush _brush;
-    private readonly NoiseCultivationRender _cultRender = new();
+    private readonly NoisePopoverRender _popoverRender = new();
     private readonly Dictionary<(int Px, bool Bold), IDWriteTextFormat> _formats = new();
     private readonly Dictionary<(string Text, int Px, bool Bold), float> _widths = new();
     private bool EnsureCtx(ID2D1DeviceContext ctx)
@@ -52,7 +52,7 @@ internal sealed class NoiseMeterRender : IDisposable
         foreach (var kv in _formats) kv.Value?.Dispose();
         _formats.Clear(); _widths.Clear(); _brush?.Dispose(); _brush = null; _boundCtx = null;
     }
-    public void Dispose() { _cultRender.Dispose(); ReleaseDevice(); }
+    public void Dispose() { _popoverRender.Dispose(); ReleaseDevice(); }
     private IDWriteTextFormat Fmt(float px, bool bold)
     {
         int k = Math.Max(8, (int)MathF.Round(px)); var key = (Px: k, Bold: bold);
@@ -153,7 +153,7 @@ internal sealed class NoiseMeterRender : IDisposable
             var rects = NoiseMeterLayout.BuildPopover(screen, badge, u, session.ActiveTab,
                 session.Logic.Config.ScheduleMode, session.ShowSystemMicActionNow);
             if (clipScreen.Intersects(rects.Popover.Inflate(28f * u)))
-                DrawPopover(ctx, session, theme, rects, u, dark, engine.NowMs);
+                _popoverRender.DrawPopover(ctx, session, theme, rects, u, dark, engine.NowMs);
         }
     }
     // =====================================================================
@@ -572,208 +572,6 @@ internal sealed class NoiseMeterRender : IDisposable
             var b = new Vector2(grip.MaxX - 4f * u, grip.MaxY - off);
             ctx.DrawLine(a, b, _brush, th);
         }
-    }
-    // =====================================================================
-    //  双页签设置弹层
-    // =====================================================================
-    private void DrawPopover(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
-        in NoisePopoverRects rects, float u, bool dark, double nowMs)
-    {
-        float rad = MathF.Max(8f * u, theme.CornerRadius * u);
-        var pop = rects.Popover;
-        if (theme.Shadow != null)
-            foreach (var sh in theme.Shadow)
-            {
-                var sr = new RectF
-                {
-                    MinX = pop.MinX - sh.Inflate * u, MinY = pop.MinY + sh.Dy * u - sh.Inflate * u,
-                    MaxX = pop.MaxX + sh.Inflate * u, MaxY = pop.MaxY + sh.Dy * u + sh.Inflate * u,
-                };
-                FillRound(ctx, sr, rad + sh.Inflate * u, sh.Color);
-            }
-        FillRound(ctx, pop, rad, Solid(theme.Panel));
-        StrokeRound(ctx, pop, rad, theme.PanelBorder, MathF.Max(1f, u));
-        DrawPopoverHeader(ctx, session, theme, rects, u, dark);
-        DrawPopoverTabs(ctx, session, theme, rects, u);
-        if (rects.Tab == NoisePopoverTab.Monitor) DrawMonitorTab(ctx, session, theme, rects, u);
-        else if (rects.Tab == NoisePopoverTab.Effects) DrawEffectsTab(ctx, session, theme, rects, u);
-        else _cultRender.DrawRealmTab(ctx, session, theme, rects, u, nowMs);
-    }
-    private void DrawPopoverHeader(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
-        in NoisePopoverRects rects, float u, bool dark)
-    {
-        var title = rects.TitleCycle;
-        if (!title.IsEmpty)
-        {
-            float trad = MathF.Min(9f * u, (title.MaxY - title.MinY) * 0.5f);
-            FillRound(ctx, title, trad, WithAlpha(theme.Hover, 0.62f));
-            StrokeRound(ctx, title, trad, WithAlpha(theme.PanelBorder, 0.72f), MathF.Max(1f, u));
-            var tr = new RectF { MinX = title.MinX + 10f * u, MinY = title.MinY,
-                MaxX = title.MaxX - 22f * u, MaxY = title.MaxY };
-            Text(ctx, NoiseMeterConfig.TitleName(session.Logic.Config.TitleStyle), tr,
-                MathF.Max(11f, 13.5f * u), theme.Text, true, TextAlignment.Leading);
-            float tx = title.MaxX - 12f * u, ty = title.MinY + (title.MaxY - title.MinY) * 0.52f;
-            float tw = MathF.Max(1.2f, 1.6f * u);
-            _brush.Color = WithAlpha(theme.TextMuted, 0.92f);
-            ctx.DrawLine(new Vector2(tx - 3.4f * u, ty - 1.6f * u), new Vector2(tx, ty + 2.0f * u), _brush, tw);
-            ctx.DrawLine(new Vector2(tx, ty + 2.0f * u), new Vector2(tx + 3.4f * u, ty - 1.6f * u), _brush, tw);
-        }
-        DrawLectureChip(ctx, session, theme, rects.PopLecture, u);
-        string pauseLabel = session.Logic.Paused ? "继续" : "暂停";
-        DrawChip(ctx, rects.PopPause, pauseLabel, session.Logic.Paused, theme, u, 12f);
-        DrawChip(ctx, rects.PopClose, "", false, theme, u, 12f);
-        float cx = (rects.PopClose.MinX + rects.PopClose.MaxX) * 0.5f;
-        float cy = (rects.PopClose.MinY + rects.PopClose.MaxY) * 0.5f;
-        float s = 5f * u;
-        _brush.Color = session.Logic.Paused ? theme.TextMuted : theme.Text;
-        ctx.DrawLine(new Vector2(cx - s, cy - s), new Vector2(cx + s, cy + s), _brush, MathF.Max(1.2f, 1.7f * u));
-        ctx.DrawLine(new Vector2(cx - s, cy + s), new Vector2(cx + s, cy - s), _brush, MathF.Max(1.2f, 1.7f * u));
-    }
-    private void DrawLectureChip(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
-        in RectF r, float u)
-    {
-        if (r.IsEmpty) return;
-        if (!session.Logic.ManualLectureOn) { DrawChip(ctx, r, "讲题", false, theme, u, 11.5f); return; }
-        float rad = MathF.Min(9f * u, (r.MaxY - r.MinY) * 0.5f);
-        FillRound(ctx, r, rad, WithAlpha(LectureGlow, 0.88f));
-        StrokeRound(ctx, r, rad, WithAlpha(LectureDark, 0.72f), MathF.Max(1f, u));
-        TextIn(ctx, "讲题", r, MathF.Max(8f, 11.5f * u), White, true, 4f * u);
-    }
-    private void DrawPopoverTabs(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
-        in NoisePopoverRects rects, float u)
-    {
-        var tab = session.ActiveTab;
-        DrawChip(ctx, rects.TabMonitor, "监测", tab == NoisePopoverTab.Monitor, theme, u, 12.5f);
-        DrawChip(ctx, rects.TabEffects, "作息壁纸", tab == NoisePopoverTab.Effects, theme, u, 12.5f);
-        DrawChip(ctx, rects.TabRealm, "境界年谱", tab == NoisePopoverTab.Realm, theme, u, 12.5f);
-    }
-    private void DrawMonitorTab(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
-        in NoisePopoverRects rects, float u)
-    {
-        var cfg = session.Logic.Config;
-        DrawChip(ctx, rects.PresetSelfStudy, "安静自习", cfg.Preset == NoisePreset.SelfStudy, theme, u, 11.5f);
-        DrawChip(ctx, rects.PresetExam, "考试午休", cfg.Preset == NoisePreset.Exam, theme, u, 11.5f);
-        DrawChip(ctx, rects.PresetDiscussion, "小组讨论", cfg.Preset == NoisePreset.Discussion, theme, u, 11.5f);
-        DrawStepper(ctx, theme, rects, NoiseHitZone.RedMinus, NoiseHitZone.RedPlus,
-            Loc.T("警戒 {0} dB · 黄 {1}", cfg.RedDb, cfg.YellowDb), u);
-        DrawStepper(ctx, theme, rects, NoiseHitZone.HoldMinus, NoiseHitZone.HoldPlus,
-            Loc.T("持续 {0} 秒触红", cfg.HoldSeconds), u);
-        DrawChip(ctx, rects.MicCycle, "麦：切换", false, theme, u, 11.5f);
-        DrawCalibrateButton(ctx, session, theme, rects.CalibrateBtn, u);
-        DrawChip(ctx, rects.ToggleScreenFlash, "全屏红光", cfg.ScreenFlashOn, theme, u, 11f);
-        DrawChip(ctx, rects.ToggleAutoLecture, "落笔免检", cfg.AutoLectureOn, theme, u, 11f);
-        DrawChip(ctx, rects.ToggleSound, "警戒音", cfg.SoundAlertOn, theme, u, 11f);
-        DrawChip(ctx, rects.ResetExceedCount,
-            Loc.T("超标 {0} 次 · 清零", session.Logic.ExceedCount), false, theme, u, 11f, raw: true);
-        DrawChip(ctx, rects.ResetDefaults, "恢复默认", false, theme, u, 11f);
-        if (rects.ShowSystemMicAction)
-        {
-            string label = session.EffectiveCaptureStatus == NoiseCaptureStatus.AccessDenied
-                ? "去开启麦克风权限" : "打开声音设置";
-            DrawChip(ctx, rects.OpenSystemMic, label, true, theme, u, 12.5f);
-        }
-    }
-    private void DrawStepper(ID2D1DeviceContext ctx, UiTheme theme, in NoisePopoverRects rects,
-        NoiseHitZone minusZone, NoiseHitZone plusZone, string label, float u, float dim = 1f)
-    {
-        RectF minus = rects.RectFor(minusZone), plus = rects.RectFor(plusZone);
-        DrawChip(ctx, minus, "−", false, theme, u, 15f, dim: dim);
-        DrawChip(ctx, plus, "+", false, theme, u, 15f, dim: dim);
-        var mid = new RectF { MinX = minus.MaxX + 4f * u, MinY = minus.MinY, MaxX = plus.MinX - 4f * u, MaxY = minus.MaxY };
-        TextRaw(ctx, label, mid, MathF.Max(10f, 12.5f * u), WithAlpha(theme.Text, dim), false, TextAlignment.Center);
-    }
-    private void DrawCalibrateButton(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
-        in RectF r, float u)
-    {
-        var logic = session.Logic;
-        float rad = MathF.Min(9f * u, (r.MaxY - r.MinY) * 0.5f);
-        if (!logic.Calibrating)
-        {
-            DrawChip(ctx, r, "", false, theme, u, 12f);
-            Text(ctx, "一键安静校准", r, MathF.Max(9f, 10.5f * u), theme.Text, false, TextAlignment.Center);
-            return;
-        }
-        FillRound(ctx, r, rad, theme.Hover);
-        float p = Math.Clamp(logic.CalibrateProgress, 0f, 1f);
-        if (p > 0.001f)
-        {
-            var fr = new RectF { MinX = r.MinX, MinY = r.MinY,
-                MaxX = r.MinX + MathF.Max(rad, (r.MaxX - r.MinX) * p), MaxY = r.MaxY };
-            FillRound(ctx, fr, rad, WithAlpha(theme.ActiveBg, 0.78f));
-        }
-        TextIn(ctx, Loc.T("校准中 {0}%", (int)MathF.Round(p * 100f)), r,
-            MathF.Max(9f, 11f * u), theme.Text, true, 4f * u, raw: true);
-    }
-    private void DrawEffectsTab(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
-        in NoisePopoverRects rects, float u)
-    {
-        var logic = session.Logic;
-        var cfg = logic.Config;
-        DrawChip(ctx, rects.EffectNone, "极简分贝", cfg.EffectStyle == NoiseEffectStyle.None, theme, u, 11.5f);
-        DrawChip(ctx, rects.EffectThreeFlowers, "三花聚顶", cfg.EffectStyle == NoiseEffectStyle.ThreeFlowers, theme, u, 11.5f);
-        DrawChip(ctx, rects.EffectFiveElements, "五气朝元", cfg.EffectStyle == NoiseEffectStyle.FiveElements, theme, u, 11.5f);
-        bool daily = cfg.ScheduleMode == NoiseScheduleMode.DailySchedule;
-        float dim = cfg.EffectStyle == NoiseEffectStyle.None ? 0.58f : 1f;
-        DrawChip(ctx, rects.SchedManual, "立即计时", !daily, theme, u, 11.5f, dim: dim);
-        DrawChip(ctx, rects.SchedDaily, "晚自习作息表", daily, theme, u, 11.5f, dim: dim);
-        if (daily)
-        {
-            DrawChip(ctx, rects.StartTimeMinus, "−", false, theme, u, 15f, dim: dim);
-            DrawChip(ctx, rects.StartTimePlus, "+", false, theme, u, 15f, dim: dim);
-            DrawChip(ctx, rects.PeriodMinus, "−", false, theme, u, 15f, dim: dim);
-            DrawChip(ctx, rects.PeriodPlus, "+", false, theme, u, 15f, dim: dim);
-            DrawGroupLabel(ctx, rects.StartTimeMinus, rects.StartTimePlus,
-                Loc.T("首节 {0}", NoiseMeterLogic.FormatMinuteOfDay(cfg.ScheduleStartMinuteOfDay)), theme, u, dim);
-            DrawGroupLabel(ctx, rects.PeriodMinus, rects.PeriodPlus,
-                Loc.T("共 {0} 节", cfg.SchedulePeriodCount), theme, u, dim);
-        }
-        else
-        {
-            for (int i = 0; i < NoiseMeterConfig.QuickMinutes.Length && i < 4; i++)
-            {
-                int minutes = NoiseMeterConfig.QuickMinutes[i];
-                var r = rects.RectFor((NoiseHitZone)((int)NoiseHitZone.DurPreset0 + i));
-                DrawChip(ctx, r, Loc.T("{0}分", minutes), cfg.TargetMinutes == minutes, theme, u, 11f, raw: true, dim: dim);
-            }
-        }
-        DrawStepper(ctx, theme, rects, NoiseHitZone.DurMinus, NoiseHitZone.DurPlus,
-            Loc.T("上课 {0} 分", cfg.TargetMinutes), u, dim);
-        DrawStepper(ctx, theme, rects, NoiseHitZone.BreakMinus, NoiseHitZone.BreakPlus,
-            Loc.T("课间 {0} 分", cfg.BreakMinutes), u, dim);
-        DrawPreviewInfo(ctx, logic, theme, rects.PreviewInfo, u);
-        DrawChip(ctx, rects.ToggleWallpaper, cfg.WallpaperOn ? "自习壁纸：开" : "自习壁纸：关", cfg.WallpaperOn, theme, u, 11f);
-        DrawChip(ctx, rects.WallpaperThemeCycle, Loc.T("主题：{0} ▾", NoiseMeterWallpaper.ThemeName(cfg.WallpaperTheme)),
-            false, theme, u, 11f, raw: true);
-        DrawChip(ctx, rects.ResetEnergy, "重置本节", false, theme, u, 11.5f);
-        DrawChip(ctx, rects.ToggleFinaleSound, "特效音", cfg.FinaleSoundOn, theme, u, 11f);
-        bool preview = logic.FinaleActive && logic.FinaleIsPreview;
-        DrawChip(ctx, rects.PreviewFinale, preview ? "停止预览" : "预览圆满特效", true, theme, u, 13f);
-    }
-    private void DrawGroupLabel(ID2D1DeviceContext ctx, in RectF left, in RectF right, string text,
-        UiTheme theme, float u, float dim = 1f)
-    {
-        var mid = new RectF { MinX = left.MaxX + 4f * u, MinY = left.MinY, MaxX = right.MinX - 4f * u, MaxY = left.MaxY };
-        TextRaw(ctx, text, mid, MathF.Max(9f, 11.5f * u), WithAlpha(theme.Text, dim), false, TextAlignment.Center);
-    }
-    private void DrawPreviewInfo(ID2D1DeviceContext ctx, NoiseMeterLogic logic, UiTheme theme, in RectF r, float u)
-    {
-        bool minimal = logic.Config.EffectStyle == NoiseEffectStyle.None;
-        string text = minimal
-            ? Loc.Tr("极简模式仅显分贝 · 可点下方预览特效")
-            : logic.FormatSchedulePreview();
-        Color4 col = minimal ? WithAlpha(theme.Text, 0.78f) : WithAlpha(theme.TextMuted, 1f);
-        TextRaw(ctx, text, r, MathF.Max(9f, 10.5f * u), col, false, TextAlignment.Center);
-    }
-    private void DrawChip(ID2D1DeviceContext ctx, in RectF r, string label, bool active, UiTheme theme,
-        float u, float px, bool raw = false, float dim = 1f)
-    {
-        if (r.IsEmpty) return;
-        float rad = MathF.Min(9f * u, (r.MaxY - r.MinY) * 0.5f);
-        FillRound(ctx, r, rad, active ? WithAlpha(theme.ActiveBg, dim) : WithAlpha(theme.Hover, 0.88f * dim));
-        if (active) StrokeRound(ctx, r, rad, WithAlpha(theme.ActiveBg, 0.9f * dim), MathF.Max(1f, u));
-        if (string.IsNullOrEmpty(label)) return;
-        Color4 ink = WithAlpha(active ? theme.ActiveText : theme.Text, dim);
-        TextIn(ctx, label, r, MathF.Max(8f, px * u), ink, active, 4f * u, raw);
     }
     private static string FormatTime(float seconds)
     {

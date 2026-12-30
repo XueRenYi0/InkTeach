@@ -70,6 +70,7 @@ internal sealed class NoiseMeterWallpaper : IDisposable
     private ID2D1Bitmap _bgSource, _bgTarget;
     private ID3D11Texture2D _bgTex;
     private int _bgW, _bgH, _bgTheme = -1, _quoteIndex;
+    private bool _bgEco;
     private double _quoteBaseMs = double.NaN;
     private IntPtr _dockInputHwnd;
     private bool _dockInputShown;
@@ -77,6 +78,8 @@ internal sealed class NoiseMeterWallpaper : IDisposable
     private readonly Dictionary<(int Px, bool Bold), IDWriteTextFormat> _formats = new();
     internal int QuoteIndex => _quoteIndex;
     internal bool HasCache => _bgSource != null;
+    internal int CacheWidthForTest => _bgW;
+    internal int CacheHeightForTest => _bgH;
     internal bool DockInputShownForTest => _dockInputShown;
     internal bool ReportCloseInputShownForTest => _vfx.ReportCloseShownForTest;
     internal static int QuoteCount => QuoteData.Length;
@@ -129,17 +132,17 @@ internal sealed class NoiseMeterWallpaper : IDisposable
     // ------------------------------------------------------------------
     //  离屏背景位图缓存（必须在 BeginDraw 之前调用）
     // ------------------------------------------------------------------
-    internal void PrepareCache(ID2D1DeviceContext ctx, InkEngine engine, NoiseMeterLogic logic, int width, int height)
+    internal void PrepareCache(ID2D1DeviceContext ctx, InkEngine engine, NoiseMeterLogic logic, int width, int height, bool eco = false)
     {
         if (ctx == null || logic == null || width <= 0 || height <= 0 || Gfx.Device == null) { ReleaseCache(); return; }
         var theme = logic.Config.WallpaperTheme;
-        int w = Math.Max(16, width), h = Math.Max(16, height);
+        var (cw, ch) = NoisePowerPolicy.WallpaperCacheSize(width, height, eco);
         if (!EnsureBrush(ctx)) { ReleaseCache(); return; }
-        if (_bgSource != null && _bgW == w && _bgH == h && _bgTheme == (int)theme) return;
+        if (_bgSource != null && _bgW == cw && _bgH == ch && _bgTheme == (int)theme && _bgEco == eco) return;
         ReleaseCache();
         var desc = new Texture2DDescription
         {
-            Width = (uint)w, Height = (uint)h, MipLevels = 1, ArraySize = 1, Format = Format.B8G8R8A8_UNorm,
+            Width = (uint)cw, Height = (uint)ch, MipLevels = 1, ArraySize = 1, Format = Format.B8G8R8A8_UNorm,
             SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Default,
             BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource,
             CPUAccessFlags = CpuAccessFlags.None, MiscFlags = ResourceOptionFlags.None,
@@ -154,15 +157,15 @@ internal sealed class NoiseMeterWallpaper : IDisposable
         ctx.SetDpi(96f, 96f); ctx.Transform = Matrix3x2.Identity; ctx.PrimitiveBlend = PrimitiveBlend.SourceOver;
         ctx.AntialiasMode = AntialiasMode.PerPrimitive; ctx.TextAntialiasMode = Vortice.Direct2D1.TextAntialiasMode.Grayscale;
         ctx.Target = _bgTarget; ctx.BeginDraw(); ctx.Clear(new Color4(0f, 0f, 0f, 1f));
-        DrawBackground(ctx, _brush, theme, w, h);
+        DrawBackground(ctx, _brush, theme, cw, ch);
         var hr = ctx.EndDraw(); ctx.Target = null;
         if (hr.Failure) { ReleaseCache(); return; }
-        _bgW = w; _bgH = h; _bgTheme = (int)theme;
+        _bgW = cw; _bgH = ch; _bgTheme = (int)theme; _bgEco = eco;
     }
     internal void ReleaseCache()
     {
         _bgSource?.Dispose(); _bgTarget?.Dispose(); _bgTex?.Dispose();
-        _bgSource = null; _bgTarget = null; _bgTex = null; _bgW = _bgH = 0; _bgTheme = -1;
+        _bgSource = null; _bgTarget = null; _bgTex = null; _bgW = _bgH = 0; _bgTheme = -1; _bgEco = false;
     }
     private bool EnsureBrush(ID2D1DeviceContext ctx)
     {
@@ -216,7 +219,7 @@ internal sealed class NoiseMeterWallpaper : IDisposable
         _brush.Color = c;
         ctx.DrawRoundedRectangle(new RoundedRectangle(new RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), rad, rad), _brush, th);
     }
-    internal void Render(ID2D1DeviceContext ctx, InkEngine engine, NoiseMeterLogic logic, int width, int height, DateTime now)
+    internal void Render(ID2D1DeviceContext ctx, InkEngine engine, NoiseMeterLogic logic, int width, int height, DateTime now, bool eco = false)
     {
         if (ctx == null || logic == null || width <= 0 || height <= 0) return;
         if (_boundCtx != ctx || _brush == null) { if (!EnsureBrush(ctx)) return; }
@@ -226,7 +229,7 @@ internal sealed class NoiseMeterWallpaper : IDisposable
         ctx.Transform = Matrix3x2.Identity;
         ctx.DrawBitmap(_bgSource, new RawRectF(0, 0, fw, fh), 1f, InterpolationMode.Linear, null, null);
         float frontFade = logic.FinaleActive ? Math.Clamp(1f - logic.FinaleTimeSec / 0.8f, 0f, 1f) : 1f;
-        _vfx.RenderCompanion(ctx, logic, fw, fh, u, frontFade);
+        _vfx.RenderCompanion(ctx, logic, fw, fh, u, frontFade, eco);
         _vfx.RenderTopBanner(ctx, logic, fw, fh, u, now);
         if (frontFade > 0.002f)
         {

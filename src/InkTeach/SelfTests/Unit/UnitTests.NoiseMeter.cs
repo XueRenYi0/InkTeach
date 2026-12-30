@@ -455,9 +455,9 @@ internal static class UnitTestsNoiseMeter
         NoiseScheduleMode schedMode, bool showSys, bool expectAbove)
     {
         RectF pop = NoiseMeterLayout.PopoverRect(screen, badge, u, tab, showSys);
-        Check.Near(308f * u, pop.MaxX - pop.MinX, 0.05f);
-        Check.True(pop.MaxY - pop.MinY > 100f * u && pop.MaxY - pop.MinY <= 336f * u + 0.01f,
-            $"弹层高应 ≤336u，实测 {pop.MaxY - pop.MinY}");
+        Check.Near(352f * u, pop.MaxX - pop.MinX, 0.05f);
+        Check.True(pop.MaxY - pop.MinY > 100f * u && pop.MaxY - pop.MinY <= 492f * u + 0.01f,
+            $"弹层高应 ≤492u，实测 {pop.MaxY - pop.MinY}");
         CheckInScreen(pop, screen, 8f * u, "弹层");
         if (expectAbove)
         {
@@ -494,22 +494,27 @@ internal static class UnitTestsNoiseMeter
         Check.Equal(NoiseHitZone.None,
             NoiseMeterLayout.HitTestPopover(rects, pop.MinX - 2f * u, pop.MinY - 2f * u));
         RectF tc = rects.RectFor(NoiseHitZone.TitleCycle);
-        Check.True(!tc.IsEmpty && MathF.Abs((tc.MaxY - tc.MinY) - 32f * u) < 0.05f
-            && tc.MaxX <= rects.PopLecture.MinX - 6f * u + 0.05f, "标题胶囊应位于顶栏左侧且与讲题键留 6u 间距");
-        Check.True(!rects.PopLecture.IsEmpty && MathF.Abs((rects.PopLecture.MaxX - rects.PopLecture.MinX) - 50f * u) < 0.05f
-            && rects.PopLecture.MaxX <= rects.PopPause.MinX - 4f * u + 0.05f, "顶栏讲题键 50u 且在暂停键左侧留 4u");
+        Check.True(!tc.IsEmpty && MathF.Abs((tc.MaxY - tc.MinY) - 34f * u) < 0.05f
+            && tc.MaxX <= rects.PopLecture.MinX - 8f * u + 0.05f, "标题胶囊应位于顶栏左侧且与讲题键留 8u 间距");
+        Check.True(!rects.PopLecture.IsEmpty && MathF.Abs((rects.PopLecture.MaxX - rects.PopLecture.MinX) - 56f * u) < 0.05f
+            && rects.PopLecture.MaxX <= rects.PopPause.MinX - 5f * u + 0.05f, "顶栏讲题键 56u 且在暂停键左侧留 5u");
+        Check.True(!rects.PopExit.IsEmpty && MathF.Abs((rects.PopExit.MaxX - rects.PopExit.MinX) - 92f * u) < 0.05f
+            && !Overlaps(rects.FooterText, rects.PopExit), "底栏退出悬浮窗键 92u 且与状态文不重叠");
         if (tab == NoisePopoverTab.Monitor)
         {
             Check.True(!rects.RectFor(NoiseHitZone.ToggleScreenFlash).IsEmpty && !rects.RectFor(NoiseHitZone.ToggleAutoLecture).IsEmpty
-                && !rects.RectFor(NoiseHitZone.ToggleSound).IsEmpty, "页签 1 第 5 行三开关应齐显");
+                && !rects.RectFor(NoiseHitZone.ToggleSound).IsEmpty, "页签 1 三开关应齐显");
             float w0 = rects.RectFor(NoiseHitZone.ToggleScreenFlash).MaxX - rects.RectFor(NoiseHitZone.ToggleScreenFlash).MinX;
             float w1 = rects.RectFor(NoiseHitZone.ToggleAutoLecture).MaxX - rects.RectFor(NoiseHitZone.ToggleAutoLecture).MinX;
-            Check.True(MathF.Abs(w0 - w1) < 0.05f, $"页签 1 第 5 行三开关应三等分: {w0} vs {w1}");
+            Check.True(MathF.Abs(w0 - w1) < 0.05f, $"页签 1 三开关应三等分: {w0} vs {w1}");
         }
         else
         {
             RectF wp = rects.RectFor(NoiseHitZone.ToggleWallpaper), th = rects.RectFor(NoiseHitZone.WallpaperThemeCycle);
-            Check.True(!wp.IsEmpty && !th.IsEmpty && MathF.Abs(th.MinX - wp.MaxX - 6f * u) < 0.05f, "页签 2 壁纸行 46%+6u+54% 排布");
+            float usable = (rects.Card2.MaxX - rects.Card2.MinX - 16f * u) - 6f * u;
+            Check.True(!wp.IsEmpty && !th.IsEmpty && MathF.Abs(th.MinX - wp.MaxX - 6f * u) < 0.05f
+                && MathF.Abs((wp.MaxX - wp.MinX) / usable - 0.46f) < 0.02f
+                && MathF.Abs((th.MaxX - th.MinX) / usable - 0.54f) < 0.02f, "页签 2 壁纸行 46%+54% 双钮 6u 间距");
         }
         NoiseHitZone inactive = tab == NoisePopoverTab.Monitor ? NoiseHitZone.EffectNone : NoiseHitZone.CalibrateBtn;
         Check.True(rects.RectFor(inactive).IsEmpty, "非当前页签控件矩形应为空");

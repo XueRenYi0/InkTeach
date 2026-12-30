@@ -419,3 +419,48 @@ internal sealed class NoisePeriodReport
         return "D";
     }
 }
+
+/// <summary>低配自动省电降帧纯策略（零 Win32/D2D 依赖，100% 后台全自动，无需老师手动开关）。</summary>
+internal static class NoisePowerPolicy
+{
+    internal const double SmoothThrottleMs = 65.0;
+    internal const double Auto4kWallpaperThrottleMs = 125.0;
+    internal const double EcoBadgeThrottleMs = 160.0;
+    internal const double EcoWallpaperThrottleMs = 200.0;
+    internal const double EcoActiveAnimThrottleMs = 33.0;
+
+    /// <summary>低内存（DocMemory.Low）或帧高压（FramePressureValve）时自动启用省电档。</summary>
+    internal static bool IsEcoActive(bool lowMem, bool highPressure) => lowMem || highPressure;
+
+    /// <summary>屏幕总像素 ≥ 750 万视为 4K 级（3840×2160 = 829 万）。</summary>
+    internal static bool IsHighRes4k(int screenW, int screenH)
+        => (long)Math.Max(0, screenW) * Math.Max(0, screenH) >= 7_500_000L;
+
+    /// <summary>
+    /// 自动解析当前应使用的帧节流间隔（毫秒）：
+    /// 活跃动画（红光/下课/校准/阶跃脉冲）在低配省电态封顶 30 FPS（33ms），正常机 0ms 满帧；
+    /// 壁纸态在省电时 200ms（~5 FPS）、正常 4K 屏自动 125ms（~8 FPS）、其余 65ms（~15 FPS）；
+    /// 仅徽章态在省电时 160ms（~6 FPS）、正常机 65ms（~15 FPS）。
+    /// </summary>
+    internal static double ResolveThrottleMs(bool wallpaperVisible, bool activeAnim,
+        bool lowMem, bool highPressure, int screenW, int screenH)
+    {
+        bool eco = IsEcoActive(lowMem, highPressure);
+        if (activeAnim) return eco ? EcoActiveAnimThrottleMs : 0.0;
+        if (wallpaperVisible)
+        {
+            if (eco) return EcoWallpaperThrottleMs;
+            return IsHighRes4k(screenW, screenH) ? Auto4kWallpaperThrottleMs : SmoothThrottleMs;
+        }
+        return eco ? EcoBadgeThrottleMs : SmoothThrottleMs;
+    }
+
+    /// <summary>省电态下超 1080p 的壁纸缓存按半分辨率生成（3840×2160 → 1920×1080，显存省 75%）。</summary>
+    internal static (int CacheW, int CacheH) WallpaperCacheSize(int width, int height, bool eco)
+    {
+        int w = Math.Max(16, width), h = Math.Max(16, height);
+        if (eco && (w > 1920 || h > 1080))
+            return (Math.Max(16, (w + 1) / 2), Math.Max(16, (h + 1) / 2));
+        return (w, h);
+    }
+}

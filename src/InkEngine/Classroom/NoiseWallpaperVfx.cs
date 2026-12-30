@@ -26,6 +26,8 @@ internal sealed class NoiseWallpaperVfx : IDisposable
     };
     private ID2D1DeviceContext _boundCtx;
     private ID2D1SolidColorBrush _brush;
+    private const int MaxGlowBrushes = 12;
+    private readonly Dictionary<(uint C0, uint C1), ID2D1RadialGradientBrush> _glowBrushes = new();
     private readonly Dictionary<(int Px, bool Bold), IDWriteTextFormat> _formats = new();
     private readonly Dictionary<(string Text, int Px, bool Bold), float> _widths = new();
     private IntPtr _reportCloseHwnd;
@@ -47,6 +49,8 @@ internal sealed class NoiseWallpaperVfx : IDisposable
     {
         foreach (var kv in _formats) kv.Value?.Dispose();
         _formats.Clear(); _widths.Clear(); _brush?.Dispose(); _brush = null; _boundCtx = null;
+        foreach (var kv in _glowBrushes) kv.Value?.Dispose();
+        _glowBrushes.Clear();
     }
     private IDWriteTextFormat Fmt(float px, bool bold)
     {
@@ -109,17 +113,40 @@ internal sealed class NoiseWallpaperVfx : IDisposable
     private static BrushProperties Bp(float opacity = 1f) => new() { Opacity = opacity, Transform = Matrix3x2.Identity };
     private static float Frac(float v) => v - MathF.Floor(v);
     private static float Hash(int i, int salt = 0) => Frac(MathF.Abs(MathF.Sin((i + 1) * 12.9898f + salt * 7.233f) * 43758.5453f));
+    private static uint PackRgb(Color4 c)
+        => ((uint)Math.Clamp((int)MathF.Round(Math.Clamp(c.R, 0f, 1f) * 255f), 0, 255) << 16)
+         | ((uint)Math.Clamp((int)MathF.Round(Math.Clamp(c.G, 0f, 1f) * 255f), 0, 255) << 8)
+         | (uint)Math.Clamp((int)MathF.Round(Math.Clamp(c.B, 0f, 1f) * 255f), 0, 255);
+    private ID2D1RadialGradientBrush EnsureGlowBrush(ID2D1DeviceContext ctx, Color4 c0, Color4 c1)
+    {
+        var key = (PackRgb(c0), PackRgb(c1));
+        if (_glowBrushes.TryGetValue(key, out var cached)) return cached;
+        if (_glowBrushes.Count >= MaxGlowBrushes)
+        {
+            foreach (var kv in _glowBrushes) kv.Value?.Dispose();
+            _glowBrushes.Clear();
+        }
+        using var stops = ctx.CreateGradientStopCollection(new[]
+        {
+            new GradientStop(0f, Alpha(c0, 1f)), new GradientStop(0.52f, Alpha(c1, 0.42f)), new GradientStop(1f, Alpha(c1, 0f)),
+        }, ExtendMode.Clamp);
+        var brush = ctx.CreateRadialGradientBrush(new RadialGradientBrushProperties
+        { Center = Vector2.Zero, GradientOriginOffset = Vector2.Zero, RadiusX = 1f, RadiusY = 1f }, Bp(), stops);
+        if (brush == null) return null;
+        _glowBrushes[key] = brush;
+        return brush;
+    }
     private void DrawDualGlow(ID2D1DeviceContext ctx, float cx, float cy, float rx, float ry, Color4 c0, Color4 c1, float alpha)
     {
         if (rx <= 1f || ry <= 1f || alpha <= 0.001f) return;
-        using var stops = ctx.CreateGradientStopCollection(new[]
-        { new GradientStop(0f, Alpha(c0, alpha)), new GradientStop(0.52f, Alpha(c1, alpha * 0.42f)), new GradientStop(1f, Alpha(c1, 0f)) }, ExtendMode.Clamp);
-        using var brush = ctx.CreateRadialGradientBrush(new RadialGradientBrushProperties
-        { Center = new Vector2(cx, cy), GradientOriginOffset = Vector2.Zero, RadiusX = rx, RadiusY = ry }, Bp(), stops);
+        var brush = EnsureGlowBrush(ctx, c0, c1);
+        if (brush == null) return;
+        brush.Opacity = Math.Clamp(alpha, 0f, 1f);
+        brush.Transform = Matrix3x2.CreateScale(rx, ry) * Matrix3x2.CreateTranslation(cx, cy);
         ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), rx, ry), brush);
     }
     // ---------------- 1. 实时动态伴生 ----------------
-    internal void RenderCompanion(ID2D1DeviceContext ctx, NoiseMeterLogic logic, float w, float h, float u, float fade)
+    internal void RenderCompanion(ID2D1DeviceContext ctx, NoiseMeterLogic logic, float w, float h, float u, float fade, bool eco = false)
     {
         if (ctx == null || logic == null || w <= 1f || h <= 1f || fade <= 0.002f || !EnsureCtx(ctx)) return;
         float t = logic.BreathPhase, energy = Math.Clamp(logic.Energy, 0f, 1f);
@@ -127,23 +154,23 @@ internal sealed class NoiseWallpaperVfx : IDisposable
         float uw = MathF.Max(u, 0.01f);
         switch (logic.Config.WallpaperTheme)
         {
-            case NoiseWallpaperTheme.PoetryInk: DrawPoetryInkCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade); break;
-            case NoiseWallpaperTheme.XianxiaScroll: DrawXianxiaCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade); break;
-            case NoiseWallpaperTheme.MinimalAurora: DrawMinimalAuroraCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade); break;
-            default: DrawMathCosmosCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade); break;
+            case NoiseWallpaperTheme.PoetryInk: DrawPoetryInkCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade, eco); break;
+            case NoiseWallpaperTheme.XianxiaScroll: DrawXianxiaCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade, eco); break;
+            case NoiseWallpaperTheme.MinimalAurora: DrawMinimalAuroraCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade, eco); break;
+            default: DrawMathCosmosCompanion(ctx, w, h, uw, t, energy, alert, lecture, fade, eco); break;
         }
     }
     private void DrawMathCosmosCompanion(ID2D1DeviceContext ctx, float w, float h, float u, float t,
-        float energy, bool alert, bool lecture, float fade)
+        float energy, bool alert, bool lecture, float fade, bool eco)
     {
         int lit = Math.Clamp((int)MathF.Floor(energy * 14f + 0.001f), 0, 14);
         Color4 gold = alert ? Lerp(Hex(0xFDE68A), Hex(0xFB7185), 0.72f) : Hex(0xFDE68A);
         Color4 halo = alert ? Lerp(Hex(0x7DD3FC), Hex(0xFB7185), 0.62f) : Hex(0x7DD3FC);
-        DrawConstellationWing(ctx, LeftWing, 0, lit, w, h, u, t, gold, halo, alert, lecture, fade);
-        DrawConstellationWing(ctx, RightWing, 7, lit, w, h, u, t, gold, halo, alert, lecture, fade);
+        DrawConstellationWing(ctx, LeftWing, 0, lit, w, h, u, t, gold, halo, alert, lecture, fade, eco);
+        DrawConstellationWing(ctx, RightWing, 7, lit, w, h, u, t, gold, halo, alert, lecture, fade, eco);
     }
     private void DrawConstellationWing(ID2D1DeviceContext ctx, (float X, float Y)[] pts, int baseIdx, int lit,
-        float w, float h, float u, float t, Color4 gold, Color4 halo, bool alert, bool lecture, float fade)
+        float w, float h, float u, float t, Color4 gold, Color4 halo, bool alert, bool lecture, float fade, bool eco)
     {
         float dim = (alert ? 0.72f : 1f) * (lecture ? 0.86f : 1f);
         for (int i = 0; i < pts.Length; i++)
@@ -163,7 +190,7 @@ internal sealed class NoiseWallpaperVfx : IDisposable
                 ctx.DrawLine(new Vector2(x, y), new Vector2(pts[i + 1].X * w, pts[i + 1].Y * h), _brush, MathF.Max(1f, 1.2f * u));
             }
             var c = new Vector2(x, y);
-            _brush.Color = Alpha(halo, 0.22f * flick * fade * dim); ctx.FillEllipse(new Ellipse(c, 7.6f * u, 7.6f * u), _brush);
+            if (!eco) { _brush.Color = Alpha(halo, 0.22f * flick * fade * dim); ctx.FillEllipse(new Ellipse(c, 7.6f * u, 7.6f * u), _brush); }
             _brush.Color = Alpha(gold, 0.96f * flick * fade * dim); ctx.FillEllipse(new Ellipse(c, 2.7f * u, 2.7f * u), _brush);
             _brush.Color = Hex(0xFFFFFF, 0.86f * flick * fade * dim); ctx.FillEllipse(new Ellipse(c, 1.15f * u, 1.15f * u), _brush);
             if ((gi & 1) != 0) continue;
@@ -173,12 +200,13 @@ internal sealed class NoiseWallpaperVfx : IDisposable
         }
     }
     private void DrawPoetryInkCompanion(ID2D1DeviceContext ctx, float w, float h, float u, float t,
-        float energy, bool alert, bool lecture, float fade)
+        float energy, bool alert, bool lecture, float fade, bool eco)
     {
         Color4 halo = alert ? Lerp(Hex(0x6EE7B7), Hex(0xFB7185), 0.55f) : Hex(0x6EE7B7);
         Color4 core = alert ? Lerp(Hex(0xFEF08A), Hex(0xFB7185), 0.42f) : Hex(0xFEF08A);
         if (alert) DrawDualGlow(ctx, w * 0.5f, h * 0.66f, w * 0.44f, h * 0.11f, Hex(0xFB7185), Hex(0xFB7185), 0.07f * fade);
         int count = Math.Clamp(4 + (int)(energy * 10f), 4, 14);
+        if (eco) count = Math.Max(3, (int)MathF.Round(count * 0.6f));
         float dim = (alert ? 0.52f : 1f) * (lecture ? 0.88f : 1f);
         for (int i = 0; i < count; i++)
         {
@@ -189,13 +217,13 @@ internal sealed class NoiseWallpaperVfx : IDisposable
             float fy = 0.64f + 0.18f * MathF.Sin(t * (0.27f + 0.017f * (i % 3)) + i * 2.3f + 0.7f);
             var c = new Vector2(Math.Clamp(fx, 0.02f, 0.98f) * w, Math.Clamp(fy, 0.46f, 0.86f) * h);
             float flick = 0.72f + 0.28f * MathF.Sin(t * 2.1f + i * 1.4f), r = (2.0f + 0.7f * (i % 3)) * u;
-            _brush.Color = Alpha(halo, 0.15f * flick * fade * dim); ctx.FillEllipse(new Ellipse(c, r * 3.9f, r * 3.9f), _brush);
+            if (!eco) { _brush.Color = Alpha(halo, 0.15f * flick * fade * dim); ctx.FillEllipse(new Ellipse(c, r * 3.9f, r * 3.9f), _brush); }
             _brush.Color = Alpha(halo, 0.30f * flick * fade * dim); ctx.FillEllipse(new Ellipse(c, r * 1.9f, r * 1.9f), _brush);
             _brush.Color = Alpha(core, 0.92f * flick * fade * dim); ctx.FillEllipse(new Ellipse(c, r, r), _brush);
         }
     }
     private void DrawXianxiaCompanion(ID2D1DeviceContext ctx, float w, float h, float u, float t,
-        float energy, bool alert, bool lecture, float fade)
+        float energy, bool alert, bool lecture, float fade, bool eco)
     {
         var center = new Vector2(w * 0.5f, h * 0.47f); float radius = 292f * u;
         float breath = 0.5f + 0.5f * MathF.Sin(t * 0.8f);
@@ -208,6 +236,7 @@ internal sealed class NoiseWallpaperVfx : IDisposable
         _brush.Color = Alpha(Hex(0xFDE68A), (0.06f + 0.10f * energy) * ringPulse * fade);
         ctx.DrawEllipse(new Ellipse(center, radius * 0.52f, radius * 0.52f), _brush, MathF.Max(1f, 1.1f * u));
         int count = Math.Clamp(6 + (int)(energy * 12f), 6, 18);
+        if (eco) count = Math.Max(3, (int)MathF.Round(count * 0.6f));
         float dim = (alert ? 0.42f : 1f) * fade;
         Color4 dust = alert ? Lerp(Hex(0xF0C878), Hex(0xFB7185), 0.55f) : Hex(0xF0C878);
         for (int i = 0; i < count; i++)
@@ -219,12 +248,12 @@ internal sealed class NoiseWallpaperVfx : IDisposable
             float y = h * (0.87f - 0.56f * phase + 0.012f * MathF.Sin(t * 0.9f + i * 2.3f));
             float a = dim * MathF.Sin(phase * MathF.PI) * Math.Clamp(0.65f + 0.35f * MathF.Sin(t * 2.4f + i * 1.1f), 0.2f, 1f);
             float r = (1.1f + 0.12f * (i % 5)) * u; var c = new Vector2(x, y);
-            _brush.Color = Alpha(dust, 0.13f * a); ctx.FillEllipse(new Ellipse(c, r * 4.2f, r * 4.2f), _brush);
+            if (!eco) { _brush.Color = Alpha(dust, 0.13f * a); ctx.FillEllipse(new Ellipse(c, r * 4.2f, r * 4.2f), _brush); }
             _brush.Color = Alpha(Lerp(dust, Hex(0xFFF7D6), 0.45f), 0.88f * a); ctx.FillEllipse(new Ellipse(c, r, r), _brush);
         }
     }
     private void DrawMinimalAuroraCompanion(ID2D1DeviceContext ctx, float w, float h, float u, float t,
-        float energy, bool alert, bool lecture, float fade)
+        float energy, bool alert, bool lecture, float fade, bool eco)
     {
         float b1 = 0.5f + 0.5f * MathF.Sin(t * 0.65f), b2 = 0.5f + 0.5f * MathF.Sin(t * 0.65f + 2.1f);
         float baseA = (0.28f + 0.72f * energy + (lecture ? 0.08f : 0f)) * fade;
@@ -238,7 +267,7 @@ internal sealed class NoiseWallpaperVfx : IDisposable
             float x = (0.08f + 0.84f * Hash(i, 3)) * w, y = (0.06f + 0.54f * Hash(i, 5)) * h;
             float tw = 0.35f + 0.65f * (0.5f + 0.5f * MathF.Sin(t * 0.33f + i * 1.7f));
             float a = (0.28f + 0.46f * tw) * fade * starDim; var c = new Vector2(x, y);
-            _brush.Color = Alpha(Hex(0xBFDBFE), a * 0.20f); ctx.FillEllipse(new Ellipse(c, 4.8f * u, 4.8f * u), _brush);
+            if (!eco) { _brush.Color = Alpha(Hex(0xBFDBFE), a * 0.20f); ctx.FillEllipse(new Ellipse(c, 4.8f * u, 4.8f * u), _brush); }
             _brush.Color = Alpha(Hex(0xD8E4FF), a); ctx.FillEllipse(new Ellipse(c, 1.35f * u, 1.35f * u), _brush);
         }
     }
