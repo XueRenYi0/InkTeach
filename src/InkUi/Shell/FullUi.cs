@@ -727,7 +727,7 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     private bool ToolbarHidden =>
         _host != null && _host.State.BarSuppressed
-        && !_moreOpen && !_more.Running && !_aiOpen && !_ai.Running;
+        && !_moreOpen && !_more.Running;
 
     /// <summary>
     /// 整层主界面此刻不该出现：要么被「仅 PPT 显示」藏掉，要么正处在内嵌视频展台
@@ -735,7 +735,7 @@ public sealed partial class FullUi : IOverlayUi
     /// 令 HIDDEN 时连**接输入小窗**和命中测试一起收掉，否则主界面的旧矩形仍会吃掉展台按钮的点击。
     /// </summary>
     private bool ChromeHidden =>
-        ToolbarHidden || (IsDocCamMode && !_moreOpen && !_more.Running && !_aiOpen && !_ai.Running);
+        ToolbarHidden || (IsDocCamMode && !_moreOpen && !_more.Running);
 
     public bool Visible => !ChromeHidden;
 
@@ -771,7 +771,6 @@ public sealed partial class FullUi : IOverlayUi
             if (_dashFade.Running) return true;      // 换挡那一下要把淡入淡出画完
             if (_more.Running) return true;          // 「更多」面板开合（遮罩淡入淡出跟着它）
             if (_moreH.Running) return true;         // 面板换页时的高度动画
-            if (_ai.Running) return true;            // AI 面板开合
             if (_settingsFlingActive) return true;   // 设置页双指惯性
             if (_apiFetching) return true;           // AI 服务页：等模型列表返回
             // 底栏被「仅 PPT 显示」抑制（从托盘开设置）时，不跑底栏/色带/贴边的动画帧。
@@ -812,7 +811,6 @@ public sealed partial class FullUi : IOverlayUi
         _dashFade.Bind(host);
         _more.Bind(host);
         _moreH.Bind(host);
-        _ai.Bind(host);
         _tipFade.Bind(host);
         _moreH.Jump(MoreTargetH());
         _lastTool = host.State.Tool;        // **手动启动即展开**（用户 2026-09-27 定："第一次打开以后，默认就展开"）。
@@ -1895,7 +1893,7 @@ public sealed partial class FullUi : IOverlayUi
         if (_host == null) return;
         // 全屏层（更多 / 说明）开合：收藏弹窗先藏，关掉自动回来。
         // 色带 / 取色器只是底部临时展开，**不影响收藏弹窗**。
-        _host.Commands.SetUiOverlay(_moreOpen || _aiOpen || _more.Running || _ai.Running);
+        _host.Commands.SetUiOverlay(_moreOpen || _more.Running);
         SyncPageBarPreview();
         SyncRadialPreview();
         StepSettingsFling();             // 设置页双指纵滑的惯性（和白板同一套衰减）
@@ -1928,7 +1926,7 @@ public sealed partial class FullUi : IOverlayUi
     public void QueryInputRects(List<RectF> into)
     {
         if (_host == null) return;
-        if (_moreOpen || _more.Running || _aiOpen || _ai.Running)
+        if (_moreOpen || _more.Running)
         {
             if (!_screen.IsEmpty) into.Add(_screen);
             return;
@@ -1948,7 +1946,7 @@ public sealed partial class FullUi : IOverlayUi
     public bool InputHitTest(float x, float y)
     {
         if (_host == null) return false;
-        if (_moreOpen || _more.Running || _aiOpen || _ai.Running)
+        if (_moreOpen || _more.Running)
             return _screen.Contains(x, y);
         if (ToolbarHidden || BandSuppressed || IsDocCamMode) return false;
         _inputRectsScratch.Clear();
@@ -1991,11 +1989,6 @@ public sealed partial class FullUi : IOverlayUi
             var r = TextFontMenuRect();
             if (!r.IsEmpty) dst.Add(r);
         }
-        if (_aiMenuOpen)
-        {
-            var r = AiMenuRect();
-            if (!r.IsEmpty) dst.Add(r);
-        }
         if (CardAnyOpen && !CardsHidden)
         {
             int savedCtx = _cardCtx;
@@ -2022,8 +2015,6 @@ public sealed partial class FullUi : IOverlayUi
         //（命中测试、裁剪、接输入小窗都按这份矩形走，理由见「更多」面板那一节）。
         // 关掉（动画也跑完）立刻回到主条那一条，一帧都不多占。
         if (_moreOpen || _more.Running) return _screen;
-        // AI 面板也是全屏模态（遮罩 + 居中卡片），占用整屏。
-        if (_aiOpen || _ai.Running) return _screen;
         if (ChromeHidden) return RectF.Empty;
 
         // 占用矩形必须跟着"实际画出来的东西"走：贴边隐藏时它就只剩露头那一条，
@@ -2035,7 +2026,6 @@ public sealed partial class FullUi : IOverlayUi
         if (SizePreviewVisible && _host != null) u = Union(u, SizePreviewRect(_host.State));
         if (_penPickerOpen) u = Union(u, PenPickerRect());
         if (_textFontMenuOpen) u = Union(u, TextFontMenuRect());
-        if (_aiMenuOpen) u = Union(u, AiMenuRect());
         // 属性卡片（2026-12-11：可能同时开着多张，逐张并入占用）
         if (CardAnyOpen && !CardsHidden)
         {

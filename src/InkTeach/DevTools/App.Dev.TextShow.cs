@@ -25,38 +25,30 @@ internal sealed partial class App
         ShowHud = false;
         float u = MathF.Max(0.75f, DpiScale);
 
-        var cfg = OcrClient.LoadConfig();
-        var gen = cfg.IsConfigured
-            ? Task.Run(() => AiQuestionClient.GenerateAsync(
-                "一道高中二次函数题，教材/高考风格。图中给出抛物线 y=ax²+bx+c，" +
-                "要求求顶点/最值或解集；figure 用 kind=quadratic，给 a/b/c 和 domain。",
-                cfg, CancellationToken.None)).GetAwaiter().GetResult()
-            : new AiQuestionClient.Result { Error = "AI 未配置" };
-        Console.WriteLine($"AI 结果：ok={gen.Ok} {gen.Seconds:F1}s error={gen.Error}");
-
-        FigureSpec spec = gen.Figure;
-        if (spec == null || spec.Kind != "quadratic")
-            spec = new FigureSpec { Kind = "quadratic", Qa = 1f, Qb = -4f, Qc = 3f,
-                                    DomainMin = -1f, DomainMax = 5f };
+        FigureSpec spec = new FigureSpec
+        {
+            Kind = "quadratic", Qa = 1f, Qb = -4f, Qc = 3f,
+            DomainMin = -1f, DomainMax = 5f,
+        };
         Console.WriteLine($"抛物线：a={spec.Qa} b={spec.Qb} c={spec.Qc} domain={spec.DomainMin}..{spec.DomainMax}");
 
         Doc.Clear();
         Doc.ClearHistory();
-        InsertMockTextBoxFromUi();
+        InsertSampleAiCardForTest();
         Stroke card = null;
         foreach (var s in Doc.Strokes)
             if (s.Kind == StrokeKind.TextBox) { card = s; break; }
         if (card?.TextBox != null)
         {
             var b = card.TextBox;
-            b.Title = $"{cfg.Model} · 二次函数 · 1 道";
-            b.Meta = gen.Ok ? $"AI 生成 · {gen.Seconds:F1}s · 请核对" : "AI 未配置，使用示例";
+            b.Title = "二次函数 · 1 道";
+            b.Meta = "示例题卡";
             b.Questions.Clear();
             b.Questions.Add(new TextBoxQuestion
             {
-                Stem = gen.Ok ? gen.Stem : "已知抛物线 y = x² − 4x + 3，求它的顶点坐标和最值。",
-                Answer = gen.Answer,
-                Analysis = gen.Analysis,
+                Stem = "已知抛物线 y = x² − 4x + 3，求它的顶点坐标和最值。",
+                Answer = "顶点 (2, -1)，最小值 -1",
+                Analysis = "配方得 y = (x - 2)² - 1。",
             });
             b.Width = 560f * u;
             b.AutoWidth = false;
@@ -141,36 +133,23 @@ internal sealed partial class App
             return;
         }
 
-        var gen = Task.Run(() => AiQuestionClient.GenerateAsync(
-            "一道初中平面几何题，配一个简单的三角形或四边形，点坐标 0..10，题干要提到图中的点。",
-            cfg, CancellationToken.None)).GetAwaiter().GetResult();
-
-        Console.WriteLine($"AI 结果：ok={gen.Ok} {gen.Seconds:F1}s error={gen.Error}");
-        if (gen.Ok)
-            Console.WriteLine($"AI 题目：stem={ClipText(gen.Stem, 80)} " +
-                              $"figure={(gen.Figure != null ? gen.Figure.Kind : "none")} " +
-                              $"points={gen.Figure?.Points2D.Count + gen.Figure?.Points3D.Count ?? 0} " +
-                              $"segments={gen.Figure?.Segments.Count ?? 0}");
-
-        var spec = gen.Figure ?? FigureRenderer.SampleTriangle();
+        var spec = FigureRenderer.SampleTriangle();
         var figure = FigureRenderer.Render(spec);
-        InsertMockTextBoxFromUi();
+        InsertSampleAiCardForTest();
         Stroke card = null;
         foreach (var s in Doc.Strokes)
             if (s.Kind == StrokeKind.TextBox) { card = s; break; }
         if (card?.TextBox != null)
         {
             var b = card.TextBox;
-            b.Title = $"{cfg.Model} · 真实模型 · 1 道";
-            b.Meta = gen.Ok
-                ? $"AI 生成 · {gen.Seconds:F1}s · 请老师核对"
-                : $"AI 失败：{ClipText(gen.Error, 60)}";
+            b.Title = "结构化题图示例 · 1 道";
+            b.Meta = "旧 AI 出题接口已清理，使用示例图";
             b.Questions.Clear();
             b.Questions.Add(new TextBoxQuestion
             {
-                Stem = gen.Ok ? gen.Stem : "真实模型未返回题目，下面是结构化图形兜底。",
-                Answer = gen.Answer,
-                Analysis = gen.Analysis,
+                Stem = "在直角三角形 ABC 中，AB=4，AC=3，求斜边 BC 的长。",
+                Answer = "5",
+                Analysis = "由勾股定理得 BC = 5。",
                 Figure = figure,
             });
             b.Width = 560f * u;
@@ -192,7 +171,7 @@ internal sealed partial class App
         // 真实模型场景 → 本地可拖动三角形对象：
         // AI 只给点坐标，本地用现有 Triangle 对象创建，顶点手柄/移动/撤销全部复用。
         Stroke tri = null;
-        var ptsSpec = gen.Figure?.Points2D;
+        var ptsSpec = spec?.Points2D;
         if (ptsSpec != null && ptsSpec.Count >= 3)
         {
             var names = new List<string>();
@@ -479,7 +458,7 @@ internal sealed partial class App
         // ③ AI 题卡：沿用原有只读渲染。
         Doc.Clear();
         Doc.ClearHistory();
-        InsertMockTextBoxFromUi();
+        InsertSampleAiCardForTest();
         Doc.SelectOnly(Array.Empty<Stroke>());
         Shot("newtext-ai");
         Console.WriteLine("出图：reports/newtext-plain.bmp / newtext-ocr.bmp / newtext-ai.bmp");

@@ -3474,6 +3474,11 @@ internal static class SelectionHandles
     public const float BarButtonWidthLogical = 40f;
     public const float BarGapLogical = 0f;
 
+    /// <summary>AI 拆分按钮的逻辑宽：左主动作区 34dp + 右下拉箭头区 20dp。</summary>
+    public const float BarAiButtonWidthLogical = 54f;
+    private const float BarAiMainWidthLogical = 34f;
+    private const float BarAiArrowWidthLogical = 20f;
+
     /// <summary>
     /// 悬停 / 激活那块**正方形底**从格子边缘往里缩多少（逻辑像素）。
     ///
@@ -3756,7 +3761,8 @@ internal static class SelectionHandles
         // 注意默认参数是 default(RectF)=(0,0)-(0,0)，RectF.IsEmpty 只认 MaxX<MinX，
         // 不能直接 IsEmpty 判空（参见 UnifiedShapePanel keepsOut 的同一条判据）。
         bool hasBarOverride = barOverride.MaxX > barOverride.MinX && barOverride.MaxY > barOverride.MinY;
-        var bar = hasBarOverride ? barOverride : BarRect(sel, dpi, visible, BarButtonCountFor(textBar));
+        var surface = textBar ? SelBarSurface.Text : SelBarSurface.Normal;
+        var bar = hasBarOverride ? barOverride : BarRect(sel, dpi, visible, surface);
         float x = bar.MinX;                                       // 左对齐条（参考图）
         float y = bar.MaxY + PanelGapLogical * dpi;
 
@@ -3802,8 +3808,8 @@ internal static class SelectionHandles
                  + (StyleColumns - 1) * FloatGapLogical) * dpi;
         float h = (FloatPadLogical * 2 + 4 * StyleRowHeightLogical
                  + 3 * FloatGapLogical) * dpi;
-        var bar = BarRect(sel, dpi, visible, BarButtonCountFor(SelBarSurface.Text));
-        var btn = BarButtonRectIn(bar, BarIndexOf(SelBarButton.FontSize, true), dpi);
+        var bar = BarRect(sel, dpi, visible, SelBarSurface.Text);
+        var btn = BarButtonRectIn(bar, BarIndexOf(SelBarButton.FontSize, true), dpi, SelBarSurface.Text);
 
         float x = (btn.MinX + btn.MaxX) * 0.5f - w * 0.5f;
         float y = bar.MaxY + PanelGapLogical * dpi;
@@ -3954,8 +3960,9 @@ internal static class SelectionHandles
         float w = (cellLogical * cells + FloatGapLogical * (cells - 1)
                  + FloatPadLogical * 2) * dpi;
         float h = (cellHeightLogical + FloatPadLogical * 2) * dpi;
-        var bar = BarRect(sel, dpi, visible, BarButtonCountFor(textBar));
-        var btn = BarButtonRectIn(bar, buttonIndex, dpi);
+        var surface = textBar ? SelBarSurface.Text : SelBarSurface.Normal;
+        var bar = BarRect(sel, dpi, visible, surface);
+        var btn = BarButtonRectIn(bar, buttonIndex, dpi, surface);
 
         float x = btn.MinX + (btn.MaxX - btn.MinX) * 0.5f - w * 0.5f;
         float y = bar.MaxY + PanelGapLogical * dpi;
@@ -4226,10 +4233,54 @@ internal static class SelectionHandles
         return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
     }
 
+    /// <summary>某一语义格子的逻辑宽：AI 拆分按钮 54dp，其余 40dp。</summary>
+    public static float BarButtonWidthFor(SelBarButton b)
+        => b == SelBarButton.Ai ? BarAiButtonWidthLogical : BarButtonWidthLogical;
+
+    /// <summary>按界面语义表面算整条逻辑宽 × dpi（AI 拆分按钮比普通格宽 14dp）。</summary>
+    public static float BarWidth(SelBarSurface surface, float dpi)
+    {
+        var order = BarOrder(surface);
+        float w = FloatPadLogical * 2f;
+        for (int i = 0; i < order.Length; i++)
+        {
+            w += BarButtonWidthFor(order[i]);
+            if (i + 1 < order.Length) w += BarGapLogical;
+        }
+        return w * dpi;
+    }
+
+    /// <summary>操作条矩形（同源几何；按 BarSurface 给 AI 拆分按钮留 54dp 宽）。</summary>
+    public static RectF BarRect(in RectF sel, float dpi, in RectF visible, SelBarSurface surface)
+    {
+        float w = BarWidth(surface, dpi);
+        float h = BarHeightLogical * dpi;
+        float x = (sel.MinX + sel.MaxX) * 0.5f - w * 0.5f;
+        float y = sel.MaxY + BarOffsetLogical * dpi;
+
+        if (!visible.IsEmpty)
+        {
+            float margin = BarScreenPaddingLogical * dpi;
+            float left = visible.MinX + margin;
+            float right = MathF.Max(left, visible.MaxX - margin - w);
+            x = Math.Clamp(x, left, right);
+
+            float top = visible.MinY + margin;
+            float bottomMost = visible.MaxY - BarMinBottomMarginLogical * dpi - h;
+            y = MathF.Min(y, MathF.Max(top, bottomMost));
+            if (y < top) y = top;
+        }
+        return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
+    }
+
     /// <summary>第 i 个按钮的矩形（i 从 0 起）。</summary>
     public static RectF BarButtonRect(int i, in RectF sel, float dpi, in RectF visible,
                                       int count = BarButtonCount)
         => BarButtonRectIn(BarRect(sel, dpi, visible, count), i, dpi);
+
+    public static RectF BarButtonRect(int i, in RectF sel, float dpi, in RectF visible,
+                                      SelBarSurface surface)
+        => BarButtonRectIn(BarRect(sel, dpi, visible, surface), i, dpi, surface);
 
     /// <summary>按已算好的操作条矩形取第 i 格；画和命中必须共用这一份。</summary>
     public static RectF BarButtonRectIn(in RectF bar, int i, float dpi)
@@ -4241,10 +4292,29 @@ internal static class SelectionHandles
         return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + btnW, MaxY = bar.MaxY };
     }
 
+    /// <summary>按已算好的操作条矩形 + 表面语义取第 i 格（AI 格 54dp，其余 40dp）。</summary>
+    public static RectF BarButtonRectIn(in RectF bar, int i, float dpi, SelBarSurface surface)
+    {
+        var order = BarOrder(surface);
+        float pad = FloatPadLogical * dpi;
+        float gap = BarGapLogical * dpi;
+        float x = bar.MinX + pad;
+        for (int k = 0; k < i && k < order.Length; k++)
+            x += BarButtonWidthFor(order[k]) * dpi + gap;
+        float btnW = (i >= 0 && i < order.Length
+            ? BarButtonWidthFor(order[i])
+            : BarButtonWidthLogical) * dpi;
+        return new RectF { MinX = x, MinY = bar.MinY, MaxX = x + btnW, MaxY = bar.MaxY };
+    }
+
     /// <summary>点到哪个按钮上了。返回 -1 表示没点到操作条。</summary>
     public static int BarButtonAt(float x, float y, in RectF sel, float dpi, in RectF visible,
                                   int count = BarButtonCount)
         => BarButtonAtIn(x, y, BarRect(sel, dpi, visible, count), dpi, count);
+
+    public static int BarButtonAt(float x, float y, in RectF sel, float dpi, in RectF visible,
+                                  SelBarSurface surface)
+        => BarButtonAtIn(x, y, BarRect(sel, dpi, visible, surface), dpi, surface);
 
     /// <summary>按已算好的操作条矩形做命中；画和命中必须共用这一份。</summary>
     public static int BarButtonAtIn(float x, float y, in RectF bar, float dpi,
@@ -4257,6 +4327,35 @@ internal static class SelectionHandles
             if (x >= b.MinX && x <= b.MaxX) return i;
         }
         return -1;
+    }
+
+    public static int BarButtonAtIn(float x, float y, in RectF bar, float dpi,
+                                    SelBarSurface surface)
+    {
+        if (x < bar.MinX || x > bar.MaxX || y < bar.MinY || y > bar.MaxY) return -1;
+        var order = BarOrder(surface);
+        for (int i = 0; i < order.Length; i++)
+        {
+            var b = BarButtonRectIn(bar, i, dpi, surface);
+            if (x >= b.MinX && x <= b.MaxX) return i;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// AI 拆分按钮的左右子区（画、命中、提示同源）：内缩到 chip 的纵向范围，
+    /// 左 34dp 主区 + 右 20dp 箭头区，严格不重叠。
+    /// </summary>
+    public static void AiSplitParts(in RectF aiBtn, float dpi,
+                                    out RectF mainPart, out RectF arrowPart)
+    {
+        float inset = BarHoverInsetLogical * dpi;
+        float y0 = aiBtn.MinY + inset;
+        float y1 = MathF.Max(y0, aiBtn.MaxY - inset);
+        float split = MathF.Min(aiBtn.MaxX,
+            aiBtn.MinX + BarAiMainWidthLogical * dpi);
+        mainPart = new RectF { MinX = aiBtn.MinX, MinY = y0, MaxX = split, MaxY = y1 };
+        arrowPart = new RectF { MinX = split, MinY = y0, MaxX = aiBtn.MaxX, MaxY = y1 };
     }
 
     // ---- 选中条弹层（AI / `⋯` 共用一套几何，2026-11-08） -----------------

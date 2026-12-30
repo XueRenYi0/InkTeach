@@ -33,7 +33,7 @@ internal sealed partial class App
         Task server = null;
         if (!real)
         {
-            text = string.Join("\n", LoadOcrLines(ocrPath));
+            text = File.ReadAllText(ocrPath);
             listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -76,14 +76,14 @@ internal sealed partial class App
             };
         }
 
-        OptimizeHandwritingFromUi(includeFormulas);
+        RecognizeToTextBoxFromUi();
         var timeout = Environment.TickCount64 + 20_000;
         while (HandOcrBusy && Environment.TickCount64 < timeout)
             SettleFrames(50);
 
         string status = HandOcrStatus;
         Console.WriteLine($"状态：{status}");
-        bool ok = status.StartsWith("已优化", StringComparison.Ordinal) && !HandOcrBusy;
+        bool ok = status.StartsWith("已识别", StringComparison.Ordinal) && !HandOcrBusy;
         Console.WriteLine($"替换后：{Doc.Strokes.Count} 个对象，选中 {Doc.Selected.Count} 个");
 
         var box = EditRegion.Of(Doc.Strokes);

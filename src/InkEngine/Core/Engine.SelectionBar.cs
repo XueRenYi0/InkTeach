@@ -23,6 +23,9 @@ public partial class InkEngine
     /// <summary>三件圆锥曲线试点统一面板的运行时状态（组合对象；ADR-005 不为 Engine 堆字段）。</summary>
     internal readonly ConicPanelState ConicPanel = new();
 
+    /// <summary>选中条 AI 拆分按钮的默认动作记忆与悬停子区（组合对象；不进 SnapshotState）。</summary>
+    internal readonly AiSelectionState AiState = new();
+
     /// <summary>选区正在"闪一下"吗（复制成功的反馈）。</summary>
     internal bool SelFlashing => NowMs < SelFlashUntilMs;
 
@@ -653,8 +656,7 @@ public partial class InkEngine
     }
 
     internal int AiMenuRows
-        => Doc.Selected.Count == 0 ? 0
-         : AiMenuKindNow == AiMenuKind.PlotOnly ? 1 : 2;
+        => Doc.Selected.Count == 0 ? 0 : AiRegistry.ItemsFor(AiMenuKindNow).Length;
 
     /// <summary>AI 菜单才有状态行（识别进度/结果）；`⋯` 没有。</summary>
     internal bool SelectionMenuHasStatusNow
@@ -680,6 +682,8 @@ public partial class InkEngine
     {
         if (Doc.Selected.Count == 0) CloseSelectionMenu();
         int hover = -1;
+        int aiPart = 0;
+        var surface = BarSurfaceNow;
         if (!_drawing && SelectionBarShown)
         {
             if (BarDrawnCollapsed)
@@ -698,7 +702,15 @@ public partial class InkEngine
             {
                 UpdateUnifiedPanelHover(-1f, -1f);
                 hover = SelectionHandles.BarButtonAtIn(x, y, SelectionBarCanvasRect, FurnitureDpi,
-                    SelectionHandles.BarButtonCountFor(BarSurfaceNow));
+                    surface);
+                if (hover >= 0 && SelectionHandles.BarButtonOf(hover, surface) == SelBarButton.Ai)
+                {
+                    var btn = SelectionHandles.BarButtonRectIn(
+                        SelectionBarCanvasRect, hover, FurnitureDpi, surface);
+                    SelectionHandles.AiSplitParts(btn, FurnitureDpi, out var main, out var arrow);
+                    if (x > main.MaxX && x <= arrow.MaxX) aiPart = 2;
+                    else if (x >= main.MinX && x <= main.MaxX) aiPart = 1;
+                }
             }
         }
 
@@ -716,7 +728,12 @@ public partial class InkEngine
             if (lr != FontListHover) { FontListHover = lr; _dirty = true; }
         }
         if (SelMenuHover != menuRow) { SelMenuHover = menuRow; _dirty = true; }
-        if (menuRow >= 0) hover = -1;
+        if (menuRow >= 0) { hover = -1; aiPart = 0; }
+        if (AiState.HoverPart != aiPart)
+        {
+            AiState.HoverPart = aiPart;
+            _dirty = true;
+        }
 
         if (hover == SelBarHover) return;
         SelBarHover = hover;

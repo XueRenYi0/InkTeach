@@ -1,5 +1,3 @@
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 
 namespace InkEngine;
@@ -20,8 +18,6 @@ internal static class AiPlotClient
         public string Model = "";
     }
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
-
     internal static Task<Result> ParseAsync(string request, OcrClient.OcrConfig cfg,
                                             CancellationToken ct)
     {
@@ -31,7 +27,9 @@ internal static class AiPlotClient
             res.Error = "未配置 AI API";
             return Task.FromResult(res);
         }
-        string body = BuildBody(cfg, BuildPrompt(request, false), null);
+        string body = AiHttpClient.BuildChatBody(
+            cfg, "你是数学作图助手。只输出一个 JSON 对象，不要 markdown。",
+            BuildPrompt(request, false), null, 0, 1200);
         return SendAsync(body, cfg, res, request, ct);
     }
 
@@ -51,7 +49,9 @@ internal static class AiPlotClient
             res.Error = "图片为空";
             return Task.FromResult(res);
         }
-        string body = BuildBody(cfg, BuildPrompt(request, true), png);
+        string body = AiHttpClient.BuildChatBody(
+            cfg, "你是数学作图助手。只输出一个 JSON 对象，不要 markdown。",
+            BuildPrompt(request, true), png, 0, 1200);
         return SendAsync(body, cfg, res, request, ct);
     }
 
@@ -105,21 +105,6 @@ internal static class AiPlotClient
             (fromImage ? "图片：" + (request ?? "") : "用户要求：" + (request ?? ""));
     }
 
-    private static string BuildBody(OcrClient.OcrConfig cfg, string prompt, byte[] png)
-    {
-        string J(string s) => "\"" + JsonEncodedText.Encode(s ?? "").ToString() + "\"";
-        string content = png == null
-            ? J(prompt)
-            : "[{\"type\":\"text\",\"text\":" + J(prompt) + "}," +
-              "{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64," +
-              Convert.ToBase64String(png) + "\"}}]";
-        return "{\"model\":" + J(cfg.Model) +
-               ",\"stream\":false,\"temperature\":0,\"max_tokens\":1200," +
-               "\"messages\":[{\"role\":\"system\",\"content\":" +
-               J("你是数学作图助手。只输出一个 JSON 对象，不要 markdown。") + "}," +
-               "{\"role\":\"user\",\"content\":" + content + "}]}";
-    }
-
     private static async Task<Result> SendAsync(string body, OcrClient.OcrConfig cfg,
                                                 Result res, string request,
                                                 CancellationToken ct)
@@ -127,42 +112,23 @@ internal static class AiPlotClient
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Post, cfg.Endpoint);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Key);
-            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            req.Content = new StringContent(body, Encoding.UTF8, "application/json");
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(55));
-            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead,
-                                                  cts.Token).ConfigureAwait(false);
-            string raw = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            res.Raw = raw;
-            if (!resp.IsSuccessStatusCode)
+            var chat = await AiHttpClient.PostChatAsync(cfg, body, 55, retryOnTimeout: true, ct)
+                                       .ConfigureAwait(false);
+            res.Raw = chat.Raw;
+            if (!chat.Ok)
             {
-                res.Error = $"HTTP {(int)resp.StatusCode}: " + Clip(raw, 160);
+                res.Error = chat.TimedOut || chat.Cancelled ? "AI 请求超时" : chat.Error;
                 return res;
             }
 
-            using var doc = JsonDocument.Parse(raw);
-            string content = null;
-            if (doc.RootElement.TryGetProperty("choices", out var choices)
-                && choices.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var c in choices.EnumerateArray())
-                {
-                    if (c.TryGetProperty("message", out var m)
-                        && m.TryGetProperty("content", out var v)
-                        && v.ValueKind == JsonValueKind.String)
-                    { content = v.GetString(); break; }
-                }
-            }
+            string content = AiHttpClient.ExtractContent(chat.Raw);
             if (string.IsNullOrWhiteSpace(content))
             {
                 res.Error = "模型没有返回 content";
                 return res;
             }
 
-            string json = ExtractJson(content);
+            string json = AiHttpClient.ExtractJson(content);
             using var q = JsonDocument.Parse(json);
             var root = q.RootElement;
             var spec = PlotSpecJson.Read(root);
@@ -324,20 +290,4 @@ internal static class AiPlotClient
                   .Replace("log(", "log2(", StringComparison.Ordinal);
     }
 
-    private static string ExtractJson(string s)
-    {
-        s = s.Trim();
-        if (s.StartsWith("```", StringComparison.Ordinal))
-        {
-            int nl = s.IndexOf('\n');
-            if (nl >= 0) s = s[(nl + 1)..];
-            int end = s.LastIndexOf("```", StringComparison.Ordinal);
-            if (end >= 0) s = s[..end];
-        }
-        int a = s.IndexOf('{'), b = s.LastIndexOf('}');
-        return a >= 0 && b > a ? s[a..(b + 1)] : s;
-    }
-
-    private static string Clip(string s, int n)
-        => string.IsNullOrEmpty(s) ? "" : s.Length <= n ? s : s[..n] + "…";
 }

@@ -11,22 +11,21 @@ using Vortice.Mathematics;
 namespace InkEngine;
 
 /// <summary>
-/// AI 菜单「手写优化」的运行时：
+/// AI 菜单的识别运行时：
 ///   选中文字笔迹 → 渲染成白底 PNG → 调 <see cref="OcrClient"/> → 逐行 Recognize
-///   → 回到主线程 <see cref="HandwritingReplace.Apply"/>（一步撤销）。
+///   → 回到主线程放进文本框 / 继续识别作图（一步撤销）。
 ///
 /// 网络在后台线程跑，主循环只做“取结果 + 改文档”，界面不会卡。
 /// </summary>
 public partial class InkEngine
 {
-    private enum HandOcrMode { Handwriting, TextBox, Plot }
+    private enum HandOcrMode { TextBox, Plot }
 
     private sealed class HandOcrDone
     {
         public List<Stroke> Selected;
         public RectF Region;
         public OcrClient.OcrResult Result;
-        public bool IncludeFormulas;
         public HandOcrMode Mode;
         public Color4 InkColor;
     }
@@ -47,13 +46,9 @@ public partial class InkEngine
         InvalidateUi();
     }
 
-    /// <summary>AI 菜单「手写优化」：开始识别，立即返回。</summary>
-    internal void OptimizeHandwritingFromUi(bool includeFormulas = false)
-        => StartHandOcr(HandOcrMode.Handwriting, includeFormulas);
-
     /// <summary>AI 菜单「识别到文本框」：识别后放进普通文本框（公式用 $...$ 渲染）。</summary>
     internal void RecognizeToTextBoxFromUi()
-        => StartHandOcr(HandOcrMode.TextBox, true);
+        => StartHandOcr(HandOcrMode.TextBox);
 
     /// <summary>
     /// AI 菜单「识别成题卡」：选中图片 → OCR → 一题一条 → 一张卡（原图保留）。
@@ -137,7 +132,7 @@ public partial class InkEngine
             }
         }
 
-        StartHandOcr(HandOcrMode.Plot, true);
+        StartHandOcr(HandOcrMode.Plot);
     }
 
     /// <summary>文本框/题卡 → 作图提示词（普通文本 + 所有题干）。</summary>
@@ -151,7 +146,8 @@ public partial class InkEngine
         return sb.ToString().Trim();
     }
 
-    private void StartHandOcr(HandOcrMode mode, bool includeFormulas)    {
+    private void StartHandOcr(HandOcrMode mode)
+    {
         if (_handOcrBusy)
         {
             SetHandOcrStatus("正在识别，请稍候…");
@@ -171,25 +167,12 @@ public partial class InkEngine
         {
             SetHandOcrStatus(mode == HandOcrMode.Plot
                 ? "请选中题目文字/手写题，或单张题目图片"
-                : "先框选要优化的文字笔迹");
+                : "先框选要识别的文字笔迹");
             return;
         }
 
-        int graphicLike = 0;
-        foreach (var s in selected)
-        {
-            var b = s.WorldInkBounds;
-            if (b.IsEmpty) continue;
-            if (b.MaxX - b.MinX > 350f || b.MaxY - b.MinY > 180f) graphicLike++;
-        }
-        if (mode != HandOcrMode.TextBox && graphicLike > 3)
-        {
-            SetHandOcrStatus($"选区里图形较多（{graphicLike} 条长线），请只框选文字");
-            return;
-        }
-
-        // 「识别到文本框」/「识别作图」只需要题目文字：把图形长线从 OCR 图里剔掉（公式分式线一般 <350）。
-        if (mode is HandOcrMode.TextBox or HandOcrMode.Plot)
+        // 「识别作图」只需要题目文字：把图形长线从 OCR 图里剔掉（公式分式线一般 <350）。
+        if (mode == HandOcrMode.Plot)
         {
             var textOnly = new List<Stroke>();
             foreach (var s in selected)
@@ -234,9 +217,7 @@ public partial class InkEngine
         _handOcrBusy = true;
         SetHandOcrStatus(mode == HandOcrMode.TextBox
             ? "识别中…（文本框）"
-            : mode == HandOcrMode.Plot
-                ? "识别作图中…（先认题，再解析）"
-                : includeFormulas ? "识别中…（含公式）" : "识别中…（约 2–5 秒）");
+            : "识别作图中…（先认题，再解析）");
 
         _handOcrCts?.Cancel();
         _handOcrCts = new CancellationTokenSource();
@@ -247,16 +228,13 @@ public partial class InkEngine
         {
             string prompt = mode == HandOcrMode.TextBox
                 ? OcrClient.BoxPrompt
-                : mode == HandOcrMode.Plot
-                    ? OcrClient.BoardPrompt
-                    : includeFormulas ? OcrClient.BoxPrompt : OcrClient.BoardPrompt;
+                : OcrClient.BoardPrompt;
             var result = await OcrClient.RecognizeAsync(png, cfg, prompt, ct,
                                         withBoxes: mode == HandOcrMode.TextBox)
                                         .ConfigureAwait(false);
             if (gen != Volatile.Read(ref _handOcrGeneration)) return;
             var done = new HandOcrDone { Selected = selected, Region = region, Result = result,
-                                          IncludeFormulas = includeFormulas, Mode = mode,
-                                          InkColor = inkColor };
+                                          Mode = mode, InkColor = inkColor };
             Interlocked.Exchange(ref _handOcrDone, done);
         });
     }
@@ -361,74 +339,6 @@ public partial class InkEngine
                 : $"已识别 {done.Result.Lines.Length} 行 → 文本");
             return;
         }
-
-        string font = GlyphText.HandwritingFontPath;
-        if (string.IsNullOrEmpty(font))
-        {
-            SetHandOcrStatus("系统缺少可用字体");
-            return;
-        }
-
-        int boxed = 0;
-        foreach (var item in done.Result.Items) if (item.HasBox) boxed++;
-
-        // 先做一次切行对齐检查：OCR 行数和几何行数差太多，说明这一页是
-        // 双栏 / 公式碎片 / 图形混排，硬替换会把整行搬到错误位置。
-        var detected = HandwritingReplace.DetectLines(done.Selected, done.Region,
-                                                      done.Result.Lines.Length);
-        if (detected.Count != done.Result.Lines.Length)
-        {
-            // 几何对不上时再走 OCR 行框；单栏能对齐的板书仍用几何切行，
-            // 它比 bbox 更贴原笔迹（bbox 容易漏掉框边的批注/下划线）。
-            // bbox 路径目前仍是实验：b2 实测会留下大量框外残笔，默认不开。
-            if (Environment.GetEnvironmentVariable("INKTEACH_HAND_BBOX") == "1"
-                && done.Result.Items.Count == done.Result.Lines.Length
-                && boxed >= done.Result.Lines.Length * 0.7f)
-            {
-                int bboxLines = ApplyBboxHandwriting(done, font, out var bboxGlyphs);
-                if (bboxLines > 0)
-                {
-                    Doc.Selected.Clear();
-                    Doc.Selected.AddRange(bboxGlyphs);
-                    Console.WriteLine($"[手写优化/bbox] {bboxLines} 行，{done.Result.Seconds:F1}s");
-                    SetHandOcrStatus($"已优化 {bboxLines} 行（按识别框）");
-                    return;
-                }
-            }
-            Console.WriteLine($"[手写优化] 拒绝对齐：几何 {detected.Count} 行 / OCR {done.Result.Lines.Length} 行");
-            SetHandOcrStatus($"排版复杂（检测 {detected.Count} / 识别 {done.Result.Lines.Length} 行），请只框选文字");
-            return;
-        }
-
-        int lines = HandwritingReplace.Apply(Doc, done.Selected, done.Region,
-                                             done.Result.Lines, font, done.IncludeFormulas,
-                                             out var glyphs, out int skipped);
-        if (lines == 0)
-        {
-            SetHandOcrStatus(skipped > 0
-                ? $"只识别到公式行（{skipped} 行已保留原笔迹）"
-                : "没有匹配到可替换的文字行");
-            return;
-        }
-
-        // 替换完选中新对象：操作条还在，AI 菜单还能继续显示结果。
-        Doc.Selected.Clear();
-        Doc.Selected.AddRange(glyphs);
-        Console.WriteLine($"[手写优化] {lines} 行，{done.Result.Seconds:F1}s，" +
-                          $"tokens {done.Result.PromptTokens}/{done.Result.CompletionTokens}");
-        if (skipped > 0)
-            SetHandOcrStatus($"已优化 {lines} 行；{skipped} 个公式行保留原笔迹");
-        else if (done.IncludeFormulas)
-        {
-            int math = 0;
-            foreach (var line in done.Result.Lines)
-                if (OcrText.HasMath(line)) math++;
-            SetHandOcrStatus(math > 0
-                ? $"已优化 {lines} 行；公式可能有识别误差"
-                : $"已优化 {lines} 行（Ctrl+Z 可撤销）");
-        }
-        else
-            SetHandOcrStatus($"已优化 {lines} 行（Ctrl+Z 可撤销）");
     }
 
     /// <summary>
@@ -481,10 +391,6 @@ public partial class InkEngine
         var heights = new List<float>();
         var centers = new List<float>();
 
-        // 几何切行始终算一份：它比 OCR 的 bbox 更贴**墨迹本身**，用来定字号和行距；
-        // OCR bbox 主要负责“这一行是什么颜色”和双栏拆分。
-        var detected = HandwritingReplace.DetectLines(done.Selected, region, lines.Count);
-
         if (useItems)
         {
             foreach (var item in items)
@@ -493,40 +399,18 @@ public partial class InkEngine
                 {
                     var box = ItemBox(item, pngBox);
                     colors.Add(DominantInkColor(done.Selected, box));
+                    heights.Add(box.MaxY - box.MinY);
+                    centers.Add((box.MinY + box.MaxY) * 0.5f);
                 }
                 else colors.Add(done.InkColor);
             }
         }
-        else if (detected.Count == lines.Count)
+        else
         {
-            foreach (var line in detected) colors.Add(line.Color);
+            for (int i = 0; i < lines.Count; i++) colors.Add(done.InkColor);
         }
 
-        // 字号 / 行距：优先用几何行（紧贴墨迹）；几何行切多了/切少了也用它的
-        // **低位数**，因为中位数容易被分式、上下标撑高的行带带偏。
-        bool useDetectedMetrics = detected.Count >= 2
-                                  && detected.Count >= lines.Count * 0.65f;
-        if (useDetectedMetrics)
-        {
-            foreach (var line in detected)
-            {
-                heights.Add(line.Box.MaxY - line.Box.MinY);
-                centers.Add((line.Box.MinY + line.Box.MaxY) * 0.5f);
-            }
-        }
-        else if (useItems)
-        {
-            foreach (var item in items)
-            {
-                if (!item.HasBox) continue;
-                var box = ItemBox(item, pngBox);
-                heights.Add(box.MaxY - box.MinY);
-                centers.Add((box.MinY + box.MaxY) * 0.5f);
-            }
-        }
-
-        float medianH = LowerMedian(heights,
-            detected.Count >= lines.Count ? 0.45f : 0.5f);
+        float medianH = LowerMedian(heights, 0.5f);
         if (medianH <= 0f)
             medianH = (region.MaxY - region.MinY) / MathF.Max(1f, lines.Count);
 
@@ -539,16 +423,15 @@ public partial class InkEngine
         }
         float pitch = Median(gaps);
 
-        // 两个估计取大：紧贴墨迹的行高，和“行中心距 / 1.75”。
-        // 只用行高会把小字行估小，再用大行距补高度，结果字小、行空。
+        // 两个估计取大：贴近墨迹的行高，和“行中心距 / 1.75”。
+        bool enoughLines = heights.Count >= lines.Count;
         float fontPx = Math.Clamp(MathF.Max(medianH * 0.76f,
-                                            pitch > 0f && detected.Count >= lines.Count
-                                                ? pitch / 1.75f : 0f),
+                                            pitch > 0f && enoughLines ? pitch / 1.75f : 0f),
                                   9f * u, 72f * u);
 
-        float spacing = detected.Count >= lines.Count && pitch > 0f
+        float spacing = enoughLines && pitch > 0f
             ? Math.Clamp(pitch / fontPx, 1.0f, 2.2f)
-            : TextBoxFaces.DefaultLineSpacing;   // 几何行被合并（双栏/整页）：不拿合并行距当行距
+            : TextBoxFaces.DefaultLineSpacing;
 
         float boxW = MathF.Max(120f * u, (region.MaxX - region.MinX) + pad * 2f);
         var target = new RectF
@@ -563,7 +446,7 @@ public partial class InkEngine
             int boxes = 0;
             if (useItems) foreach (var item in items) if (item.HasBox) boxes++;
             Console.WriteLine($"[布局] 选区 {(region.MaxX - region.MinX):F0}×{(region.MaxY - region.MinY):F0}，" +
-                              $"OCR {items?.Count ?? 0} 行（bbox {boxes}），几何 {detected.Count} 行，" +
+                              $"OCR {items?.Count ?? 0} 行（bbox {boxes}），行框 {heights.Count}，" +
                               $"中位行高 {medianH:F1} → 字号 {fontPx / u:F1}px，行距 {spacing:F2}×");
         }
         var card = CreatePlainTextBoxAt(text, target, done.InkColor, DefaultTextFace,
@@ -716,68 +599,6 @@ public partial class InkEngine
         if (rw >= bw && rw >= ow && rw > 0) return new Color4(rr / rw, rg / rw, rb / rw, 1f);
         if (bw >= rw && bw >= ow && bw > 0) return new Color4(br / bw, bg / bw, bb / bw, 1f);
         return new Color4(or_ / ow, og / ow, ob / ow, 1f);
-    }
-
-    /// <summary>
-    /// 按 OCR 行框就地替换：复杂板书（双栏、行数对不上）不再整块拒绝。
-    /// 只删“落在该行框里”的笔迹 + 行内短下划线，图形和框外内容保留。
-    /// </summary>
-    private int ApplyBboxHandwriting(HandOcrDone done, string font, out List<Stroke> glyphs)
-    {
-        glyphs = new List<Stroke>();
-        var items = done.Result.Items;
-        if (items == null || items.Count == 0) return 0;
-
-        var pngBox = done.Region.Inflate(12f);
-        var lines = new List<HandwritingReplace.TextLine>();
-        var texts = new List<string>();
-        int skipped = 0;
-
-        foreach (var item in items)
-        {
-            if (!item.HasBox) continue;
-            string raw = item.Text?.Trim();
-            if (string.IsNullOrEmpty(raw)) continue;
-            if (!done.IncludeFormulas && OcrText.HasMath(raw)) { skipped++; continue; }
-
-            var box = ItemBox(item, pngBox);
-            if (box.MaxX - box.MinX < 4f || box.MaxY - box.MinY < 4f) continue;
-
-            var line = new HandwritingReplace.TextLine
-            {
-                Box = box,
-                Color = DominantInkColor(done.Selected, box),
-            };
-
-            foreach (var s in done.Selected)
-            {
-                var b = s.WorldInkBounds;
-                if (b.IsEmpty) continue;
-                float iw = MathF.Min(b.MaxX, box.MaxX) - MathF.Max(b.MinX, box.MinX);
-                float ih = MathF.Min(b.MaxY, box.MaxY) - MathF.Max(b.MinY, box.MinY);
-                float area = MathF.Max(1f, (b.MaxX - b.MinX) * (b.MaxY - b.MinY));
-                bool overlap = iw > 0 && ih > 0 && iw * ih / area > 0.25f;
-                float cx = (b.MinX + b.MaxX) * 0.5f, cy = (b.MinY + b.MaxY) * 0.5f;
-                bool center = cx >= box.MinX && cx <= box.MaxX
-                              && cy >= box.MinY && cy <= box.MaxY
-                              && (b.MaxX - b.MinX) <= (box.MaxX - box.MinX) * 1.8f
-                              && (b.MaxY - b.MinY) <= (box.MaxY - box.MinY) * 1.8f;
-                if (overlap || center) line.Strokes.Add(s);
-            }
-
-            HandwritingReplace.AddUnderlineStrokes(line, done.Selected);
-            if (line.Strokes.Count == 0) continue;
-            lines.Add(line);
-            texts.Add(raw);
-        }
-
-        if (lines.Count == 0) return 0;
-        int n = HandwritingReplace.ApplyLines(Doc, done.Selected, lines, texts, font,
-                                               done.IncludeFormulas, out glyphs, out int skipped2);
-        skipped += skipped2;
-        if (SelfCheckMode)
-            Console.WriteLine($"[手写优化/bbox] 行框 {lines.Count}，跳过公式 {skipped}，替换 {n}");
-        return n;
     }
 
     private static float Median(List<float> values)

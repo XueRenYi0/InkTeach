@@ -1416,7 +1416,7 @@ public partial class InkEngine
         bool unified = UnifiedPanelActive;
         var kind = unified ? UnifiedShapePanel.KindOf(s) : PilotKind.None;
         if (!unified || kind == PilotKind.None)
-            return SelectionHandles.BarRect(aabb, unit, vp, SelectionHandles.BarButtonCountFor(BarSurfaceNow));
+            return SelectionHandles.BarRect(aabb, unit, vp, BarSurfaceNow);
         return ConicPanel.CardRectNow(Doc.Version, s, kind, aabb, unit, vp,
             UnifiedShapePanel.ExtraRowCount(s), SelectionHandles.RotateHandleVisible(s), UnifiedPanelKeepOut(s, aabb));
     }
@@ -1441,7 +1441,6 @@ public partial class InkEngine
                   || !sameSel;
         var aabb = LiveSelectionFrame.CanvasAabb;
         bool unifiedSel = UnifiedPanelActive && sel.Count == 1;
-        int count = SelectionHandles.BarButtonCountFor(BarSurfaceNow);
         if (!stale)
         {
             // 统一面板在拖动预览期间要跟着选区框走（模型不变、LiveSelectionFrame 变），
@@ -1456,7 +1455,7 @@ public partial class InkEngine
 
         _barCanvasCache = unifiedSel
             ? UnifiedPanelComputeCard(sel[0], aabb, unit, vp)
-            : SelectionHandles.BarRect(aabb, unit, vp, count);
+            : SelectionHandles.BarRect(aabb, unit, vp, BarSurfaceNow);
         _dotCanvasCache = SelectionHandles.BarCollapsedRect(aabb, unit, vp);
         _barCacheVersion = Doc.Version;
         _barCacheUnit = unit;

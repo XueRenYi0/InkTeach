@@ -148,14 +148,28 @@ public partial class InkEngine
             }
         }
 
-        // ---- ② 选中操作条十格 ----
+        // ---- ② 选中操作条 ----
         if (SelectionBarShown && SelBarHover >= 0)
         {
+            var btnKind = SelectionHandles.BarButtonOf(SelBarHover, BarSurfaceNow);
             var btn = BarDrawnCollapsed
                 ? SelectionDotCanvasRect
-                : SelectionHandles.BarButtonRectIn(SelectionBarCanvasRect, SelBarHover, FurnitureDpi);
-            var (t, k, n) = BarButtonTip(
-                SelectionHandles.BarButtonOf(SelBarHover, BarSurfaceNow));
+                : SelectionHandles.BarButtonRectIn(SelectionBarCanvasRect, SelBarHover, FurnitureDpi, BarSurfaceNow);
+            if (!BarDrawnCollapsed && btnKind == SelBarButton.Ai)
+            {
+                SelectionHandles.AiSplitParts(btn, FurnitureDpi, out var mainPart, out var arrowPart);
+                if (AiState.HoverPart == 2)
+                {
+                    EngineTooltipHover(200 + SelBarHover * 4 + 2, "切换 AI 功能", null,
+                        "打开 AI 功能菜单并切换默认动作", arrowPart);
+                    return;
+                }
+                var spec = AiState.GetActiveSpec(AiMenuKindNow);
+                string title = $"AI · {spec.ShortName}（点击直接执行）";
+                EngineTooltipHover(200 + SelBarHover * 4 + 1, title, null, null, mainPart);
+                return;
+            }
+            var (t, k, n) = BarButtonTip(btnKind);
             if (t != null)
             {
                 EngineTooltipHover(200 + SelBarHover, t, k, n, btn);

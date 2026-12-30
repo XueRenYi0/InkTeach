@@ -735,6 +735,10 @@ internal static class UnitTestRunner
         (nameof(UnitTestsNoiseMeter.NoiseMeter_ForgivingEnergy_BriefSlipRecoversToFullThreeFlowers), UnitTestsNoiseMeter.NoiseMeter_ForgivingEnergy_BriefSlipRecoversToFullThreeFlowers),
         (nameof(UnitTestsNoiseMeter.NoiseMeter_ProlongedNoise_DropsGrades_ThreeFlowersAndFiveElements), UnitTestsNoiseMeter.NoiseMeter_ProlongedNoise_DropsGrades_ThreeFlowersAndFiveElements),
         (nameof(UnitTestsNoiseMeter.NoiseMeter_Layout_CornerAnchoredExpansion_AndPopoverNonOverlapping), UnitTestsNoiseMeter.NoiseMeter_Layout_CornerAnchoredExpansion_AndPopoverNonOverlapping),
+        // AI 独立模块底座与 ClassIn 拆分按钮
+        (nameof(UnitTestsAiCore.AiHttpClient_BuildChatBody_ThinkingAndJsonExtract), UnitTestsAiCore.AiHttpClient_BuildChatBody_ThinkingAndJsonExtract),
+        (nameof(UnitTestsAiCore.AiRegistry_StateMemory_AndPersistenceRoundTrip), UnitTestsAiCore.AiRegistry_StateMemory_AndPersistenceRoundTrip),
+        (nameof(UnitTestsAiCore.SelectionHandles_AiSplitButton_GeometryAndHitTest), UnitTestsAiCore.SelectionHandles_AiSplitButton_GeometryAndHitTest),
     };
 
     public static int Run(string[] args)

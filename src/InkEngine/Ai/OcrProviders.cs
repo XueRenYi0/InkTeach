@@ -45,7 +45,7 @@ internal static class OcrProviders
             "deepseek-flash", "https://platform.deepseek.com/api_keys",
             new[] { "deepseek-flash" }),
         new("dashscope", "阿里百炼", "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "qwen3.5-omni-flash", "https://bailian.console.aliyun.com/",
+            "qwen3.5-ocr", "https://bailian.console.aliyun.com/",
             Array.Empty<string>()),
         new("volcengine-ark", "火山方舟", "https://ark.cn-beijing.volces.com/api/v3",
             "doubao-seed-2-1-lite-260915", "https://console.volcengine.com/ark",

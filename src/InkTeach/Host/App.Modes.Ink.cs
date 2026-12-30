@@ -286,33 +286,11 @@ internal sealed partial class App
             _quit = true;
             return null;
         }),
-        new("--handblocks", "", args =>
-        {
-            _autoExitAt = double.MaxValue;
-            _nextLogAt = double.MaxValue;
-            HandBlocksDump(args.Length > 1 ? args[1] : "");
-            _quit = true;
-            return null;
-        }),
         new("--handletest", "", args =>
         {
             _autoExitAt = double.MaxValue;
             _nextLogAt = double.MaxValue;
             HandleTest();
-            return null;
-        }),
-        new("--handreplace", "", args =>
-        {
-            _autoExitAt = double.MaxValue;
-            _nextLogAt = double.MaxValue;
-            SetUiFactory(() => new InkUi.FullUi());
-            SettleFrames(200);
-            HandReplacePng(args.Length > 1 ? args[1] : "",
-                           args.Length > 2 ? args[2] : "",
-                           args.Length > 3 ? args[3] : "reports/handreplace.png",
-                           args.Length > 4 ? args[4] : @"C:\Windows\Fonts\simkai.ttf",
-                           args.Length > 5 && float.TryParse(args[5], out float tl) ? tl : 0f);
-            _quit = true;
             return null;
         }),
         new("--handtextbox", "", args =>

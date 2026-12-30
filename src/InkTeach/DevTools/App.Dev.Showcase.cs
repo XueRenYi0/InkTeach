@@ -33,16 +33,14 @@ internal sealed partial class App
             return;
         }
 
-        // ① 面板
-        ui.OpenAiPanelForTest();
+        // ① 直接插入示例题卡（旧出题面板已于 AI 重构阶段 1 移除）
+        InsertSampleAiCardForTest();
         SettleFrames(400);
         string p1 = path;
         bool ok1 = ScreenProbe.SaveBmp(p1, (int)_virtualX, (int)_virtualY,
                                        (int)_virtualW, (int)_virtualH);
 
-        // ② 生成 mock 题卡（答案默认折叠）
-        ui.GenerateMockForTest();
-        SettleFrames(400);
+        // ② 题卡展开（保持截图文件名兼容）
         string p2 = System.IO.Path.ChangeExtension(path, null) + "-card.bmp";
         bool ok2 = ScreenProbe.SaveBmp(p2, (int)_virtualX, (int)_virtualY,
                                        (int)_virtualW, (int)_virtualH);

@@ -461,55 +461,6 @@ internal sealed class TextBoxData
     }
 
     /// <summary>
-    /// 1A 的 mock 题卡：固定三题，题干黑、答案/解析红，答案默认折叠。
-    /// 接模型以后只换这个工厂，题卡和排版一行都不用改。
-    /// </summary>
-    public static TextBoxData CreateMock(string prompt, float unit)
-    {
-        string topic = "二次函数";
-        if (!string.IsNullOrEmpty(prompt))
-        {
-            if (prompt.Contains("一元二次方程", StringComparison.Ordinal)) topic = "一元二次方程";
-            else if (prompt.Contains("函数单调性", StringComparison.Ordinal)) topic = "函数单调性";
-            else if (prompt.Contains("二次函数", StringComparison.Ordinal)) topic = "二次函数";
-            else if (prompt.Contains("函数", StringComparison.Ordinal)) topic = "函数";
-        }
-
-        var c = new TextBoxData
-        {
-            Role = TextBoxRole.AiQuestion,
-            Title = $"{topic} · 中等 · 3 道",
-            Meta = "AI 生成 · 示例数据，请老师核对",
-            Unit = MathF.Max(0.5f, unit),
-            Width = 560f * MathF.Max(0.5f, unit),
-            AutoHeight = true,
-            FontSize = 14.5f,
-            Fill = new Color4(1f, 1f, 1f, 0.98f),
-            Border = new Color4(0.86f, 0.88f, 0.91f, 1f),
-        };
-        c.Questions.Add(new TextBoxQuestion
-        {
-            Stem = "1. 已知二次函数 \\(y=x^2-4x+3\\)。\n（1）求它的对称轴和顶点坐标；\n（2）当 x 取何值时，y 随 x 增大而减小？",
-            Answer = "对称轴 \\(x=2\\)，顶点 \\((2,-1)\\)；当 \\(x<2\\) 时，y 随 x 增大而减小。",
-            Analysis = "配方得 y = (x − 2)² − 1，所以对称轴 x = 2、顶点 (2, −1)；开口向上，对称轴左侧递减。",
-        });
-        c.Questions.Add(new TextBoxQuestion
-        {
-            Stem = "2. 二次函数 y = −2(x + 1)² + 8 的图象与 x 轴交于 A、B 两点，求线段 AB 的长度。",
-            Answer = "AB = 4。",
-            Analysis = "令 y = 0，得 (x + 1)² = 4，所以 x₁ = −3、x₂ = 1，AB = 1 − (−3) = 4。",
-        });
-        c.Questions.Add(new TextBoxQuestion
-        {
-            Stem = "3. 某商店销售一种商品，每件进价 40 元。售价 60 元时每天可卖出 100 件；售价每降低 1 元，每天多卖出 10 件。求每天利润的最大值。",
-            Answer = "每天利润最大为 2250 元。",
-            Analysis = "设售价降低 x 元，利润 W = (20 − x)(100 + 10x) = −10(x − 5)² + 2250，所以 x = 5 时 W 最大，为 2250 元。",
-        });
-        c.InvalidateLayout();
-        return c;
-    }
-
-    /// <summary>
     /// 普通文本框：**宽度手动、高度永远自动**（2026-11-01 定稿）。
     /// 默认字号 18（与 ClassIn 的常用档一致）；内容多高框就多高，没有内部滚动。
     /// </summary>
@@ -1496,64 +1447,9 @@ internal static class TextBoxLayout
 /// </summary>
 public partial class InkEngine
 {
-    internal string AiPromptText = "给初二出三道二次函数题，中等难度，带答案";
-
-    private IntPtr _aiPromptHwnd;
-    private Native.WndProcDelegate _aiPromptWndProc;
-    private IntPtr _aiPromptOldProc;
-    private bool _aiPromptEditing;
-    private bool _aiPromptHadNoActivate;
-
     private bool _aiCardCapturing;
 
-    internal bool AiPromptEditing => _aiPromptEditing;
-
     // ---- 插入 ---------------------------------------------------------------
-
-    internal void InsertMockTextBoxFromUi()
-    {
-        HideAiPromptEdit();
-        if (_textBoxEditing) EndTextBoxEditFromUi(true);
-        var screen = ScreenRectPhysical();
-        float u = MathF.Max(0.75f, DpiScale);
-        var card = TextBoxData.CreateMock(AiPromptText, u);
-        float screenW = screen.MaxX - screen.MinX;
-        float maxW = MathF.Max(240f * u, MathF.Min(screenW * 0.8f, screenW - 32f * u));
-        float minW = MathF.Min(360f * u, maxW);
-        card.SetWidth(Math.Clamp(560f * u, minW, maxW));
-        _ = card.EnsureLayout();
-
-        float cx = ScreenToCanvasX((screen.MinX + screen.MaxX) * 0.5f);
-        float cy = ScreenToCanvasY((screen.MinY + screen.MaxY) * 0.5f);
-        float x = cx - card.Width * 0.5f;
-        float y = cy - card.LayoutHeight * 0.5f;
-        x = Math.Clamp(x, ScreenToCanvasX(screen.MinX) + 16f * u,
-            MathF.Max(ScreenToCanvasX(screen.MinX) + 16f * u,
-                      ScreenToCanvasX(screen.MaxX) - card.Width - 16f * u));
-        y = Math.Clamp(y, ScreenToCanvasY(screen.MinY) + 16f * u,
-            MathF.Max(ScreenToCanvasY(screen.MinY) + 16f * u,
-                       ScreenToCanvasY(screen.MaxY) - card.LayoutHeight - 16f * u));
-
-        var s = new Stroke
-        {
-            // 文本框/题卡的对象身份看 Kind=TextBox，不看当前手里拿什么工具；
-            // 写 Marquee 避免把新加的 Tool.Text 值带进存档（旧程序不认识 32）。
-            Tool = Tool.Marquee,
-            Kind = StrokeKind.TextBox,
-            TextBox = card,
-            Color = new Color4(0.12f, 0.14f, 0.18f, 1f),
-            Width = 0f,
-        };
-        s.SetPoints(new[]
-        {
-            new Vector2(x, y),
-            new Vector2(x + card.Width, y + card.LayoutHeight),
-        });
-        Doc.AddStroke(s);
-        SetInkStatus("已插入一张 AI 示例题卡（1A）");
-        _dirty = true;
-        NotifyUiStateChanged();
-    }
 
     private sealed class AiPlotDone
     {
@@ -1576,7 +1472,6 @@ public partial class InkEngine
     /// </summary>
     internal void InsertAiPlotFromUi(string prompt)
     {
-        HideAiPromptEdit();
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
         if (_aiPlotBusy)
         {
@@ -1801,7 +1696,6 @@ public partial class InkEngine
             ShowToast("正在识别上一张，请稍等");
             return;
         }
-        HideAiPromptEdit();
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
 
         var state = OcrProviders.Load();
@@ -2609,153 +2503,4 @@ public partial class InkEngine
         }
     }
 
-    // ---- 文字输入（原生 EDIT，中文/输入法交给系统）-------------------------
-
-    internal void BeginAiPromptEditFromUi(float x, float y, float w, float h)
-    {
-        if (_textBoxEditing) EndTextBoxEditFromUi(true);
-        EnsureAiPromptWindow();
-        if (_aiPromptHwnd == IntPtr.Zero) return;
-
-        Native.SetWindowTextW(_aiPromptHwnd, AiPromptText ?? "");
-        var font = EnsureLibraryRenameFont(UiUnit);
-        Native.SendMessage(_aiPromptHwnd, Native.WM_SETFONT, font, new IntPtr(1));
-        int margin = Math.Max(2, (int)MathF.Round(6f * UiUnit));
-        Native.SendMessage(_aiPromptHwnd, Native.EM_SETMARGINS,
-                           new IntPtr(Native.EC_LEFTMARGIN | Native.EC_RIGHTMARGIN),
-                           new IntPtr(margin | (margin << 16)));
-        Native.SendMessage(_aiPromptHwnd, Native.EM_SETLIMITTEXT, new IntPtr(300), IntPtr.Zero);
-        Native.SendMessage(_aiPromptHwnd, Native.EM_SETSEL, IntPtr.Zero, new IntPtr(-1));
-
-        int px = (int)MathF.Round(x * UiUnit);
-        int py = (int)MathF.Round(y * UiUnit);
-        int pw = Math.Max(80, (int)MathF.Round(w * UiUnit));
-        int ph = Math.Max(24, (int)MathF.Round(h * UiUnit));
-        Native.SetWindowPos(_aiPromptHwnd, Native.HWND_TOPMOST, px, py, pw, ph,
-                            Native.SWP_SHOWWINDOW);
-        FocusAiPromptWindow();
-        _aiPromptEditing = true;
-        _dirty = true;
-        NotifyUiStateChanged();
-    }
-
-    internal void EndAiPromptEditFromUi(bool accept)
-    {
-        if (!_aiPromptEditing) return;
-        string text = AiPromptText ?? "";
-        if (accept && _aiPromptHwnd != IntPtr.Zero)
-        {
-            var sb = new System.Text.StringBuilder(512);
-            Native.GetWindowTextW(_aiPromptHwnd, sb, sb.Capacity);
-            string t = sb.ToString().Trim();
-            if (t.Length > 0) text = t;
-        }
-        AiPromptText = text;
-        HideAiPromptEdit();
-        _dirty = true;
-        NotifyUiStateChanged();
-    }
-
-    private void HideAiPromptEdit()
-    {
-        bool was = _aiPromptEditing;
-        _aiPromptEditing = false;
-        if (_aiPromptHwnd != IntPtr.Zero)
-            Native.ShowWindow(_aiPromptHwnd, Native.SW_HIDE);
-        RestoreAiPromptFocus();
-        if (was) { _dirty = true; NotifyUiStateChanged(); }
-    }
-
-    private void EnsureAiPromptWindow()
-    {
-        if (_aiPromptHwnd != IntPtr.Zero) return;
-        long exStyle = Native.WS_EX_TOPMOST | Native.WS_EX_TOOLWINDOW;
-        _aiPromptHwnd = Native.CreateWindowEx(exStyle, "EDIT", "InkTeachAiPrompt",
-            0x80000000L /*WS_POPUP*/ | 0x00800000L /*WS_BORDER*/, 0, 0, 1, 1,
-            IntPtr.Zero, IntPtr.Zero, _hInstance, IntPtr.Zero);
-        if (_aiPromptHwnd == IntPtr.Zero)
-        {
-            Console.WriteLine("AI 输入框创建失败: " + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
-            return;
-        }
-        _aiPromptWndProc = AiPromptWndProc;
-        _aiPromptOldProc = Native.SetWindowLongPtr(
-            _aiPromptHwnd, Native.GWLP_WNDPROC,
-            System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(_aiPromptWndProc));
-    }
-
-    private IntPtr AiPromptWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
-    {
-        switch (msg)
-        {
-            case Native.WM_KEYDOWN:
-            {
-                int vk = (int)wParam.ToInt64();
-                if (vk == 0x0D) { EndAiPromptEditFromUi(true); return IntPtr.Zero; }
-                if (vk == 0x1B) { EndAiPromptEditFromUi(false); return IntPtr.Zero; }
-                break;
-            }
-            case Native.WM_CHAR:
-                if ((int)wParam.ToInt64() == 0x0D || (int)wParam.ToInt64() == 0x1B)
-                    return IntPtr.Zero;
-                break;
-            case Native.WM_KILLFOCUS:
-                if (_aiPromptEditing) EndAiPromptEditFromUi(true);
-                return IntPtr.Zero;
-            case Native.WM_GETDLGCODE:
-                return new IntPtr(Native.DLGC_WANTALLKEYS);
-        }
-        return Native.CallWindowProc(_aiPromptOldProc, hWnd, msg, wParam, lParam);
-    }
-
-    private void FocusAiPromptWindow()
-    {
-        IntPtr main = _windows.Count > 0 ? _windows[0].Hwnd : IntPtr.Zero;
-        _aiPromptHadNoActivate = false;
-        if (main != IntPtr.Zero)
-        {
-            long ex = Native.GetWindowLongPtr(main, Native.GWL_EXSTYLE).ToInt64();
-            if ((ex & Native.WS_EX_NOACTIVATE) != 0)
-            {
-                _aiPromptHadNoActivate = true;
-                Native.SetWindowLongPtr(main, Native.GWL_EXSTYLE,
-                    new IntPtr(ex & ~Native.WS_EX_NOACTIVATE));
-                Native.SetWindowPos(main, IntPtr.Zero, 0, 0, 0, 0,
-                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER);
-            }
-        }
-        IntPtr fg = Native.GetForegroundWindow();
-        uint fgTid = Native.GetWindowThreadProcessId(fg, out _);
-        uint myTid = Native.GetCurrentThreadId();
-        if (fgTid != 0 && fgTid != myTid)
-        {
-            Native.AttachThreadInput(myTid, fgTid, true);
-            Native.SetForegroundWindow(_aiPromptHwnd);
-            Native.SetFocus(_aiPromptHwnd);
-            Native.AttachThreadInput(myTid, fgTid, false);
-        }
-        else
-        {
-            Native.SetForegroundWindow(_aiPromptHwnd);
-            Native.SetFocus(_aiPromptHwnd);
-        }
-        Native.SetWindowPos(_aiPromptHwnd, Native.HWND_TOPMOST, 0, 0, 0, 0,
-                            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
-    }
-
-    private void RestoreAiPromptFocus()
-    {
-        bool had = _aiPromptHadNoActivate;
-        _aiPromptHadNoActivate = false;
-        if (had && _windows.Count > 0)
-        {
-            IntPtr main = _windows[0].Hwnd;
-            long ex = Native.GetWindowLongPtr(main, Native.GWL_EXSTYLE).ToInt64();
-            Native.SetWindowLongPtr(main, Native.GWL_EXSTYLE,
-                new IntPtr(ex | Native.WS_EX_NOACTIVATE));
-            Native.SetWindowPos(main, IntPtr.Zero, 0, 0, 0, 0,
-                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
-        }
-        if (KeyboardMode && _windows.Count > 0) Native.SetFocus(_windows[0].Hwnd);
-    }
 }

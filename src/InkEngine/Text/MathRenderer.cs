@@ -118,15 +118,4 @@ internal static class MathRenderer
         catch { return null; }
     }
 
-    internal static int RenderCorpus(string file, out int total)
-    {
-        total = 0;
-        return 0;
-    }
-
-    internal static int RenderSamples(string dir, out int total)
-    {
-        total = 0;
-        return 0;
-    }
 }

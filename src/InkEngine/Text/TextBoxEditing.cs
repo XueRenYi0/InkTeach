@@ -798,7 +798,6 @@ public partial class InkEngine
 
     internal void InsertTextBoxFromUi()
     {
-        HideAiPromptEdit();
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
         else HideTextBoxEdit();
         // 文本是"插入动作"，不是模式：插完切回选择，方便马上拖动/改宽高。

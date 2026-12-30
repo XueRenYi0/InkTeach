@@ -182,18 +182,11 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void ToggleLibraryPanel() => _engine.ToggleLibraryPanel();
     public void CloseLibraryPanel() => _engine.CloseLibraryPanel();
     public void ToggleShapesPanel() => _engine.ToggleShapesPanel();
-    public void SetAiPromptText(string text) => _engine.AiPromptText = text ?? "";
-    public void OptimizeHandwriting(bool includeFormulas)
-        => _engine.OptimizeHandwritingFromUi(includeFormulas);
     public void RecognizeToTextBox() => _engine.RecognizeToTextBoxFromUi();
-    public void BeginAiPromptEdit(float x, float y, float w, float h)
-        => _engine.BeginAiPromptEditFromUi(x, y, w, h);
-    public void EndAiPromptEdit(bool accept) => _engine.EndAiPromptEditFromUi(accept);
     public void BeginLogNoteEdit(float x, float y, float w, float h)
         => _engine.BeginLogNoteEditFromUi(x, y, w, h);
     public void EndLogNoteEdit(bool accept) => _engine.EndLogNoteEditFromUi(accept);
     internal void SetLogNoteTextForTest(string text) => _engine.SetLogNoteTextForTest(text);
-    public void InsertMockTextBox() => _engine.InsertMockTextBoxFromUi();
     public void InsertAiPlot(string prompt) => _engine.InsertAiPlotFromUi(prompt);
     public void InsertTextBox() => _engine.InsertTextBoxFromUi();
     public void AdjustTextFont(float delta) => _engine.AdjustTextFontFromUi(delta);

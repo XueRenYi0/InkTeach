@@ -19,6 +19,52 @@ public partial class InkEngine
     private void RunBarAction(int index, in SelectionFrame frame, in RectF aabb)
         => RunBarButton(SelectionHandles.BarButtonOf(index, BarSurfaceNow), frame, aabb);
 
+    /// <summary>AI 动作统一分发（主区点击 / 下拉菜单点选共用，确保行为只写一份）。</summary>
+    internal void RunAiAction(AiActionId id)
+    {
+        switch (id)
+        {
+            case AiActionId.RecognizeText:
+                RecognizeToTextBoxFromUi();
+                break;
+            case AiActionId.RecognizeCard:
+                RecognizeImageCardFromUi();
+                break;
+            case AiActionId.RecognizePlot:
+                RecognizePlotFromUi();
+                break;
+            case AiActionId.VariantQuestion:
+                SetHandOcrStatus("举一反三即将开放");
+                break;
+            case AiActionId.StepHint:
+                SetHandOcrStatus("分步提示即将开放");
+                break;
+        }
+        _dirty = true;
+    }
+
+    /// <summary>切换 AI 下拉菜单（右箭头区点击）。</summary>
+    internal void ToggleAiMenu()
+    {
+        CloseCustomColor();
+        SelPanelOpen = SelPanel.None;
+        if (SelAiMenuOpen) CloseSelectionMenu();
+        else OpenSelectionMenu(ai: true);
+        _dirty = true;
+    }
+
+    /// <summary>点了 AI 下拉菜单某一行：记住默认动作 → 落盘 → 关菜单 → 立刻执行。</summary>
+    internal void RunAiMenuRow(int row)
+    {
+        var kind = AiMenuKindNow;
+        var items = AiRegistry.ItemsFor(kind);
+        if (row < 0 || row >= items.Length) return;
+        var spec = items[row];
+        AiState.SetActive(kind, spec.Id);
+        CloseSelectionMenu();
+        RunAiAction(spec.Id);
+    }
+
     /// <summary>「图像变换」单卡浮层开关：打开时自动收起「更多」与下拉，避免双卡并排遮挡曲线。</summary>
     private void ToggleFuncTransformPanel(Stroke s)
     {
@@ -182,7 +228,7 @@ public partial class InkEngine
                 CloseCustomColor();
                 SelPanelOpen = SelPanel.None;
                 if (SelAiMenuOpen) CloseSelectionMenu();
-                else OpenSelectionMenu(ai: true);
+                RunAiAction(AiState.GetActive(AiMenuKindNow));
                 break;
 
             case SelBarButton.More:

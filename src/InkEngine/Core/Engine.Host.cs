@@ -134,6 +134,7 @@ public partial class InkEngine
             foreach (var w in InkSettings.LoadUiPrefs(UiPrefs))
                 Console.WriteLine("settings: " + w);
         StartupTrace.Mark("读 settings.json（ui 偏好）");
+        AiState.Bind(GetUiPref, SetUiPref);
 
         // 界面语言：命令行 --lang > 用户设置 ui.lang > 安装器写入的语言 > 系统 UI 语言。
         // 必须在创建任何 UI / 文字格式之前初始化。

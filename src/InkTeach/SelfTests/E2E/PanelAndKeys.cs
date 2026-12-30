@@ -3313,18 +3313,11 @@ internal sealed partial class App
 
             ui.CloseMoreForTest();
             SettleFrames(150);
-            ui.OpenAiPanelForTest();
-            SettleFrames(200);
-            Check("自检入口仍可打开 AI 面板（只关入口，不拆面板）",
-                  ui.AiOpenForTest, $"AI={ui.AiOpenForTest}");
-
-            var gen = ui.AiGenerateRectForTest;
-            ClickPhysical((gen.MinX + gen.MaxX) * 0.5f * DpiScale,
-                          (gen.MinY + gen.MaxY) * 0.5f * DpiScale);
+            InsertSampleAiCardForTest();
             SettleFrames(300);
-            Check("AI 面板「生成题卡」：插入一张 mock 卡并收起面板",
-                  !ui.AiOpenForTest && TextBoxCountForTest == 1,
-                  $"AI={ui.AiOpenForTest} 题卡={TextBoxCountForTest}");
+            Check("插入测试题卡成功（旧 AI 出题面板已清理）",
+                  TextBoxCountForTest == 1,
+                  $"题卡={TextBoxCountForTest}");
 
             // 选中框：选择工具点卡片 = 选中，框内拖动 = 移动；笔工具下不拦
             Stroke aiCard = null;

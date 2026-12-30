@@ -426,23 +426,9 @@ public partial class InkEngine
                 int row = SelectionHandles.BarMenuRowAt(x, y, menu, ui, SelectionMenuRowsNow);
                 if (SelAiMenuOpen)
                 {
-                    // 选了行就收起弹层：以前 AI 菜单点完不关，投影上看着“没反应”，
-                    // 再点一次又只会提示“正在作图”（2026-11-11 用户反馈）。
-                    if (row >= 0) CloseSelectionMenu();
-                    switch (AiMenuKindNow)
-                    {
-                        case AiMenuKind.Hand:
-                            if (row == 0) RecognizeToTextBoxFromUi();
-                            else if (row == 1) RecognizePlotFromUi();
-                            break;
-                        case AiMenuKind.Image:
-                            if (row == 0) RecognizeImageCardFromUi();
-                            else if (row == 1) RecognizePlotFromUi();
-                            break;
-                        default:
-                            if (row == 0) RecognizePlotFromUi();
-                            break;
-                    }
+                    // 选了行就记住默认动作并收起弹层：以前 AI 菜单点完不关，
+                    // 投影上看着“没反应”，再点一次又只会提示“正在作图”（2026-11-11 用户反馈）。
+                    if (row >= 0) RunAiMenuRow(row);
                 }
                 else if (SelMoreMenuOpen)
                 {
@@ -485,9 +471,33 @@ public partial class InkEngine
                 }
                 else
                 {
-                    int btn0 = SelectionHandles.BarButtonAtIn(x, y, SelectionBarRect(aabb0), ui,
-                        SelectionHandles.BarButtonCountFor(BarSurfaceNow));
-                    if (btn0 >= 0) { RunBarAction(btn0, frame, aabb0); return true; }
+                    var surface = BarSurfaceNow;
+                    var bar = SelectionBarRect(aabb0);
+                    int btn0 = SelectionHandles.BarButtonAtIn(x, y, bar, ui, surface);
+                    if (btn0 >= 0)
+                    {
+                        var kind = SelectionHandles.BarButtonOf(btn0, surface);
+                        if (kind == SelBarButton.Ai)
+                        {
+                            var aiBtn = SelectionHandles.BarButtonRectIn(bar, btn0, ui, surface);
+                            SelectionHandles.AiSplitParts(aiBtn, ui,
+                                out var mainPart, out var arrowPart);
+                            if (x > mainPart.MaxX && x <= arrowPart.MaxX)
+                            {
+                                ToggleAiMenu();
+                            }
+                            else
+                            {
+                                CloseCustomColor();
+                                SelPanelOpen = SelPanel.None;
+                                if (SelAiMenuOpen) CloseSelectionMenu();
+                                RunAiAction(AiState.GetActive(AiMenuKindNow));
+                            }
+                            return true;
+                        }
+                        RunBarAction(btn0, frame, aabb0);
+                        return true;
+                    }
                     if (SelPanelOpen != SelPanel.None || CustomColorOpen)
                     {
                         CloseCustomColor();

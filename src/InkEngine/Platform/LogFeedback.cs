@@ -28,7 +28,6 @@ public partial class InkEngine
     internal void BeginLogNoteEditFromUi(float x, float y, float w, float h, bool forTest = false)
     {
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
-        HideAiPromptEdit();                 // 两个原生输入框不叠在一起
 
         var input = TextInput;
         if (input == null) return;

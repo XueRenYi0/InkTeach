@@ -606,7 +606,6 @@ public sealed partial class FullUi
             case 6: return "more.home.closeDocument";
             case 7: return "more.home.recent";
         }
-        if (code == AiTileCode) return "more.home.ai";
         if (code == NoiseTileCode) return "more.home.noise";
         if (code == DocCamTileCode) return "more.home.doccam";
         if (code == HelpTileCode) return "more.home.help";
@@ -912,11 +911,6 @@ public sealed partial class FullUi
                   ? "PDF / PPT / 板书历史；最近用过的都在这儿"
                   : "PPT / 板书历史；最近用过的都在这儿",
               true, false),
-        AiTileCode => ("AI 出题",
-              AiEntryEnabled
-                  ? "语音/文字出题；1A 先出示例题卡（不联网）"
-                  : "开发中：AI 出题先暂停，等新想法后再开放",
-              AiEntryEnabled, false),
         NoiseTileCode => ((_host?.State.NoiseMeterTitleStyle ?? 0) switch { 1 => "自习神器", 2 => "自习静修", _ => "自习修仙" },
               "实时分贝悬浮监测；安静绿 / 偏高黄 / 持续超标红光警示，支持三花聚顶与五气朝元",
               true, false),
@@ -1025,7 +1019,6 @@ public sealed partial class FullUi
             0 => "hubTimer",
             1 => "hubRoll",
             2 => "laserSparkle",
-            AiTileCode => "mathFormula",
             NoiseTileCode => "hubNoise",
             DocCamTileCode => "camera",
             4 => "hubFolder",
@@ -1376,17 +1369,6 @@ public sealed partial class FullUi
                 _morePress = -1;
                 _moreH.To(MoreRecentPageH(), Tokens.MoreOpenMs);
                 Invalidate();
-                break;
-            case AiTileCode:                          // AI 出题（开发中，入口置灰）
-                if (!AiEntryEnabled)
-                {
-                    // 置灰格不执行功能；留在「更多」里，把原因写进状态行。
-                    // 触摸没有悬停，点一下也能看到“开发中”，不用去猜为什么是灰的。
-                    _hubHint = "AI 出题开发中，暂未开放";
-                    break;
-                }
-                CloseMore();
-                OpenAiPanel();
                 break;
             case HelpTileCode:                        // 使用说明（2026-10-19）
                 // 和「设置」一样留在 More 面板里换页，不另开一层——DPI、遮罩、
@@ -1739,10 +1721,24 @@ public sealed partial class FullUi
 
     // ---- 输入 ---------------------------------------------------------------
 
+    /// <summary>Esc：语言下拉 → 更多 → 色板，从最上面那层往下关。</summary>
+    public bool HandleEscape()
+    {
+        if (_langMenuOpen) { CloseLangMenu(); return true; }
+        if (_moreOpen)
+        {
+            if (_morePage == MorePage.Api) { GoBackMorePage(); return true; }
+            CloseMore();
+            return true;
+        }
+        if (_penPickerOpen) { ClosePenColorPicker(); return true; }
+        return false;
+    }
+
     public bool PointerDown(in UiPointerEvent e)
     {
-        if (BandSuppressed && !_moreOpen && !_aiOpen) return false;
-        if (IsDocCamMode && !_moreOpen && !_aiOpen && !_more.Running && !_ai.Running) return false;
+        if (BandSuppressed && !_moreOpen) return false;
+        if (IsDocCamMode && !_moreOpen && !_more.Running) return false;
         var p = Local(e);
         _settingsFocusVisible = false;        // 鼠标/触摸一按，键盘焦点环先让位（保留 FocusedId）
         _pressId = e.PointerId;                // 这一按是谁按的（长按期间挡别的指针）
@@ -1765,7 +1761,7 @@ public sealed partial class FullUi
         _pressScreenPos = new Vector2(e.X, e.Y);
         // 隐藏露头态纯唤出拦截：条还没滑出来时，按在把手上的这一下只负责把它叫出来，
         // 不触发里面的格/按钮，也不记 _press 进入拖动判定（否则动画位移会误判成拖动）。
-        if (!_moreOpen && !_aiOpen && DockHideEngaged && _peek.Value < 0.95f && _hoverInside)
+        if (!_moreOpen && DockHideEngaged && _peek.Value < 0.95f && _hoverInside)
         {
             _peekArmed = true;
             _peekIgnoreHoverUntilMs = 0;
@@ -1825,13 +1821,6 @@ public sealed partial class FullUi
         {
             _peekHoldUntilMs = _host.NowMs + 2500;
             _railTouchHoldUntilMs = _host.NowMs + 2500;
-        }
-
-        // 「AI 出题」面板：全屏模态，先于「更多」和一切其它命中。
-        if (_aiOpen)
-        {
-            AiPointerDown(p);
-            return true;
         }
 
         // 「更多」面板：全屏模态，先于一切其它命中（它盖住整块屏幕）。
@@ -2048,9 +2037,6 @@ public sealed partial class FullUi
         // **滑条要排在工具格前面**：它在面板最下沿，和工具格的矩形是重叠的。
         // 排在后面的话，按最下沿那一条会被当成"点了某个工具"（假面板里 groove 也是先判的）。
         // 动作按钮（清空/全选/复制/粘贴）排在最前面：它贴在上带最外沿，和谁都挨着。
-        // AI 下拉要**先于**动作格处理：它的菜单浮在带子外面。
-        if (_aiMenuOpen && AiMenuClick(p.X, p.Y)) return true;
-
         int actIdx = BandOpen() ? ActionHitAt(p.X, p.Y) : -1;
         if (actIdx >= 0)
         {
@@ -2153,13 +2139,13 @@ public sealed partial class FullUi
 
     public bool PointerMove(in UiPointerEvent e)
     {
-        if (BandSuppressed && !_moreOpen && !_aiOpen)
+        if (BandSuppressed && !_moreOpen)
         {
             if (_hover != -1) { _hover = -1; Invalidate(); }
             HideTip();
             return false;
         }
-        if (IsDocCamMode && !_moreOpen && !_aiOpen && !_more.Running && !_ai.Running)
+        if (IsDocCamMode && !_moreOpen && !_more.Running)
         {
             if (_hover != -1) { _hover = -1; Invalidate(); }
             HideTip();
@@ -2198,14 +2184,6 @@ public sealed partial class FullUi
         }
         _railHover = !_host.State.PassThrough && BandVisible() && RailHoverZone().Contains(p.X, p.Y);
         _railHoverStamp = _host.NowMs;    // 位置更新打时间戳（写字后"离开一次"的判据用）
-
-        // 「AI 出题」面板开着时，指针只喂给面板：更新悬停、别再碰主条的悬停/拖动状态
-        if (_aiOpen)
-        {
-            int hit = AiHitAt(p.X, p.Y);
-            if (hit != _aiHover) { _aiHover = hit; Invalidate(); }
-            return true;
-        }
 
         // 「更多」面板开着时，指针只喂给面板：更新悬停、别再碰主条的悬停/拖动状态
         if (_moreOpen)
@@ -2376,7 +2354,6 @@ public sealed partial class FullUi
             var sh = Shift();
             if (CardWheel(x - sh.X, y - sh.Y, delta)) return true;
         }
-        if (_aiOpen) return true;
         if (!_moreOpen) return false;
         if (_langMenuOpen)
         {
@@ -2451,11 +2428,6 @@ public sealed partial class FullUi
             Invalidate();
         }
         // 面板开着时指针只会"离开整块屏幕"（占用 = 全屏）：把面板的悬停/按下也清掉
-        if (_aiOpen)
-        {
-            _aiHover = AiHitOutside;
-            Invalidate();
-        }
         if (_moreOpen)
         {
             _moreHover = MoreHitNone;
@@ -2516,7 +2488,7 @@ public sealed partial class FullUi
 
     public bool PointerUp(in UiPointerEvent e)
     {
-        if (BandSuppressed && !_moreOpen && !_aiOpen)
+        if (BandSuppressed && !_moreOpen)
         {
             _press = -1;
             _morePress = -1;
@@ -2557,12 +2529,6 @@ public sealed partial class FullUi
         if ((_tipHoldStart > double.NegativeInfinity || _tipHoldFired)
             && e.PointerId != _pressId)
             return true;
-        // 「AI 出题」面板：按下已经在 AiPointerDown 里执行；抬起只消费。
-        if (_aiOpen)
-        {
-            Invalidate();
-            return true;
-        }
         // 「更多」面板：按下和抬起落在**同一行**才算一次执行（和抽屉同一套手感）
         if (_moreOpen)
         {
@@ -3061,17 +3027,8 @@ public sealed partial class FullUi
         _bandSuppressed = state.BarSuppressed;
         // P3.4c-part2：按缓存状态推进三区 mode（ppt/pdf/whiteboard/base）；同 mode 只做 O(1) 比较。
         ApplyRuntimeMode(UiRuntimeMode.FromState(state.PptMode, state.DocOpen, state.Board));
-        _aiPrompt = state.AiPrompt ?? _aiPrompt;
-        _aiPromptEditing = state.AiPromptEditing;
-        if (state.AiStatus != _lastAiStatus || state.AiBusy != _lastAiBusy)
-        {
-            _lastAiStatus = state.AiStatus ?? "";
-            _lastAiBusy = state.AiBusy;
-            Invalidate();
-        }
-        // 回放一开始：把「更多」/「AI」面板收掉。它们都是**全屏模态**，开着会挡住控制条和画布；
+        // 回放一开始：把「更多」面板收掉。它是**全屏模态**，开着会挡住控制条和画布；
         if (state.ReplayActive && _moreOpen) CloseMore();
-        if (state.ReplayActive && _aiOpen) CloseAiPanel();
         if (state.PassThrough && _penPickerOpen) ClosePenColorPicker();
 
         // 从取色板里点吸管：等 ColorPickActive 真的起来（armed），再等它落下，
@@ -3249,7 +3206,6 @@ public sealed partial class FullUi
             _rail.To(0f, Tokens.RailMs);
             _penPickerOpen = false;
             _textFontMenuOpen = false;
-            _aiMenuOpen = false;
             if (_expand.Value > 0.01f) _expand.To(0f, Tokens.CollapseMs);
             else _expand.Jump(0f);
         }
@@ -3257,7 +3213,6 @@ public sealed partial class FullUi
         {
             _penPickerOpen = false;
             _textFontMenuOpen = false;
-            _aiMenuOpen = false;
             _railHover = false;
         }
         _lastPpt = state.PptMode;

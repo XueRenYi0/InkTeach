@@ -218,7 +218,7 @@ public sealed partial class FullUi
 
     /// <summary>这一刻卡片是不是应该整体隐藏（锁定的也藏，状态保留）。</summary>
     private bool CardsHidden
-        => ToolbarHidden || BandSuppressed || IsDocCamMode || _moreOpen || _aiOpen
+        => ToolbarHidden || BandSuppressed || IsDocCamMode || _moreOpen
            || (_host != null && (_host.State.PassThrough || _host.State.TextBoxEditing))
            || (EffectiveAutoHide && DockNearAnyEdge && PeekTabShown);
 

@@ -278,7 +278,6 @@ public partial class InkEngine
         LibraryCategories = _libraryCategoryInfos,
         LibrarySelectionCount = LibrarySelected.Count,
         Names = Names,
-        AiPrompt = AiPromptText, AiPromptEditing = _aiPromptEditing,
         AiBusy = _handOcrBusy, AiStatus = _handOcrStatus,
         AiApiConfigured = AiApiConfigured, AiApiModel = AiApiModel,
         LogNote = LogNoteText, LogNoteEditing = _logNoteEditing, LogUploadConsentOn = LogUploadConsentGranted,

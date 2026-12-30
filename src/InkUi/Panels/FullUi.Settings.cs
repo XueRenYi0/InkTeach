@@ -37,7 +37,7 @@ public sealed partial class FullUi
     //
     // 位置：上带**最右端**。2026-11-15 起橡皮带不再挂「清空」，
     // 清屏统一走主条垃圾桶；这里的动作只剩选择三连、截图粘贴。
-    private enum BandAction { None = 0, SelectAll, Copy, Paste, PasteImage, AiMenu }
+    private enum BandAction { None = 0, SelectAll, Copy, Paste, PasteImage }
 
     /// <summary>
     /// 「选择」上带右端的三连（2026-11-03 用户定）：全选 / 复制 / 粘贴。
@@ -90,7 +90,6 @@ public sealed partial class FullUi
     {
         // 全选 / 复制 / 粘贴：两字 + 留白
         BandAction.SelectAll or BandAction.Copy or BandAction.Paste => ActionWTight,
-        BandAction.AiMenu => AiCellW,
         _ => ActionW,
     };
 
@@ -98,8 +97,7 @@ public sealed partial class FullUi
     private const float ActionGap = 6f;
 
     private float ActionWidthAt(int i) =>
-        ActionAt(i) == BandAction.AiMenu ? AiCellW
-        : _bandCell == 8 ? ActionWTight
+        _bandCell == 8 ? ActionWTight
         : ActionWidthOf(ActionAt(i));
 
     /// <summary>动作区整块：贴在带子最右端，三个按钮从左到右排。</summary>
@@ -200,9 +198,6 @@ public sealed partial class FullUi
             case BandAction.Paste:
                 _host.Commands.Paste();
                 break;
-            case BandAction.AiMenu:
-                ToggleAiMenu();
-                return;
             default:
                 _host.Commands.SelectAll();
                 break;
@@ -228,7 +223,6 @@ public sealed partial class FullUi
     private void DrawOneBandAction(ID2D1DeviceContext ctx, BandAction a, in RectF r, bool textOnly)
     {
         if (a == BandAction.None) return;
-        if (a == BandAction.AiMenu) { DrawAiCell(ctx, r); return; }
         bool paste = a == BandAction.PasteImage;
         var ink = InkCol;
         var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 7f, 7f);
@@ -1346,7 +1340,7 @@ public sealed partial class FullUi
                 Execute = () => ActivateHub(c),
             });
         }
-        foreach (int code in new[] { AiTileCode, NoiseTileCode, DocCamTileCode, HelpTileCode, PluginsTileCode })
+        foreach (int code in new[] { NoiseTileCode, DocCamTileCode, HelpTileCode, PluginsTileCode })
         {
             int c = code;
             var info = HubTileInfo(c);

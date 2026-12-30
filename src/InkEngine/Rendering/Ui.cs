@@ -520,33 +520,14 @@ public interface IEngineCommands
     /// <summary>图形入口：打开统一面板的「图形」页；已开在图形页则关。</summary>
     void ToggleShapesPanel();
 
-    /// <summary>AI 面板：改输入框里的题目要求（预设标签用）。</summary>
-    void SetAiPromptText(string text);
-    /// <summary>AI 菜单「手写优化」：识别选中笔迹并就地换成手写字体（一步撤销）。</summary>
-    /// <param name="includeFormulas">false = 公式行保留原笔迹（默认）；true = 连公式一起换。</param>
-    void OptimizeHandwriting(bool includeFormulas);
     /// <summary>AI 菜单「识别到文本框」：识别选中内容，放进普通文本框（保留原墨迹）。</summary>
     void RecognizeToTextBox();
-
-    /// <summary>
-    /// AI 面板：在给定的**界面逻辑坐标**上开一个原生单行输入框（中文/输入法交给系统）。
-    /// 结束走 <see cref="EndAiPromptEdit"/>；输入内容落在 <see cref="UiState.AiPrompt"/>。
-    /// </summary>
-    void BeginAiPromptEdit(float x, float y, float w, float h);
-
-    /// <summary>AI 面板：结束输入。accept=false = 放弃这次编辑（保留原文字）。</summary>
-    void EndAiPromptEdit(bool accept);
 
     /// <summary>「日志与反馈」：在给定逻辑坐标上开一个原生单行输入框（最多 240 字）。</summary>
     void BeginLogNoteEdit(float x, float y, float w, float h);
     /// <summary>「日志与反馈」：结束输入。accept=false = 放弃这次编辑（保留原文字）。</summary>
     void EndLogNoteEdit(bool accept);
 
-    /// <summary>
-    /// AI 面板：按当前 <see cref="UiState.AiPrompt"/> 插入一张 **mock 题卡**（1A）。
-    /// 不联网、不调模型；接模型以后只换这个方法里的数据源。
-    /// </summary>
-    void InsertMockTextBox();
     /// <summary>AI 作图：把自然语言/解析式在后台解析并插入一张函数图。</summary>
     void InsertAiPlot(string prompt);
 
@@ -2090,13 +2071,9 @@ public readonly struct UiState
     /// </summary>
     public string[] Names { get; init; }
 
-    /// <summary>AI 面板输入框里的题目要求（1A：mock 生成也用它）。</summary>
-    public string AiPrompt { get; init; }
-    /// <summary>原生输入框是否正在编辑（界面据此画光标/边框）。</summary>
-    public bool AiPromptEditing { get; init; }
-    /// <summary>手写优化是否正在识别（AI 菜单里显示进度）。</summary>
+    /// <summary>AI 识别是否正在执行（状态行显示进度）。</summary>
     public bool AiBusy { get; init; }
-    /// <summary>手写优化最近一次状态（“识别中…” / “已优化 N 行” / 失败原因）。</summary>
+    /// <summary>AI 识别最近一次状态（“识别中…” / “已识别 N 行” / 失败原因）。</summary>
     public string AiStatus { get; init; }
 
     /// <summary>AI 识别 API 是否已配置（设置页入口据此显示"去配置/管理"）。

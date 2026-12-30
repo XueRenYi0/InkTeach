@@ -4,8 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -26,11 +24,6 @@ namespace InkEngine;
 /// </summary>
 internal static class OcrClient
 {
-    private static readonly HttpClient Http = new()
-    {
-        Timeout = TimeSpan.FromSeconds(60),
-    };
-
     /// <summary>测试用：绕过环境变量 / ai.json。</summary>
     internal static OcrConfig TestOverride;
 
@@ -104,17 +97,11 @@ internal static class OcrClient
 
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(15));
-            using var req = new HttpRequestMessage(HttpMethod.Get, endpoint);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Key);
-            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token)
-                                       .ConfigureAwait(false);
-            string raw = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
+            var chat = await AiHttpClient.GetAsync(endpoint, cfg.Key, 15, ct).ConfigureAwait(false);
+            string raw = chat.Raw;
+            if (!chat.Ok)
             {
-                res.Error = ShortError(raw, (int)resp.StatusCode);
+                res.Error = chat.TimedOut ? "获取模型超时" : chat.Error;
                 return res;
             }
 
@@ -219,17 +206,10 @@ internal static class OcrClient
     /// 同一张图单次能拖到 113s，重试通常 2–3s 就回来。只重试“超时/取消”，
     /// 用户主动取消（ct 已取消）不重试；两次都超时就按失败返回，不无限等。
     /// </summary>
-    internal static async Task<OcrResult> RecognizeAsync(byte[] png, OcrConfig cfg,
-                                                         string prompt, CancellationToken ct,
-                                                         bool withBoxes = false)
-    {
-        var res = await RecognizeOnceAsync(png, cfg, prompt, ct, withBoxes).ConfigureAwait(false);
-        if (res.Ok || ct.IsCancellationRequested || res.Error != "识别超时 / 已取消")
-            return res;
-        var again = await RecognizeOnceAsync(png, cfg, prompt, ct, withBoxes).ConfigureAwait(false);
-        again.Seconds += res.Seconds;
-        return again;
-    }
+    internal static Task<OcrResult> RecognizeAsync(byte[] png, OcrConfig cfg,
+                                                   string prompt, CancellationToken ct,
+                                                   bool withBoxes = false)
+        => RecognizeOnceAsync(png, cfg, prompt, ct, withBoxes);
 
     private static async Task<OcrResult> RecognizeOnceAsync(byte[] png, OcrConfig cfg,
                                                             string prompt, CancellationToken ct,
@@ -239,46 +219,18 @@ internal static class OcrClient
         var res = new OcrResult();
         try
         {
-            string b64 = Convert.ToBase64String(png);
             // 手写 JSON：AOT 下 JsonSerializer 的反射序列化被禁用（2026-11-09 实测
             // --handtextbox 在 AOT 里直接报 "Reflection-based serialization..."）。
-            string J(string s) => "\"" + JsonEncodedText.Encode(s ?? "").ToString() + "\"";
-            string think = (cfg.Thinking ?? "auto").Trim().ToLowerInvariant();
-            string host = (cfg.BaseUrl ?? "").ToLowerInvariant();
-            if (think == "auto")
-                think = (host.Contains("deepseek") || host.Contains("bigmodel") ||
-                         host.Contains("volces") || host.Contains("ark.cn"))
-                        ? "disabled" : "none";
-
-            var sb = new StringBuilder(b64.Length + 512);
-            sb.Append("{\"model\":").Append(J(cfg.Model))
-              .Append(",\"stream\":false,\"temperature\":0,\"max_tokens\":")
-              .Append(withBoxes ? 4096 : 2400)
-              .Append(",\"messages\":[{\"role\":\"user\",\"content\":[")
-              .Append("{\"type\":\"text\",\"text\":").Append(J(prompt)).Append("},")
-              .Append("{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,")
-              .Append(b64).Append("\"}}]}]");
-            if (think == "disabled")
-                sb.Append(",\"thinking\":{\"type\":\"disabled\"}");
-            else if (think == "low")
-                sb.Append(",\"reasoning_effort\":\"low\"");
-            // none：百炼 qwen3-vl-plus 这类本来不思考的，什么都不发。
-            sb.Append('}');
-
-            using var req = new HttpRequestMessage(HttpMethod.Post, cfg.Endpoint);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Key);
-            req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            req.Content = new StringContent(sb.ToString(), Encoding.UTF8, "application/json");
-
-            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct)
+            string body = AiHttpClient.BuildChatBody(cfg, null, prompt, png, 0,
+                                                      withBoxes ? 4096 : 2400);
+            var chat = await AiHttpClient.PostChatAsync(cfg, body, 60, retryOnTimeout: true, ct)
                                        .ConfigureAwait(false);
-            string raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
+            string raw = chat.Raw;
+            if (!chat.Ok)
             {
-                res.Error = ShortError(raw, (int)resp.StatusCode);
+                res.Error = chat.TimedOut || chat.Cancelled ? "识别超时 / 已取消" : chat.Error;
                 return res;
             }
-
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
             if (root.TryGetProperty("error", out var err))
@@ -286,15 +238,18 @@ internal static class OcrClient
                 res.Error = err.TryGetProperty("message", out var m) ? m.GetString() : "接口返回 error";
                 return res;
             }
-            if (!root.TryGetProperty("choices", out var choices) ||
-                choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
+            string content = AiHttpClient.ExtractContent(raw);
+            if (string.IsNullOrEmpty(content))
             {
-                res.Error = "接口没有返回 choices";
+                if (!root.TryGetProperty("choices", out var choices) ||
+                    choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
+                {
+                    res.Error = "接口没有返回 choices";
+                    return res;
+                }
+                res.Error = "模型没有返回 content";
                 return res;
             }
-
-            var msg = choices[0].GetProperty("message");
-            string content = ContentText(msg);
             content = StripFence(content);
             res.Text = content;
 
@@ -347,22 +302,6 @@ internal static class OcrClient
             sw.Stop();
             res.Seconds = sw.Elapsed.TotalSeconds;
         }
-    }
-
-    private static string ContentText(JsonElement msg)
-    {
-        if (!msg.TryGetProperty("content", out var c)) return "";
-        if (c.ValueKind == JsonValueKind.String) return c.GetString() ?? "";
-        if (c.ValueKind == JsonValueKind.Array)
-        {
-            var sb = new StringBuilder();
-            foreach (var part in c.EnumerateArray())
-            {
-                if (part.TryGetProperty("text", out var t)) sb.AppendLine(t.GetString());
-            }
-            return sb.ToString();
-        }
-        return "";
     }
 
     private static void ReadUsage(JsonElement root, OcrResult res)
@@ -559,25 +498,6 @@ internal static class OcrClient
             else same = 0;
         }
         return false;
-    }
-
-    private static string ShortError(string raw, int status)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(raw);
-            if (doc.RootElement.TryGetProperty("error", out var err) &&
-                err.TryGetProperty("message", out var m))
-                return $"HTTP {status}：{Clip(m.GetString(), 120)}";
-        }
-        catch { /* 有意忽略：读取失败走默认值（ADR-005 D5） */ }
-        return $"HTTP {status}：{Clip(raw, 120)}";
-    }
-
-    private static string Clip(string s, int n)
-    {
-        s = (s ?? "").Replace('\n', ' ').Replace('\r', ' ').Trim();
-        return s.Length <= n ? s : s.Substring(0, n) + "…";
     }
 
     /// <summary>板书识别的固定提示词（基准里验证过的那份）。</summary>

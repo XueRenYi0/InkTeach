@@ -58,6 +58,20 @@ internal sealed partial class App
         bool ok2 = ScreenProbe.SaveBmp(p2, (int)_virtualX, (int)_virtualY,
                                        (int)_virtualW, (int)_virtualH);
 
+        // 切换手写默认动作 → 左主区图标变身，再展开菜单看 ✓ 跟到新项。
+        AiState.SetActive(AiMenuKind.Hand, AiActionId.RecognizePlot);
+        SettleFrames(400);
+        string pSwitch = Path.ChangeExtension(outPath, null) + "-switch-plot.bmp";
+        bool okSwitch = ScreenProbe.SaveBmp(pSwitch, (int)_virtualX, (int)_virtualY,
+                                            (int)_virtualW, (int)_virtualH);
+        OpenSelectionMenuForTest(ai: true);
+        SettleFrames(400);
+        string pSwitchMenu = Path.ChangeExtension(outPath, null) + "-switch-plot-menu.bmp";
+        bool okSwitchMenu = ScreenProbe.SaveBmp(pSwitchMenu, (int)_virtualX, (int)_virtualY,
+                                                (int)_virtualW, (int)_virtualH);
+        AiState.SetActive(AiMenuKind.Hand, AiActionId.RecognizeText);
+        CloseSelectionMenu();
+
         // 方案 A：点 `⋯` 应自动关掉 AI，只留下一个弹层。
         OpenSelectionMenuForTest(ai: false);
         SettleFrames(500);
@@ -114,13 +128,16 @@ internal sealed partial class App
                           $"AI 倒数第二、⋯ 最后；截图 {(ok1 ? "OK" : "FAIL")} / " +
                           $"{(ok2 ? "OK" : "FAIL")} / {(ok3 ? "OK" : "FAIL")} / " +
                           $"{(ok4 ? "OK" : "FAIL")} / {(ok5 ? "OK" : "FAIL")} / " +
-                          $"{(ok6 ? "OK" : "FAIL")}");
+                          $"{(ok6 ? "OK" : "FAIL")} / {(okSwitch ? "OK" : "FAIL")} / " +
+                          $"{(okSwitchMenu ? "OK" : "FAIL")}");
         Console.WriteLine($"写出：{p1}");
         Console.WriteLine($"写出：{p2}");
         Console.WriteLine($"写出：{p3}");
         Console.WriteLine($"写出：{p4}");
         Console.WriteLine($"写出：{p5}");
         Console.WriteLine($"写出：{p6}");
-        ExitCode = ok1 && ok2 && ok3 && ok4 && ok5 && ok6 ? 0 : 1;
+        Console.WriteLine($"写出：{pSwitch}");
+        Console.WriteLine($"写出：{pSwitchMenu}");
+        ExitCode = ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && okSwitch && okSwitchMenu ? 0 : 1;
     }
 }

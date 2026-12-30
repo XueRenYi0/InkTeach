@@ -42,7 +42,8 @@ internal sealed partial class OverlayWindow
         bool textBoxSel = app.SingleTextBoxSelection;
         // 布局从 SelectionHandles 取，与命中判定同源：分开写迟早差几个像素，
         // 表现就是"看得见按钮却点不中"。
-        int barCount = SelectionHandles.BarButtonCountFor(app.BarSurfaceNow);
+        var surface = app.BarSurfaceNow;
+        int barCount = SelectionHandles.BarButtonCountFor(surface);
         // 用引擎的画布缓存：滚动时操作条跟着对象走，不会粘在屏幕下沿。
         var rect = app.SelectionBarCanvasRect;
         // 圆角**用界面那套令牌**（UiTheme.CornerRadius = 10），不自己发明一个胶囊：
@@ -60,8 +61,13 @@ internal sealed partial class OverlayWindow
 
         for (int i = 0; i < n; i++)
         {
-            var btn = SelectionHandles.BarButtonRectIn(rect, i, dpi);
-            var kind = SelectionHandles.BarButtonOf(i, app.BarSurfaceNow);
+            var kind = SelectionHandles.BarButtonOf(i, surface);
+            var btn = SelectionHandles.BarButtonRectIn(rect, i, dpi, surface);
+            if (kind == SelBarButton.Ai)
+            {
+                DrawAiSplitButton(app, i, btn, dpi);
+                continue;
+            }
             bool hot = app.SelBarHover == i;
             bool active = IsBarButtonActive(app, kind);
             bool danger = kind == SelBarButton.Delete && hot;
@@ -155,32 +161,6 @@ internal sealed partial class OverlayWindow
                                                      dotR, dotR), iconBrush);
                     break;
                 }
-                case SelBarButton.Ai:
-                {
-                    // 青 → 紫 → 粉：和主带 AI 格同一套视觉
-                    var chip = SelectionHandles.BarHoverChipIn(btn, dpi);
-                    var stops = new[]
-                    {
-                        new GradientStop(0f, new Color4(0.13f, 0.83f, 0.93f, 1f)),
-                        new GradientStop(0.55f, new Color4(0.63f, 0.36f, 0.98f, 1f)),
-                        new GradientStop(1f, new Color4(0.96f, 0.45f, 0.71f, 1f)),
-                    };
-                    using var coll = _ctx.CreateGradientStopCollection(stops, ExtendMode.Clamp);
-                    using var grad = _ctx.CreateLinearGradientBrush(
-                        new LinearGradientBrushProperties
-                        {
-                            StartPoint = new Vector2(chip.MinX, chip.MinY),
-                            EndPoint = new Vector2(chip.MaxX, chip.MaxY),
-                        }, new BrushProperties { Opacity = 1f }, coll);
-                    _ctx.FillRoundedRectangle(new RoundedRectangle(
-                        new Vortice.RawRectF(chip.MinX, chip.MinY, chip.MaxX, chip.MaxY),
-                        7f * dpi, 7f * dpi), grad);
-                    var fmt = AiTextFormat(12.5f * dpi, true, true);
-                    _ctx.DrawText("AI", fmt,
-                        new Rect(chip.MinX, chip.MinY, chip.MaxX - chip.MinX, chip.MaxY - chip.MinY),
-                        Brush(new Color4(1f, 1f, 1f, 1f)));
-                    break;
-                }
                 case SelBarButton.VectorSum:
                     DrawVectorSumIcon(cx, cy, glyphBox, iconBrush);
                     break;
@@ -203,6 +183,132 @@ internal sealed partial class OverlayWindow
         if (app.SelectionMenuRowsNow > 0) DrawSelectionMenu(app, dpi);
     }
 
+    /// <summary>ClassIn 式 AI 拆分按钮：左主区（当前默认动作图标，直接执行）+ 右箭头区（切换菜单）。</summary>
+    private void DrawAiSplitButton(InkEngine app, int index, in RectF aiBtn, float dpi)
+    {
+        SelectionHandles.AiSplitParts(aiBtn, dpi, out var mainPart, out var arrowPart);
+        var capsule = new RectF
+        {
+            MinX = mainPart.MinX, MinY = mainPart.MinY,
+            MaxX = arrowPart.MaxX, MaxY = mainPart.MaxY,
+        };
+        var stops = new[]
+        {
+            new GradientStop(0f, new Color4(0.13f, 0.83f, 0.93f, 1f)),
+            new GradientStop(0.55f, new Color4(0.63f, 0.36f, 0.98f, 1f)),
+            new GradientStop(1f, new Color4(0.96f, 0.45f, 0.71f, 1f)),
+        };
+        using var coll = _ctx.CreateGradientStopCollection(stops, ExtendMode.Clamp);
+        float cy = (capsule.MinY + capsule.MaxY) * 0.5f;
+        using var grad = _ctx.CreateLinearGradientBrush(
+            new LinearGradientBrushProperties
+            {
+                StartPoint = new Vector2(capsule.MinX, cy),
+                EndPoint = new Vector2(capsule.MaxX, cy),
+            }, new BrushProperties { Opacity = 1f }, coll);
+        float radius = (capsule.MaxY - capsule.MinY) * 0.5f;
+        var capsuleRect = new Vortice.RawRectF(capsule.MinX, capsule.MinY, capsule.MaxX, capsule.MaxY);
+        _ctx.FillRoundedRectangle(new RoundedRectangle(capsuleRect, radius, radius), grad);
+
+        bool hotMain = app.SelBarHover == index && app.AiState.HoverPart == 1;
+        bool hotArrow = app.SelBarHover == index && app.AiState.HoverPart == 2;
+        if (hotMain || hotArrow || app.SelAiMenuOpen)
+        {
+            var part = hotMain ? mainPart : hotArrow ? arrowPart : default;
+            if (hotMain || hotArrow)
+            {
+                _ctx.PushAxisAlignedClip(new Vortice.RawRectF(part.MinX, part.MinY, part.MaxX, part.MaxY),
+                                         AntialiasMode.Aliased);
+                _scratch.Color = new Color4(1f, 1f, 1f, 0.20f);
+                _ctx.FillRoundedRectangle(new RoundedRectangle(capsuleRect, radius, radius), _scratch);
+                _ctx.PopAxisAlignedClip();
+            }
+            if (app.SelAiMenuOpen)
+            {
+                _ctx.PushAxisAlignedClip(new Vortice.RawRectF(arrowPart.MinX, arrowPart.MinY,
+                                                              arrowPart.MaxX, arrowPart.MaxY),
+                                         AntialiasMode.Aliased);
+                _scratch.Color = new Color4(1f, 1f, 1f, 0.12f);
+                _ctx.FillRoundedRectangle(new RoundedRectangle(capsuleRect, radius, radius), _scratch);
+                _ctx.PopAxisAlignedClip();
+            }
+        }
+
+        // 左右区之间的 1px 半透明白色分隔线
+        _scratch.Color = new Color4(1f, 1f, 1f, 0.32f);
+        _ctx.DrawLine(new Vector2(mainPart.MaxX, mainPart.MinY),
+                      new Vector2(mainPart.MaxX, mainPart.MaxY), _scratch, 1f * dpi);
+
+        var iconKind = app.AiState.GetActiveSpec(app.AiMenuKindNow).Icon;
+        DrawAiActionIcon(iconKind, mainPart, dpi);
+
+        float chev = 10f * dpi;
+        float acx = (arrowPart.MinX + arrowPart.MaxX) * 0.5f;
+        DrawIcon(IconPaths.chevronDown, acx - chev * 0.5f, cy - chev * 0.5f, chev,
+                 Brush(new Color4(1f, 1f, 1f, 1f)));
+    }
+
+    private void DrawAiActionIcon(AiIconKind kind, in RectF part, float dpi)
+    {
+        float side = MathF.Min(17f * dpi,
+            MathF.Min(part.MaxX - part.MinX, part.MaxY - part.MinY) - 8f * dpi);
+        if (side < 6f * dpi) side = 6f * dpi;
+        float cx = (part.MinX + part.MaxX) * 0.5f;
+        float cy = (part.MinY + part.MaxY) * 0.5f;
+        float s = side * 0.5f;
+        float w = MathF.Max(1.4f * dpi, side * 0.105f);
+        var brush = Brush(new Color4(1f, 1f, 1f, 1f));
+        switch (kind)
+        {
+            case AiIconKind.Card:
+            {
+                // 识别卡片：圆角卡片 + 标题点 + 两行内容
+                var rr = new RoundedRectangle(new Vortice.RawRectF(
+                    cx - s * 0.86f, cy - s * 0.72f, cx + s * 0.86f, cy + s * 0.72f),
+                    2.2f * dpi, 2.2f * dpi);
+                _ctx.DrawRoundedRectangle(rr, brush, w * 0.85f);
+                _ctx.FillEllipse(new Ellipse(new Vector2(cx - s * 0.42f, cy - s * 0.30f),
+                    MathF.Max(1.2f * dpi, w * 0.85f), MathF.Max(1.2f * dpi, w * 0.85f)), brush);
+                _ctx.DrawLine(new Vector2(cx - s * 0.10f, cy - s * 0.28f),
+                              new Vector2(cx + s * 0.50f, cy - s * 0.28f), brush, w * 0.72f);
+                _ctx.DrawLine(new Vector2(cx - s * 0.56f, cy + s * 0.14f),
+                              new Vector2(cx + s * 0.56f, cy + s * 0.14f), brush, w * 0.72f);
+                _ctx.DrawLine(new Vector2(cx - s * 0.56f, cy + s * 0.44f),
+                              new Vector2(cx + s * 0.24f, cy + s * 0.44f), brush, w * 0.72f);
+                break;
+            }
+            case AiIconKind.Plot:
+            {
+                // 函数曲线/坐标系：横纵轴 + 一条抛物线
+                _ctx.DrawLine(new Vector2(cx - s * 0.86f, cy - s * 0.78f),
+                              new Vector2(cx - s * 0.86f, cy + s * 0.82f), brush, w);
+                _ctx.DrawLine(new Vector2(cx - s * 0.86f, cy + s * 0.82f),
+                              new Vector2(cx + s * 0.88f, cy + s * 0.82f), brush, w);
+                var p0 = new Vector2(cx - s * 0.62f, cy + s * 0.42f);
+                var p1 = new Vector2(cx - s * 0.24f, cy - s * 0.46f);
+                var p2 = new Vector2(cx + s * 0.24f, cy - s * 0.46f);
+                var p3 = new Vector2(cx + s * 0.66f, cy + s * 0.42f);
+                _ctx.DrawLine(p0, p1, brush, w * 0.95f);
+                _ctx.DrawLine(p1, p2, brush, w * 0.95f);
+                _ctx.DrawLine(p2, p3, brush, w * 0.95f);
+                break;
+            }
+            default:
+            {
+                // 识别文本：文档轮廓 + 三行文字
+                var rr = new RoundedRectangle(new Vortice.RawRectF(
+                    cx - s * 0.68f, cy - s * 0.86f, cx + s * 0.68f, cy + s * 0.86f),
+                    2.2f * dpi, 2.2f * dpi);
+                _ctx.DrawRoundedRectangle(rr, brush, w * 0.85f);
+                float lx0 = cx - s * 0.36f, lx1 = cx + s * 0.38f;
+                _ctx.DrawLine(new Vector2(lx0, cy - s * 0.34f), new Vector2(lx1, cy - s * 0.34f), brush, w * 0.72f);
+                _ctx.DrawLine(new Vector2(lx0, cy), new Vector2(lx1, cy), brush, w * 0.72f);
+                _ctx.DrawLine(new Vector2(lx0, cy + s * 0.34f), new Vector2(cx + s * 0.05f, cy + s * 0.34f), brush, w * 0.72f);
+                break;
+            }
+        }
+    }
+
     /// <summary>
     /// 选中条弹层：AI 和 `⋯` **共用这一套**（方案 A）。
     /// 行数/宽度/是否有状态行由引擎的 `SelectionMenuRowsNow` 决定；
@@ -218,13 +324,10 @@ internal sealed partial class OverlayWindow
 
         if (app.SelAiMenuOpen)
         {
-            string[] labels = app.AiMenuKindNow switch
-            {
-                InkEngine.AiMenuKind.Hand => new[] { "📝 识别文本", "📈 识别作图" },
-                InkEngine.AiMenuKind.Image => new[] { "🧩 识别内容", "📈 识别作图" },
-                _ => new[] { "📈 识别作图" },
-            };
-            for (int i = 0; i < labels.Length && i < rows; i++)
+            var kind = app.AiMenuKindNow;
+            var items = AiRegistry.ItemsFor(kind);
+            var activeId = app.AiState.GetActive(kind);
+            for (int i = 0; i < items.Length && i < rows; i++)
             {
                 var r = SelectionHandles.BarMenuRowRectIn(m, i, dpi);
                 if (app.SelMenuHover == i)
@@ -233,10 +336,17 @@ internal sealed partial class OverlayWindow
                     _ctx.FillRoundedRectangle(new RoundedRectangle(
                         new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 7f * dpi, 7f * dpi), _scratch);
                 }
-                _ctx.DrawText(Loc.Tr(labels[i]), MenuTextFormat(dpi, center: true),
+                _ctx.DrawText(Loc.Tr(items[i].Label), MenuTextFormat(dpi, center: true),
                     new Rect(r.MinX + 8f * dpi, r.MinY,
                              r.MaxX - r.MinX - 16f * dpi, r.MaxY - r.MinY),
                     Brush(theme.Text));
+                if (items[i].Id == activeId)
+                {
+                    float ccy = (r.MinY + r.MaxY) * 0.5f;
+                    float arm = 5f * dpi;
+                    DrawCheckBadge(r.MaxX - 16f * dpi, ccy, arm,
+                        Brush(theme.ActiveBg), MathF.Max(1.6f * dpi, 2f * dpi));
+                }
             }
 
             if (app.SelectionMenuHasStatusNow)

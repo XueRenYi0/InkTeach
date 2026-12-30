@@ -16,15 +16,73 @@ namespace InkTeach;
 
 internal sealed partial class App
 {
+    /// <summary>开发/自检期便捷方法：向画布插入一张示例 AI 题卡（供旧题卡交互自检使用）。</summary>
+    private void InsertSampleAiCardForTest(string prompt = "给初二出三道二次函数题，中等难度，带答案")
+    {
+        if (TextBoxEditing) EndTextBoxEditFromUi(true);
+        float u = MathF.Max(0.75f, DpiScale);
+        var card = new TextBoxData
+        {
+            Role = TextBoxRole.AiQuestion,
+            Unit = u,
+            Title = "二次函数 · 3 道 · 中等",
+            Meta = prompt,
+            Paper = true,
+            ReadOnly = true,
+            Fill = new Color4(1f, 1f, 1f, 0.96f),
+            Border = new Color4(0.84f, 0.87f, 0.92f, 1f),
+        };
+        card.Questions.Add(new TextBoxQuestion
+        {
+            Stem = "1. 已知二次函数 $y = x^2 - 4x + 3$，求其顶点坐标和对称轴。",
+            Answer = "顶点 $(2, -1)$，对称轴 $x = 2$",
+            Analysis = "配方得 $y = (x - 2)^2 - 1$。",
+        });
+        card.Questions.Add(new TextBoxQuestion
+        {
+            Stem = "2. 若抛物线 $y = ax^2 + 2x + 1$ 与 $x$ 轴只有一个交点，求 $a$ 的值。",
+            Answer = "$a = 1$",
+            Analysis = "由 $\\Delta = 4 - 4a = 0$ 得 $a = 1$。",
+        });
+        card.Questions.Add(new TextBoxQuestion
+        {
+            Stem = "3. 将 $y = x^2$ 向右平移 2 个单位、向上平移 1 个单位，写出解析式。",
+            Answer = "$y = (x - 2)^2 + 1$",
+            Analysis = "遵循左加右减、上加下减法则。",
+        });
+        float screenW = MathF.Max(800f, _virtualW);
+        float maxW = MathF.Max(240f * u, MathF.Min(screenW * 0.8f, screenW - 32f * u));
+        float minW = MathF.Min(360f * u, maxW);
+        card.SetWidth(Math.Clamp(560f * u, minW, maxW));
+        _ = card.EnsureLayout();
+
+        float x = _virtualX + (screenW - card.Width) * 0.5f;
+        float y = _virtualY - ViewOffsetY + MathF.Max(24f * u, (_virtualH - card.LayoutHeight) * 0.5f);
+
+        var s = new Stroke
+        {
+            Tool = Tool.Marquee,
+            Kind = StrokeKind.TextBox,
+            TextBox = card,
+            Color = new Color4(0.12f, 0.14f, 0.18f, 1f),
+            Width = 0f,
+        };
+        s.SetPoints(new[]
+        {
+            new Vector2(x, y),
+            new Vector2(x + card.Width, y + card.LayoutHeight),
+        });
+        Doc.AddStroke(s);
+    }
+
     private void AiTest()
     {
         Console.WriteLine();
-        Console.WriteLine("=== AI 题卡自检（1A：插入 / 折叠 / 存档 / 删除 / 撤销）===");
+        Console.WriteLine("=== AI 题卡自检（插入 / 折叠 / 存档 / 删除 / 撤销）===");
         BoardOn = true;
         Doc.Clear();
         Doc.ClearHistory();
         ViewOffsetY = 0f;
-        AiPromptText = "给初二出三道二次函数题，中等难度，带答案";
 
         int fails = 0;
         void Check(bool ok, string what)
@@ -33,22 +91,10 @@ internal sealed partial class App
             if (!ok) fails++;
         }
 
-        InsertMockTextBoxFromUi();
+        InsertSampleAiCardForTest();
         Stroke card = null;
         foreach (var s in Doc.Strokes)
             if (s.Kind == StrokeKind.TextBox) { card = s; break; }
-
-        // 原生输入框：开 / 关 / 文字留在状态里（中文/输入法由系统 EDIT 负责）
-        Host.Commands.SetAiPromptText("测试提示");
-        var pr = new RectF { MinX = 100f, MinY = 100f, MaxX = 300f, MaxY = 140f };
-        Host.Commands.BeginAiPromptEdit(pr.MinX, pr.MinY, pr.MaxX - pr.MinX, pr.MaxY - pr.MinY);
-        SettleFrames(150);
-        Check(Host.State.AiPromptEditing, "AI 原生输入框能打开");
-        Host.Commands.EndAiPromptEdit(true);
-        SettleFrames(100);
-        Check(!Host.State.AiPromptEditing && Host.State.AiPrompt == "测试提示",
-              $"输入框关闭后文字保留（{Host.State.AiPrompt}）");
-        Host.Commands.SetAiPromptText("给初二出三道二次函数题，中等难度，带答案");
 
         Check(card != null, "插入一张题卡");
         Check(card?.TextBox != null && card.TextBox.Questions.Count == 3, "题卡有 3 道题");
@@ -215,7 +261,7 @@ internal sealed partial class App
 
         Doc.Clear();
         Doc.ClearHistory();
-        InsertMockTextBoxFromUi();
+        InsertSampleAiCardForTest();
         Stroke card = null;
         foreach (var s in Doc.Strokes)
             if (s.Kind == StrokeKind.TextBox) { card = s; break; }

@@ -137,7 +137,7 @@ internal bool UnifiedPanelActive
             if (L != null && !L.Card.IsEmpty) return L.Card;
         }
         return SelectionHandles.BarRect(aabb, FurnitureDpi, FurnitureViewport,
-                                        SelectionHandles.BarButtonCountFor(BarSurfaceNow));
+                                        BarSurfaceNow);
     }
 
     /// <summary>。ص。ͳһ。。。。。。。。。。。㣨û。。。ǿղ。。。。。??/summary>

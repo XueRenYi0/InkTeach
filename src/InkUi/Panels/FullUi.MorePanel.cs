@@ -60,7 +60,6 @@ public sealed partial class FullUi
     private void RenderPanelsOnly(ID2D1DeviceContext ctx)
     {
         if (_moreOpen || _more.Running) DrawMorePanel(ctx);
-        if (_aiOpen || _ai.Running) DrawAiPanel(ctx);
     }
 
     private void RenderCore(ID2D1DeviceContext ctx)
@@ -199,11 +198,9 @@ public sealed partial class FullUi
         // 「更多」面板**比一切都后**：遮罩要压住主条和粗细预览，面板再压住遮罩。
         // 它打开时 QueryBounds 已经是整块屏幕，不会被引擎裁掉。
         if (_moreOpen || _more.Running) DrawMorePanel(ctx);
-        // AI 面板和「更多」互斥；它也画在最后，遮罩压住主条。
-        if (_aiOpen || _ai.Running) DrawAiPanel(ctx);
         // 属性卡片（2026-12-09）：压在最后——它是浮层，要盖住主条和上带。
-        // 「更多」/ AI 打开时**不画**：那两块是全屏模态，卡片跟着藏在遮罩下没有意义。
-        if (CardAnyOpen && !_moreOpen && !_aiOpen && !_more.Running && !_ai.Running)
+        // 「更多」打开时**不画**：那是全屏模态，卡片跟着藏在遮罩下没有意义。
+        if (CardAnyOpen && !_moreOpen && !_more.Running)
             DrawBandCards(ctx, st);
     }
 
@@ -2909,7 +2906,7 @@ public sealed partial class FullUi
 
     private bool SecondaryPanelVisible()
         => _secondaryOpen && SecondaryAvailable && _expand.Value > 0.95f
-           && !_moreOpen && !_aiOpen && !IsDocCamMode && !BandSuppressed && !ToolbarHidden;
+           && !_moreOpen && !IsDocCamMode && !BandSuppressed && !ToolbarHidden;
 
     private int SecondarySignature(RectF parent)
     {
@@ -3333,7 +3330,7 @@ public sealed partial class FullUi
     internal bool QuickDiscAvailableForTest => QuickDiscAvailable;
 
     private bool QuickDiscVisible()
-        => QuickDiscAvailable && !_moreOpen && !_aiOpen && !IsDocCamMode && !BandSuppressed
+        => QuickDiscAvailable && !_moreOpen && !IsDocCamMode && !BandSuppressed
            && !ToolbarHidden;
 
     private int QuickDiscSignature()
