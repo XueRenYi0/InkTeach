@@ -312,4 +312,58 @@ internal static class UnitTestsAiCore
         var frac = D2dMathEngine.Measure(@"\frac{x+1}{x-1}", 18f);
         Check.True(frac.Height > plain.Height * 1.4f, "分式应具备二维上下结构高度");
     }
+
+    public static void AiTeachingClient_FigureCrop_Variants_AndStepHint()
+    {
+        // 1) 提取 0..1 与 0..1000 配图标记并剥离标记文本
+        string raw = "1. 如图，在三角形ABC中求面积。\n[FIG: 0.50, 0.20, 0.90, 0.80]\n2. 如图求函数值。\n[FIG: 100, 500, 400, 900]";
+        var boxes = AiTeachingClient.ExtractFigureBoxes(raw, out string cleaned);
+        Check.Equal(2, boxes.Count);
+        Check.True(!cleaned.Contains("FIG"), "清洗后的题干不应残留 [FIG:...] 标记");
+        Check.Near(0.50f, boxes[0].X0, 0.001f);
+        Check.Near(0.10f, boxes[1].X0, 0.001f);
+        Check.Near(0.90f, boxes[1].Y1, 0.001f);
+
+        // 2) 纯内存 BGRA 像素裁切（验证颜色和尺寸正确、零 GDI+/Skia）
+        int w = 100, h = 100;
+        byte[] bgra = new byte[w * h * 4];
+        for (int y = 20; y < 80; y++)
+            for (int x = 50; x < 90; x++)
+            {
+                int idx = (y * w + x) * 4;
+                bgra[idx + 0] = 0x11;
+                bgra[idx + 1] = 0x22;
+                bgra[idx + 2] = 0xCC;
+                bgra[idx + 3] = 0xFF;
+            }
+        var srcImg = ImageData.AdoptPremultiplied(w, h, bgra);
+        var cropped = AiTeachingClient.CropFigure(srcImg, boxes[0]);
+        Check.True(cropped != null && cropped.Width >= 40 && cropped.Height >= 60,
+            "配图裁切应返回合法 ImageData");
+        int mid = ((cropped.Height / 2) * cropped.Width + (cropped.Width / 2)) * 4;
+        Check.Equal((byte)0xCC, cropped.Bgra[mid + 2]);
+
+        // 3) 变式题与分步讲题 JSON 解析
+        string varJson = "```json\n{\"title\":\"二次函数变式\",\"items\":[{\"stem\":\"变式1：$y=x^2-2x$\",\"answer\":\"$(1,-1)$\",\"analysis\":\"配方\"},{\"stem\":\"变式2\",\"answer\":\"2\",\"analysis\":\"代入\"}]}\n```";
+        var vr = AiTeachingClient.ParseTeachingResponse(varJson, new AiTeachingClient.TeachingResult());
+        Check.True(vr.Ok && vr.Items.Count == 2 && vr.Title == "二次函数变式",
+            "应解析出 2 道变式题");
+
+        // 4) 注册表扩展后：图片和文本框/题卡均支持变式题与分步讲题，且文本框可记忆偏好
+        Check.True(AiRegistry.Allows(InkEngine.InkEngine.AiMenuKind.Image, AiActionId.VariantQuestion),
+            "图片菜单应包含变式题");
+        Check.True(AiRegistry.Allows(InkEngine.InkEngine.AiMenuKind.Image, AiActionId.StepHint),
+            "图片菜单应包含分步讲题");
+        Check.True(AiRegistry.Allows(InkEngine.InkEngine.AiMenuKind.PlotOnly, AiActionId.VariantQuestion),
+            "题卡/文本框菜单应包含变式题");
+        Check.True(AiRegistry.Allows(InkEngine.InkEngine.AiMenuKind.PlotOnly, AiActionId.StepHint),
+            "题卡/文本框菜单应包含分步讲题");
+
+        var prefs = new Dictionary<string, string>();
+        var st = new AiSelectionState();
+        st.Bind(k => prefs.TryGetValue(k, out var v) ? v : null,
+                (k, v) => { if (v == null) prefs.Remove(k); else prefs[k] = v; });
+        Check.True(st.SetActive(InkEngine.InkEngine.AiMenuKind.PlotOnly, AiActionId.VariantQuestion));
+        Check.Equal("variant", prefs[AiSelectionState.TextPrefKey]);
+    }
 }

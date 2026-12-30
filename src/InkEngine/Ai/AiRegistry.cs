@@ -67,8 +67,8 @@ internal static class AiRegistry
     };
 
     private static readonly AiActionSpec[] HandItems = { TextSpec, PlotSpec };
-    private static readonly AiActionSpec[] ImageItems = { CardSpec, PlotSpec };
-    private static readonly AiActionSpec[] PlotItems = { PlotSpec };
+    private static readonly AiActionSpec[] ImageItems = { CardSpec, PlotSpec, VariantSpec, StepHintSpec };
+    private static readonly AiActionSpec[] PlotItems = { PlotSpec, VariantSpec, StepHintSpec };
 
     internal static AiActionSpec[] ItemsFor(InkEngine.AiMenuKind kind) => kind switch
     {
@@ -125,6 +125,7 @@ internal sealed class AiSelectionState
 {
     internal const string HandPrefKey = "ai.action.hand";
     internal const string ImagePrefKey = "ai.action.image";
+    internal const string TextPrefKey = "ai.action.text";
 
     private AiActionId _hand = AiActionId.RecognizeText;
     private AiActionId _image = AiActionId.RecognizeCard;
@@ -145,7 +146,7 @@ internal sealed class AiSelectionState
     {
         InkEngine.AiMenuKind.Hand => HandPrefKey,
         InkEngine.AiMenuKind.Image => ImagePrefKey,
-        _ => null,
+        _ => TextPrefKey,
     };
 
     internal AiActionId GetActive(InkEngine.AiMenuKind kind)
@@ -203,6 +204,8 @@ internal sealed class AiSelectionState
                                AiRegistry.DefaultFor(InkEngine.AiMenuKind.Hand));
         _image = ParseOrDefault(getPref(ImagePrefKey), InkEngine.AiMenuKind.Image,
                                 AiRegistry.DefaultFor(InkEngine.AiMenuKind.Image));
+        _plot = ParseOrDefault(getPref(TextPrefKey), InkEngine.AiMenuKind.PlotOnly,
+                               AiRegistry.DefaultFor(InkEngine.AiMenuKind.PlotOnly));
     }
 
     internal void ResetToDefaults()

@@ -1649,6 +1649,7 @@ public partial class InkEngine
         public string Error = "";
         public string OcrText = "";
         public List<AiQuestionClient.CardItem> Items = new();
+        public List<AiFigureBox> FigureBoxes = new();
         public double OcrSeconds, StructSeconds;
         public string SeeModel = "", TextModel = "";
         public bool FallbackOnly;
@@ -1737,12 +1738,13 @@ public partial class InkEngine
                 }
                 else
                 {
-                    done.OcrText = text;
+                    done.FigureBoxes = AiTeachingClient.ExtractFigureBoxes(text, out string cleanedOcr);
+                    done.OcrText = cleanedOcr;
                     // “识别内容”：题目还是普通文本，**交给模型判断**（2026-11-11 用户定）。
                     // 以前用关键词猜，通知里出现“求/已知”就会误判成题卡；
                     // 现在同一次调用里让模型二选一，普通文本还能顺手去掉页眉/水印。
                     var st = await AiQuestionClient.StructureAsync(
-                            text, tcfg, CancellationToken.None, withAnswer: false,
+                            cleanedOcr, tcfg, CancellationToken.None, withAnswer: false,
                             classify: done.Auto).ConfigureAwait(false);
                     done.StructSeconds = st.Seconds;
                     if (st.Ok)
@@ -1935,23 +1937,187 @@ public partial class InkEngine
             Fill = new Color4(1f, 1f, 1f, 0.98f),
             Border = new Color4(0.86f, 0.88f, 0.91f, 1f),
         };
-        foreach (var it in done.Items)
+        for (int qi = 0; qi < done.Items.Count; qi++)
         {
+            var it = done.Items[qi];
             string stem = (it.Stem ?? "").Trim();
+            var itemBoxes = AiTeachingClient.ExtractFigureBoxes(stem, out stem);
             if (it.Options.Count > 0)
                 stem = stem + "\n" + string.Join("\n", it.Options);
             if (it.NeedReview) stem = "【请核对】" + stem;
+
+            ImageData fig = null;
+            if (done.Source?.Image != null)
+            {
+                if (itemBoxes.Count > 0)
+                    fig = AiTeachingClient.CropFigure(done.Source.Image, itemBoxes[0]);
+                else if (done.FigureBoxes != null && qi < done.FigureBoxes.Count)
+                    fig = AiTeachingClient.CropFigure(done.Source.Image, done.FigureBoxes[qi]);
+            }
+
             c.Questions.Add(new TextBoxQuestion
             {
                 Stem = FixMathDelimiters(stem),
                 // 答案默认空：卷面本来就没有答案，AI 顺手编的答案核对成本更高。
                 Answer = FixMathDelimiters(it.Answer ?? ""),
                 Analysis = FixMathDelimiters(it.Analysis ?? ""),
+                Figure = fig,
             });
         }
         c.SetWidth(Math.Clamp(560f * u, 320f * u, maxW));
         _ = c.EnsureLayout();
         return MakeTextBoxStroke(c);
+    }
+
+    // ---- 阶段 4：一键变式题 / 分步讲题与找错（后台异步 + 一步撤销）---------
+
+    private sealed class AiTeachingDone
+    {
+        public bool Ok;
+        public bool StepHint;
+        public string Error = "";
+        public string Title = "";
+        public List<AiQuestionClient.CardItem> Items = new();
+        public double Seconds;
+        public Stroke Source;
+    }
+
+    private volatile AiTeachingDone _aiTeachDone;
+    private volatile bool _aiTeachBusy;
+
+    internal void StartAiTeachingFromUi(bool stepHint)
+    {
+        if (_aiTeachBusy)
+        {
+            ShowToast(stepHint ? "正在生成分步讲题，请稍候" : "正在生成变式题，请稍候");
+            return;
+        }
+        if (Doc.Selected.Count == 0)
+        {
+            ShowToast("请先选中题目图片或题卡");
+            return;
+        }
+        if (_textBoxEditing) EndTextBoxEditFromUi(true);
+
+        Stroke src = Doc.Selected[0];
+        string srcText = "";
+        byte[] srcPng = null;
+        if (src.Kind == StrokeKind.Image && src.Image != null)
+        {
+            srcPng = ExportFormats.Encode("teach-src.png", src.Image.Bgra,
+                                          src.Image.Width, src.Image.Height, 0, out _);
+        }
+        else if (src.Kind == StrokeKind.TextBox && src.TextBox != null)
+        {
+            srcText = PlotPromptFromTextBox(src.TextBox);
+        }
+        if (string.IsNullOrWhiteSpace(srcText) && (srcPng == null || srcPng.Length == 0))
+        {
+            ShowToast("请选中包含题目的图片或文本框/题卡");
+            return;
+        }
+
+        var state = OcrProviders.Load();
+        var profile = srcPng != null
+            ? (OcrProviders.PickVision(state) ?? state.Active)
+            : (OcrProviders.PickText(state) ?? state.Active);
+        var cfg = OcrProviders.ToConfig(profile) ?? OcrClient.LoadConfig();
+        if (cfg == null || !cfg.IsConfigured)
+        {
+            ShowToast("未配置 AI 服务：请先在「设置 → AI」里填好 Key 和模型", 4000);
+            return;
+        }
+
+        _aiTeachBusy = true;
+        string busyMsg = stepHint ? "正在生成分步讲题思路…" : "正在生成同类变式题…";
+        SetHandOcrStatus(busyMsg);
+        ShowToast(busyMsg, 3500);
+        _dirty = true;
+
+        _ = Task.Run(async () =>
+        {
+            AiTeachingDone done;
+            try
+            {
+                var r = stepHint
+                    ? await AiTeachingClient.GenerateStepHintAsync(srcText, srcPng, cfg, CancellationToken.None).ConfigureAwait(false)
+                    : await AiTeachingClient.GenerateVariantsAsync(srcText, srcPng, cfg, CancellationToken.None).ConfigureAwait(false);
+                done = new AiTeachingDone
+                {
+                    Ok = r.Ok && r.Items.Count > 0,
+                    StepHint = stepHint,
+                    Error = r.Error,
+                    Title = r.Title,
+                    Items = r.Items,
+                    Seconds = r.Seconds,
+                    Source = src,
+                };
+            }
+            catch (Exception ex)
+            {
+                done = new AiTeachingDone { Ok = false, StepHint = stepHint, Error = ex.Message, Source = src };
+            }
+            Interlocked.Exchange(ref _aiTeachDone, done);
+        });
+    }
+
+    internal void StepAiTeaching()
+    {
+        var done = Interlocked.Exchange(ref _aiTeachDone, null);
+        if (done == null) return;
+        _aiTeachBusy = false;
+        SetHandOcrStatus("");
+        if (!done.Ok || done.Items.Count == 0)
+        {
+            ShowToast((done.StepHint ? "分步讲题失败：" : "生成变式题失败：") + ClipAiPlot(done.Error, 40), 3500);
+            return;
+        }
+
+        float u = MathF.Max(0.75f, DpiScale);
+        var screen = ScreenRectPhysical();
+        float maxW = MathF.Max(280f * u, MathF.Min((screen.MaxX - screen.MinX) * 0.62f, 760f * u));
+        var card = new TextBoxData
+        {
+            Role = TextBoxRole.AiQuestion,
+            Title = string.IsNullOrWhiteSpace(done.Title)
+                ? (done.StepHint ? "💡 分步讲题思路" : "✨ 同类变式题")
+                : done.Title,
+            Meta = done.StepHint ? "分步引导 · 答案折叠防剧透" : "课堂巩固变式 · 答案默认折叠",
+            Unit = u,
+            AutoHeight = true,
+            FontSize = 14.5f,
+            Fill = new Color4(1f, 1f, 1f, 0.98f),
+            Border = new Color4(0.86f, 0.88f, 0.91f, 1f),
+        };
+        foreach (var it in done.Items)
+        {
+            card.Questions.Add(new TextBoxQuestion
+            {
+                Stem = FixMathDelimiters(it.Stem ?? ""),
+                Answer = FixMathDelimiters(it.Answer ?? ""),
+                Analysis = FixMathDelimiters(it.Analysis ?? ""),
+            });
+        }
+        card.SetWidth(Math.Clamp(560f * u, 320f * u, maxW));
+        _ = card.EnsureLayout();
+        var stroke = MakeTextBoxStroke(card);
+        if (done.Source != null && Doc.Strokes.Contains(done.Source))
+            PlaceNearImage(stroke, done.Source, screen, u);
+        else
+        {
+            float cx = ScreenToCanvasX((screen.MinX + screen.MaxX) * 0.5f);
+            float cy = ScreenToCanvasY((screen.MinY + screen.MaxY) * 0.5f);
+            stroke.SetTextBoxRect(new Vector2(cx - card.Width * 0.5f, cy - card.LayoutHeight * 0.5f),
+                                  card.Width, card.LayoutHeight);
+            stroke.SyncTextBoxBounds();
+        }
+        Doc.AddStroke(stroke);
+        Doc.SelectOnly(new[] { stroke });
+        ShowToast(done.StepHint
+            ? $"分步讲题已生成（{done.Seconds:F1}s）"
+            : $"已生成 {done.Items.Count} 道变式题（{done.Seconds:F1}s）");
+        _dirty = true;
+        NotifyUiStateChanged();
     }
 
     /// <summary>结构化失败：把 OCR 原文放进**富文本只读框**（能渲染 $...$ 公式）。</summary>

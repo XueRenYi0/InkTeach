@@ -1933,7 +1933,7 @@ public partial class InkEngine
             MaybeDeviceCardUpload();
             StepLogUpload();                  // 日志上传结果轮询（后台线程传，界面不卡）
             StepHandwritingOcr(); StepAiPlot();             // 手写优化：把后台识别结果搬回文档
-            StepImageCard(); StepCardAnswers();             // 图片→题卡 / 卡上生成答案
+            StepImageCard(); StepCardAnswers(); StepAiTeaching();             // 图片→题卡 / 卡上生成答案
             StepAppDataJob();                 // 全局备份/恢复结果轮询（后台线程，界面不卡）
             StepInkOpen();                    // 后台"打开墨迹"结果采纳（大 .inkb 不卡界面）
             if (DocCam.Active && DocCam.Tick(this)) _dirty = true;
@@ -2408,7 +2408,7 @@ public partial class InkEngine
         MaybeDeviceCardUpload();
         StepLogUpload();
         StepHandwritingOcr(); StepAiPlot();
-        StepImageCard(); StepCardAnswers();
+        StepImageCard(); StepCardAnswers(); StepAiTeaching();
         StepAppDataJob();
         StepInkOpen();       // 后台"打开墨迹"的结果采纳（自检也是"抽消息＋渲染"驱动，同 StepAppDataJob）
 

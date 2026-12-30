@@ -34,10 +34,10 @@ public partial class InkEngine
                 RecognizePlotFromUi();
                 break;
             case AiActionId.VariantQuestion:
-                SetHandOcrStatus("举一反三即将开放");
+                StartAiTeachingFromUi(stepHint: false);
                 break;
             case AiActionId.StepHint:
-                SetHandOcrStatus("分步提示即将开放");
+                StartAiTeachingFromUi(stepHint: true);
                 break;
         }
         _dirty = true;

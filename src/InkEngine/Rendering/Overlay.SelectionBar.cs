@@ -293,6 +293,40 @@ internal sealed partial class OverlayWindow
                 _ctx.DrawLine(p2, p3, brush, w * 0.95f);
                 break;
             }
+            case AiIconKind.Variant:
+            {
+                // 同类变式题：双卡叠影 + 右上星芒
+                var back = new RoundedRectangle(new Vortice.RawRectF(
+                    cx - s * 0.78f, cy - s * 0.78f, cx + s * 0.30f, cy + s * 0.34f),
+                    2f * dpi, 2f * dpi);
+                _ctx.DrawRoundedRectangle(back, brush, w * 0.75f);
+                var front = new RoundedRectangle(new Vortice.RawRectF(
+                    cx - s * 0.28f, cy - s * 0.26f, cx + s * 0.80f, cy + s * 0.84f),
+                    2f * dpi, 2f * dpi);
+                _ctx.DrawRoundedRectangle(front, brush, w * 0.88f);
+                // 右上四角星芒
+                float sx = cx + s * 0.64f, sy = cy - s * 0.62f, sr = s * 0.24f;
+                _ctx.DrawLine(new Vector2(sx - sr, sy), new Vector2(sx + sr, sy), brush, w * 0.8f);
+                _ctx.DrawLine(new Vector2(sx, sy - sr), new Vector2(sx, sy + sr), brush, w * 0.8f);
+                break;
+            }
+            case AiIconKind.StepHint:
+            {
+                // 分步讲题：阶梯 1-2-3 引导线 + 顶部亮点
+                _ctx.DrawLine(new Vector2(cx - s * 0.76f, cy + s * 0.56f),
+                              new Vector2(cx - s * 0.22f, cy + s * 0.56f), brush, w * 0.92f);
+                _ctx.DrawLine(new Vector2(cx - s * 0.22f, cy + s * 0.56f),
+                              new Vector2(cx - s * 0.22f, cy + s * 0.04f), brush, w * 0.92f);
+                _ctx.DrawLine(new Vector2(cx - s * 0.22f, cy + s * 0.04f),
+                              new Vector2(cx + s * 0.30f, cy + s * 0.04f), brush, w * 0.92f);
+                _ctx.DrawLine(new Vector2(cx + s * 0.30f, cy + s * 0.04f),
+                              new Vector2(cx + s * 0.30f, cy - s * 0.48f), brush, w * 0.92f);
+                _ctx.DrawLine(new Vector2(cx + s * 0.30f, cy - s * 0.48f),
+                              new Vector2(cx + s * 0.80f, cy - s * 0.48f), brush, w * 0.92f);
+                _ctx.FillEllipse(new Ellipse(new Vector2(cx - s * 0.52f, cy - s * 0.42f),
+                    MathF.Max(1.6f * dpi, w * 1.15f), MathF.Max(1.6f * dpi, w * 1.15f)), brush);
+                break;
+            }
             default:
             {
                 // 识别文本：文档轮廓 + 三行文字
