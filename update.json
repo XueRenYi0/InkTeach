@@ -1,13 +1,13 @@
 ﻿{
-  "version": "11.4.0",
-  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.0/InkTeach-11.4.0-win-x64.zip",
-  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.0/InkTeach-11.4.0-win-x64.zip",
-  "sha256": "5563be8d503146d67695cb1e0fe831a7b99152b6867878df4b681cb4f2e1733b",
-  "notes": "",
+  "version": "11.4.1",
+  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.1/InkTeach-11.4.1-win-x64.zip",
+  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.1/InkTeach-11.4.1-win-x64.zip",
+  "sha256": "039510bd2e44db061267ae7a0bbeadac85aa91f7e4c9816fe5551602cf6c618e",
+  "notes": "修复 WPS 与 PowerPoint 切换放映卡翻页与批注残留：同时或交替使用 WPS 与 PowerPoint 放映时自动校准当前放映宿主与页码，避免页码停留在旧课件进度导致翻页失效或换页残留批注。；批注栏外框透明度与防误拖升级：原「整体透明度」改为仅调节「批注栏外框透明度」（新增 `20%` 与 `0%` 无框…",
   "minVersion": "",
-  "stableVersion": "11.3.3",
-  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.3.3/InkTeach-11.3.3-win-x64.zip",
-  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.3.3/InkTeach-11.3.3-win-x64.zip",
-  "stableSha256": "e0a6f4244b2745689993ce764738c1375ab8be94e7f79d21aae214bc685770cf",
+  "stableVersion": "11.4.0",
+  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.0/InkTeach-11.4.0-win-x64.zip",
+  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.0/InkTeach-11.4.0-win-x64.zip",
+  "stableSha256": "5563be8d503146d67695cb1e0fe831a7b99152b6867878df4b681cb4f2e1733b",
   "stableNotes": ""
 }
