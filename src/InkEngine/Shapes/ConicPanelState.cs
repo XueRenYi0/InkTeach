@@ -1,5 +1,7 @@
 // [职责] 三件圆锥曲线统一上下文面板的运行时状态（下拉/悬停/缓存/脏区记忆，不存档、不进撤销）。
 
+using System.Numerics;
+
 namespace InkEngine;
 
 internal sealed class ConicPanelState
@@ -16,6 +18,43 @@ internal sealed class ConicPanelState
     public bool FuncTransformOpen;
     /// <summary>打开图像变换子面板时的选中对象。</summary>
     public Stroke FuncTransformStroke;
+    /// <summary>图像变换平移步长档位（运行期，不落盘、不进快照）：普通 0=1 / 1=0.5；三角 0=π/6 / 1=π/4 / 2=π/2。</summary>
+    public int FuncTransformStepMode;
+    /// <summary>M1 图像变换单卡手动拖拽偏移（画布坐标；运行期，不落盘、不进快照）。</summary>
+    public Vector2 FuncTransformOffset;
+    public bool FuncTransformDragging;
+    /// <summary>M2 公式编辑器浮层手动拖拽偏移（画布坐标；运行期，不落盘、不进快照）。</summary>
+    public Vector2 FuncExprOffset;
+    public bool FuncExprDragging;
+    /// <summary>浮层拖拽起点（画布坐标）与起手偏移（两个浮层互斥，共用一套拖动账）。</summary>
+    public Vector2 PopupDragStartCanvas;
+    public Vector2 PopupDragStartOffset;
+    /// <summary>M2：自定义函数一体化公式编辑器状态（不落盘、不进快照；DirtyPrev 供脏区同步）。</summary>
+    public readonly FuncExprEditorState FuncExprEditor = new();
+    /// <summary>M2：公式编辑器打开期间是否借过焦点（关闭时归还）。</summary>
+    public bool FuncExprEditorFocusBorrowed;
+    /// <summary>双击已选中的自定义函数后，等松手未拖动再打开编辑器的待兑现状态。</summary>
+    public bool FuncExprPendingEdit;
+    public Stroke FuncExprPendingStroke;
+    public Stroke FuncExprLastClickStroke;
+    public double FuncExprLastClickMs;
+    // ---- M3：含参自定义函数参数滑块运行时状态（不落盘、不进撤销）----
+    /// <summary>是否正按住滑块轨道拖动参数。</summary>
+    public bool ParamSliderDragging;
+    /// <summary>拖动起手时的参数 a（抬笔提交一步撤销用）。</summary>
+    public float ParamSliderStartA;
+    /// <summary>正在拖动的对象。</summary>
+    public Stroke ParamSliderStroke;
+    /// <summary>参数往复动画是否播放。</summary>
+    public bool ParamAnimPlaying;
+    /// <summary>正在播放参数动画的对象。</summary>
+    public Stroke ParamAnimStroke;
+    /// <summary>动画上一帧时间戳（毫秒）。</summary>
+    public long ParamAnimLastMs;
+    /// <summary>动画方向：+1 向 +R，-1 向 -R。</summary>
+    public int ParamAnimDir = 1;
+    /// <summary>参数滑块副行悬停槽位（ParamSliderSlot，-1 = 无）。</summary>
+    public int HoverParamSlot = -1;
     /// <summary>面板上悬停的条目（无 = None）。</summary>
     public ContextItemId HoverItem;
     /// <summary>下拉弹层里悬停的行（-1 = 无）。</summary>
@@ -49,6 +88,11 @@ internal sealed class ConicPanelState
     private bool _layoutDropdown;
     private bool _layoutMore;
     private bool _layoutFuncTransform;
+    private bool _layoutFuncExpr;
+    private Vector2 _layoutFuncTransformOffset;
+    private Vector2 _layoutFuncExprOffset;
+    private int _layoutFuncExprTab;
+    private int _layoutFuncExprPresetCount;
     private bool _layoutRotate;
     private RectF _layoutKeepOut = RectF.Empty;
 
@@ -56,6 +100,7 @@ internal sealed class ConicPanelState
     public ContextPanelLayout LayoutNow(InkDocument doc, Stroke s, PilotKind kind, in RectF aabb,
                                         float dpi, in RectF viewport, int extraRows, int layoutRev,
                                         bool dropdownOpen, bool moreOpen, bool funcTransformOpen,
+                                        bool funcExprOpen, int funcExprTab, int funcExprPresetCount,
                                         bool rotateVisible, in RectF keepOut)
     {
         bool same = _layoutStroke == s && _layoutKind == kind
@@ -65,16 +110,26 @@ internal sealed class ConicPanelState
                     && SameRect(_layoutKeepOut, keepOut)
                     && _layoutExtra == extraRows && _layoutRev == layoutRev
                     && _layoutDropdown == dropdownOpen && _layoutMore == moreOpen
-                    && _layoutFuncTransform == funcTransformOpen && _layoutRotate == rotateVisible;
+                    && _layoutFuncTransform == funcTransformOpen && _layoutRotate == rotateVisible
+                    && _layoutFuncExpr == funcExprOpen && _layoutFuncExprTab == funcExprTab
+                    && _layoutFuncExprPresetCount == funcExprPresetCount
+                    && SamePoint(_layoutFuncTransformOffset, FuncTransformOffset)
+                    && SamePoint(_layoutFuncExprOffset, FuncExprOffset);
         if (same) return _layout;
         UnifiedShapePanel.ComputeLayout(_layout, kind, aabb, dpi, viewport, extraRows, dropdownOpen,
-                                        rotateVisible, moreOpen, keepOut, s, funcTransformOpen);
+                                        rotateVisible, moreOpen, keepOut, s, funcTransformOpen,
+                                        funcExprOpen, funcExprTab, funcExprPresetCount,
+                                        FuncTransformOffset, FuncExprOffset);
         _layoutStroke = s; _layoutKind = kind; _layoutDocVersion = doc.Version;
         _layoutDpi = dpi; _layoutAabb = aabb; _layoutViewport = viewport;
         _layoutKeepOut = keepOut;
         _layoutExtra = extraRows; _layoutRev = layoutRev;
         _layoutDropdown = dropdownOpen; _layoutMore = moreOpen;
         _layoutFuncTransform = funcTransformOpen; _layoutRotate = rotateVisible;
+        _layoutFuncTransformOffset = FuncTransformOffset;
+        _layoutFuncExpr = funcExprOpen; _layoutFuncExprTab = funcExprTab;
+        _layoutFuncExprOffset = FuncExprOffset;
+        _layoutFuncExprPresetCount = funcExprPresetCount;
         return _layout;
     }
 
@@ -117,6 +172,30 @@ internal sealed class ConicPanelState
         FuncTransformOpen = false;
         FuncTransformStroke = null;
         HoverFuncTransform = -1;
+        FuncTransformOffset = Vector2.Zero;
+        FuncTransformDragging = false;
+    }
+
+    /// <summary>M2 公式编辑器关闭 / 换选对象时：拖拽偏移与拖动状态归零（不落盘、不进快照）。</summary>
+    public void ClearFuncExprOffset()
+    {
+        FuncExprOffset = Vector2.Zero;
+        FuncExprDragging = false;
+    }
+
+    /// <summary>浮层已关闭（含外部直接 Close / 换选对象）时，兜底把两个浮层的手动拖拽偏移与拖动状态归零。</summary>
+    public void ResetClosedPopupOffsets()
+    {
+        if (!FuncTransformOpen)
+        {
+            FuncTransformOffset = Vector2.Zero;
+            FuncTransformDragging = false;
+        }
+        if (!FuncExprEditor.IsOpen)
+        {
+            FuncExprOffset = Vector2.Zero;
+            FuncExprDragging = false;
+        }
     }
 
     public void ClearHoverAndDropdown()
@@ -129,9 +208,13 @@ internal sealed class ConicPanelState
         HoverItem = ContextItemId.None;
         HoverDropdownRow = -1;
         HoverMoreRow = -1;
+        HoverParamSlot = -1;
     }
 
     private static bool SameRect(in RectF a, in RectF b)
         => MathF.Abs(a.MinX - b.MinX) < 0.25f && MathF.Abs(a.MinY - b.MinY) < 0.25f
         && MathF.Abs(a.MaxX - b.MaxX) < 0.25f && MathF.Abs(a.MaxY - b.MaxY) < 0.25f;
+
+    private static bool SamePoint(Vector2 a, Vector2 b)
+        => MathF.Abs(a.X - b.X) < 0.05f && MathF.Abs(a.Y - b.Y) < 0.05f;
 }

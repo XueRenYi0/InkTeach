@@ -214,7 +214,7 @@ internal static class UnitTestsUnitCircleAndNormal
         int ui = Array.FindIndex(curve, x => x.Tool == Tool.UnitCircle);
         int ni = Array.FindIndex(curve, x => x.Tool == Tool.NormalDist);
         Check.True(ti >= 0 && ui == ti + 1, $"单位圆卡紧跟正切之后（ti={ti} ui={ui}）", file: "ShapeCatalog");
-        Check.True(ni == curve.Length - 2, $"正态分布卡位于曲线组倒数第二（ni={ni} len={curve.Length}）", file: "ShapeCatalog");
+        Check.True(ni == curve.Length - 1, $"正态分布卡位于曲线组末尾（ni={ni} len={curve.Length}）", file: "ShapeCatalog");
         Check.Equal("单位圆", curve[ui].Label, file: "ShapeCatalog");
         Check.Equal("正态分布", curve[ni].Label, file: "ShapeCatalog");
         Check.Equal("正态分布", ToolNames.Of(Tool.NormalDist), file: "ToolNames");

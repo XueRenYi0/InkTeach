@@ -31,7 +31,8 @@ internal sealed class ShapePreset
 /// 顺序：常用（基础 + 梯形 + 五角星 + 扇形 + 坐标系 + 数轴 18）→ 曲线（18）→ 立体（9，空间坐标系开头）。
 /// 立体 2026-12-25 收口为 9 张核心卡：长方体恢复入口，棱柱/棱锥/棱台各一张卡（默认三棱，选中后统一面板切 3/4/5/6 棱）。
 /// 2026-12-26 P2 阶段 2：曲线组正切之后新增「单位圆」卡、曲线组末尾新增「正态分布」卡。
-/// 2026-12-26 收官增强 2：曲线组末尾再新增「自定义函数」卡。
+/// 2026-12-26 收官增强 2：曲线组新增「自定义函数」卡。
+/// 2026-12-29 M2：自定义函数卡移到曲线组第 1 位（三大圆锥曲线之前），入口更显眼。
 /// “全部”只是把这三组按顺序拼起来，不另维护一张表。
 /// </summary>
 internal static class ShapeCatalog
@@ -64,6 +65,8 @@ internal static class ShapeCatalog
         new(Tool.NumberLine, "数轴", ShapeGroup.Common, 0),
 
         // ---- 曲线 18 ----
+        // 2026-12-29 M2：自定义函数卡提到曲线组第 1 位（三大圆锥曲线之前），老师进面板第一眼就能找到。
+        new(Tool.CustomFunc, "自定义函数", ShapeGroup.Curve, 0),
         // 焦点椭圆 / 双曲线 / 抛物线各只留一张；显示开关与方向在画完选中后改。
         new(Tool.ConicEllipse, "焦点椭圆", ShapeGroup.Curve, 0),
         new(Tool.Hyperbola, "双曲线", ShapeGroup.Curve, 0),
@@ -83,8 +86,6 @@ internal static class ShapeCatalog
         // 2026-12-26 P2 阶段 2：高中单位圆（三角函数线）紧跟正切；正态分布曲线放曲线组末尾。
         new(Tool.UnitCircle, "单位圆", ShapeGroup.Curve, 0),
         new(Tool.NormalDist, "正态分布", ShapeGroup.Curve, 0),
-        // 2026-12-26 收官增强 2：高三导数自定义函数表达式（曲线组末尾）。
-        new(Tool.CustomFunc, "自定义函数", ShapeGroup.Curve, 0),
 
         // ---- 立体 9 ----
         new(Tool.SpaceCoordinate, "空间坐标系", ShapeGroup.Solid, 0),

@@ -233,8 +233,13 @@ internal static class InkSerializer
     /// v49（2026-12-26 阶段 2）：通用「图像变换」——每条笔画末尾追加 1 字节 hasTransform 标志；
     /// 仅当为 1 时再追加 FuncShiftX/FuncShiftY/FuncScaleX/FuncScaleY（4 float）+ FuncFlipMask（1 byte）
     /// + FuncShowOrigGhost（1 byte）。≤ v48 旧文件读入保持恒等变换（0/0/1/1/mask 0/ghost true）。
+    /// v50（2026-12-29 M3）：含参函数动态参数滑块——**仅当 Kind == CustomFunc 时**末尾追加
+    /// <see cref="Stroke.CustomFuncParamA"/>（float）、<see cref="Stroke.CustomFuncParamRange"/>（float）、
+    /// <see cref="Stroke.CustomFuncFlags"/>（1 byte，预留 M4：导数/极值点/扫描线）、
+    /// <see cref="Stroke.CustomFuncScanY"/>（float，预留 M4 水平穿线 y=m），合计 13 字节；
+    /// 非 CustomFunc 笔画零额外字节。≤ v49 旧文件读入保持默认值（a=1, Range=5, Flags=0, ScanY=NaN）。
     /// </summary>
-    public const int FormatVersion = 49;
+    public const int FormatVersion = 50;
 
     /// <summary>注册到系统的剪贴板格式名（RegisterClipboardFormat）。</summary>
     public const string ClipboardFormatName = "InkTeach.InkObjects";
@@ -343,7 +348,7 @@ internal static class InkSerializer
                 }
                 if (s.Figure != null) n += 2048;   // 一行 JSON 的余量
                 if (s.Kind == StrokeKind.CustomFunc)
-                    n += (long)(s.CustomFuncExpr?.Length ?? 0) * 3 + 32;
+                    n += (long)(s.CustomFuncExpr?.Length ?? 0) * 3 + 32 + 16;   // v48 表达式 + v50 含参 13 字节余量
             }
         }
         return (int)Math.Clamp(n, 64 * 1024, 256L * 1024 * 1024);
@@ -593,6 +598,15 @@ internal static class InkSerializer
             w.Write(s.FuncScaleY);
             w.Write(s.FuncFlipMask);
             w.Write((byte)(s.FuncShowOrigGhost ? 1 : 0));
+        }
+
+        // ---- v50：含参函数参数（仅 CustomFunc 写，其它笔画零额外字节，合计 13 字节） ----
+        if (s.Kind == StrokeKind.CustomFunc)
+        {
+            w.Write(ElemFuncCustom.EffectiveParamA(s));
+            w.Write(ElemFuncCustom.NormalizeParamRange(s.CustomFuncParamRange));
+            w.Write((byte)(s.CustomFuncFlags & 0x07));
+            w.Write(float.IsFinite(s.CustomFuncScanY) ? s.CustomFuncScanY : float.NaN);
         }
     }
 
@@ -1072,6 +1086,21 @@ internal static class InkSerializer
             byte flipMask = r.ReadByte();
             bool ghost = r.ReadByte() != 0;
             s.SetFuncTransform(shiftX, shiftY, scaleX, scaleY, flipMask, ghost);
+        }
+
+        // ---- v50：含参自定义函数参数（仅 CustomFunc 读写；旧文件保持默认 a=1 / Range=5 / Flags=0 / ScanY=NaN） ----
+        if (version >= 50 && s.Kind == StrokeKind.CustomFunc)
+        {
+            float paramA = r.ReadSingle();
+            float paramRange = r.ReadSingle();
+            byte flags = r.ReadByte();
+            float scanY = r.ReadSingle();
+            float range = ElemFuncCustom.NormalizeParamRange(paramRange);
+            s.CustomFuncParamRange = range;
+            s.CustomFuncParamA = float.IsFinite(paramA)
+                ? Math.Clamp(paramA, -range, range) : ElemFuncCustom.DefaultParamA;
+            s.CustomFuncFlags = (byte)(flags & 0x07);
+            s.CustomFuncScanY = float.IsFinite(scanY) ? scanY : float.NaN;
         }
 
         // ---- v13：抛物线的第二个点**换了含义**，老文件要迁移一次 ----

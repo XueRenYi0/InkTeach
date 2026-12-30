@@ -422,31 +422,33 @@ internal static class UnitTestsElemFuncBatch2
         var frame = new RectF { MinX = 700f, MinY = 300f, MaxX = 1100f, MaxY = 500f };
 
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Linear, frame, 1f, wide, 0, false, true);
-        Check.True(L.ItemCount == 9 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
+        Check.True(L.ItemCount == 10 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0
+                   && UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.MoreMath) >= 0,
-            $"一次函数面板条目 = 9（含演示，实际 {L.ItemCount}）", file: "Batch2");
+            $"一次函数面板条目 = 10（含演示与图像变换，实际 {L.ItemCount}）", file: "Batch2");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Linear, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.FuncFormula
+        Check.True(L.MoreCount == 4 && L.MoreIds[0] == ContextItemId.FuncFormula
                    && L.MoreIds[1] == ContextItemId.AxesGrid
                    && L.MoreIds[2] == ContextItemId.FuncInterval
                    && L.MoreIds[3] == ContextItemId.FuncTangent
-                   && L.MoreIds[4] == ContextItemId.FuncTransform,
-            "一次函数溢出：解析式 / 网格 / 区间最值 / 切线 / 图像变换", file: "Batch2");
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0,
+            "一次函数溢出：解析式 / 网格 / 区间最值 / 切线", file: "Batch2");
 
         foreach (var pk in new[] { PilotKind.Quadratic, PilotKind.CheckFunc })
         {
             UnifiedShapePanel.ComputeLayout(L, pk, frame, 1f, wide, 0, false, true);
-            Check.True(L.ItemCount == 9 && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0,
-                $"{pk} 主面板含演示（{L.ItemCount} 条）", file: "Batch2");
+            Check.True(L.ItemCount == 10 && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0
+                       && UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform) >= 0,
+                $"{pk} 主面板含演示与图像变换（{L.ItemCount} 条）", file: "Batch2");
             UnifiedShapePanel.ComputeLayout(L, pk, frame, 1f, wide, 0, false, true, moreOpen: true);
-            Check.True(L.MoreCount == 6 && L.MoreIds[0] == ContextItemId.Asymptote
+            Check.True(L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.Asymptote
                        && L.MoreIds[1] == ContextItemId.FuncFormula
                        && L.MoreIds[2] == ContextItemId.AxesGrid
                        && L.MoreIds[3] == ContextItemId.FuncInterval
                        && L.MoreIds[4] == ContextItemId.FuncTangent
-                       && L.MoreIds[5] == ContextItemId.FuncTransform,
-                $"{pk} 溢出：对称轴/渐近线 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换", file: "Batch2");
+                       && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0,
+                $"{pk} 溢出：对称轴/渐近线 / 解析式 / 网格 / 区间最值 / 切线", file: "Batch2");
         }
         var quad = MakeFunc(Tool.Quadratic, StrokeKind.Quadratic);
         var chk = MakeFunc(Tool.CheckFunc, StrokeKind.CheckFunc);

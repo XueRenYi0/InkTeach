@@ -193,6 +193,9 @@ internal static partial class UnifiedShapePanel
         ContextItemId.SaveAsDefault => "把当前所有显示开关记为同种新图形的默认样式；全部关闭时点击恢复极简默认",
         ContextItemId.FuncEditExpr => "编辑函数表达式：支持 + - * / ^、sin/cos/tan/exp/ln/log/abs/sqrt/pi/e；内置 5 个高三导数母图一键填充，确认后一步撤销",
         ContextItemId.FuncTransform => "翻折对称 / 左右上下平移 / 横纵伸缩 / |f(x)| 与 f(|x|)：带原图淡灰虚线对照，所有点击一步撤销",
+        ContextItemId.FuncDerivative => "虚线叠加导函数 y = f'(x)，直观看到极值点处 f'(x) = 0",
+        ContextItemId.FuncCriticalPoints => "自动扫描并标注零点 / 极大 / 极小 / y 截距，极值点向 x 轴作垂直投影",
+        ContextItemId.FuncScanLine => "水平穿线 y = m：右端手柄可拖动并自动吸附极值相切临界值，实时播报交点个数",
         _ => "",
     };
 }

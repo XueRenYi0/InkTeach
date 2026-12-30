@@ -1,6 +1,6 @@
 # 段落地图（自动生成，勿手改）
 
-> 生成：2026-12-29 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
+> 生成：2026-12-30 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
 > 用法：``Read`` 大文件前先在这里找段落标题，再只读那一段（行号漂移后重跑脚本即可）。
 
 ## src/InkEngine/Ai/AiCard.cs（2,761 行）
@@ -38,7 +38,7 @@
 | 75 | `internal sealed class OcrLine` |
 | 82 | `internal sealed class ModelListResult` |
 
-## src/InkEngine/Classroom/Classroom.cs（2,312 行）
+## src/InkEngine/Classroom/Classroom.cs（2,313 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -70,7 +70,7 @@
 | 1610 | 计时窗接输入小窗（穿透时） |
 | 1720 | 点名 |
 | 2190 | 点名名单（Names.txt） |
-| 2269 | 自检钩子（开发期用） |
+| 2270 | 自检钩子（开发期用） |
 
 ## src/InkEngine/Classroom/ClassroomDraw.cs（721 行）
 
@@ -94,50 +94,100 @@
 | 541 | 底行：名单 / 学号范围 |
 | 567 | 绘制小工具 |
 
-## src/InkEngine/Core/Engine.cs（3,444 行）
+## src/InkEngine/Classroom/NoiseMeterLogic.cs（759 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 7 | `internal enum NoiseZone { Quiet = 0, Caution = 1, Alert = 2 }` |
+| 8 | `internal enum NoisePreset { SelfStudy = 0, Exam = 1, Discussion = 2, Custom = 3 }` |
+| 9 | `internal enum NoiseEffectStyle { None = 0, ThreeFlowers = 1, FiveElements = 2 }` |
+| 10 | `internal enum NoiseDrainLevel { Mild = 0, Standard = 1, Strict = 2 }` |
+| 11 | `internal enum NoiseScheduleMode { ManualCycle = 0, DailySchedule = 1 }` |
+| 12 | `internal enum NoiseSessionPhase { Studying = 0, Break = 1 }` |
+| 13 | `internal enum NoiseWallpaperTheme { MathCosmos = 0, PoetryInk = 1, XianxiaScroll = 2, MinimalAurora = 3 }` |
+| 15 | `internal sealed class NoiseMeterConfig` |
+| 120 | `internal sealed class NoiseMeterLogic` |
+
+## src/InkEngine/Classroom/NoiseMeterRender.cs（785 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 14 | `internal sealed class NoiseMeterRender : IDisposable` |
+
+| 行 | 段落 |
+| --- | --- |
+| 137 | 渲染入口 |
+| 159 | 角落分贝徽章 |
+| 576 | 双页签设置弹层 |
+
+## src/InkEngine/Classroom/NoiseMeterSession.cs（792 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 11 | `internal sealed class NoiseMeterSession : IDisposable` |
+
+## src/InkEngine/Classroom/NoiseMeterWallpaper.cs（756 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 24 | `internal sealed class NoiseMeterWallpaper : IDisposable` |
+
+| 行 | 段落 |
+| --- | --- |
+| 103 | 右下角 4 钮底栏布局与命中 |
+| 129 | 离屏背景位图缓存（必须在 BeginDraw 之前调用） |
+| 185 | 动态前景绘制 |
+| 312 | 4 套纯矢量离屏背景 |
+| 447 | 数海星穹 |
+| 543 | 墨韵青绿 |
+| 601 | 丹青修仙 |
+| 691 | 墨黑极光 |
+| 700 | 穿透态底栏接输入小窗（WS_EX_NOACTIVATE） |
+
+## src/InkEngine/Core/Engine.cs（3,455 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 20 | `public enum SelectMode` |
 | 28 | `internal enum PassThroughMode` |
 | 45 | `public partial class InkEngine` |
-| 667 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
-| 2662 | `internal enum VertexReadoutKind` |
-| 2856 | `internal enum AlignSnapKind` |
-| 2865 | `private enum AlignLineRole` |
-| 2872 | `private struct AlignAxisCandidate` |
-| 2977 | `private enum FrameDrive` |
+| 670 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
+| 2671 | `internal enum VertexReadoutKind` |
+| 2867 | `internal enum AlignSnapKind` |
+| 2876 | `private enum AlignLineRole` |
+| 2883 | `private struct AlignAxisCandidate` |
+| 2988 | `private enum FrameDrive` |
 
 | 行 | 段落 |
 | --- | --- |
 | 47 | document / interaction state |
-| 137 | 自动存档（崩溃恢复） |
-| 187 | 板书历史（**白板槽**的快照；见 BoardHistory，2026-10-14 加、10-16 改槽） |
-| 351 | 历史清理（墨迹 B）：启动后**首个空闲帧**做一次 |
-| 486 | 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛） |
-| 740 | 白板底纹（方格 / 横线） |
-| 807 | 「非课件时工具栏」（沿用 "barOnlyPpt" 落盘键，默认 Off） |
-| 1369 | 选择手势（框选工具 = 选择工具） |
-| 1486 | 停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。 |
-| 1536 | armed（幽灵期）"按住拖动"的两件事（**只给直线用**，见 ArmedStrokeMove） |
-| 1614 | `--clean N`：入笔前的净化 |
-| 1629 | 湿墨档位（2026-10-13 新增；2026-10-15 精简为两档：应用湿墨层撤除） |
-| 1703 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
-| 1791 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
-| 2053 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
-| 2395 | 交互矢量图的参数滑杆（v2.1） |
-| 2443 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
-| 2845 | 对象吸附（2026-10-18） |
-| 3003 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
-| 3026 | 书写期间的分配 / GC 仪表（低配机排查用） |
-| 3111 | perf accounting |
-| 3124 | 界面接入口 |
-| 3147 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
-| 3178 | 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8） |
-| 3202 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
-| 3290 | 延时探针（见 Latency.cs） |
+| 140 | 自动存档（崩溃恢复） |
+| 190 | 板书历史（**白板槽**的快照；见 BoardHistory，2026-10-14 加、10-16 改槽） |
+| 354 | 历史清理（墨迹 B）：启动后**首个空闲帧**做一次 |
+| 489 | 动态橡皮（8.3.4 起；8.3.6 换形状；8.3.7 定窗口与门槛） |
+| 743 | 白板底纹（方格 / 横线） |
+| 810 | 「非课件时工具栏」（沿用 "barOnlyPpt" 落盘键，默认 Off） |
+| 1372 | 选择手势（框选工具 = 选择工具） |
+| 1489 | 停顿成型（手写一笔停一下 → 变成图形）。规格与实测数据见 计划-图形工具.md §四十二。 |
+| 1539 | armed（幽灵期）"按住拖动"的两件事（**只给直线用**，见 ArmedStrokeMove） |
+| 1617 | `--clean N`：入笔前的净化 |
+| 1632 | 湿墨档位（2026-10-13 新增；2026-10-15 精简为两档：应用湿墨层撤除） |
+| 1706 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
+| 1794 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
+| 2056 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
+| 2398 | 交互矢量图的参数滑杆（v2.1） |
+| 2446 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
+| 2856 | 对象吸附（2026-10-18） |
+| 3014 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
+| 3037 | 书写期间的分配 / GC 仪表（低配机排查用） |
+| 3122 | perf accounting |
+| 3135 | 界面接入口 |
+| 3158 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
+| 3189 | 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8） |
+| 3213 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
+| 3301 | 延时探针（见 Latency.cs） |
 
-## src/InkEngine/Core/Engine.Host.cs（4,137 行）
+## src/InkEngine/Core/Engine.Host.cs（4,178 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -146,30 +196,30 @@
 | 行 | 段落 |
 | --- | --- |
 | 19 | Startup |
-| 262 | 委托墨迹轨迹（笔 / 鼠标 / 触摸都喂） |
-| 272 | 湿墨档位（0..1） |
-| 312 | 笔迹预测：三档收口（2026-10-15） |
-| 318 | 书写期间的 GC 低延迟档 |
-| 331 | 压感 → 粗细 |
-| 374 | 用户开关：压感粗细（2026-10-01，「更多 → 设置 → 书写」） |
-| 384 | 精细笔迹（2026-10-07 加开关；**2026-10-09 晚用户定：开关撤掉、常开**） |
-| 393 | 模拟压力与笔锋：**已全部停用**（2026-10-05，代码保留） |
-| 403 | 收笔笔锋（速度尖尾，仿 ClassIn） |
-| 423 | 中心线曲线化（过点 Catmull-Rom ＋ 角点保护） |
-| 448 | 笔迹运动模型（2026-10-03 对照台 → 2026-10-05 收敛） |
-| 580 | D1：亚像素输入（默认开；`--nohimetric` 退回 D0 对照） |
-| 589 | 呈现节奏 |
-| 718 | 荧光笔的 8 个色位 + 5 档浓度（旧配置 5 个会自动补后 3 个默认） |
-| 1189 | 原始输入"被哪道门挡住的"分项计数（诊断，2026-10-07 加） |
-| 1204 | "到底有没有中间点可捞"的自适应判据（2026-10-07 加） |
-| 1454 | 放映期间的"临时全局热键"（2026-09-30 用户定方案①） |
-| 1568 | 桌面批注导航键（独立 id 段 121–124：↑ ↓ PageUp PageDown） |
-| 1644 | 定格（钉住笔迹）期间的"临时全局热键"（独立 id 段 141 起） |
-| 1841 | Message loop |
-| 2209 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
-| 2823 | Window procedure |
+| 264 | 委托墨迹轨迹（笔 / 鼠标 / 触摸都喂） |
+| 274 | 湿墨档位（0..1） |
+| 314 | 笔迹预测：三档收口（2026-10-15） |
+| 320 | 书写期间的 GC 低延迟档 |
+| 333 | 压感 → 粗细 |
+| 376 | 用户开关：压感粗细（2026-10-01，「更多 → 设置 → 书写」） |
+| 386 | 精细笔迹（2026-10-07 加开关；**2026-10-09 晚用户定：开关撤掉、常开**） |
+| 395 | 模拟压力与笔锋：**已全部停用**（2026-10-05，代码保留） |
+| 405 | 收笔笔锋（速度尖尾，仿 ClassIn） |
+| 425 | 中心线曲线化（过点 Catmull-Rom ＋ 角点保护） |
+| 450 | 笔迹运动模型（2026-10-03 对照台 → 2026-10-05 收敛） |
+| 582 | D1：亚像素输入（默认开；`--nohimetric` 退回 D0 对照） |
+| 591 | 呈现节奏 |
+| 720 | 荧光笔的 8 个色位 + 5 档浓度（旧配置 5 个会自动补后 3 个默认） |
+| 1191 | 原始输入"被哪道门挡住的"分项计数（诊断，2026-10-07 加） |
+| 1206 | "到底有没有中间点可捞"的自适应判据（2026-10-07 加） |
+| 1456 | 放映期间的"临时全局热键"（2026-09-30 用户定方案①） |
+| 1570 | 桌面批注导航键（独立 id 段 121–124：↑ ↓ PageUp PageDown） |
+| 1646 | 定格（钉住笔迹）期间的"临时全局热键"（独立 id 段 141 起） |
+| 1843 | Message loop |
+| 2215 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
+| 2833 | Window procedure |
 
-## src/InkEngine/Core/Engine.Selection.cs（791 行）
+## src/InkEngine/Core/Engine.Selection.cs（796 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -181,14 +231,18 @@
 | 20 | ---- 拖动期收装饰（方案 A）与拖动预览（方案 B） |
 | 22 | 拖动期收装饰（方案 A）与拖动预览（方案 B） |
 
-## src/InkEngine/Core/Engine.Selection.Gesture.cs（1,611 行）
+## src/InkEngine/Core/Engine.Selection.Gesture.cs（1,901 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 17 | `public partial class InkEngine` |
-| 256 | `private enum AutoSelZone` |
+| 258 | `private enum AutoSelZone` |
 
-## src/InkEngine/Core/Engine.Selection.Vertex.cs（2,273 行）
+| 行 | 段落 |
+| --- | --- |
+| 1715 | M3 含参自定义函数参数滑块（副行点击 / 拖动 / 往复动画） |
+
+## src/InkEngine/Core/Engine.Selection.Vertex.cs（2,304 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -197,10 +251,10 @@
 | 行 | 段落 |
 | --- | --- |
 | 19 | 图形端点编辑：起手 / 每帧 / 提交 |
-| 669 | 四个轴端：**只改自己那一截**（2026-11-03） |
-| 742 | 格距手柄（第 6 颗，开网格才有） |
-| 822 | 全系立体几何专属手柄（2026-12-25）：纯算式在模型层，这里只把结果拷进预览点表 |
-| 2074 | 全系立体几何专属手柄的实时胶囊读数 |
+| 681 | 四个轴端：**只改自己那一截**（2026-11-03） |
+| 754 | 格距手柄（第 6 颗，开网格才有） |
+| 834 | 全系立体几何专属手柄（2026-12-25）：纯算式在模型层，这里只把结果拷进预览点表 |
+| 2105 | 全系立体几何专属手柄的实时胶囊读数 |
 
 ## src/InkEngine/Core/Engine.SelectionBar.cs（759 行）
 
@@ -228,7 +282,7 @@
 | 307 | **异步"打开墨迹"**（2026-11-16）：大 .inkb 不再把界面卡死。 |
 | 561 | 「保存…」/「打开…」——2026-10-16 合并入口（原「保存墨迹」＋「保存图片」、 |
 
-## src/InkEngine/Core/InkSerializer.cs（1,175 行）
+## src/InkEngine/Core/InkSerializer.cs（1,204 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -238,64 +292,66 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 258 | 画布块 |
-| 383 | v2：图像像素 |
-| 398 | v4：擦除区间表 |
-| 407 | v5：锁定标记 |
-| 410 | v8：线型 |
-| 416 | v9：坐标系网格 |
-| 419 | v10：这一笔有没有真实压感（见 Stroke.HasPressure） |
-| 423 | v11：曲线的朝向（见 Stroke.CurveAxis） |
-| 429 | v12：双曲线画不画那两条虚线渐近线（见 Stroke.ShowAsymptotes） |
-| 433 | v17：棱柱底面几边形（见 Stroke.PrismSides） |
-| 437 | v23：椭圆（带焦点）的两个字段（见 Stroke.FocusTriangle / FocusPointU） |
-| 445 | v24：坐标系网格的格距（见 Stroke.AxisGridStep） |
-| 451 | v25 / v26：文本框内容（只有 Kind == TextBox 才写；其它对象一个字节都不加） |
-| 515 | v34：交互矢量图（只有 Kind == Figure 才写） |
-| 520 | v36：精确折线标记（见 Stroke.ExactPolyline） |
-| 524 | v37：三件圆锥曲线试点的对象属性 |
-| 531 | v38：抛物线静态动点 P 的参数 u（NaN 写出去也是合法 float，读回保留 NaN） |
-| 534 | v39：抛物线静态定义图示开关（焦点 / 准线 / PF / PD / PF = PD） |
-| 537 | v40：双曲线焦点三角形 P 在哪一支（0 右/上，1 左/下） |
-| 540 | v41：初等函数字段（NaN 位模式原样写；flags 三位） |
-| 549 | v42：初等函数局部单位格距锁定值（NaN 位模式原样写；旧文件读入默认 NaN） |
-| 552 | v43：初等函数第二 / 第三参数 FuncParamB / FuncParamC（NaN 位模式原样写） |
-| 556 | v44：通用定义域区间开关 + 左右端点（NaN 位模式原样写） |
-| 561 | v45：三角函数周期数 + 坐标系 X 轴延展 + 阶段 2 四线对比预留开关 |
-| 567 | v46：初等函数四向视野负半宽/半高 + 阶段 C 预留纵向平移 FuncParamD（NaN 原样写） |
-| 572 | v47：通用动切线开关 + 切点横坐标 FuncTangentX（NaN 原样写） |
-| 576 | v48：自定义函数表达式字符串（只有 CustomFunc 写，其它笔画零额外字节） |
-| 585 | v49：通用图像变换（1 字节标志；有变换时再写 4 float + mask + ghost） |
-| 754 | v5：锁定标记（老文件没有这一位，一律"不锁"） |
-| 757 | v8：线型（老文件没有这一位，一律"实线"） |
-| 765 | v9：坐标系网格（老文件没有这一位，一律"不要网格"） |
-| 768 | v10：这一笔有没有真实压感（老文件没有这一位，一律"没有" = 等宽描边） |
-| 771 | v11：曲线的朝向（老文件没有这一位，读进来就是字段默认值 0） |
-| 787 | v12：渐近线开关（老文件没有这一位，一律"画"） |
-| 791 | v17：棱柱底面几边形（老文件没有这一位，一律四棱柱） |
-| 800 | v23：椭圆（带焦点）的"画不画焦点三角形" ＋ "P 的参数角" |
-| 809 | v24：坐标系网格的**格距**（见 Stroke.AxisGridStep） |
-| 820 | v25 / v26：文本框内容（只有 Kind == TextBox 才有） |
-| 959 | v34：交互矢量图 |
-| 966 | v36：精确折线标记（老文件没有这一位，一律 false = 普通手写笔迹） |
-| 969 | v37：三件圆锥曲线试点字段（老文件没有，保持字段默认值） |
-| 979 | v38：抛物线静态动点 P 的参数 u（老文件没有这一位 → 保持 NaN = 默认位置） |
-| 985 | v39：抛物线静态定义图示开关（老文件没有这一位 → 默认关） |
-| 987 | v40：双曲线 P 支位（老文件没有这一位 → 默认 0 = 右/上支） |
-| 990 | v41：初等函数字段（老文件没有 → 保持 NaN / false 默认） |
-| 1003 | v42：初等函数局部单位格距锁定值（老文件没有 → 保持 NaN = 自动） |
-| 1010 | v43：初等函数第二 / 第三参数（老文件没有 → 保持 NaN = 默认） |
-| 1019 | v44：通用定义域区间开关 + 左右端点（老文件没有 → 默认 false / NaN / NaN） |
-| 1029 | v45：三角函数周期数 / 坐标系 X 轴延展 / 阶段 2 四线对比开关 |
-| 1038 | v46：初等函数四向视野负半宽/半高 + 阶段 C 预留 FuncParamD（老文件保持 NaN 默认） |
-| 1049 | v47：通用动切线开关 + 切点横坐标（老文件保持 false / NaN 默认） |
-| 1057 | v48：仅 CustomFunc 读写表达式字符串；旧文件保持默认 x*exp(x) |
-| 1065 | v49：通用图像变换；旧文件保持恒等变换 |
-| 1077 | v13：抛物线的第二个点**换了含义**，老文件要迁移一次 |
-| 1100 | v14：双曲线**拆成两套半轴**，老文件要把第三个点补出来 |
-| 1129 | 立体辅助字段复用（2026-12-25，不追加字节、不升版本） |
+| 263 | 画布块 |
+| 388 | v2：图像像素 |
+| 403 | v4：擦除区间表 |
+| 412 | v5：锁定标记 |
+| 415 | v8：线型 |
+| 421 | v9：坐标系网格 |
+| 424 | v10：这一笔有没有真实压感（见 Stroke.HasPressure） |
+| 428 | v11：曲线的朝向（见 Stroke.CurveAxis） |
+| 434 | v12：双曲线画不画那两条虚线渐近线（见 Stroke.ShowAsymptotes） |
+| 438 | v17：棱柱底面几边形（见 Stroke.PrismSides） |
+| 442 | v23：椭圆（带焦点）的两个字段（见 Stroke.FocusTriangle / FocusPointU） |
+| 450 | v24：坐标系网格的格距（见 Stroke.AxisGridStep） |
+| 456 | v25 / v26：文本框内容（只有 Kind == TextBox 才写；其它对象一个字节都不加） |
+| 520 | v34：交互矢量图（只有 Kind == Figure 才写） |
+| 525 | v36：精确折线标记（见 Stroke.ExactPolyline） |
+| 529 | v37：三件圆锥曲线试点的对象属性 |
+| 536 | v38：抛物线静态动点 P 的参数 u（NaN 写出去也是合法 float，读回保留 NaN） |
+| 539 | v39：抛物线静态定义图示开关（焦点 / 准线 / PF / PD / PF = PD） |
+| 542 | v40：双曲线焦点三角形 P 在哪一支（0 右/上，1 左/下） |
+| 545 | v41：初等函数字段（NaN 位模式原样写；flags 三位） |
+| 554 | v42：初等函数局部单位格距锁定值（NaN 位模式原样写；旧文件读入默认 NaN） |
+| 557 | v43：初等函数第二 / 第三参数 FuncParamB / FuncParamC（NaN 位模式原样写） |
+| 561 | v44：通用定义域区间开关 + 左右端点（NaN 位模式原样写） |
+| 566 | v45：三角函数周期数 + 坐标系 X 轴延展 + 阶段 2 四线对比预留开关 |
+| 572 | v46：初等函数四向视野负半宽/半高 + 阶段 C 预留纵向平移 FuncParamD（NaN 原样写） |
+| 577 | v47：通用动切线开关 + 切点横坐标 FuncTangentX（NaN 原样写） |
+| 581 | v48：自定义函数表达式字符串（只有 CustomFunc 写，其它笔画零额外字节） |
+| 590 | v49：通用图像变换（1 字节标志；有变换时再写 4 float + mask + ghost） |
+| 603 | v50：含参函数参数（仅 CustomFunc 写，其它笔画零额外字节，合计 13 字节） |
+| 768 | v5：锁定标记（老文件没有这一位，一律"不锁"） |
+| 771 | v8：线型（老文件没有这一位，一律"实线"） |
+| 779 | v9：坐标系网格（老文件没有这一位，一律"不要网格"） |
+| 782 | v10：这一笔有没有真实压感（老文件没有这一位，一律"没有" = 等宽描边） |
+| 785 | v11：曲线的朝向（老文件没有这一位，读进来就是字段默认值 0） |
+| 801 | v12：渐近线开关（老文件没有这一位，一律"画"） |
+| 805 | v17：棱柱底面几边形（老文件没有这一位，一律四棱柱） |
+| 814 | v23：椭圆（带焦点）的"画不画焦点三角形" ＋ "P 的参数角" |
+| 823 | v24：坐标系网格的**格距**（见 Stroke.AxisGridStep） |
+| 834 | v25 / v26：文本框内容（只有 Kind == TextBox 才有） |
+| 973 | v34：交互矢量图 |
+| 980 | v36：精确折线标记（老文件没有这一位，一律 false = 普通手写笔迹） |
+| 983 | v37：三件圆锥曲线试点字段（老文件没有，保持字段默认值） |
+| 993 | v38：抛物线静态动点 P 的参数 u（老文件没有这一位 → 保持 NaN = 默认位置） |
+| 999 | v39：抛物线静态定义图示开关（老文件没有这一位 → 默认关） |
+| 1001 | v40：双曲线 P 支位（老文件没有这一位 → 默认 0 = 右/上支） |
+| 1004 | v41：初等函数字段（老文件没有 → 保持 NaN / false 默认） |
+| 1017 | v42：初等函数局部单位格距锁定值（老文件没有 → 保持 NaN = 自动） |
+| 1024 | v43：初等函数第二 / 第三参数（老文件没有 → 保持 NaN = 默认） |
+| 1033 | v44：通用定义域区间开关 + 左右端点（老文件没有 → 默认 false / NaN / NaN） |
+| 1043 | v45：三角函数周期数 / 坐标系 X 轴延展 / 阶段 2 四线对比开关 |
+| 1052 | v46：初等函数四向视野负半宽/半高 + 阶段 C 预留 FuncParamD（老文件保持 NaN 默认） |
+| 1063 | v47：通用动切线开关 + 切点横坐标（老文件保持 false / NaN 默认） |
+| 1071 | v48：仅 CustomFunc 读写表达式字符串；旧文件保持默认 x*exp(x) |
+| 1079 | v49：通用图像变换；旧文件保持恒等变换 |
+| 1091 | v50：含参自定义函数参数（仅 CustomFunc 读写；旧文件保持默认 a=1 / Range=5 / Flags=0 / ScanY=NaN） |
+| 1106 | v13：抛物线的第二个点**换了含义**，老文件要迁移一次 |
+| 1129 | v14：双曲线**拆成两套半轴**，老文件要把第三个点补出来 |
+| 1158 | 立体辅助字段复用（2026-12-25，不追加字节、不升版本） |
 
-## src/InkEngine/Core/Model.EditActions.cs（1,562 行）
+## src/InkEngine/Core/Model.EditActions.cs（1,643 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -318,16 +374,17 @@
 | 686 | `internal sealed class TransformObjectsAction : EditAction` |
 | 770 | `internal sealed class GlyphEraseAction : EditAction` |
 | 805 | `internal sealed class SetStrokeGeometryAction : EditAction` |
-| 1027 | `internal sealed class SetFigureParamsAction : EditAction` |
-| 1063 | `internal sealed class SetCustomFuncExprAction : EditAction` |
-| 1108 | `internal sealed class SetFuncTransformAction : EditAction` |
-| 1182 | `internal sealed class SetConicPropAction : EditAction` |
-| 1184 | `public enum Prop` |
-| 1409 | `internal sealed class SetCuboidRegularizeAction : EditAction` |
-| 1467 | `internal sealed class SetSpaceCoordStandard135Action : EditAction` |
-| 1526 | `internal sealed class SetConicGeometryAction : EditAction` |
+| 1035 | `internal sealed class SetFigureParamsAction : EditAction` |
+| 1071 | `internal sealed class SetCustomFuncExprAction : EditAction` |
+| 1116 | `internal sealed class SetCustomFuncParamAction : EditAction` |
+| 1172 | `internal sealed class SetFuncTransformAction : EditAction` |
+| 1246 | `internal sealed class SetConicPropAction : EditAction` |
+| 1248 | `public enum Prop` |
+| 1490 | `internal sealed class SetCuboidRegularizeAction : EditAction` |
+| 1548 | `internal sealed class SetSpaceCoordStandard135Action : EditAction` |
+| 1607 | `internal sealed class SetConicGeometryAction : EditAction` |
 
-## src/InkEngine/Core/Model.InkDocument.cs（2,180 行）
+## src/InkEngine/Core/Model.InkDocument.cs（2,181 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -340,28 +397,28 @@
 | 160 | 页（每页一套内容） |
 | 401 | mutation primitives (no history; the actions below drive these) |
 | 504 | user operations |
-| 1769 | 属性编辑（颜色 / 粗细 / 锁定）与层级 |
+| 1770 | 属性编辑（颜色 / 粗细 / 锁定）与层级 |
 
-## src/InkEngine/Core/Model.Stroke.cs（1,243 行）
+## src/InkEngine/Core/Model.Stroke.cs（1,255 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 13 | `internal sealed partial class Stroke` |
-| 493 | `public sealed class InkPiece` |
+| 505 | `public sealed class InkPiece` |
 
 | 行 | 段落 |
 | --- | --- |
-| 623 | 圆：轮廓 ＋ **圆心点**（墨迹本身，见 Overlay.DrawShapeCenterInk） |
-| 636 | 椭圆（带焦点）：椭圆本体 ＋ 焦点三角形 ＋ 两个焦点小圆 ＋ 局部坐标系 |
-| 644 | 圆柱 / 圆锥 / 圆台 / 球：可见的几笔 ＋ 被挡住的那半圈（细虚线） |
-| 654 | 长方体：九条看得见的棱 ＋ 三条被挡住的棱（细虚线） |
-| 661 | 棱柱 / 棱锥 / 棱台：看得见的棱 ＋ 被挡住的（细虚线）——实虚由通用判据分 |
-| 671 | 四面体：六条棱，全实线 |
-| 677 | 坐标系 / 数轴 / 空间坐标系：轴线 ＋ 箭头（＋ 网格） |
-| 685 | 双曲线：两支 ＋（焦点三角形开时）焦点三角形/焦点 ＋ 渐近线 ＋ 局部坐标系 |
-| 691 | 抛物线：曲线 ＋（焦点开时）焦点小圆点 ＋ 准线虚线 ＋ 局部坐标系 |
-| 697 | 初等函数 / 三角函数：曲线各支 ＋ 定点 ＋ 辅助虚线（渐近线/对称轴/反函数/面积矩形）＋ 坐标系 |
-| 716 | 其余（直线 / 箭头 / 矩形 / 椭圆 / 圆 / 三角形 / 平行四边形 / |
+| 635 | 圆：轮廓 ＋ **圆心点**（墨迹本身，见 Overlay.DrawShapeCenterInk） |
+| 648 | 椭圆（带焦点）：椭圆本体 ＋ 焦点三角形 ＋ 两个焦点小圆 ＋ 局部坐标系 |
+| 656 | 圆柱 / 圆锥 / 圆台 / 球：可见的几笔 ＋ 被挡住的那半圈（细虚线） |
+| 666 | 长方体：九条看得见的棱 ＋ 三条被挡住的棱（细虚线） |
+| 673 | 棱柱 / 棱锥 / 棱台：看得见的棱 ＋ 被挡住的（细虚线）——实虚由通用判据分 |
+| 683 | 四面体：六条棱，全实线 |
+| 689 | 坐标系 / 数轴 / 空间坐标系：轴线 ＋ 箭头（＋ 网格） |
+| 697 | 双曲线：两支 ＋（焦点三角形开时）焦点三角形/焦点 ＋ 渐近线 ＋ 局部坐标系 |
+| 703 | 抛物线：曲线 ＋（焦点开时）焦点小圆点 ＋ 准线虚线 ＋ 局部坐标系 |
+| 709 | 初等函数 / 三角函数：曲线各支 ＋ 定点 ＋ 辅助虚线（渐近线/对称轴/反函数/面积矩形）＋ 坐标系 |
+| 728 | 其余（直线 / 箭头 / 矩形 / 椭圆 / 圆 / 三角形 / 平行四边形 / |
 
 ## src/InkEngine/Core/Model.Stroke.Curves.cs（1,831 行）
 
@@ -410,7 +467,7 @@
 | 245 | 四面体（两笔：底面三角形 → 顶点） |
 | 269 | 棱柱 / 棱锥 / 棱台（两笔：底面正 n 边形 → 顶上那个中心） |
 
-## src/InkEngine/Core/Model.Stroke.Tangent.cs（3,299 行）
+## src/InkEngine/Core/Model.Stroke.Tangent.cs（3,303 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -420,12 +477,12 @@
 | 行 | 段落 |
 | --- | --- |
 | 13 | **正切 y = tan x**（2026-09-20 第十五批） |
-| 2048 | 空间坐标系：三根从原点出发的轴（抬笔分段，避免连出假线） |
-| 2084 | 初等函数两批：各支独立（抬笔标记分隔，绝不跨渐近线连线）＋ 定点小圆 |
-| 2674 | 书写中：超长单笔的分段增量几何缓存（2026-11-25） |
-| 3026 | 空间直角坐标系：原点 → 三个正半轴端点，各带一个箭头 |
-| 3050 | 数轴：一条水平线 + 右端一个箭头 |
-| 3059 | 坐标系：十字轴 + 两个箭头 |
+| 2052 | 空间坐标系：三根从原点出发的轴（抬笔分段，避免连出假线） |
+| 2088 | 初等函数两批：各支独立（抬笔标记分隔，绝不跨渐近线连线）＋ 定点小圆 |
+| 2678 | 书写中：超长单笔的分段增量几何缓存（2026-11-25） |
+| 3030 | 空间直角坐标系：原点 → 三个正半轴端点，各带一个箭头 |
+| 3054 | 数轴：一条水平线 + 右端一个箭头 |
+| 3063 | 坐标系：十字轴 + 两个箭头 |
 
 ## src/InkEngine/Core/Model.Types.cs（995 行）
 
@@ -440,35 +497,35 @@
 | 947 | `internal static class PressureWidth` |
 | 989 | `internal struct InkPoint` |
 
-## src/InkEngine/Core/Selection.cs（4,331 行）
+## src/InkEngine/Core/Selection.cs（4,340 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 10 | `internal enum SelHandle` |
-| 91 | `internal enum ShapeHandle` |
-| 217 | `internal enum SelBarButton` |
-| 278 | `public enum SelBarSurface` |
-| 298 | `internal enum ShapeSnapKind` |
-| 352 | `internal enum SelPanel` |
-| 388 | `internal struct SelectionFrame` |
-| 446 | `internal static class SelectionHandles` |
-| 3600 | `internal enum PickPart` |
-| 4053 | `internal enum PanelPart` |
+| 93 | `internal enum ShapeHandle` |
+| 221 | `internal enum SelBarButton` |
+| 282 | `public enum SelBarSurface` |
+| 302 | `internal enum ShapeSnapKind` |
+| 356 | `internal enum SelPanel` |
+| 392 | `internal struct SelectionFrame` |
+| 450 | `internal static class SelectionHandles` |
+| 3609 | `internal enum PickPart` |
+| 4062 | `internal enum PanelPart` |
 
 | 行 | 段落 |
 | --- | --- |
-| 615 | 立体几何四角等比缩放柄：与几何控制点（顶点 / 棱角）错开 |
-| 757 | 直线 / 箭头：两个端点手柄 |
-| 786 | 图形的**定义元素**手柄（直线 / 箭头 / 圆 / 椭圆） |
-| 943 | 全系立体几何专属手柄（2026-12-25）：只发"改形体"的几何柄，四边拉伸改走 Selection.HitTest 隐藏 |
-| 1360 | 全系立体几何专属手柄（2026-12-25）：位置由模型当前几何现算 |
-| 1976 | 倾斜角 α 与画线吸附 |
-| 2244 | 一族"特殊形状"吸附（规格 9.6） |
-| 2575 | 读数（规格 9.7）：图形的**姿态角** / 三角形的**内角** / 平行四边形的**夹角** |
-| 3153 | 操作条（复制 / 删除 / 左右翻转 / 上下翻转 / 旋转） |
-| 3528 | 浮层尺寸 token（8.2.0：三处浮层共用这一套） |
-| 3583 | 自定义取色板（8.2.0，色相条 + 饱和度/明度方块）的尺寸（逻辑像素） |
-| 4253 | 选中条弹层（AI / `⋯` 共用一套几何，2026-11-08） |
+| 619 | 立体几何四角等比缩放柄：与几何控制点（顶点 / 棱角）错开 |
+| 761 | 直线 / 箭头：两个端点手柄 |
+| 790 | 图形的**定义元素**手柄（直线 / 箭头 / 圆 / 椭圆） |
+| 947 | 全系立体几何专属手柄（2026-12-25）：只发"改形体"的几何柄，四边拉伸改走 Selection.HitTest 隐藏 |
+| 1367 | 全系立体几何专属手柄（2026-12-25）：位置由模型当前几何现算 |
+| 1985 | 倾斜角 α 与画线吸附 |
+| 2253 | 一族"特殊形状"吸附（规格 9.6） |
+| 2584 | 读数（规格 9.7）：图形的**姿态角** / 三角形的**内角** / 平行四边形的**夹角** |
+| 3162 | 操作条（复制 / 删除 / 左右翻转 / 上下翻转 / 旋转） |
+| 3537 | 浮层尺寸 token（8.2.0：三处浮层共用这一套） |
+| 3592 | 自定义取色板（8.2.0，色相条 + 饱和度/明度方块）的尺寸（逻辑像素） |
+| 4262 | 选中条弹层（AI / `⋯` 共用一套几何，2026-11-08） |
 
 ## src/InkEngine/Doc/DocImport.cs（986 行）
 
@@ -610,7 +667,7 @@
 | 20 | 截图 |
 | 558 | 调整阶段 |
 
-## src/InkEngine/Input/Engine.Input.cs（2,608 行）
+## src/InkEngine/Input/Engine.Input.cs（2,629 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -620,11 +677,11 @@
 | --- | --- |
 | 18 | Pointer input |
 | 288 | 手掌擦统一入口（2026-12-15） |
-| 877 | 停顿成型：计时 / 触发 / 按住调整 / 定型（规格见 计划-图形工具.md §四十二） |
-| 1328 | 自检入口（`--dwelltest` 用；四条都是"薄封装"，不含任何逻辑） |
-| 1360 | 黑匣子（`--reclive` / `--replayinput`）用的薄钩子 |
-| 1703 | 多指擦会话（三指 / 手掌）走 TouchMoveDispatch 的 Erase 分支（在更前面） |
-| 2420 | 截屏确认条「贴到白板 ▾」与同页避让（2026-12-28；从 Engine.Capture.cs 移入，保持文件 ≤800 行） |
+| 887 | 停顿成型：计时 / 触发 / 按住调整 / 定型（规格见 计划-图形工具.md §四十二） |
+| 1338 | 自检入口（`--dwelltest` 用；四条都是"薄封装"，不含任何逻辑） |
+| 1370 | 黑匣子（`--reclive` / `--replayinput`）用的薄钩子 |
+| 1722 | 多指擦会话（三指 / 手掌）走 TouchMoveDispatch 的 Erase 分支（在更前面） |
+| 2441 | 截屏确认条「贴到白板 ▾」与同页避让（2026-12-28；从 Engine.Capture.cs 移入，保持文件 ≤800 行） |
 
 ## src/InkEngine/Input/Engine.TouchGestures.cs（1,224 行）
 
@@ -1054,7 +1111,7 @@
 | 837 | 平面几何 2.0：三角形 / 圆图标（线段与圆弧自绘，不依赖字体） |
 | 1115 | P2 阶段 2：单位圆 / 正态分布辅助图标（纯线段 / 圆自绘，无字体依赖） |
 
-## src/InkEngine/Rendering/Engine.Cursor.cs（869 行）
+## src/InkEngine/Rendering/Engine.Cursor.cs（880 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1064,10 +1121,10 @@
 | 行 | 段落 |
 | --- | --- |
 | 18 | 指针形状（光标） |
-| 531 | 滚动条（拖动 + 悬停） |
-| 582 | 整屏翻页（"一屏 = 一页"） |
+| 542 | 滚动条（拖动 + 悬停） |
+| 593 | 整屏翻页（"一屏 = 一页"） |
 
-## src/InkEngine/Rendering/Engine.UiBridge.cs（1,533 行）
+## src/InkEngine/Rendering/Engine.UiBridge.cs（1,535 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1076,10 +1133,10 @@
 | 行 | 段落 |
 | --- | --- |
 | 18 | 界面接入（引擎边界） |
-| 328 | 自检钩子（测试要驱动"换工具/操作条按钮/拖动中移动"这些私有路径） |
-| 1064 | 浮层主题（选中操作条 / 小面板用它画） |
-| 1082 | 界面偏好的存取（引擎只当仓库，不解释内容） |
-| 1336 | 「设置 → 快捷键」：可视化改键 / 清空 / 恢复默认 + 实时双层冲突检测 |
+| 330 | 自检钩子（测试要驱动"换工具/操作条按钮/拖动中移动"这些私有路径） |
+| 1066 | 浮层主题（选中操作条 / 小面板用它画） |
+| 1084 | 界面偏好的存取（引擎只当仓库，不解释内容） |
+| 1338 | 「设置 → 快捷键」：可视化改键 / 清空 / 恢复默认 + 实时双层冲突检测 |
 
 ## src/InkEngine/Rendering/Overlay.Capture.cs（884 行）
 
@@ -1131,7 +1188,7 @@
 | 811 | 延时探针 |
 | 876 | 委托墨迹轨迹（微软的低延迟湿墨通道） |
 
-## src/InkEngine/Rendering/Overlay.Frame.cs（2,668 行）
+## src/InkEngine/Rendering/Overlay.Frame.cs（2,701 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1140,8 +1197,8 @@
 | 行 | 段落 |
 | --- | --- |
 | 23 | Frame |
-| 1733 | 几何关系吸附反馈（2026-12-25，阶段 2） |
-| 2535 | 全系立体几何专属手柄读数 |
+| 1765 | 几何关系吸附反馈（2026-12-25，阶段 2） |
+| 2568 | 全系立体几何专属手柄读数 |
 
 ## src/InkEngine/Rendering/Overlay.PptBar.cs（799 行）
 
@@ -1175,7 +1232,7 @@
 | 24 | 多边形读数（规格 9.7）：三角形的三个内角 / 平行四边形的两个夹角 |
 | 1464 | 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头） |
 
-## src/InkEngine/Rendering/Overlay.SelectionBar.cs（1,731 行）
+## src/InkEngine/Rendering/Overlay.SelectionBar.cs（2,211 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1190,8 +1247,9 @@
 | 808 | ② 竖直色相条 |
 | 825 | ③ 当前色预览 |
 | 841 | 取色板两张缓存位图（色相/尺寸变了才重画） |
+| 1927 | M2：一体化数学软键盘公式编辑器浮层（绘制与命中同源：读取 FuncExprRects） |
 
-## src/InkEngine/Rendering/Overlay.Ui.cs（2,334 行）
+## src/InkEngine/Rendering/Overlay.Ui.cs（2,337 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1201,7 +1259,7 @@
 | --- | --- |
 | 23 | 界面层 |
 
-## src/InkEngine/Rendering/Ui.cs（2,328 行）
+## src/InkEngine/Rendering/Ui.cs（2,334 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1211,26 +1269,41 @@
 | 417 | `public enum ArrowActionMode` |
 | 430 | `public static class ArrowActionModePrefs` |
 | 458 | `public interface IEngineCommands` |
-| 1153 | `public static class InkPalette` |
-| 1391 | `public static class Hsv` |
-| 1443 | `public static class ShapeSpec` |
-| 1645 | `public static class HotkeyMods` |
-| 1669 | `public static class LibraryCategoryIds` |
-| 1677 | `public enum BarIdleMode { Off = 0, StowEdge = 1, PptOnlyTray = 2 }` |
-| 2133 | `public sealed class PluginUiItem` |
-| 2186 | `public enum UiTouchScrollPhase` |
-| 2222 | `public static class UiTouchFling` |
-| 2314 | `public sealed class NullUi : IOverlayUi` |
+| 1155 | `public static class InkPalette` |
+| 1393 | `public static class Hsv` |
+| 1445 | `public static class ShapeSpec` |
+| 1647 | `public static class HotkeyMods` |
+| 1671 | `public static class LibraryCategoryIds` |
+| 1679 | `public enum BarIdleMode { Off = 0, StowEdge = 1, PptOnlyTray = 2 }` |
+| 2139 | `public sealed class PluginUiItem` |
+| 2192 | `public enum UiTouchScrollPhase` |
+| 2228 | `public static class UiTouchFling` |
+| 2320 | `public sealed class NullUi : IOverlayUi` |
 
 | 行 | 段落 |
 | --- | --- |
-| 1583 | 正多边形（2026-12-12） |
+| 1585 | 正多边形（2026-12-12） |
 
 ## src/InkEngine/Shapes/ConicAuxGeometry.cs（798 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 8 | `internal static class ConicAuxGeometry` |
+
+## src/InkEngine/Shapes/ElemFuncAnalysis.cs（608 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 12 | `internal enum CriticalKind` |
+| 40 | `internal static partial class ElemFuncAnalysis` |
+| 102 | `private sealed class CachedAnalysis` |
+| 363 | `private sealed class CriticalScan` |
+
+| 行 | 段落 |
+| --- | --- |
+| 145 | 统一有效函数 / 导数入口（兼容含参 a 与通用图像变换） |
+| 186 | 1) 导函数曲线采样 y = f'(x)（按 Revision 惰性缓存） |
+| 337 | 2) 零点 & 极值点自动扫描（按 Revision 惰性缓存） |
 
 ## src/InkEngine/Shapes/ElemFuncBatch2.cs（613 行）
 
@@ -1250,22 +1323,22 @@
 | 515 | 解析式格式化 |
 | 568 | 内部小工具 |
 
-## src/InkEngine/Shapes/ElemFuncCustom.cs（767 行）
+## src/InkEngine/Shapes/ElemFuncCustom.cs（622 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
-| 13 | `internal static class ElemFuncCustom` |
-| 27 | `private sealed class Compiled` |
+| 13 | `internal static partial class ElemFuncCustom` |
+| 32 | `private sealed class Compiled` |
 
 | 行 | 段落 |
 | --- | --- |
-| 51 | 解析 / 缓存（NativeAOT 零反射；每帧只查表，不重复解析） |
-| 284 | 四向视野窗口采样：自适应加密 + 断崖 / 渐近线断枝 + 精确裁剪 |
-| 508 | 新建默认视野（拖动期每帧按当前外框宽重算格距，绝不首帧锁死） |
-| 527 | 区间 [x1, x2] 默认范围与求值 |
-| 575 | 解析式美化（y = x·eˣ / y = ln(x)/x / y = \|x² - 2x\|） |
+| 56 | 解析 / 缓存（NativeAOT 零反射；每帧只查表，不重复解析） |
+| 111 | 四向视野窗口采样：自适应加密 + 断崖 / 渐近线断枝 + 精确裁剪 |
+| 337 | 新建默认视野（拖动期每帧按当前外框宽重算格距，绝不首帧锁死） |
+| 356 | 区间 [x1, x2] 默认范围与求值 |
+| 405 | 解析式美化（y = x·eˣ / y = ln(x)/x / y = \|x² - 2x\|） |
 
-## src/InkEngine/Shapes/ElemFuncGeometry.cs（617 行）
+## src/InkEngine/Shapes/ElemFuncGeometry.cs（623 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1273,19 +1346,7 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 470 | 解析式格式化 |
-
-## src/InkEngine/Shapes/ElemFuncTransform.cs（759 行）
-
-| 行 | 顶层类型 |
-| --- | --- |
-| 11 | `internal static class ElemFuncTransform` |
-
-| 行 | 段落 |
-| --- | --- |
-| 59 | 统一求值：先 x 对称/绝对值 → u = ω(x1 − h) → 原函数 → A·y+k → -y → \|y\| |
-| 214 | 统一变换采样器：临界分割 + 自适应加密 + \|f(x)\| 零点二分插点 + 四向窗口裁剪 |
-| 518 | 平移步进 / 展示值与解析式包装 |
+| 471 | 解析式格式化 |
 
 ## src/InkEngine/Shapes/Engine.Library.cs（1,138 行）
 
@@ -1322,13 +1383,13 @@
 | --- | --- |
 | 17 | `public partial class InkEngine` |
 
-## src/InkEngine/Shapes/Engine.Library.Pair.cs（628 行）
+## src/InkEngine/Shapes/Engine.Library.Pair.cs（642 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 17 | `public partial class InkEngine` |
 
-## src/InkEngine/Shapes/Engine.ShapeTools.cs（2,173 行）
+## src/InkEngine/Shapes/Engine.ShapeTools.cs（2,175 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1338,9 +1399,9 @@
 | 行 | 段落 |
 | --- | --- |
 | 18 | 图形工具：直线 / 矩形 / 椭圆 / 箭头 |
-| 1172 | 鼠标 / 触摸：同一个道理，读 POINTER_INFO 的合并点 |
-| 1211 | 读不到合并点：退回"一个消息一个点"的老路（行为与以前完全一致） |
-| 1931 | 折线 / 多边形（2026-12-12） |
+| 1174 | 鼠标 / 触摸：同一个道理，读 POINTER_INFO 的合并点 |
+| 1213 | 读不到合并点：退回"一个消息一个点"的老路（行为与以前完全一致） |
+| 1933 | 折线 / 多边形（2026-12-12） |
 
 ## src/InkEngine/Shapes/ShapeAnchorSnap.cs（668 行）
 
@@ -1401,22 +1462,22 @@
 | 318 | 参考几何提取：线段（直线 / 箭头 / 三角形 / 矩形 / 平行四边形 / 梯形 / |
 | 451 | 四种几何关系 |
 
-## src/InkEngine/Shapes/UnifiedShapePanel.cs（920 行）
+## src/InkEngine/Shapes/UnifiedShapePanel.cs（1,055 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 8 | `internal enum PilotKind` |
 | 30 | `internal enum ContextItemId` |
-| 127 | `internal enum ContextItemKind { Collapse, Toggle, Dropdown, Demo, Action, Separator, Generic, More }` |
-| 144 | `internal enum ContextHitKind { None = 0, CardItem, CardBlank, DropdownRow, DropdownBlank, MoreRow, MoreBlank, FuncTransformItem, FuncTransformBlank, Outside }` |
-| 159 | `internal sealed class ContextPanelLayout` |
-| 211 | `internal static partial class UnifiedShapePanel` |
+| 133 | `internal enum ContextItemKind { Collapse, Toggle, Dropdown, Demo, Action, Separator, Generic, More }` |
+| 150 | `internal enum ContextHitKind { None = 0, CardItem, CardBlank, DropdownRow, DropdownBlank, MoreRow, MoreBlank, FuncTransformItem, FuncTransformBlank, FuncExprEditorItem, FuncExprEditorBlank, Outside }` |
+| 165 | `internal sealed class ContextPanelLayout` |
+| 222 | `internal static partial class UnifiedShapePanel` |
 
 | 行 | 段落 |
 | --- | --- |
-| 213 | 尺寸 token（逻辑像素） |
-| 245 | 条目目录（顺序 = 从左到右；数学区在前、通用区在后） |
-| 284 | 溢出弹层（不常用的辅助显示项，按图形分） |
+| 224 | 尺寸 token（逻辑像素） |
+| 256 | 条目目录（顺序 = 从左到右；数学区在前、通用区在后） |
+| 297 | 溢出弹层（不常用的辅助显示项，按图形分） |
 
 ## src/InkEngine/Text/HandwritingOptimize.cs（848 行）
 
@@ -1817,7 +1878,18 @@
 | 974 | 下一笔 B：默认从 A 的左上斜穿到右下；左侧场景在 A 左边再竖写一条 |
 | 1078 | 滚动阶段（--left）：内容垫够两屏 → 滚 5 格，按"S 像素整体平移"逐行对； |
 
-## src/InkTeach/SelfTests/E2E/PanelAndKeys.cs（6,585 行）
+## src/InkTeach/SelfTests/E2E/NoiseMeterTest.cs（795 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 14 | `internal static class NoiseMeterTest` |
+
+| 行 | 段落 |
+| --- | --- |
+| 27 | --noisetest |
+| 484 | --noiseshow |
+
+## src/InkTeach/SelfTests/E2E/PanelAndKeys.cs（6,594 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1873,72 +1945,72 @@
 | 2888 | ⑦.2 锚点：**球不动、带子往右长**；顶到右边就整条夹回屏幕内 |
 | 2970 | ⑧ 「更多」面板里的「重启软件」：先暂存板书，再拉起新进程（这里只记一笔，不真拉） |
 | 2974 | ⑨ 偏好落盘：改过的写进 settings.json，重开界面读得回来 |
-| 3290 | AI 出题：入口开发中置灰；面板本身仍从自检入口直接打开 |
-| 3377 | 文本工具：橡皮前入口、点画布输入、自动换行、空框清理、更多兜底 |
-| 4043 | A. 每一段都点得到 |
-| 4120 | 指针停在**任何一行**上，带子都得留得住（不许收） |
-| 4198 | 名单一致性：三份"图形"判据必须一一对应 |
-| 4273 | A2. 抛物线那格：**合并卡，画前不再切档** |
-| 4313 | A3. 直线那一段：**再点一次 = 换一档线型** |
-| 4413 | A4. 焦点椭圆 / 双曲线：**合并成一张卡，默认态直接画** |
-| 4541 | 焦点椭圆：合并卡，默认只带两颗焦点点、焦点三角形关 |
-| 4602 | A5. 坐标系那格：**再点一次 = 换一档（带网格 / 不带网格）** |
-| 4695 | B. 图形**一个热键都没有**（用户 2026-09-19 定） |
-| 4730 | C. **每一个有入口的图形**都真拖一笔，画出来就是那一种 |
-| 4784 | D. 主条那一格的图标跟着种类变 |
-| 4802 | D2. 没选中图形工具时，这一格画的是**通用图标** |
-| 4939 | ① 悬停要能到界面 |
-| 4946 | ② 悬停坐标必须是"逻辑屏幕"，不能是画布坐标 |
-| 4963 | ③ 不穿透：面板内点击归界面，且不许画出一笔 |
-| 4977 | ④ 不穿透：界面"看见了但不吃"的那一半也不该落墨 |
-| 4984 | ⑤ 不穿透：面板外照常画线 |
-| 4993 | ⑥ 穿透：面板内点击必须由界面收下（这就是这次要修的那条） |
-| 5013 | ⑥.5 重新武装（2026-10-09 收编老红） |
-| 5022 | ⑦ 穿透：面板是界面的地盘，"看见但不吃"也不许漏给下层 |
-| 5033 | ⑧ 穿透：面板外交下层 |
-| 5042 | ⑨ 界面驱动的动画必须拿到连续帧，停下之后必须回到零帧 |
-| 5073 | ⑩ 命令通道：新加的三条命令走一遍，状态读得回来 |
-| 5100 | ⑪ 界面看到的"屏幕"必须和 IUiHost.Screen 是同一个 |
-| 5111 | ⑫ 界面抛异常不许留死局：重建 → 重启 → 兜底，而且板书不许丢 |
-| 5175 | 诊断（不计红绿）：穿透的两种实现方式各自牺牲了什么 |
-| 5255 | 1. 默认表 |
-| 5280 | 1.5 2026-10-05 新增键位：白板开关 / 选中缩放 / 重做别名 |
-| 5299 | 截图键 2026-10-16 用户定：`Ctrl+S`（全世界的"保存"）→ `Ctrl+Shift+A` |
-| 5360 | 2. 按键解析 |
-| 5373 | 3. 冲突检测 |
-| 5397 | 4. 落盘 / 读回 / 坏文件 |
-| 5438 | 5. 真机注册结果 |
-| 5444 | 6. 快捷键总表：文档不许落后于代码 |
-| 5456 | 6. 动作路由：id ↔ 动作 ↔ 键 一一对应 |
-| 5473 | 7. 批注内真按一次键（走窗口消息 → 键盘模式 → 动作） |
-| 5509 | 8. 白板开关 Ctrl+B：和点白板格同一条命令（含"开板顺手退穿透"） |
-| 5535 | 8.5 白板滚轮三态：平滑滚动 / 整页翻页 / 关闭 |
-| 5587 | 9. 设置→快捷键：可视化改键 / 两层冲突检测 / 清空落盘 / 穿透态全局唤醒 |
-| 5940 | ① 基线：还没截图，键盘在我们这儿 |
-| 5945 | ② 隐藏窗口截图：进屋那一瞬藏过窗口（漏要前台的正是这一步） |
-| 5957 | ③ 隐藏窗口截图：拖框 + 真按 Enter 确认 |
-| 5973 | ④ 截图（连批注）：同一套 |
-| 5984 | ⑤ 焦点被抢走 → 回到批注态要得回来 |
-| 6004 | ⑥ 真按 Ctrl+=：OEM 等号键 + 选中缩放（2026-10-05 新增） |
-| 6166 | ① 打开：盘心 = 按下那一刻的指针 |
-| 6173 | ② 死区（没移动）松手 = 取消 |
-| 6183 | ③ 划向正东 =「下一色」：红 → 蓝 |
-| 6196 | ④ 在别的工具上点北（常用色，默认 = 红）= 切回笔 + 那个颜色 |
-| 6208 | ⑤ 北格 = 常用色：已经是它时再点，还是这个色（不循环） |
-| 6217 | ⑥ 其余扇区（v3：东北=荧光、南=橡皮、西=上一色、东南=框选、西北=撤销） |
-| 6245 | ⑥.1 西北 = 撤销一步 |
-| 6266 | ⑥.2 西南 = 清屏：单击即清（不再要按住 0.8s；只清当前页、一步可撤销） |
-| 6312 | ⑥.5 v3 排序与扇面几何（2026-10-25 定稿；2026-11-16 北格改名常用色） |
-| 6328 | ⑥.6 活色带（2026-11-16）：盘上的颜色格跟主条那排色片走 |
-| 6373 | ⑦ 跨扇区滞回：出界 9° 以内不跳扇区 |
-| 6387 | ⑧ 穿透里照样能呼出：这是"把笔从下层抢回来"的入口（2026-10-04 用户定） |
-| 6427 | ⑨ 写字中（笔尖在屏上）不响应 |
-| 6434 | ⑩ 松键轮询：放映那条路没有 KeyUp，靠每帧 GetAsyncKeyState |
-| 6442 | ⑪ 呼出盘现在是常驻全局键（Ctrl+Alt+Shift+Q），放映临时表里不重复挂 |
-| 6455 | ⑫ 真键盘 + 真鼠标：全局热键那条路（RegisterHotKey → WM_HOTKEY → 打开） |
-| 6491 | ⑬ 真键盘：先松修饰键（盘还在）→ 松开 Alt/Shift 后按 Esc 取消 |
-| 6516 | ⑭ 真键盘 + 穿透：开着穿透按 Ctrl+Alt+Shift+Q 也能调出笔来 |
-| 6538 | ⑮ 真键盘：西南清屏，松手即清（2026-11-16：不再要按住 0.8 秒） |
+| 3290 | 课堂实时分贝仪：更多第 1 排第 4 格（14）入口开关闭环；AI 面板仍从自检入口直接打开 |
+| 3386 | 文本工具：橡皮前入口、点画布输入、自动换行、空框清理、更多兜底 |
+| 4052 | A. 每一段都点得到 |
+| 4129 | 指针停在**任何一行**上，带子都得留得住（不许收） |
+| 4207 | 名单一致性：三份"图形"判据必须一一对应 |
+| 4282 | A2. 抛物线那格：**合并卡，画前不再切档** |
+| 4322 | A3. 直线那一段：**再点一次 = 换一档线型** |
+| 4422 | A4. 焦点椭圆 / 双曲线：**合并成一张卡，默认态直接画** |
+| 4550 | 焦点椭圆：合并卡，默认只带两颗焦点点、焦点三角形关 |
+| 4611 | A5. 坐标系那格：**再点一次 = 换一档（带网格 / 不带网格）** |
+| 4704 | B. 图形**一个热键都没有**（用户 2026-09-19 定） |
+| 4739 | C. **每一个有入口的图形**都真拖一笔，画出来就是那一种 |
+| 4793 | D. 主条那一格的图标跟着种类变 |
+| 4811 | D2. 没选中图形工具时，这一格画的是**通用图标** |
+| 4948 | ① 悬停要能到界面 |
+| 4955 | ② 悬停坐标必须是"逻辑屏幕"，不能是画布坐标 |
+| 4972 | ③ 不穿透：面板内点击归界面，且不许画出一笔 |
+| 4986 | ④ 不穿透：界面"看见了但不吃"的那一半也不该落墨 |
+| 4993 | ⑤ 不穿透：面板外照常画线 |
+| 5002 | ⑥ 穿透：面板内点击必须由界面收下（这就是这次要修的那条） |
+| 5022 | ⑥.5 重新武装（2026-10-09 收编老红） |
+| 5031 | ⑦ 穿透：面板是界面的地盘，"看见但不吃"也不许漏给下层 |
+| 5042 | ⑧ 穿透：面板外交下层 |
+| 5051 | ⑨ 界面驱动的动画必须拿到连续帧，停下之后必须回到零帧 |
+| 5082 | ⑩ 命令通道：新加的三条命令走一遍，状态读得回来 |
+| 5109 | ⑪ 界面看到的"屏幕"必须和 IUiHost.Screen 是同一个 |
+| 5120 | ⑫ 界面抛异常不许留死局：重建 → 重启 → 兜底，而且板书不许丢 |
+| 5184 | 诊断（不计红绿）：穿透的两种实现方式各自牺牲了什么 |
+| 5264 | 1. 默认表 |
+| 5289 | 1.5 2026-10-05 新增键位：白板开关 / 选中缩放 / 重做别名 |
+| 5308 | 截图键 2026-10-16 用户定：`Ctrl+S`（全世界的"保存"）→ `Ctrl+Shift+A` |
+| 5369 | 2. 按键解析 |
+| 5382 | 3. 冲突检测 |
+| 5406 | 4. 落盘 / 读回 / 坏文件 |
+| 5447 | 5. 真机注册结果 |
+| 5453 | 6. 快捷键总表：文档不许落后于代码 |
+| 5465 | 6. 动作路由：id ↔ 动作 ↔ 键 一一对应 |
+| 5482 | 7. 批注内真按一次键（走窗口消息 → 键盘模式 → 动作） |
+| 5518 | 8. 白板开关 Ctrl+B：和点白板格同一条命令（含"开板顺手退穿透"） |
+| 5544 | 8.5 白板滚轮三态：平滑滚动 / 整页翻页 / 关闭 |
+| 5596 | 9. 设置→快捷键：可视化改键 / 两层冲突检测 / 清空落盘 / 穿透态全局唤醒 |
+| 5949 | ① 基线：还没截图，键盘在我们这儿 |
+| 5954 | ② 隐藏窗口截图：进屋那一瞬藏过窗口（漏要前台的正是这一步） |
+| 5966 | ③ 隐藏窗口截图：拖框 + 真按 Enter 确认 |
+| 5982 | ④ 截图（连批注）：同一套 |
+| 5993 | ⑤ 焦点被抢走 → 回到批注态要得回来 |
+| 6013 | ⑥ 真按 Ctrl+=：OEM 等号键 + 选中缩放（2026-10-05 新增） |
+| 6175 | ① 打开：盘心 = 按下那一刻的指针 |
+| 6182 | ② 死区（没移动）松手 = 取消 |
+| 6192 | ③ 划向正东 =「下一色」：红 → 蓝 |
+| 6205 | ④ 在别的工具上点北（常用色，默认 = 红）= 切回笔 + 那个颜色 |
+| 6217 | ⑤ 北格 = 常用色：已经是它时再点，还是这个色（不循环） |
+| 6226 | ⑥ 其余扇区（v3：东北=荧光、南=橡皮、西=上一色、东南=框选、西北=撤销） |
+| 6254 | ⑥.1 西北 = 撤销一步 |
+| 6275 | ⑥.2 西南 = 清屏：单击即清（不再要按住 0.8s；只清当前页、一步可撤销） |
+| 6321 | ⑥.5 v3 排序与扇面几何（2026-10-25 定稿；2026-11-16 北格改名常用色） |
+| 6337 | ⑥.6 活色带（2026-11-16）：盘上的颜色格跟主条那排色片走 |
+| 6382 | ⑦ 跨扇区滞回：出界 9° 以内不跳扇区 |
+| 6396 | ⑧ 穿透里照样能呼出：这是"把笔从下层抢回来"的入口（2026-10-04 用户定） |
+| 6436 | ⑨ 写字中（笔尖在屏上）不响应 |
+| 6443 | ⑩ 松键轮询：放映那条路没有 KeyUp，靠每帧 GetAsyncKeyState |
+| 6451 | ⑪ 呼出盘现在是常驻全局键（Ctrl+Alt+Shift+Q），放映临时表里不重复挂 |
+| 6464 | ⑫ 真键盘 + 真鼠标：全局热键那条路（RegisterHotKey → WM_HOTKEY → 打开） |
+| 6500 | ⑬ 真键盘：先松修饰键（盘还在）→ 松开 Alt/Shift 后按 Esc 取消 |
+| 6525 | ⑭ 真键盘 + 穿透：开着穿透按 Ctrl+Alt+Shift+Q 也能调出笔来 |
+| 6547 | ⑮ 真键盘：西南清屏，松手即清（2026-11-16：不再要按住 0.8 秒） |
 
 ## src/InkTeach/SelfTests/E2E/PdfExportTest.cs（794 行）
 
@@ -2090,7 +2162,7 @@
 | 586 | 拖格点手柄：往内拉 → 格距变小、网格变密；一步撤销；往外拉夹到上限 |
 | 629 | 开关坐标系：面板卡片不往上顶 / 往下挤 |
 
-## src/InkTeach/SelfTests/E2E/ShapeContextPanel.cs（2,695 行）
+## src/InkTeach/SelfTests/E2E/ShapeContextPanel.cs（3,113 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2098,18 +2170,26 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 766 | 竖直椭圆：把上端点往上拖，越过长半轴后读数从 b 变 a |
-| 800 | 坐标系朝向：一律 x 右 / y 上 |
-| 816 | 纵向双曲线：实半轴手柄在**上**顶点（实轴正方向 = 屏幕上） |
-| 968 | 智能数轴 |
-| 1045 | 坐标系·四向独立拉轴 + 网格步长锁定 |
-| 1091 | P1 阶段 1：全系立体几何统一上下文面板 E2E（2026-12-25） |
-| 1527 | P1 阶段 2：空间直角坐标系统一上下文面板 E2E（2026-12-25） |
-| 1635 | P2 阶段 1：平面几何 2.0 三角形 & 圆统一上下文面板 E2E（2026-12-26） |
-| 1881 | P2 阶段 2：高中「单位圆（三角函数线）」+ 概率统计「正态分布曲线」统一上下文面板 E2E（2026-12-26） |
-| 2265 | 收官增强 2：高三导数「自定义函数表达式」统一面板 E2E（默认态 / 主行与溢出 / 开关撤销 / 手柄 / 几何） |
-| 2396 | 阶段 2：全系函数「更多 → 图像变换 ▸」紧凑子面板 E2E |
-| 2510 | 收官增强 1：统一面板「更多」最底部「设为默认样式」E2E（保存偏好 / 全关恢复极简 / 关闭弹层 / Toast） |
+| 767 | 竖直椭圆：把上端点往上拖，越过长半轴后读数从 b 变 a |
+| 801 | 坐标系朝向：一律 x 右 / y 上 |
+| 817 | 纵向双曲线：实半轴手柄在**上**顶点（实轴正方向 = 屏幕上） |
+| 969 | 智能数轴 |
+| 1046 | 坐标系·四向独立拉轴 + 网格步长锁定 |
+| 1092 | P1 阶段 1：全系立体几何统一上下文面板 E2E（2026-12-25） |
+| 1528 | P1 阶段 2：空间直角坐标系统一上下文面板 E2E（2026-12-25） |
+| 1636 | P2 阶段 1：平面几何 2.0 三角形 & 圆统一上下文面板 E2E（2026-12-26） |
+| 1882 | P2 阶段 2：高中「单位圆（三角函数线）」+ 概率统计「正态分布曲线」统一上下文面板 E2E（2026-12-26） |
+| 2266 | 收官增强 2：高三导数「自定义函数表达式」统一面板 E2E（默认态 / 主行与溢出 / 开关撤销 / 手柄 / 几何） |
+| 2444 | M2：一体化公式编辑器浮层（主行打开 / 384 宽 / 槽位 ≥36dp / 页签母图 / 触控键盘 / 实体键盘直通 / 一步撤销） |
+| 2549 | M3：含参自定义函数 $f(x; a)$ 参数滑块副行 E2E |
+| 2580 | 1) 含参公式 → 卡片下方自动出现参数滑块副行（≥336dp、轨道 ≥110dp） |
+| 2623 | 2) [−]/[+] 步进 ±0.1，一步撤销 |
+| 2638 | 3) 量程 [±5] 循环 ±5→±10→±2，并自动夹紧当前 a |
+| 2661 | 4) [▶/⏸] 播放往复动画：不产生撤销历史；暂停后值保持 |
+| 2684 | 5) 轨道拖动：跟手、一步撤销、绝不带动整个函数移动 |
+| 2720 | 6) 公式编辑器选入含参模板提交：a 非法回 1、副行自动出现 |
+| 2763 | 图像变换 2.0：13 类函数主行直达 + 单卡独立浮层 E2E |
+| 2928 | 收官增强 1：统一面板「更多」最底部「设为默认样式」E2E（保存偏好 / 全关恢复极简 / 关闭弹层 / Toast） |
 
 ## src/InkTeach/SelfTests/E2E/ShapeElemFuncVerify.Batch2.cs（643 行）
 
@@ -2316,7 +2396,7 @@
 | 310 | J 组：高清补丁（PDF >100% 的可见区设备分辨率小图） |
 | 556 | J2 组：驱动窗口 / 换倍率不闪 / 渲到一半关文档（2026-11-16 评审 P0/P1） |
 
-## src/InkTeach/SelfTests/Unit/UnitTestRunner.cs（766 行）
+## src/InkTeach/SelfTests/Unit/UnitTestRunner.cs（799 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2330,7 +2410,7 @@
 | --- | --- |
 | 13 | `internal static partial class UnitTestsConicProperties` |
 
-## src/InkTeach/SelfTests/Unit/UnitTests.Core.cs（707 行）
+## src/InkTeach/SelfTests/Unit/UnitTests.Core.cs（708 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2338,22 +2418,46 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 110 | raw 补点分段校准（关 ink 快写乱画的回归哨兵） |
-| 194 | 截图框选条：四颗按钮的布局 / 贴到白板的落图位置 |
-| 247 | 呼出盘色带轮切：重复色不能打转（2026-11-23 修的真 bug） |
-| 352 | 锁定对象不参与框选 / 套索 / 全选，也不与未锁定对象混选（2026-12-03） |
-| 381 | 框选：只选未锁定的两条 |
-| 386 | 套索：同样只选未锁定的 |
-| 396 | 点选：锁定与未锁定重叠时，优先命中未锁定的 |
-| 400 | 直接点锁定对象（该处没有未锁定）→ 能单选，以便解锁 |
-| 407 | Shift 加选：绝不把锁定对象混进未锁定选区 |
-| 415 | 反过来：选区里只有锁定对象时加选未锁定 → 先清空，再只留未锁定 |
-| 423 | 两条未锁定之间加选仍然正常（没被上面的规则误伤） |
-| 430 | Clone / 反序列化：压感保留 + 包围盒重算（2026-12-03） |
-| 502 | 收藏贴图落点：顶部工具条 / 竖排工具条 / 超高内容 / 高DPI 都不许把顶部推出屏幕 |
-| 554 | 原子写盘 + 杀软/句柄瞬态占用重试（2026-12-04） |
-| 588 | 扇形包围盒：圆弧必须算进来（2026-12-13） |
-| 623 | 设置落盘：排期 + 失败可见（2026-12-16） |
+| 111 | raw 补点分段校准（关 ink 快写乱画的回归哨兵） |
+| 195 | 截图框选条：四颗按钮的布局 / 贴到白板的落图位置 |
+| 248 | 呼出盘色带轮切：重复色不能打转（2026-11-23 修的真 bug） |
+| 353 | 锁定对象不参与框选 / 套索 / 全选，也不与未锁定对象混选（2026-12-03） |
+| 382 | 框选：只选未锁定的两条 |
+| 387 | 套索：同样只选未锁定的 |
+| 397 | 点选：锁定与未锁定重叠时，优先命中未锁定的 |
+| 401 | 直接点锁定对象（该处没有未锁定）→ 能单选，以便解锁 |
+| 408 | Shift 加选：绝不把锁定对象混进未锁定选区 |
+| 416 | 反过来：选区里只有锁定对象时加选未锁定 → 先清空，再只留未锁定 |
+| 424 | 两条未锁定之间加选仍然正常（没被上面的规则误伤） |
+| 431 | Clone / 反序列化：压感保留 + 包围盒重算（2026-12-03） |
+| 503 | 收藏贴图落点：顶部工具条 / 竖排工具条 / 超高内容 / 高DPI 都不许把顶部推出屏幕 |
+| 555 | 原子写盘 + 杀软/句柄瞬态占用重试（2026-12-04） |
+| 589 | 扇形包围盒：圆弧必须算进来（2026-12-13） |
+| 624 | 设置落盘：排期 + 失败可见（2026-12-16） |
+
+## src/InkTeach/SelfTests/Unit/UnitTests.CustomFuncAnalysis.cs（630 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 12 | `internal static class UnitTestsCustomFuncAnalysis` |
+
+| 行 | 段落 |
+| --- | --- |
+| 26 | 含参表达式全部合法；自然写法 ax / 2a 也能编译 |
+| 45 | exp(x)-a*x-1：a=2 在 x=1 处 f=e-3、f'=e-2；a=1.5 时公式带 (a = 1.5) |
+| 61 | ln(x)-a*x：a=1.5 在 x=2 处 f=ln2-3、f'=0.5-1.5 |
+| 69 | x^3-3*a*x：a=1.5, x=2 处 f=-1、f'=7.5；再叠加通用图像变换 h=1 k=2 ω=2 A=0.5 |
+| 96 | v50 存档往返：a / Range / Flags / ScanY |
+| 152 | SetCustomFuncParamAction 一步撤销 / 重做 + 拖动起止构造 |
+| 216 | 1) 导函数采样：x*e^x 导数在 -1 过 0、0 过 1 |
+| 380 | 3) 水平穿线 y=m 交点计数、相切重根与吸附 |
+| 455 | 标志位常量与便捷属性 |
+| 460 | 三个开关 SetConicPropAction 一步撤销 / 重做，互不覆盖 |
+| 489 | CustomFuncScanY 拖动 = SetStrokeGeometryAction 一步撤销 / 重做 |
+| 511 | v50 存档往返 + Clone |
+| 526 | 面板条目 / 标签 / Kind / IsToggleOn |
+| 542 | 手柄：开穿线追加 FuncScanLine；互译 / 位置有效 |
+| 566 | 参数滑块纯几何布局 + 命中同源 + 轨道坐标反解吸附 |
 
 ## src/InkTeach/SelfTests/Unit/UnitTests.ElemFunc.cs（605 行）
 
@@ -2368,7 +2472,7 @@
 | 529 | 对数 y=log₂x：按 y=-2,-1,0,1 取 (0.25,-2)(0.5,-1)(1,0)(2,1)，(4,2) 越框 |
 | 553 | 动画进度：Phase1 逐点、Phase2 连线比例、Phase3 成图 |
 
-## src/InkTeach/SelfTests/Unit/UnitTests.ElemFuncPanel.cs（773 行）
+## src/InkTeach/SelfTests/Unit/UnitTests.ElemFuncPanel.cs（777 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2380,9 +2484,21 @@
 | 90 | 指数：默认 (1,a)，a 超框时夹到曲线可见点；拖 v 反解 a，跨 1 平滑 |
 | 119 | 对数：默认 (a,1)；拖 u 反解 a；同样跨 1 |
 | 145 | 幂函数：第一象限 u>1.15；拖 (u,v) 反解 α，近经典档轻吸附 |
-| 339 | 反比例演示：统一描点作图口径（双曲线两支，读数与样本就绪） |
-| 376 | 指数 / 对数演示：描点作图读数（过定点），不再强制反函数镜像 |
-| 400 | 演示不再强制点亮任何初等函数辅助几何：未开面积矩形时 AuxLocalBounds 为空 |
+| 342 | 反比例演示：统一描点作图口径（双曲线两支，读数与样本就绪） |
+| 379 | 指数 / 对数演示：描点作图读数（过定点），不再强制反函数镜像 |
+| 403 | 演示不再强制点亮任何初等函数辅助几何：未开面积矩形时 AuxLocalBounds 为空 |
+
+## src/InkTeach/SelfTests/Unit/UnitTests.FuncTransform.cs（739 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 11 | `internal static class UnitTestsFuncTransform` |
+
+## src/InkTeach/SelfTests/Unit/UnitTests.NoiseMeter.cs（790 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 7 | `internal static class UnitTestsNoiseMeter` |
 
 ## src/InkTeach/SelfTests/Unit/UnitTests.Plugins.cs（664 行）
 
@@ -2442,7 +2558,7 @@
 | 15 | AI 服务页（A2.1） |
 | 729 | A2.1 自检钩子 |
 
-## src/InkUi/Design/IconAtlas.cs（2,344 行）
+## src/InkUi/Design/IconAtlas.cs（2,368 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2450,9 +2566,9 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 902 | 四种曲线的图标（2026-09-20 第五批，全部自绘） |
-| 1528 | 2026-09-26 定稿（用户挑的 A′）：**一支大笔 ＋ 两道明显断开的虚线 ＋ 一个点** |
-| 1544 | 2026-09-27：照 ClassIn 的"**笔头 ＋ 一个发光提示**" |
+| 926 | 四种曲线的图标（2026-09-20 第五批，全部自绘） |
+| 1552 | 2026-09-26 定稿（用户挑的 A′）：**一支大笔 ＋ 两道明显断开的虚线 ＋ 一个点** |
+| 1568 | 2026-09-27：照 ClassIn 的"**笔头 ＋ 一个发光提示**" |
 
 ## src/InkUi/Panels/FullUi.BandCard.cs（950 行）
 
@@ -2633,7 +2749,7 @@
 | 2829 | 白板那一格的色带（2026-09-27 重排） |
 | 2891 | 字号菜单（点按钮弹出） |
 
-## src/InkUi/Shell/FullUi.Interaction.cs（3,255 行）
+## src/InkUi/Shell/FullUi.Interaction.cs（3,271 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2642,20 +2758,20 @@
 | 行 | 段落 |
 | --- | --- |
 | 33 | 启动器几何（方案 B：紧凑壳 + 4×2 图标格 + 底部系统栏） |
-| 131 | 设置子页几何 |
-| 301 | 语言下拉（几何 / 命中 / 开合） |
-| 477 | 稳定命中目标（A0，2026-11-08） |
-| 650 | 开/关与换页 |
-| 881 | 启动器绘制 |
-| 1200 | 设置子页绘制 |
-| 1502 | 贴边隐藏 |
-| 2008 | 触摸/笔长按（2026-10-02 第二轮） |
-| 2687 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
-| 3125 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
-| 3137 | 收藏弹窗开合：**不切换、不展开色带** |
-| 3148 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
-| 3172 | 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定） |
+| 132 | 设置子页几何 |
+| 302 | 语言下拉（几何 / 命中 / 开合） |
+| 478 | 稳定命中目标（A0，2026-11-08） |
+| 652 | 开/关与换页 |
+| 883 | 启动器绘制 |
+| 1212 | 设置子页绘制 |
+| 1518 | 贴边隐藏 |
+| 2024 | 触摸/笔长按（2026-10-02 第二轮） |
+| 2703 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
+| 3141 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
+| 3153 | 收藏弹窗开合：**不切换、不展开色带** |
+| 3164 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
+| 3188 | 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定） |
 
 ---
 
-共 138 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`
+共 146 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`

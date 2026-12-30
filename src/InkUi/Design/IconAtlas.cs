@@ -178,6 +178,7 @@ internal static class IconAtlas
         // 同样按 24 网格、1.75 局部线宽（22px 下约 1.6px）、圆端帽/圆角接，和上游图标同一套视觉体量。
         if (name == "hubTimer") { DrawHubTimerIcon(ctx, x, y, size, brush); return; }
         if (name == "hubRoll") { DrawHubRollIcon(ctx, x, y, size, brush); return; }
+        if (name == "hubNoise") { DrawHubNoiseIcon(ctx, x, y, size, brush); return; }
         if (name == "hubDice") { DrawHubDiceIcon(ctx, x, y, size, brush); return; }
         if (name == "hubFolder") { DrawHubFolderIcon(ctx, x, y, size, brush); return; }
         if (name == "hubRecent") { DrawHubRecentIcon(ctx, x, y, size, brush); return; }
@@ -433,6 +434,29 @@ internal static class IconAtlas
         ctx.DrawLine(c, new Vector2(12f, 10.2f), brush, w, _round);
         ctx.DrawLine(c, new Vector2(15.2f, 15.7f), brush, w, _round);
         ctx.FillEllipse(new Ellipse(c, 1.15f, 1.15f), brush);
+        ctx.Transform = saved;
+    }
+
+    private static void DrawHubNoiseIcon(ID2D1DeviceContext ctx, float x, float y,
+                                          float size, ID2D1Brush brush)
+    {
+        var saved = ctx.Transform;
+        ctx.Transform = Matrix3x2.CreateScale(size / 24f)
+                      * Matrix3x2.CreateTranslation(x, y)
+                      * saved;
+        const float w = 1.75f;
+        var c = new Vector2(12f, 16.5f);
+        DrawEllipseArc(ctx, c, 8f, 8f, 0.5f, 1.0f, brush, w);
+        ctx.DrawLine(new Vector2(4f, 16.5f), new Vector2(20f, 16.5f), brush, w, _round);
+        for (int i = 0; i < 3; i++)
+        {
+            float u = 0.58f + i * 0.15f;
+            var p = EllipseAt(c, 8f, 8f, u);
+            var d = p - c;
+            ctx.DrawLine(p, p - d * 0.20f, brush, 1.35f, _round);
+        }
+        ctx.DrawLine(c, new Vector2(15.6f, 10.9f), brush, w, _round);
+        ctx.FillEllipse(new Ellipse(c, 1.2f, 1.2f), brush);
         ctx.Transform = saved;
     }
 

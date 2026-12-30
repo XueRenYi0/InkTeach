@@ -24,7 +24,7 @@ internal sealed partial class Stroke
     /// <summary>纵向伸缩 A：A·f(x) + k。默认 1（面板档位 0.5 / 1 / 2 / 3）。</summary>
     public float FuncScaleY = 1f;
 
-    /// <summary>翻折对称位标记：Bit0 |f(x)|、Bit1 f(|x|)、Bit2 关于 x 轴对称 -f(x)、Bit3 关于 y 轴对称 f(-x)。默认 0。</summary>
+    /// <summary>翻折对称位标记：Bit0 |f(x)|、Bit1 f(|x|)、Bit2 关于 x 轴对称 -f(x)、Bit3 关于 y 轴对称 f(-x)、Bit4 先平移后伸缩 f(ωx-h)。默认 0。</summary>
     public byte FuncFlipMask;
 
     /// <summary>存在非恒等变换时，是否绘制原图淡灰虚线残影做对照。默认 true。</summary>
@@ -40,7 +40,7 @@ internal sealed partial class Stroke
     public void SetFuncTransform(float shiftX, float shiftY, float scaleX, float scaleY,
         byte flipMask, bool showOrigGhost)
     {
-        byte mask = (byte)(flipMask & 15);
+        byte mask = (byte)(flipMask & 0x1F);
         float h = float.IsFinite(shiftX) ? shiftX : 0f;
         float k = float.IsFinite(shiftY) ? shiftY : 0f;
         float w = ElemFuncTransform.SanitizeScale(scaleX);
@@ -162,9 +162,67 @@ internal sealed partial class Stroke
     public void SetCustomFuncExpr(string expr)
     {
         string next = string.IsNullOrWhiteSpace(expr) ? "x*exp(x)" : expr.Trim();
-        if (CustomFuncExpr == next) return;
+        if (CustomFuncExpr == next)
+        {
+            if (!float.IsFinite(CustomFuncParamA)) CustomFuncParamA = ElemFuncCustom.DefaultParamA;
+            if (!ElemFuncCustom.IsValidParamRange(CustomFuncParamRange))
+                CustomFuncParamRange = ElemFuncCustom.DefaultParamRange;
+            return;
+        }
         CustomFuncExpr = next;
+        // 含参公式接入时，原先参数非法则重置回默认 1 / 5，保证滑块副行立刻可用。
+        if (!float.IsFinite(CustomFuncParamA)) CustomFuncParamA = ElemFuncCustom.DefaultParamA;
+        if (!ElemFuncCustom.IsValidParamRange(CustomFuncParamRange))
+            CustomFuncParamRange = ElemFuncCustom.DefaultParamRange;
         Revision++;
+    }
+
+    /// <summary>M3：写入含参函数参数 a 与量程（非有限回默认；a 夹进 [-range, range]；值变化才抬 Revision）。</summary>
+    public bool SetCustomFuncParam(float a, float range)
+    {
+        float r = ElemFuncCustom.NormalizeParamRange(range);
+        float na = float.IsFinite(a)
+            ? Math.Clamp(a, -r, r) : ElemFuncCustom.DefaultParamA;
+        if (CustomFuncParamA == na && CustomFuncParamRange == r) return false;
+        CustomFuncParamA = na;
+        CustomFuncParamRange = r;
+        Revision++;
+        return true;
+    }
+
+    /// <summary>M4：自定义函数扩展标志位（低 3 位）：Bit0 导函数 f'(x)、Bit1 零点与极值、Bit2 水平穿线 y=m。</summary>
+    public const byte CustomFlagDerivative = 1;
+    public const byte CustomFlagCriticalPoints = 2;
+    public const byte CustomFlagScanLine = 4;
+
+    /// <summary>M4：是否显示导函数 y = f'(x) 虚线叠加。</summary>
+    public bool CustomFuncShowDerivative => (CustomFuncFlags & CustomFlagDerivative) != 0;
+
+    /// <summary>M4：是否显示零点 / 极值点 / y 截距自动标注。</summary>
+    public bool CustomFuncShowCriticalPoints => (CustomFuncFlags & CustomFlagCriticalPoints) != 0;
+
+    /// <summary>M4：是否显示水平穿线 y = m 及其交点。</summary>
+    public bool CustomFuncShowScanLine => (CustomFuncFlags & CustomFlagScanLine) != 0;
+
+    /// <summary>M3/M4：写入自定义函数扩展标志（低 3 位；值变化才抬 Revision）。</summary>
+    public bool SetCustomFuncFlags(byte flags)
+    {
+        byte next = (byte)(flags & 0x07);
+        if (CustomFuncFlags == next) return false;
+        CustomFuncFlags = next;
+        Revision++;
+        return true;
+    }
+
+    /// <summary>M4：写入自定义函数水平穿线 y = m（NaN = 未启用；值变化才抬 Revision）。</summary>
+    public bool SetCustomFuncScanY(float y)
+    {
+        float next = float.IsFinite(y) ? y : float.NaN;
+        if (float.IsNaN(CustomFuncScanY) && float.IsNaN(next)) return false;
+        if (CustomFuncScanY == next) return false;
+        CustomFuncScanY = next;
+        Revision++;
+        return true;
     }
 
     /// <summary>

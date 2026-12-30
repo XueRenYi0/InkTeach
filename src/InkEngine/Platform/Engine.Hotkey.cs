@@ -686,7 +686,7 @@ public partial class InkEngine
     protected virtual void Shutdown()
     {
         UninstallHotkeyCaptureHook();
-        DocCam.Dispose();
+        DocCam.Dispose(); NoiseMeter.Dispose();
         PluginHost.Shared.SetUiWakeup(null);
         PluginHost.Shared.SetHostCallbacks(null, null, null, null);
         PluginHost.Shared.DisposeAll();

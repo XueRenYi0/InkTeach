@@ -105,6 +105,8 @@ public partial class InkEngine
 
         if (_drawing)
         {
+            // M1/M2 浮层挪位拖动：整段拖动期间都保持四向移动光标。
+            if (ConicPanel.FuncExprDragging || ConicPanel.FuncTransformDragging) return CursorKind.Move;
             // 拖拽中不重新做命中测试：指针早就离开手柄了，重测会让光标在半路变回去。
             // **不再问"是不是框选工具"**：图形工具下也可能正在拖那个画完自动出现的框
             //（见 `OnPointerDown` 里 `AutoSelectionPress` 那一段）。
@@ -123,9 +125,12 @@ public partial class InkEngine
             // 它给 Default 的地方（条 / 面板 / 圆钮）就是界面操作，光标别动——不另列名单。
             // 放过两种情形：框选拖动中（MarqueeActive：框经过条的上方时也该保持十字）
             // 和手柄 / 框内拖动（那种按下当帧就进了 SelDragging，走上面那条）。
-            if (!MarqueeActive && SelectionBarShown
-                && SelectionCursor(PointerX, PointerY) == CursorKind.Default)
-                return CursorKind.Default;
+            if (!MarqueeActive && SelectionBarShown)
+            {
+                var pressCursor = SelectionCursor(PointerX, PointerY);
+                // 界面块（条 / 面板 / 浮层按钮）固定箭头；浮层可拖拽区给四向移动光标。
+                if (pressCursor is CursorKind.Default or CursorKind.Move) return pressCursor.Value;
+            }
 
             return ToolCursorKind;
         }
@@ -310,10 +315,16 @@ public partial class InkEngine
                     if (layout != null && !layout.MorePopup.IsEmpty
                         && layout.MorePopup.Contains(canvasX, canvasY))
                         return CursorKind.Default;
-                    // 阶段 2：「图像变换」子面板也是界面。
+                    // 阶段 2：「图像变换」子面板也是界面；顶部 / 区头空白与只读槽位可拖动挪位。
                     if (layout != null && !layout.FuncTransformPopup.IsEmpty
                         && layout.FuncTransformPopup.Contains(canvasX, canvasY))
-                        return CursorKind.Default;
+                        return UnifiedShapePanel.IsFuncTransformDragZone(layout, canvasX, canvasY)
+                            ? CursorKind.Move : CursorKind.Default;
+                    // M2：自定义函数公式编辑器浮层也是界面；标题栏 / 空白区可拖动挪位。
+                    if (layout != null && !layout.FuncExprEditorPopup.IsEmpty
+                        && layout.FuncExprEditorPopup.Contains(canvasX, canvasY))
+                        return UnifiedShapePanel.IsFuncExprDragZone(layout, canvasX, canvasY)
+                            ? CursorKind.Move : CursorKind.Default;
                 }
                 // 字体下拉也是界面。
                 if (FontListOpen && FontListRectNow().Contains(canvasX, canvasY))
@@ -342,7 +353,7 @@ public partial class InkEngine
             or SelHandle.ConicFocalChord
             or SelHandle.FuncParam or SelHandle.FuncParam2
             or SelHandle.FuncIntervalA or SelHandle.FuncIntervalB
-            or SelHandle.FuncTangent => CursorKind.Cross,
+            or SelHandle.FuncTangent or SelHandle.FuncScanLine => CursorKind.Cross,
         _ => CursorKind.Default,
     };
 

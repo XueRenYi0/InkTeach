@@ -927,6 +927,8 @@ public interface IEngineCommands
 
     /// <summary>界面全屏层（更多 / 说明）开合：收藏弹窗只藏不销毁，关掉恢复。</summary>
     void SetUiOverlay(bool open);
+    /// <summary>课堂实时分贝仪：开/关角落分贝悬浮监测（关闭时立即释放麦克风）。</summary>
+    void ToggleNoiseMeter();
     /// <summary>
     /// 全屏面板（更多 / 设置）关闭后，界面立刻请引擎刷新一次覆盖层 Z 序与任务栏全屏登记：
     /// 白板/PDF 非置顶态重新拿前台并刷新 MarkFullscreen；桌面/穿透态把覆盖层与接输入小窗抬回任务栏之上。
@@ -2124,6 +2126,10 @@ public readonly struct UiState
     /// <summary>内嵌视频展台是否已打开（打开时主工具条固定贴底、不可拖动并切换为展台专属固定图标）。</summary>
     public bool DocCamActive { get; init; }
     public bool DocCamHandMode { get; init; }
+    /// <summary>课堂实时分贝仪是否开启（「更多」主页分贝仪格高亮用；只读无锁 bool）。</summary>
+    public bool NoiseMeterOpen { get; init; }
+    /// <summary>分贝仪三名自选标题风格（0 = 自习修仙 / 1 = 自习神器 / 2 = 自习静修；只读值拷贝）。</summary>
+    public int NoiseMeterTitleStyle { get; init; }
 
     /// <summary>键位表版本号（改键/清空/重置/导入时递增；界面据此刷新快捷键页，不含列表对象）。</summary>
     public int HotkeyVersion { get; init; }

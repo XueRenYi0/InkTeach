@@ -10,7 +10,7 @@ using System.Text;
 
 namespace InkEngine;
 
-internal static class ElemFuncCustom
+internal static partial class ElemFuncCustom
 {
     public const string DefaultExpression = "x*exp(x)";
     public const float DefaultHalfXUnits = 3.5f;
@@ -18,6 +18,11 @@ internal static class ElemFuncCustom
     public const float DefaultRightUnits = 3.5f;
     public const float DerivativeH = 1e-4f;
     public const int ExpressionMaxLength = 256;
+    public const float DefaultParamA = 1f;
+    public const float DefaultParamRange = 5f;
+    public const float ParamRangeSmall = 2f;
+    public const float ParamRangeMid = 5f;
+    public const float ParamRangeLarge = 10f;
 
     private const int SampleBudget = 2800;
     private const int SampleMaxDepth = 4;
@@ -36,14 +41,14 @@ internal static class ElemFuncCustom
     private static readonly string[] KnownNames =
     {
         "cbrt", "asin", "acos", "atan", "sqrt", "log10", "log_2", "log2",
-        "cot", "sec", "csc", "sin", "cos", "tan", "abs", "exp", "log", "ln",
-        "pi", "x", "e",
+        "cot", "sec", "csc", "sin", "cos", "tan", "abs", "exp", "log", "ln", "lg",
+        "pi", "x", "e", "a",
     };
 
     private static readonly HashSet<string> FunctionNames = new(StringComparer.Ordinal)
     {
         "sin", "cos", "tan", "cot", "sec", "csc", "asin", "acos", "atan",
-        "sqrt", "abs", "exp", "ln", "log", "log10", "log_2", "log2", "cbrt",
+        "sqrt", "abs", "exp", "ln", "lg", "log", "log10", "log_2", "log2", "cbrt",
     };
 
     public static bool IsKind(StrokeKind kind) => kind == StrokeKind.CustomFunc;
@@ -67,16 +72,14 @@ internal static class ElemFuncCustom
         {
             try
             {
-                string body = StripLeadingY(key);
-                if (string.IsNullOrWhiteSpace(body))
+                string prepared = PrepareExpression(key);
+                if (string.IsNullOrWhiteSpace(prepared))
                 {
                     compiled = new Compiled { Error = "表达式为空" };
                 }
                 else
                 {
-                    string prepared = NormalizeUnicode(body);
-                    prepared = InsertImplicitMultiplication(prepared);
-                    var expr = PlotExpression.Parse(prepared);
+                    var expr = PlotExpression.Parse(prepared, parameters: null, allowParamA: true);
                     compiled = expr == null
                         ? new Compiled { Error = "表达式无法解析" }
                         : new Compiled { Expr = expr };
@@ -105,182 +108,6 @@ internal static class ElemFuncCustom
 
     public static string ErrorOf(string raw) => GetCompiled(raw).Error ?? "";
 
-    private static string StripLeadingY(string raw)
-    {
-        string s = (raw ?? "").Trim();
-        if (s.Length >= 2 && (s[0] == 'y' || s[0] == 'Y'))
-        {
-            int i = 1;
-            while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
-            if (i < s.Length && s[i] == '=') return s[(i + 1)..].Trim();
-        }
-        return s;
-    }
-
-    private static string NormalizeUnicode(string s)
-    {
-        return s.Replace("⁻ˣ", "^-x", StringComparison.Ordinal)
-                .Replace("ˣ", "^x", StringComparison.Ordinal)
-                .Replace("²", "^2", StringComparison.Ordinal)
-                .Replace("³", "^3", StringComparison.Ordinal)
-                .Replace("log₂", "log2", StringComparison.Ordinal)
-                .Replace("·", "*", StringComparison.Ordinal)
-                .Replace("⋅", "*", StringComparison.Ordinal)
-                .Replace("×", "*", StringComparison.Ordinal)
-                .Replace("÷", "/", StringComparison.Ordinal)
-                .Replace("−", "-", StringComparison.Ordinal)
-                .Replace("–", "-", StringComparison.Ordinal)
-                .Replace("（", "(", StringComparison.Ordinal)
-                .Replace("）", ")", StringComparison.Ordinal)
-                .Replace("**", "^", StringComparison.Ordinal);
-    }
-
-    private readonly struct Tok
-    {
-        public readonly char Kind; // n 数字 / v 变量常量 / f 函数 / u 未知标识 / ( / ) / o 运算符
-        public readonly string Text;
-        public Tok(char kind, string text) { Kind = kind; Text = text; }
-    }
-
-    private static bool IsFuncName(string name)
-        => FunctionNames.Contains(name.ToLowerInvariant());
-
-    /// <summary>
-    /// 常见隐式乘号容错：`2x` → `2*x`、`xe^x` → `x*e^x`、`xsin(x)` → `x*sin(x)`、`2(x+1)` → `2*(x+1)`；
-    /// 同时把 `2e^x` 的数字与常量 e 分开（避免被当成科学计数法 `2e` 解析失败）。
-    /// </summary>
-    internal static string InsertImplicitMultiplication(string s)
-    {
-        var toks = new List<Tok>(s.Length + 4);
-        int i = 0, n = s.Length;
-        while (i < n)
-        {
-            char c = s[i];
-            if (char.IsWhiteSpace(c)) { i++; continue; }
-            if (char.IsDigit(c) || c == '.')
-            {
-                int st = i;
-                while (i < n && char.IsDigit(s[i])) i++;
-                if (i < n && s[i] == '.')
-                {
-                    i++;
-                    while (i < n && char.IsDigit(s[i])) i++;
-                }
-                if (i < n && (s[i] == 'e' || s[i] == 'E'))
-                {
-                    int save = i;
-                    int j = i + 1;
-                    if (j < n && (s[j] == '+' || s[j] == '-')) j++;
-                    if (j < n && char.IsDigit(s[j]))
-                    {
-                        i = j;
-                        while (i < n && char.IsDigit(s[i])) i++;
-                    }
-                    else i = save;
-                }
-                toks.Add(new Tok('n', s[st..i]));
-                continue;
-            }
-            if (char.IsLetter(c) || c == '_')
-            {
-                string match = null;
-                for (int k = 0; k < KnownNames.Length; k++)
-                {
-                    string name = KnownNames[k];
-                    if (i + name.Length <= n
-                        && string.Compare(s, i, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) == 0)
-                    {
-                        match = name;
-                        break;
-                    }
-                }
-                if (match != null)
-                {
-                    toks.Add(new Tok(IsFuncName(match) ? 'f' : 'v', match.ToLowerInvariant()));
-                    i += match.Length;
-                    continue;
-                }
-                int st = i;
-                while (i < n && (char.IsLetterOrDigit(s[i]) || s[i] == '_')) i++;
-                toks.Add(new Tok('u', s[st..i].ToLowerInvariant()));
-                continue;
-            }
-            if (c == '(') { toks.Add(new Tok('(', "(")); i++; continue; }
-            if (c == ')') { toks.Add(new Tok(')', ")")); i++; continue; }
-            toks.Add(new Tok('o', c.ToString()));
-            i++;
-        }
-
-        var sb = new StringBuilder(s.Length + 8);
-        for (int t = 0; t < toks.Count; t++)
-        {
-            if (t > 0)
-            {
-                var p = toks[t - 1];
-                var q = toks[t];
-                bool prevValue = p.Kind is 'n' or 'v' or ')';
-                bool nextValue = q.Kind is 'n' or 'v' or 'f' or 'u' or '(';
-                if (prevValue && nextValue) sb.Append('*');
-            }
-            sb.Append(toks[t].Text);
-        }
-        return sb.ToString();
-    }
-
-    public static float Eval(Stroke s, double x)
-        => s == null ? float.NaN : Eval(s.CustomFuncExpr, x);
-
-    /// <summary>求值（数学 double；非有限 / 未定义返回 NaN）。</summary>
-    public static float Eval(string raw, double x)
-    {
-        if (!double.IsFinite(x)) return float.NaN;
-        var c = GetCompiled(raw);
-        if (c.Expr == null) return float.NaN;
-        double v = c.Expr.Eval(x);
-        if (!double.IsFinite(v)) return float.NaN;
-        if (Math.Abs(v) > 1e12) return v > 0 ? 1e12f : -1e12f;
-        return (float)v;
-    }
-
-    /// <summary>
-    /// 中心差分求导 f'(x0) ≈ (f(x0+h) − f(x0−h))/(2h)，h = 1e-4；
-    /// 定义域边界（一侧非有限）自动退化为单侧差分。
-    /// </summary>
-    public static bool TryDerivative(string raw, double x0, out double slope)
-    {
-        slope = double.NaN;
-        if (!double.IsFinite(x0)) return false;
-        var c = GetCompiled(raw);
-        if (c.Expr == null) return false;
-        double f0 = c.Expr.Eval(x0);
-        if (!double.IsFinite(f0)) return false;
-        const double h = DerivativeH;
-        double fp = c.Expr.Eval(x0 + h);
-        double fm = c.Expr.Eval(x0 - h);
-        bool okP = double.IsFinite(fp), okM = double.IsFinite(fm);
-        double d;
-        if (okP && okM) d = (fp - fm) / (2.0 * h);
-        else if (okP) d = (fp - f0) / h;
-        else if (okM) d = (f0 - fm) / h;
-        else return false;
-        if (!double.IsFinite(d)) return false;
-        slope = d;
-        return true;
-    }
-
-    /// <summary>数值前向居中差分为正切提供 y0 / 斜率（float）。</summary>
-    public static bool TryValueAndSlope(Stroke s, float x0, out float y0, out float slope)
-    {
-        y0 = 0f; slope = 0f;
-        if (s == null || !IsKind(s.Kind)) return false;
-        y0 = Eval(s.CustomFuncExpr, x0);
-        if (!float.IsFinite(y0)) return false;
-        if (!TryDerivative(s.CustomFuncExpr, x0, out double d)) return false;
-        if (Math.Abs(d) > 1e12) return false;
-        slope = (float)d;
-        return float.IsFinite(slope);
-    }
-
     // =====================================================================
     //  四向视野窗口采样：自适应加密 + 断崖 / 渐近线断枝 + 精确裁剪
     // =====================================================================
@@ -294,15 +121,17 @@ internal static class ElemFuncCustom
     public static void SampleCustom(Stroke s, Vector2 o, float unit,
         float minU, float maxU, float minV, float maxV, List<List<Vector2>> result)
         => SampleCustom(s?.CustomFuncExpr ?? DefaultExpression, o, unit,
-            minU, maxU, minV, maxV, result);
+            minU, maxU, minV, maxV, result, EffectiveParamA(s));
 
     public static void SampleCustom(string rawExpr, Vector2 o, float unit,
-        float minU, float maxU, float minV, float maxV, List<List<Vector2>> result)
+        float minU, float maxU, float minV, float maxV, List<List<Vector2>> result,
+        double paramA = 1.0)
     {
         if (result == null || !(maxU > minU) || !(maxV > minV)
             || !float.IsFinite(unit) || unit <= 1e-4f) return;
         var c = GetCompiled(rawExpr);
         if (c.Expr == null) return;
+        if (!double.IsFinite(paramA)) paramA = 1.0;
 
         float spanPx = MathF.Max(maxU - minU, maxV - minV) * unit;
         int baseN = Math.Clamp((int)MathF.Ceiling(spanPx / 1.5f), 96, 480);
@@ -310,15 +139,15 @@ internal static class ElemFuncCustom
         int budget = SampleBudget;
 
         double x0 = minU;
-        double d0 = c.Expr.Eval(x0);
+        double d0 = c.Expr.Eval(x0, paramA);
         samples.Add(new Sample((float)x0, FiniteOrNaN(d0)));
         for (int i = 0; i < baseN; i++)
         {
             double x1 = minU + (maxU - minU) * (i + 1) / (double)baseN;
-            double d1 = c.Expr.Eval(x1);
+            double d1 = c.Expr.Eval(x1, paramA);
             float y0 = samples[^1].Y;
             float y1 = FiniteOrNaN(d1);
-            EmitSegment(c.Expr, (float)x0, y0, (float)x1, y1, 0, unit, ref budget, samples);
+            EmitSegment(c.Expr, paramA, (float)x0, y0, (float)x1, y1, 0, unit, ref budget, samples);
             x0 = x1;
         }
 
@@ -347,7 +176,7 @@ internal static class ElemFuncCustom
                 havePrev = true;
                 continue;
             }
-            if (ShouldBreakStep(c.Expr, prev.X, prev.Y, smp.X, smp.Y, minV, maxV, height))
+            if (ShouldBreakStep(c.Expr, paramA, prev.X, prev.Y, smp.X, smp.Y, minV, maxV, height))
             {
                 Flush();
                 prev = smp;
@@ -384,7 +213,7 @@ internal static class ElemFuncCustom
         return (float)v;
     }
 
-    private static void EmitSegment(PlotExpression expr, float x0, float y0, float x1, float y1,
+    private static void EmitSegment(PlotExpression expr, double paramA, float x0, float y0, float x1, float y1,
         int depth, float unit, ref int budget, List<Sample> dst)
     {
         if (!(x1 > x0)) { dst.Add(new Sample(x1, y1)); return; }
@@ -396,7 +225,7 @@ internal static class ElemFuncCustom
         }
         float xm = (x0 + x1) * 0.5f;
         if (!(xm > x0 && xm < x1)) { dst.Add(new Sample(x1, y1)); return; }
-        double dm = expr.Eval(xm);
+        double dm = expr.Eval(xm, paramA);
         float ym = FiniteOrNaN(dm);
         bool refine = !float.IsFinite(ym);
         if (!refine)
@@ -420,19 +249,19 @@ internal static class ElemFuncCustom
             dst.Add(new Sample(x1, y1));
             return;
         }
-        EmitSegment(expr, x0, y0, xm, ym, depth + 1, unit, ref budget, dst);
-        EmitSegment(expr, xm, ym, x1, y1, depth + 1, unit, ref budget, dst);
+        EmitSegment(expr, paramA, x0, y0, xm, ym, depth + 1, unit, ref budget, dst);
+        EmitSegment(expr, paramA, xm, ym, x1, y1, depth + 1, unit, ref budget, dst);
     }
 
-    private static float SampleMidpoint(PlotExpression expr, float x0, float x1)
+    private static float SampleMidpoint(PlotExpression expr, double paramA, float x0, float x1)
     {
         float xm = (x0 + x1) * 0.5f;
         if (!(xm > x0 && xm < x1)) return float.NaN;
-        return FiniteOrNaN(expr.Eval(xm));
+        return FiniteOrNaN(expr.Eval(xm, paramA));
     }
 
     /// <summary>相邻两点是否跨过断崖 / 渐近线（NaN、无穷、两侧远离视野且反号、中点奇点）。</summary>
-    private static bool ShouldBreakStep(PlotExpression expr, float x0, float y0,
+    private static bool ShouldBreakStep(PlotExpression expr, double paramA, float x0, float y0,
         float x1, float y1, float minV, float maxV, float height)
     {
         if (!float.IsFinite(y0) || !float.IsFinite(y1)) return true;
@@ -445,7 +274,7 @@ internal static class ElemFuncCustom
             return true;
         if (MathF.Abs(y1 - y0) > height * 0.75f)
         {
-            float ym = SampleMidpoint(expr, x0, x1);
+            float ym = SampleMidpoint(expr, paramA, x0, x1);
             if (!float.IsFinite(ym)) return true;
             if (opposite && MathF.Abs(ym) > MathF.Max(MathF.Abs(y0), MathF.Abs(y1)) * 1.35f + height)
                 return true;
@@ -455,7 +284,7 @@ internal static class ElemFuncCustom
         return false;
     }
 
-    /// <summary>区间采样 / 高亮用：数学 x 相邻点是否应断开（NaN 或跨极点）。</summary>
+    /// <summary>区间采样 / 高亮用：数学 x 相邻点是否应断开（NaN 或跨极点）；读取 s.CustomFuncParamA。</summary>
     public static bool IsBreakBetween(Stroke s, float x0, float y0, float x1, float y1,
         float minV, float maxV)
     {
@@ -463,7 +292,7 @@ internal static class ElemFuncCustom
         if (!float.IsFinite(y0) || !float.IsFinite(y1)) return true;
         var c = GetCompiled(s.CustomFuncExpr);
         if (c.Expr == null) return true;
-        return ShouldBreakStep(c.Expr, x0, y0, x1, y1, minV, maxV, maxV - minV);
+        return ShouldBreakStep(c.Expr, EffectiveParamA(s), x0, y0, x1, y1, minV, maxV, maxV - minV);
     }
 
     private static bool ClipSegment(double x0, double y0, double x1, double y1,
@@ -544,10 +373,11 @@ internal static class ElemFuncCustom
         // 把默认区间收紧到可见定义域内：从左端 / 右端向内找第一个有限值。
         const int steps = 48;
         float first = float.NaN, last = float.NaN;
+        double pa = EffectiveParamA(s);
         for (int i = 0; i <= steps; i++)
         {
             float x = lo + (hi - lo) * i / (float)steps;
-            float y = Eval(s.CustomFuncExpr, x);
+            float y = Eval(s.CustomFuncExpr, x, pa);
             if (!float.IsFinite(y)) continue;
             if (float.IsNaN(first)) first = x;
             last = x;
@@ -558,7 +388,7 @@ internal static class ElemFuncCustom
             for (int i = 0; i <= steps; i++)
             {
                 float x = minU + (maxU - minU) * i / (float)steps;
-                float y = Eval(s.CustomFuncExpr, x);
+                float y = Eval(s.CustomFuncExpr, x, pa);
                 if (!float.IsFinite(y)) continue;
                 if (float.IsNaN(first)) first = x;
                 last = x;
@@ -576,9 +406,20 @@ internal static class ElemFuncCustom
     //  解析式美化（y = x·eˣ / y = ln(x)/x / y = |x² - 2x|）
     // =====================================================================
 
+    /// <summary>纯公式美化（原签名保持不变，不含参数值尾巴）。</summary>
     public static string FormatFormula(string raw)
     {
-        string src = StripLeadingY(string.IsNullOrWhiteSpace(raw) ? DefaultExpression : raw);
+        string src = string.IsNullOrWhiteSpace(raw) ? DefaultExpression : raw;
+        try
+        {
+            // 先走自然写法预处理：|x^2-2x| → abs(x^2-2*x) → 下方统一美化回 |x² - 2x|。
+            string prepared = PrepareExpression(src);
+            if (!string.IsNullOrWhiteSpace(prepared)) src = prepared;
+        }
+        catch (FormatException)
+        {
+            // 非法表达式（如竖线未配对）保持原样，错误由 ValidationError 显示。
+        }
         string pretty = RewriteFunctions(src);
         pretty = SuperscriptPowers(pretty);
         pretty = CompactMultiply(pretty);
@@ -588,8 +429,20 @@ internal static class ElemFuncCustom
         return "y = " + pretty;
     }
 
+    /// <summary>对象解析式：含参数 a 时在末尾附带参数值标签，如 y = eˣ - ax - 1  (a = 1.5)。</summary>
     public static string FormatFormula(Stroke s)
-        => s == null ? "y = " + DefaultExpression : FormatFormula(s.CustomFuncExpr);
+    {
+        if (s == null) return "y = " + DefaultExpression;
+        return AppendParamLabel(s, FormatFormula(s.CustomFuncExpr));
+    }
+
+    /// <summary>在已格式化解析式末尾按需附加 "(a = ...)" 标签（含参函数才加）。</summary>
+    public static string AppendParamLabel(Stroke s, string formula)
+    {
+        if (s == null || string.IsNullOrEmpty(formula)) return formula ?? "";
+        if (!UsesParamA(s.CustomFuncExpr)) return formula;
+        return formula + "  (a = " + FormatParamValue(EffectiveParamA(s)) + ")";
+    }
 
     private static bool MatchesAt(string s, int i, string word)
     {
@@ -714,6 +567,8 @@ internal static class ElemFuncCustom
             if (next == '\0') continue;
             if (char.IsDigit(prev) && (char.IsLetter(next) || next == '(' || next == '|'))
                 continue; // 2*x → 2x
+            if (prev == 'a' && next == 'x')
+                continue; // a*x → ax（含参公式更紧凑，如 eˣ - ax - 1）
             if (char.IsDigit(prev) && next == '.') { sb.Append('·'); continue; }
             sb.Append('·');
         }

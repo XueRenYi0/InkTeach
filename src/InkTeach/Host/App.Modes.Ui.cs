@@ -172,6 +172,22 @@ internal sealed partial class App
             MakeIcon(args.Length > 1 ? args[1] : "assets/InkTeach.ico");
             return null;
         }),
+        new("--noisetest", "课堂实时分贝仪 E2E 自检（更多入口 / 穿透双输入小窗 / 声学与能量 / 交互持久化 / 境界年谱 / 异常容错 / 白板共存）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            ExitCode = NoiseMeterTest.Run(this);
+            _quit = true;
+            return null;
+        }),
+        new("--noiseshow", "[目录]  课堂自习系统多状态高清离屏出图（默认 reports/noise-shots；24 张 PNG）", args =>
+        {
+            _autoExitAt = double.MaxValue;
+            _nextLogAt = double.MaxValue;
+            NoiseMeterTest.Show(this, args.Length > 1 ? args[1] : "reports/noise-shots");
+            _quit = true;
+            return null;
+        }),
         new("--pageshow", "<图>     整屏翻页摆样（相机停在两屏之间 / 正好对齐，各出一张）", args =>
         {
             _autoExitAt = double.MaxValue;

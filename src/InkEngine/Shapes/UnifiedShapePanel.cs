@@ -122,6 +122,12 @@ internal enum ContextItemId
     FuncEditExpr,
     /// <summary>阶段 2：初等 / 三角 / 自定义函数「更多」里的「图像变换 ▸」动作入口。</summary>
     FuncTransform,
+    /// <summary>M4：自定义函数「导函数 f'(x)」虚线叠加开关（溢出）。</summary>
+    FuncDerivative,
+    /// <summary>M4：自定义函数「零点与极值」自动扫描标注开关（溢出）。</summary>
+    FuncCriticalPoints,
+    /// <summary>M4：自定义函数「水平穿线 y=m」开关（溢出）。</summary>
+    FuncScanLine,
 }
 
 internal enum ContextItemKind { Collapse, Toggle, Dropdown, Demo, Action, Separator, Generic, More }
@@ -141,7 +147,7 @@ internal readonly struct ContextItem
     }
 }
 
-internal enum ContextHitKind { None = 0, CardItem, CardBlank, DropdownRow, DropdownBlank, MoreRow, MoreBlank, FuncTransformItem, FuncTransformBlank, Outside }
+internal enum ContextHitKind { None = 0, CardItem, CardBlank, DropdownRow, DropdownBlank, MoreRow, MoreBlank, FuncTransformItem, FuncTransformBlank, FuncExprEditorItem, FuncExprEditorBlank, Outside }
 
 internal readonly struct ContextHit
 {
@@ -175,11 +181,13 @@ internal sealed class ContextPanelLayout
     public RectF MoreFooterRect;
     /// <summary>阶段 2：「更多 → 图像变换 ▸」紧凑浮层卡片。空 = 没开。</summary>
     public RectF FuncTransformPopup;
+    /// <summary>M2：自定义函数一体化公式编辑器浮层卡片。空 = 没开。</summary>
+    public RectF FuncExprEditorPopup;
 
     public const int MaxItems = 20;
     public const int MaxDropdownRows = 8;
     public const int MaxMoreRows = 12;
-    public const int FuncTransformSlotCount = 20;
+    public const int FuncTransformSlotCount = 28;
 
     public readonly ContextItemId[] Ids = new ContextItemId[MaxItems];
     public readonly RectF[] Rects = new RectF[MaxItems];
@@ -194,6 +202,7 @@ internal sealed class ContextPanelLayout
     public int MoreCount;
 
     public readonly RectF[] FuncTransformRects = new RectF[FuncTransformSlotCount];
+    public readonly RectF[] FuncExprRects = new RectF[UnifiedShapePanel.FuncExprSlotCount];
 
     public void Reset()
     {
@@ -204,6 +213,8 @@ internal sealed class ContextPanelLayout
         MoreFooterId = ContextItemId.None;
         MoreFooterRect = RectF.Empty;
         FuncTransformPopup = RectF.Empty;
+        FuncExprEditorPopup = RectF.Empty;
+        for (int i = 0; i < FuncExprRects.Length; i++) FuncExprRects[i] = RectF.Empty;
         ItemCount = 0; DropdownCount = 0; MoreCount = 0;
     }
 }
@@ -257,6 +268,8 @@ internal static partial class UnifiedShapePanel
         new(ContextItemId.Demo, ContextItemKind.Demo, "演示定义", IconBtnLogical);
     private static readonly ContextItem MoreMathItem =
         new(ContextItemId.MoreMath, ContextItemKind.More, "更多", IconBtnLogical);
+    private static readonly ContextItem FuncTransformItem =
+        new(ContextItemId.FuncTransform, ContextItemKind.Action, "图像变换", IconBtnLogical);
 
     private static readonly ContextItem[] HyperbolaMath =
     {
@@ -420,6 +433,8 @@ internal static partial class UnifiedShapePanel
         ContextItemId.Demo => "演示定义",
         ContextItemId.FuncAreaRect or ContextItemId.FuncInverse or ContextItemId.FuncFourCompare
             or ContextItemId.FuncFormula or ContextItemId.FuncInterval or ContextItemId.FuncTangent
+            or ContextItemId.FuncDerivative or ContextItemId.FuncCriticalPoints
+            or ContextItemId.FuncScanLine
             => FuncToggleLabel(id),
         ContextItemId.TrigKeyPoints => "五点标注",
         ContextItemId.CoordGrid => "网格",
@@ -449,7 +464,7 @@ internal static partial class UnifiedShapePanel
         ContextItemId.VertexLabels => "顶点字母",
         ContextItemId.SaveAsDefault => "设为默认样式",
         ContextItemId.FuncEditExpr => "编辑公式",
-        ContextItemId.FuncTransform => "图像变换 ▸",
+        ContextItemId.FuncTransform => "图像变换",
         _ => SolidToggleLabel(id),
     };
 
@@ -562,6 +577,9 @@ internal static partial class UnifiedShapePanel
         ContextItemId.FuncFormula => s.FuncShowFormula,
         ContextItemId.FuncInterval => s.FuncShowInterval,
         ContextItemId.FuncTangent => s.FuncShowTangent,
+        ContextItemId.FuncDerivative => s.CustomFuncShowDerivative,
+        ContextItemId.FuncCriticalPoints => s.CustomFuncShowCriticalPoints,
+        ContextItemId.FuncScanLine => s.CustomFuncShowScanLine,
         ContextItemId.TrigKeyPoints => s.FocusTriangle,
         ContextItemId.CoordGrid => s.Grid,
         ContextItemId.CoordTicks or ContextItemId.NumberTicks => s.ShowAsymptotes,
@@ -633,11 +651,12 @@ internal static partial class UnifiedShapePanel
         => IsForcedOn(s, id) || IsToggleOn(s, id);
 
     /// <summary>
-    /// 统一面板是否要额外多一行公式/演示行：演示态（三件曲线）或抛物线的静态「定义」图示。
-    /// 布局、绘制、缓存键都读这一份，避免几处各判一次跳来跳去。
+    /// 统一面板是否要额外多一行公式/演示行：演示态（三件曲线）、抛物线的静态「定义」图示，
+    /// 或 M3 含参自定义函数的参数滑块副行。布局、绘制、缓存键都读这一份。
     /// </summary>
     public static bool HasExtraRow(Stroke s)
-        => s != null && (s.ConicDemoOn || (s.Kind == StrokeKind.Parabola && s.ParabolaShowDefinition));
+        => HasParamRow(s)
+           || (s != null && (s.ConicDemoOn || (s.Kind == StrokeKind.Parabola && s.ParabolaShowDefinition)));
 
     public static int ExtraRowCount(Stroke s) => HasExtraRow(s) ? 1 : 0;
 
@@ -652,7 +671,9 @@ internal static partial class UnifiedShapePanel
                                      float dpi, in RectF viewport, int extraRows, bool dropdownOpen,
                                      bool rotateVisible = true, bool moreOpen = false,
                                      in RectF keepOut = default, Stroke stroke = null,
-                                     bool funcTransformOpen = false)
+                                     bool funcTransformOpen = false,
+                                     bool funcExprOpen = false, int funcExprTab = 0, int funcExprPresetCount = 0,
+                                     Vector2 funcTransformOffset = default, Vector2 funcExprOffset = default)
     {
         L.Reset();
         L.Kind = kind; L.ExtraRows = Math.Max(0, extraRows);
@@ -678,6 +699,8 @@ internal static partial class UnifiedShapePanel
         float rowMathW = pad * 2 + collapseW + mathW;
         float rowGenericW = pad * 2 + genericW;
         float cardW = twoRows ? MathF.Max(rowMathW, rowGenericW) : singleW;
+        if (stroke != null && HasParamRow(stroke))
+            cardW = MathF.Max(cardW, ParamPanelMinWidthLogical * dpi);
         if (viewport.IsEmpty == false && cardW > avail) cardW = avail;
 
         float extraH = L.ExtraRows * ExtraRowHeightLogical * dpi;
@@ -742,7 +765,113 @@ internal static partial class UnifiedShapePanel
         if (moreOpen)
             ComputeMorePopup(L, kind, dpi, viewport, margin, stroke);
         if (funcTransformOpen && ElemFuncTransform.Supports(stroke?.Kind ?? StrokeKind.Freehand))
-            ComputeFuncTransform(L, stroke, dpi, viewport, margin);
+            ComputeFuncTransform(L, stroke, dpi, viewport, margin, avoid, funcTransformOffset);
+        if (funcExprOpen && stroke != null && stroke.Kind == StrokeKind.CustomFunc)
+            ComputeFuncExprEditor(L, dpi, viewport, margin, funcExprTab, funcExprPresetCount, avoid, funcExprOffset);
+    }
+
+    /// <summary>
+    /// 防挡图浮层智能避让定位（纯几何）：以 <paramref name="avoid"/>（函数选区让位框）为零重叠主目标，
+    /// 同时避开 <paramref name="card"/>（主工具条）。优先级：右侧 → 左侧 → 正下方 → 正上方 →
+    /// 四边总重叠面积最小兜底；无视口时直接落位到 avoid 右侧，同样 100% 不压图形。
+    /// </summary>
+    private static (float X, float Y) PlaceAvoidPopup(in RectF avoid, in RectF card, in RectF anchor,
+        float w, float h, float gap, in RectF viewport, float margin)
+    {
+        RectF av = avoid.IsEmpty ? anchor : avoid;
+        RectF cd = card;
+        if (viewport.IsEmpty) return (av.MaxX + gap, av.MinY);
+
+        float minX = viewport.MinX + margin;
+        float maxX = MathF.Max(minX, viewport.MaxX - margin);
+        float minY = viewport.MinY + margin;
+        float maxY = MathF.Max(minY, viewport.MaxY - margin);
+        float maxPopX = MathF.Max(minX, maxX - w);
+        float maxPopY = MathF.Max(minY, maxY - h);
+
+        // 1) 右侧空地（默认最高优先，贴合大屏右手操作习惯）
+        float rx = av.MaxX + gap;
+        if (rx + w <= maxX + 0.01f)
+        {
+            float ry = Math.Clamp((av.MinY + av.MaxY - h) * 0.5f, minY, maxPopY);
+            ry = NudgeYToAvoidCard(ry, rx, w, h, card, minY, maxPopY);
+            if (OverlapArea(rx, ry, w, h, card) <= 0.01f) return (rx, ry);
+        }
+
+        // 2) 左侧空地（右侧放不下 / 会压住主条时次优）
+        float lx = av.MinX - gap - w;
+        if (lx >= minX - 0.01f)
+        {
+            float ly = Math.Clamp((av.MinY + av.MaxY - h) * 0.5f, minY, maxPopY);
+            ly = NudgeYToAvoidCard(ly, lx, w, h, card, minY, maxPopY);
+            if (OverlapArea(lx, ly, w, h, card) <= 0.01f) return (lx, ly);
+        }
+
+        // 3) 正下方空地（左右都放不下时）
+        float belowRef = card.IsEmpty ? av.MaxY : MathF.Max(av.MaxY, card.MaxY);
+        float by = belowRef + gap;
+        if (by + h <= maxY + 0.01f)
+        {
+            float bx = Math.Clamp((anchor.MinX + anchor.MaxX) * 0.5f - w * 0.5f, minX, maxPopX);
+            return (bx, by);
+        }
+
+        // 4) 正上方空地（左右下都放不下时）
+        float aboveRef = card.IsEmpty ? av.MinY : MathF.Min(av.MinY, card.MinY);
+        float ty = aboveRef - gap - h;
+        if (ty >= minY - 0.01f)
+        {
+            float tx = Math.Clamp((anchor.MinX + anchor.MaxX) * 0.5f - w * 0.5f, minX, maxPopX);
+            return (tx, ty);
+        }
+
+        // 5) 极端兜底（图形几乎占满全屏，四侧全放不下）：4 个贴工作区边缘候选，取总重叠面积最小（平局优先靠右）。
+        float midPopX = Math.Clamp((minX + maxX) * 0.5f - w * 0.5f, minX, maxPopX);
+        float midPopY = Math.Clamp((minY + maxY) * 0.5f - h * 0.5f, minY, maxPopY);
+        (float X, float Y) best = (Math.Clamp(maxX - w, minX, maxPopX), midPopY);
+        float bestOverlap = OverlapArea(best.X, best.Y, w, h, av) + OverlapArea(best.X, best.Y, w, h, cd);
+        void Consider((float X, float Y) c)
+        {
+            float area = OverlapArea(c.X, c.Y, w, h, av) + OverlapArea(c.X, c.Y, w, h, cd);
+            if (area < bestOverlap - 0.01f)
+            {
+                best = c;
+                bestOverlap = area;
+            }
+        }
+        Consider((Math.Clamp(minX, minX, maxPopX), midPopY));
+        Consider((midPopX, Math.Clamp(maxY - h, minY, maxPopY)));
+        Consider((midPopX, Math.Clamp(minY, minY, maxPopY)));
+        return (Math.Clamp(best.X, minX, maxPopX), Math.Clamp(best.Y, minY, maxPopY));
+    }
+
+    /// <summary>侧边落位若压到主工具条 card，尝试上下挪到不压 card 且仍在 [minY, maxPopY] 内的位置。</summary>
+    private static float NudgeYToAvoidCard(float y, float x, float w, float h, in RectF card,
+        float minY, float maxPopY)
+    {
+        if (card.IsEmpty) return y;
+        if (!(x < card.MaxX && x + w > card.MinX)) return y;
+        if (!(y < card.MaxY && y + h > card.MinY)) return y;
+        float above = card.MinY - h;
+        float below = card.MaxY;
+        bool aboveOk = above >= minY - 0.01f;
+        bool belowOk = below <= maxPopY + 0.01f;
+        if (aboveOk && belowOk)
+        {
+            float pick = MathF.Abs(above - y) <= MathF.Abs(below - y) ? above : below;
+            return Math.Clamp(pick, minY, maxPopY);
+        }
+        if (aboveOk) return Math.Clamp(above, minY, maxPopY);
+        if (belowOk) return Math.Clamp(below, minY, maxPopY);
+        return y;
+    }
+
+    private static float OverlapArea(float x, float y, float w, float h, in RectF r)
+    {
+        if (r.IsEmpty) return 0f;
+        float ow = MathF.Min(x + w, r.MaxX) - MathF.Max(x, r.MinX);
+        float oh = MathF.Min(y + h, r.MaxY) - MathF.Max(y, r.MinY);
+        return ow > 0f && oh > 0f ? ow * oh : 0f;
     }
 
     private static void PlaceItems(ContextPanelLayout L, PilotKind kind, bool twoRows,
@@ -888,6 +1017,12 @@ internal static partial class UnifiedShapePanel
             int slot = FuncTransformSlotAt(L, x, y);
             if (slot >= 0) return new ContextHit(ContextHitKind.FuncTransformItem, ContextItemId.FuncTransform, slot);
             return new ContextHit(ContextHitKind.FuncTransformBlank);
+        }
+        if (!L.FuncExprEditorPopup.IsEmpty && L.FuncExprEditorPopup.Contains(x, y))
+        {
+            int slot = FuncExprSlotAt(L, x, y);
+            if (slot >= 0) return new ContextHit(ContextHitKind.FuncExprEditorItem, ContextItemId.FuncEditExpr, slot);
+            return new ContextHit(ContextHitKind.FuncExprEditorBlank);
         }
         return new ContextHit(ContextHitKind.Outside);
     }

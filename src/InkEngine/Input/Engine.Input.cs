@@ -372,6 +372,16 @@ public partial class InkEngine
             return;
         }
 
+        // 课堂实时分贝仪（引擎侧浮层，优先级 595）：点弹层/拖徽章/拖缩放角。
+        if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 595, 595))
+        {
+            _drawing = false;
+            Native.SetCapture(hWnd);
+            _dirty = true;
+            ApplyCursor();
+            return;
+        }
+
         // 底部那两条 PPT 控件（放映时才在）：**排在界面之后、穿透之前**。
         //   · 界面在它上面（见 RenderFrame 的绘制顺序），所以界面先问；
         //   · 必须在穿透之前——开着穿透时老师照样得能点翻页 / 拖进度条
@@ -1629,9 +1639,9 @@ public partial class InkEngine
             return;
         }
 
-        // A4.6：计时/点名/PPT 一旦被管理器捕获，移动也先走管理器；
+        // A4.6：计时/点名/分贝仪/PPT 一旦被管理器捕获，移动也先走管理器；
         // 未消费时仍落到下面的旧 hover/drag 逻辑。
-        if (OverlayLayers.CaptureLayer?.Id is "timer" or "roll" or "ppt")
+        if (OverlayLayers.CaptureLayer?.Id is "timer" or "roll" or "noise" or "ppt")
         {
             if (OverlayLayers.PointerMove(screenX, screenY, id))
             {
@@ -1653,6 +1663,15 @@ public partial class InkEngine
 
         // 课堂点名卡片：同上。
         if (!_drawing && RollCardPointerMove(screenX, screenY))
+        {
+            ClearEngineTooltip();
+            ApplyCursor();
+            _dirty = true;
+            return;
+        }
+
+        // 课堂实时分贝仪：徽章/弹层悬停（穿透态走自己的接输入小窗）。
+        if (!_drawing && NoiseMeter.PointerMove(this, screenX, screenY))
         {
             ClearEngineTooltip();
             ApplyCursor();
@@ -1738,9 +1757,11 @@ public partial class InkEngine
         }
         if (CaptureAdjusting) { CaptureAdjustMove(x, y); return; }
 
-        // 浮层面板里的拖动（粗细滑条 / 自定义取色板）：**和当前工具无关**。
+        // 浮层面板里的拖动（粗细滑条 / 自定义取色板 / M3 含参参数滑块 / M1·M2 浮层挪位）：**和当前工具无关**。
         // 面板在任何工具下都可能开着（图形工具那个自动选中的框也能摊开），
         // 旧实现只在 Marquee 分支里处理滑条——图形工具里就拖不动。
+        if (ConicPanel.FuncExprDragging || ConicPanel.FuncTransformDragging) { UpdatePopupDrag(x, y); return; }
+        if (ConicPanel.ParamSliderDragging) { ApplyParamSliderDragAt(x); return; }
         if (_sliderDragging) { DragWidthSliderTo(x); return; }
         if (_colorDragging) { DragColorPickerTo(x, y); return; }
 
@@ -1964,9 +1985,9 @@ public partial class InkEngine
             return;
         }
 
-        // A4.4：计时/点名/PPT 的捕获所有权已交给 OverlayLayerManager；松手由它收尾。
+        // A4.4：计时/点名/分贝仪/PPT 的捕获所有权已交给 OverlayLayerManager；松手由它收尾。
         // 只认捕获所有者的抬起：多指触屏时另一根手指先抬，不能误清/误释放别人的捕获。
-        bool overlayCapturing = OverlayLayers.CaptureLayer is { Id: "timer" or "roll" or "ppt" };
+        bool overlayCapturing = OverlayLayers.CaptureLayer is { Id: "timer" or "roll" or "noise" or "ppt" };
         bool matchesOverlayCapture = !overlayCapturing || OverlayLayers.CapturePointerId == id;
         if (overlayCapturing && OverlayLayers.CapturePointerId == id)
         {

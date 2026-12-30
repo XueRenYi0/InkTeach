@@ -210,7 +210,7 @@ internal static partial class ElemFuncGeometry
         float rpc = EffectiveParamC(s);
         float rpd = EffectiveParamD(s);
         return SampleWindow(s.Kind, o, unit, minU, maxU, minV, maxV,
-            rp, 0, rpb, rpc, rpd, s.CustomFuncExpr);
+            rp, 0, rpb, rpc, rpd, s.CustomFuncExpr, ElemFuncCustom.EffectiveParamA(s));
     }
 
     public static List<List<Vector2>> Sample(StrokeKind kind, Vector2 origin, Vector2 corner,
@@ -221,7 +221,8 @@ internal static partial class ElemFuncGeometry
                                              float funcNegHalfX = float.NaN,
                                              float funcNegHalfY = float.NaN,
                                              float rawParamD = float.NaN,
-                                             string customExpr = null)
+                                             string customExpr = null,
+                                             double customParamA = 1.0)
     {
         var result = new List<List<Vector2>>();
         if (!IsElemFuncKind(kind)) return result;
@@ -235,7 +236,7 @@ internal static partial class ElemFuncGeometry
         float negY = float.IsFinite(funcNegHalfY) && funcNegHalfY >= MinHalfLocal
             ? funcNegHalfY : halfY;
         return SampleWindow(kind, o, unit, -negX / unit, halfX / unit, -negY / unit, halfY / unit,
-            rawParam, segments, rawParamB, rawParamC, rawParamD, customExpr);
+            rawParam, segments, rawParamB, rawParamC, rawParamD, customExpr, customParamA);
     }
 
     /// <summary>同底反函数采样（指数 ↔ 对数），局部框与底数与原对象一致（四向窗口）。</summary>
@@ -549,7 +550,12 @@ internal static partial class ElemFuncGeometry
         if (s == null) return "";
         string text;
         if (s.Kind == StrokeKind.NormalDist) text = ElemFuncNormal.FormatFormula(s);
-        else if (s.Kind == StrokeKind.CustomFunc) text = ElemFuncCustom.FormatFormula(s);
+        else if (s.Kind == StrokeKind.CustomFunc)
+        {
+            text = ElemFuncCustom.FormatFormula(s.CustomFuncExpr);
+            if (ElemFuncTransform.IsActive(s)) text = ElemFuncTransform.WrapFormula(s, text);
+            return ElemFuncCustom.AppendParamLabel(s, text);
+        }
         else if (s.Kind == StrokeKind.Wave) text = ElemFuncWave.FormatFormula(s);
         else if (ElemFuncTrig.IsKind(s.Kind)) text = ElemFuncTrig.FormatFormula(s);
         else if (s.Kind == StrokeKind.CubicFunc) text = ElemFuncCubic.FormatFormula(s);

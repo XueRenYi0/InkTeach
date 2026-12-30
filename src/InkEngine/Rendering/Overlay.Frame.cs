@@ -192,6 +192,8 @@ internal sealed partial class OverlayWindow
         PrepareHud(app);
         LastHudMs = swHud.Elapsed.TotalMilliseconds;
         LastHudRedrawMs = _hudRedrewThisFrame ? LastHudMs : 0;
+        if (app.NoiseMeter.WallpaperVisibleNow(app) && OriginX == 0 && OriginY == 0)
+            app.NoiseMeter.PrepareWallpaper(_ctx, app, Width, Height);
 
         // 动态橡皮：指针停住之后把尺寸**缓释**回去（每帧推一次；续帧由引擎那边的 `_dirty` 保证）。
         app.TickEraserIdleDecay();
@@ -218,6 +220,7 @@ internal sealed partial class OverlayWindow
             // Clear() 不受裁剪影响，所以用 Copy 混合的填充来"擦"这一块。
             // （半透明白板盖文档时垫"文档的纸"，页图随后画、板色再盖——见 RasterizeTile 的同款注释。）
             bool docCamLayer = app.DocCam.Active && OriginX == 0 && OriginY == 0;
+            bool wallpaperLayer = !docCamLayer && app.NoiseMeter.WallpaperVisibleNow(app) && OriginX == 0 && OriginY == 0;
             bool boardOverDocTranslucentDbg =
                 !docCamLayer && app.BoardOn && app.DocView.IsOpen && app.BoardOpacity < 0.999f;
             _ctx.PrimitiveBlend = PrimitiveBlend.Copy;
@@ -225,10 +228,12 @@ internal sealed partial class OverlayWindow
                 ? Brush(new Color4(0.20f, 0.20f, 0.20f, 1f))
                 : (boardOverDocTranslucentDbg ? Brush(app.ActiveDocPaperColor) : BoardBrush(app)));
             _ctx.PrimitiveBlend = PrimitiveBlend.SourceOver;
+            if (wallpaperLayer)
+                app.NoiseMeter.RenderWallpaper(_ctx, app, Width, Height);
             if (docCamLayer)
                 app.DocCam.RenderBackground(_ctx, app, Width, Height, app.DpiScale * app.UiScale);
 
-            if (app.NoContentCache || docCamLayer)
+            if (app.NoContentCache || docCamLayer || wallpaperLayer)
             {
                 // Naive path / 内嵌展台层：直接在相机底图之上绘制当前槽位的批注笔迹，绝不用分块底色盖住相机画面。
                 _ctx.Transform = CanvasToWindow;
@@ -360,6 +365,17 @@ internal sealed partial class OverlayWindow
 
         // 课堂点名卡片：同一层，默认屏幕中央偏上。
         DrawRollCard(app);
+
+        if (app.NoiseMeter.Open)
+        {
+            var clipScreen = new RectF
+            {
+                MinX = c.MinX + OriginX, MinY = c.MinY + OriginY,
+                MaxX = c.MaxX + OriginX, MaxY = c.MaxY + OriginY,
+            };
+            app.NoiseMeter.RenderScreenEffects(_ctx, app, clipScreen);
+            app.NoiseMeter.RenderChrome(_ctx, app, clipScreen);
+        }
 
         // 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头）：屏幕坐标、
         // 顶部居中，压在页和页码条之上（只有卡片矩形吃点击）。
@@ -1047,6 +1063,13 @@ internal sealed partial class OverlayWindow
                 var prevFt = app.ConicPanel.FuncTransformDirtyPrev;
                 if (!prevFt.IsEmpty) r.Add(CanvasRectToWindow(prevFt.Inflate(cardPad + 2f * dpi)));
                 app.ConicPanel.FuncTransformDirtyPrev = ft;
+
+                // M2：自定义函数一体化公式编辑器浮层同样当前 + 上一帧进脏区，关闭 / 移动后零残影。
+                var fe = layout?.FuncExprEditorPopup ?? RectF.Empty;
+                if (!fe.IsEmpty) r.Add(CanvasRectToWindow(fe.Inflate(cardPad)));
+                var prevFe = app.ConicPanel.FuncExprEditor.DirtyPrev;
+                if (!prevFe.IsEmpty) r.Add(CanvasRectToWindow(prevFe.Inflate(cardPad + 2f * dpi)));
+                app.ConicPanel.FuncExprEditor.DirtyPrev = fe;
             }
 
             // 字体下拉（「更多…」）：**整块都要进脏区**，否则右边那一截不重画，
@@ -1314,6 +1337,10 @@ internal sealed partial class OverlayWindow
         for (int i = 0; i < _uiBoundsHistory.Length; i++)
             if (!_uiBoundsHistory[i].IsEmpty) AddClipped(_frameDirty, _uiBoundsHistory[i]);
 
+        // 课堂实时分贝仪：角落徽章 / 弹层 / 全屏特效，含上一帧旧矩形（关闭/移位/缩小零残影）。
+        var noiseDirty = app.NoiseMeter.DirtyScreenRect(app);
+        if (!noiseDirty.IsEmpty) AddClipped(_frameDirty, ScreenRectToWindow(noiseDirty));
+
         // 兜底：真要是一个矩形都没有，就整屏来一次，避免出现没擦干净的画面
         if (_frameDirty.Count == 0) _frameDirty.Add(full);
 
@@ -1493,6 +1520,11 @@ internal sealed partial class OverlayWindow
         g.FuncTangentX = float.IsNaN(app.VertexPreviewFuncTangentX)
             ? src.FuncTangentX : app.VertexPreviewFuncTangentX;
         g.CustomFuncExpr = src.CustomFuncExpr;
+        g.CustomFuncParamA = src.CustomFuncParamA;
+        g.CustomFuncParamRange = src.CustomFuncParamRange;
+        g.CustomFuncFlags = src.CustomFuncFlags;
+        g.CustomFuncScanY = float.IsNaN(app.VertexPreviewFuncScanY)
+            ? src.CustomFuncScanY : app.VertexPreviewFuncScanY;
         g.HyperbolaFocusTriangle = src.HyperbolaFocusTriangle;
         g.HyperbolaFocusPointU = float.IsNaN(app.VertexPreviewFocusU)
             ? src.HyperbolaFocusPointU : app.VertexPreviewFocusU;
@@ -2519,6 +2551,7 @@ internal sealed partial class OverlayWindow
             InkEngine.VertexReadoutKind.FuncIntervalB =>
                 ElemFuncInterval.FormatReadout(false, app.VertexReadoutValue),
             InkEngine.VertexReadoutKind.FuncTangent => app.VertexReadoutText ?? "",
+            InkEngine.VertexReadoutKind.FuncScanLine => app.VertexReadoutText ?? "",
             InkEngine.VertexReadoutKind.FuncClipRange => app.VertexReadoutText ?? "",
             InkEngine.VertexReadoutKind.FuncCubicShape =>
                 "a = " + ElemFuncBatch2.FormatShort(app.VertexReadoutValue)

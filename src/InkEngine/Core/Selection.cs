@@ -77,6 +77,8 @@ internal enum SelHandle
     FuncTangent,
     /// <summary>三件圆锥曲线「焦点弦」倾角手柄（仅开焦点弦时出现；绕焦点旋转，吸附 30°/45°/60°/90°/120°/135°/150°）。</summary>
     ConicFocalChord,
+    /// <summary>M4 自定义函数水平穿线 y=m 右端拖动手柄（仅 CustomFuncShowScanLine 开启时出现）。</summary>
+    FuncScanLine,
 }
 
 /// <summary>
@@ -203,6 +205,8 @@ internal enum ShapeHandle
     NormalDistSigma,
     /// <summary>三件圆锥曲线「焦点弦」倾角手柄（开焦点弦时出现，位置在交点 A；倾角存 FuncParam）。</summary>
     ConicFocalChord,
+    /// <summary>M4 自定义函数水平穿线 y=m 右端拖动手柄（仅 CustomFuncShowScanLine 开启时出现）。</summary>
+    FuncScanLine,
 }
 
 /// <summary>
@@ -1219,6 +1223,7 @@ internal static class SelectionHandles
         if (s.Points.Count < 2) return 0;
         int n = 0;
         AddTangentHandle(s, dst, ref n);
+        if (s.CustomFuncShowScanLine && dst.Length > n) dst[n++] = ShapeHandle.FuncScanLine;
         // 四向裁剪视野手柄：与坐标系显隐无关，始终发放。
         if (dst.Length > n) dst[n++] = ShapeHandle.AxisRight;
         if (dst.Length > n) dst[n++] = ShapeHandle.AxisLeft;
@@ -1282,6 +1287,8 @@ internal static class SelectionHandles
         if (h == ShapeHandle.FuncParam) return ElemFuncHandles.ParamHandleLocal(s);
         if (h == ShapeHandle.FuncParam2) return ElemFuncHandles.FuncParam2HandleLocal(s);
         if (h == ShapeHandle.FuncTangent) return ElemFuncTangent.HandleLocal(s);
+        if (h == ShapeHandle.FuncScanLine)
+            return ElemFuncAnalysis.ScanHandleLocal(s, ElemFuncAnalysis.EffectiveScanY(s));
         if (s.Kind == StrokeKind.NumberLine)
         {
             if (h == ShapeHandle.FuncIntervalA) return s.NumberLineIntervalHandleLocal(true);
@@ -1557,6 +1564,7 @@ internal static class SelectionHandles
         ShapeHandle.FuncIntervalA => SelHandle.FuncIntervalA,
         ShapeHandle.FuncIntervalB => SelHandle.FuncIntervalB,
         ShapeHandle.FuncTangent => SelHandle.FuncTangent,
+        ShapeHandle.FuncScanLine => SelHandle.FuncScanLine,
         ShapeHandle.EdgeTop => SelHandle.Top,
         ShapeHandle.EdgeBottom => SelHandle.Bottom,
         ShapeHandle.SpaceOrigin => SelHandle.VertexA,
@@ -1777,6 +1785,7 @@ internal static class SelectionHandles
             SelHandle.FuncIntervalA => HasHandle(s, ShapeHandle.FuncIntervalA) ? ShapeHandle.FuncIntervalA : ShapeHandle.None,
             SelHandle.FuncIntervalB => HasHandle(s, ShapeHandle.FuncIntervalB) ? ShapeHandle.FuncIntervalB : ShapeHandle.None,
             SelHandle.FuncTangent => HasHandle(s, ShapeHandle.FuncTangent) ? ShapeHandle.FuncTangent : ShapeHandle.None,
+            SelHandle.FuncScanLine => HasHandle(s, ShapeHandle.FuncScanLine) ? ShapeHandle.FuncScanLine : ShapeHandle.None,
             _ => ShapeHandle.None,
         };
     }

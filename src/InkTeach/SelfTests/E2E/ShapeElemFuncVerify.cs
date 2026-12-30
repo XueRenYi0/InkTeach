@@ -132,10 +132,10 @@ internal sealed partial class App
         var c = new ElemCheck();
         var specs = new (Tool Tool, StrokeKind Kind, PilotKind Pk, int Items, int More, int Dd, float MathW)[]
         {
-            (Tool.Reciprocal, StrokeKind.Reciprocal, PilotKind.Reciprocal, 9, 7, 0, 120f),
-            (Tool.Exponential, StrokeKind.Exponential, PilotKind.Exponential, 10, 8, 5, 164f),
-            (Tool.Logarithmic, StrokeKind.Logarithmic, PilotKind.Logarithmic, 10, 8, 5, 164f),
-            (Tool.PowerFunc, StrokeKind.PowerFunc, PilotKind.PowerFunc, 10, 7, 8, 164f),
+            (Tool.Reciprocal, StrokeKind.Reciprocal, PilotKind.Reciprocal, 10, 6, 0, 160f),
+            (Tool.Exponential, StrokeKind.Exponential, PilotKind.Exponential, 11, 7, 5, 204f),
+            (Tool.Logarithmic, StrokeKind.Logarithmic, PilotKind.Logarithmic, 11, 7, 5, 204f),
+            (Tool.PowerFunc, StrokeKind.PowerFunc, PilotKind.PowerFunc, 11, 6, 8, 204f),
         };
         foreach (var sp in specs)
         {
@@ -202,9 +202,9 @@ internal sealed partial class App
             var Lm = UnifiedPanelLayoutNow();
             ContextItemId[] over = sp.Pk switch
             {
-                PilotKind.Reciprocal => new[] { ContextItemId.FuncAreaRect, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform },
-                PilotKind.PowerFunc => new[] { ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform },
-                _ => new[] { ContextItemId.FuncInverse, ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform },
+                PilotKind.Reciprocal => new[] { ContextItemId.FuncAreaRect, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent },
+                PilotKind.PowerFunc => new[] { ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent },
+                _ => new[] { ContextItemId.FuncInverse, ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent },
             };
             bool overOk = moreTook && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == sp.More && !Lm.MorePopup.IsEmpty;
             for (int i = 0; overOk && i < over.Length; i++) overOk &= Lm.MoreIds[i] == over[i];
@@ -626,7 +626,7 @@ internal sealed partial class App
         var Lm = UnifiedPanelLayoutNow();
         c.Ok("弹层互斥·点「更多」：下拉关、数学更多开、⋯关",
             more && ConicPanel.MoreOpen && !ConicPanel.DropdownOpen && !SelMoreMenuOpen
-            && Lm != null && Lm.MoreCount == 8,
+            && Lm != null && Lm.MoreCount == 7,
             $"dd={ConicPanel.DropdownOpen} more={ConicPanel.MoreOpen} menu={SelMoreMenuOpen}");
         bool gm = ElemClickItem(ContextItemId.GenericMore); SettleFrames(8);
         var menu = SelectionMenuRectNow();
@@ -733,7 +733,7 @@ internal sealed partial class App
             if (!L.ExtraRect.IsEmpty) region.Add(L.ExtraRect);
             if (!L.DropdownPopup.IsEmpty) region.Add(L.DropdownPopup);
             if (!L.MorePopup.IsEmpty) region.Add(L.MorePopup);
-            var sm = SelectionMenuRectNow();
+            if (!L.FuncTransformPopup.IsEmpty) region.Add(L.FuncTransformPopup); if (!L.FuncExprEditorPopup.IsEmpty) region.Add(L.FuncExprEditorPopup); var sm = SelectionMenuRectNow();
             if (!sm.IsEmpty) region.Add(sm);
         }
         if (region.IsEmpty) return;
@@ -793,7 +793,7 @@ internal sealed partial class App
         string multiPath = Path.Combine(dir, "elem-multi-snapped.png");
         bool multiOk = !region.IsEmpty && OffscreenFloatingShot(multiPath, region.Inflate(50f));
         Console.WriteLine($"  elem-multi-snapped: {(multiOk ? "OK" : "失败")}  {multiPath}");
-        ShapeElemFuncBatch2Show(dir); ShapeElemFuncBatch3Show(dir); ShapeElemFuncStageDShow(dir);
+        ShapeElemFuncBatch2Show(dir); ShapeElemFuncBatch3Show(dir); ShapeElemFuncStageDShow(dir); ShapeElemFuncM1ToM4Show(dir);
         Tool = Tool.Marquee;
         _quit = true;
     }

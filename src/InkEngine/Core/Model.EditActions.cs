@@ -847,6 +847,9 @@ internal sealed class SetStrokeGeometryAction : EditAction
     /// <summary>通用动切线切点横坐标 FuncTangentX（旧 / 新）。`null` = 这次不改它。</summary>
     private readonly float? _oldFuncTangentX;
     private readonly float? _newFuncTangentX;
+    /// <summary>M4 水平穿线高度 CustomFuncScanY（旧 / 新，NaN = 默认）。`null` = 这次不改它。</summary>
+    private readonly float? _oldFuncScanY;
+    private readonly float? _newFuncScanY;
     private readonly RectF _before;
     private readonly RectF _after;
     private readonly bool _pilot;
@@ -878,7 +881,8 @@ internal sealed class SetStrokeGeometryAction : EditAction
                                    float? newFuncIntervalA = null, float? newFuncIntervalB = null,
                                    float? newTrigAxesExtendX = null,
                                    float? newFuncNegHalfX = null, float? newFuncNegHalfY = null,
-                                   float? newFuncParamD = null, float? newFuncTangentX = null)
+                                   float? newFuncParamD = null, float? newFuncTangentX = null,
+                                   float? newFuncScanY = null)
     {
         _target = target;
         _newPoints = new Vector2[newPoints.Count];
@@ -920,6 +924,8 @@ internal sealed class SetStrokeGeometryAction : EditAction
         _oldFuncNegHalfY = newFuncNegHalfY.HasValue ? target.FuncNegHalfY : null;
         _newFuncTangentX = newFuncTangentX;
         _oldFuncTangentX = newFuncTangentX.HasValue ? target.FuncTangentX : null;
+        _newFuncScanY = newFuncScanY;
+        _oldFuncScanY = newFuncScanY.HasValue ? target.CustomFuncScanY : null;
         // **两个包围盒都在动手之前算**：改完之后旧位置就再也问不出来了。
         // 平行四边形的第四个顶点不在点表里，靠 kind 让它现推（脏区不能漏它）；
         // 曲线还要多传一个**朝向**（抛物线开哪个口 / 双曲线哪条是实轴）——
@@ -947,19 +953,20 @@ internal sealed class SetStrokeGeometryAction : EditAction
                                                         _oldFuncParamB, _oldFuncParamC,
                                                         _oldFuncIntervalA, _oldFuncIntervalB, _oldTrigAxesExtendX,
                                                         _oldFuncNegHalfX, _oldFuncNegHalfY, _oldFuncParamD,
-                                                        _oldFuncTangentX);
+                                                        _oldFuncTangentX, _oldFuncScanY);
     public override void Redo(InkDocument doc) => Apply(doc, _newPoints, _newFocusU, _newGridStep, _newFocusBranch,
                                                         _newFuncParam, _newFuncPointU, _newFuncUnit,
                                                         _newFuncParamB, _newFuncParamC,
                                                         _newFuncIntervalA, _newFuncIntervalB, _newTrigAxesExtendX,
                                                         _newFuncNegHalfX, _newFuncNegHalfY, _newFuncParamD,
-                                                        _newFuncTangentX);
+                                                        _newFuncTangentX, _newFuncScanY);
 
     private void Apply(InkDocument doc, Vector2[] pts, float? focusU, float? gridStep, int? focusBranch,
                        float? funcParam, float? funcPointU, float? funcUnit,
                        float? funcParamB, float? funcParamC,
                        float? funcIntervalA, float? funcIntervalB, float? trigAxesExtendX,
-                       float? funcNegHalfX, float? funcNegHalfY, float? funcParamD, float? funcTangentX)
+                       float? funcNegHalfX, float? funcNegHalfY, float? funcParamD, float? funcTangentX,
+                       float? funcScanY)
     {
         doc.ApplyGeometryCore(_target, pts);
         // 立体对象：首次改动前把旧 .inkb 的历史噪音位归零并打上 schema 标记（复用 FuncShowAreaRect 位），
@@ -1001,6 +1008,7 @@ internal sealed class SetStrokeGeometryAction : EditAction
             _target.SetFuncNegHalf(nx, ny);
         }
         if (funcTangentX.HasValue) _target.SetFuncTangentX(funcTangentX.Value);
+        if (funcScanY.HasValue) _target.SetCustomFuncScanY(funcScanY.Value);
         // 辅助范围 / 负半宽可能扩大 PaddedBounds，空间索引必须按最终范围重摆，
         // 否则延伸后的 x 轴 / 曲线在分块查询里查不到（表现为右半截被裁断）。
         doc.RefreshStrokeGrid(_target);
@@ -1102,6 +1110,62 @@ internal sealed class SetCustomFuncExprAction : EditAction
 // ---------------------------------------------------------------------------
 
 /// <summary>
+/// M3 含参自定义函数「参数 a / 量程」动作：记录旧/新 <see cref="Stroke.CustomFuncParamA"/> 与
+/// <see cref="Stroke.CustomFuncParamRange"/>，一步撤销 / 重做。拖动结束时只提交一条。
+/// </summary>
+internal sealed class SetCustomFuncParamAction : EditAction
+{
+    private readonly Stroke _target;
+    private readonly float _oldA, _newA, _oldRange, _newRange;
+    private readonly RectF _before;
+
+    public override bool SelfManagesDirty => true;
+
+    public bool HasChange => _oldA != _newA || _oldRange != _newRange;
+
+    public SetCustomFuncParamAction(Stroke target, float newA, float newRange)
+        : this(target,
+               target != null ? target.CustomFuncParamA : ElemFuncCustom.DefaultParamA,
+               target != null ? target.CustomFuncParamRange : ElemFuncCustom.DefaultParamRange,
+               newA, newRange)
+    {
+    }
+
+    public SetCustomFuncParamAction(Stroke target, float oldA, float oldRange,
+        float newA, float newRange)
+    {
+        _target = target;
+        _oldRange = ElemFuncCustom.NormalizeParamRange(oldRange);
+        _newRange = ElemFuncCustom.NormalizeParamRange(newRange);
+        _oldA = Clean(oldA, _oldRange);
+        _newA = Clean(newA, _newRange);
+        _before = target != null ? target.PaddedBounds : RectF.Empty;
+    }
+
+    private static float Clean(float a, float range)
+        => float.IsFinite(a) ? Math.Clamp(a, -range, range) : ElemFuncCustom.DefaultParamA;
+
+    public override RectF AffectedBefore => _before;
+    public override RectF AffectedAfter => _target != null ? _target.PaddedBounds : RectF.Empty;
+
+    public override void Undo(InkDocument doc) => Apply(doc, _oldA, _oldRange);
+    public override void Redo(InkDocument doc) => Apply(doc, _newA, _newRange);
+
+    private void Apply(InkDocument doc, float a, float range)
+    {
+        if (_target == null) return;
+        doc.Dirty.Add(_target.PaddedBounds);
+        _target.SetCustomFuncParam(a, range);
+        doc.RefreshStrokeGrid(_target);
+        doc.Dirty.Add(_target.PaddedBounds);
+        doc.StructureChangedSinceRender = true;
+        doc.Version++;
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// <summary>
 /// 阶段 2：通用「图像变换」一步撤销动作（平移 h/k、伸缩 ω/A、翻折对称 mask、原图虚线 ghost）。
 /// 只改 Stroke 上的变换字段并抬 Revision 让几何 / 采样缓存失效；所有变换按钮与一键复位共用。
 /// </summary>
@@ -1124,7 +1188,7 @@ internal sealed class SetFuncTransformAction : EditAction
             ShiftY = float.IsFinite(shiftY) ? shiftY : 0f;
             ScaleX = ElemFuncTransform.SanitizeScale(scaleX);
             ScaleY = ElemFuncTransform.SanitizeScale(scaleY);
-            FlipMask = (byte)(flipMask & 15);
+            FlipMask = (byte)(flipMask & 0x1F);
             ShowGhost = showGhost;
         }
 
@@ -1212,6 +1276,8 @@ internal sealed class SetConicPropAction : EditAction
         SpaceLabels, SpaceXoyPlane, SpaceNegAxes, SpaceUnitTicks,
         /// <summary>顶点字母开关（三角形 / 长方体 / 棱锥 / 棱柱 / 棱台 / 圆 / 球；沿用 FuncShowFourCompare 持久位）。</summary>
         ShowVertexLabels,
+        /// <summary>M4 自定义函数：导函数 / 零点与极值 / 水平穿线三开关（读写 CustomFuncFlags 低位）。</summary>
+        CustomFuncShowDerivative, CustomFuncShowCriticalPoints, CustomFuncShowScanLine,
     }
 
     private readonly Stroke _target;
@@ -1326,6 +1392,9 @@ internal sealed class SetConicPropAction : EditAction
         Prop.SpaceNegAxes => s.SpaceCoordShowNegAxes,
         Prop.SpaceUnitTicks => s.SpaceCoordShowUnitTicks,
         Prop.ShowVertexLabels => s.ShowVertexLabels,
+        Prop.CustomFuncShowDerivative => s.CustomFuncShowDerivative,
+        Prop.CustomFuncShowCriticalPoints => s.CustomFuncShowCriticalPoints,
+        Prop.CustomFuncShowScanLine => s.CustomFuncShowScanLine,
         _ => false,
         };
     }
@@ -1394,6 +1463,18 @@ internal sealed class SetConicPropAction : EditAction
             case Prop.SpaceNegAxes: _target.SetSpaceCoordShowNegAxes(old ? _oldBool : _newBool); break;
             case Prop.SpaceUnitTicks: _target.SetSpaceCoordShowUnitTicks(old ? _oldBool : _newBool); break;
             case Prop.ShowVertexLabels: _target.SetShowVertexLabels(old ? _oldBool : _newBool); break;
+            case Prop.CustomFuncShowDerivative:
+                _target.SetCustomFuncFlags((byte)((_target.CustomFuncFlags & ~Stroke.CustomFlagDerivative)
+                    | ((old ? _oldBool : _newBool) ? Stroke.CustomFlagDerivative : 0)));
+                break;
+            case Prop.CustomFuncShowCriticalPoints:
+                _target.SetCustomFuncFlags((byte)((_target.CustomFuncFlags & ~Stroke.CustomFlagCriticalPoints)
+                    | ((old ? _oldBool : _newBool) ? Stroke.CustomFlagCriticalPoints : 0)));
+                break;
+            case Prop.CustomFuncShowScanLine:
+                _target.SetCustomFuncFlags((byte)((_target.CustomFuncFlags & ~Stroke.CustomFlagScanLine)
+                    | ((old ? _oldBool : _newBool) ? Stroke.CustomFlagScanLine : 0)));
+                break;
         }
         // 开关 / 周期 / 辅助元素会改 PaddedBounds，分块查询依赖的空间索引必须同步。
         doc.RefreshStrokeGrid(_target);

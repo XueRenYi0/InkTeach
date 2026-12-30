@@ -1823,9 +1823,9 @@ internal sealed partial class App
         {
             Check("启动器：打开面板默认停在主页", ui.MorePageForTest == 0, $"页 = {ui.MorePageForTest}");
             bool tilesOk = true;
-            // 课堂 5/6（计时 / 点名 / 随机一人 / AI 出题 / 使用说明，视频展台内置就绪）＋
-            // 墨迹 4（打开 / 回放 / 最近文档 / 组件）。收藏不放这里。
-            int[] hubCodes = { 0, 1, 2, 4, 5, 7, 8, 9, 12, 13 };
+            // 课堂（计时 / 点名 / 随机一人 / 分贝仪 14 / 使用说明）＋ 墨迹 4（打开 / 回放 /
+            // 最近文档 / 组件）＋ 视频展台 13（已预装时）。AI 出题 9 已让位给分贝仪，面板改走自检入口。
+            int[] hubCodes = { 0, 1, 2, 4, 5, 7, 8, 12, 13, 14 };
             foreach (int code in hubCodes)
             {
                 var t = ui.HubTileRectForTest(code);
@@ -3287,20 +3287,29 @@ internal sealed partial class App
             ui = CurrentUi as InkUi.FullUi;
         }
 
-        // ---- AI 出题：入口开发中置灰；面板本身仍从自检入口直接打开 ----
+        // ---- 课堂实时分贝仪：更多第 1 排第 4 格（14）入口开关闭环；AI 面板仍从自检入口直接打开 ----
         {
             ui.OpenMoreForTest();
             SettleFrames(250);
-            var aiTile = ui.HubTileRectForTest(9);
-            ClickPhysical((aiTile.MinX + aiTile.MaxX) * 0.5f * DpiScale,
-                          (aiTile.MinY + aiTile.MaxY) * 0.5f * DpiScale);
+            var noiseTile = ui.HubTileRectForTest(14);
+            Check("更多 → 分贝仪：第 1 排第 4 格可用",
+                  !noiseTile.IsEmpty && ui.HubTileEnabledForTest(14),
+                  $"格={noiseTile} enabled={ui.HubTileEnabledForTest(14)}");
+            ClickPhysical((noiseTile.MinX + noiseTile.MaxX) * 0.5f * DpiScale,
+                          (noiseTile.MinY + noiseTile.MaxY) * 0.5f * DpiScale);
             SettleFrames(250);
-            Check("更多 → AI 出题：入口置灰（开发中）、不打开面板",
-                  !ui.HubTileEnabledForTest(9) && !ui.AiOpenForTest && ui.MoreOpenForTest,
-                  $"enabled={ui.HubTileEnabledForTest(9)} AI={ui.AiOpenForTest} More={ui.MoreOpenForTest}");
-            Check("点置灰格：状态行说明开发中",
-                  ui.HubHintForTest.Contains("开发中"),
-                  $"hint={ui.HubHintForTest}");
+            Check("点分贝仪格：关闭「更多」并开启分贝仪（UiState 同步）",
+                  !ui.MoreOpenForTest && NoiseMeter.Open && Host.State.NoiseMeterOpen,
+                  $"More={ui.MoreOpenForTest} Open={NoiseMeter.Open} UiState={Host.State.NoiseMeterOpen}");
+            ui.OpenMoreForTest();
+            SettleFrames(250);
+            var noiseTileAgain = ui.HubTileRectForTest(14);
+            ClickPhysical((noiseTileAgain.MinX + noiseTileAgain.MaxX) * 0.5f * DpiScale,
+                          (noiseTileAgain.MinY + noiseTileAgain.MaxY) * 0.5f * DpiScale);
+            SettleFrames(250);
+            Check("再次打开「更多」点分贝仪格：关闭常驻分贝仪（UiState 同步）",
+                  !ui.MoreOpenForTest && !NoiseMeter.Open && !Host.State.NoiseMeterOpen,
+                  $"More={ui.MoreOpenForTest} Open={NoiseMeter.Open} UiState={Host.State.NoiseMeterOpen}");
 
             ui.CloseMoreForTest();
             SettleFrames(150);

@@ -139,6 +139,7 @@ internal static class UiCatalog
         new() { Id = "class.timer", Label = "计时器", Kind = UiCatalogActionKind.OpenPage, Scopes = UiCatalogScopes.All },
         new() { Id = "class.rollcall", Label = "点名", Kind = UiCatalogActionKind.OpenPage, Scopes = UiCatalogScopes.All },
         new() { Id = "class.randomOne", Label = "随机一人", Kind = UiCatalogActionKind.Command, Scopes = UiCatalogScopes.All },
+        new() { Id = "class.noise", Label = "自习修仙", Kind = UiCatalogActionKind.OpenPage, Scopes = UiCatalogScopes.All },
         new() { Id = "file.save", Label = "保存", Kind = UiCatalogActionKind.Command, Scopes = UiCatalogScopes.All },
         new() { Id = "file.open", Label = "打开", Kind = UiCatalogActionKind.Command, Scopes = UiCatalogScopes.All },
         new() { Id = "ink.replay", Label = "回放", Kind = UiCatalogActionKind.Command, Scopes = UiCatalogScopes.All },

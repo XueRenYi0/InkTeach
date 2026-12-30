@@ -201,37 +201,39 @@ internal static class UnitTestsElemFuncPanel
         var frame = new RectF { MinX = 700f, MinY = 300f, MaxX = 1100f, MaxY = 500f };
 
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Reciprocal, frame, 1f, wide, 0, false, true);
-        Check.True(L.ItemCount == 9 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
+        Check.True(L.ItemCount == 10 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0
+                   && UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.MoreMath) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.FuncBasePreset) < 0,
-            $"反比例面板条目：收起+坐标系+演示+更多+分隔+通用 4 = 9（实际 {L.ItemCount}）", file: "ElemFuncPanel");
+            $"反比例面板条目：收起+坐标系+演示+图像变换+更多+分隔+通用 4 = 10（实际 {L.ItemCount}）", file: "ElemFuncPanel");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Reciprocal, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 7 && L.MoreIds[0] == ContextItemId.FuncAreaRect
+        Check.True(L.MoreCount == 6 && L.MoreIds[0] == ContextItemId.FuncAreaRect
                    && L.MoreIds[1] == ContextItemId.Asymptote
                    && L.MoreIds[2] == ContextItemId.FuncFormula
                    && L.MoreIds[3] == ContextItemId.AxesGrid
                    && L.MoreIds[4] == ContextItemId.FuncInterval
                    && L.MoreIds[5] == ContextItemId.FuncTangent
-                   && L.MoreIds[6] == ContextItemId.FuncTransform,
-            "反比例溢出 7 行：面积矩形 / 渐近线 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换", file: "ElemFuncPanel");
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0,
+            "反比例溢出 6 行：面积矩形 / 渐近线 / 解析式 / 网格 / 区间最值 / 切线", file: "ElemFuncPanel");
 
         foreach (var kind in new[] { PilotKind.Exponential, PilotKind.Logarithmic })
         {
             UnifiedShapePanel.ComputeLayout(L, kind, frame, 1f, wide, 0, false, true);
-            Check.True(L.ItemCount == 10 && UnifiedShapePanel.FindItem(L, ContextItemId.FuncBasePreset) >= 0
-                       && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0,
-                $"{kind} 主面板含底数下拉 + 演示（{L.ItemCount} 条）", file: "ElemFuncPanel");
+            Check.True(L.ItemCount == 11 && UnifiedShapePanel.FindItem(L, ContextItemId.FuncBasePreset) >= 0
+                       && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0
+                       && UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform) >= 0,
+                $"{kind} 主面板含底数下拉 + 演示 + 图像变换（{L.ItemCount} 条）", file: "ElemFuncPanel");
             UnifiedShapePanel.ComputeLayout(L, kind, frame, 1f, wide, 0, false, true, moreOpen: true);
-            Check.True(L.MoreCount == 8 && L.MoreIds[0] == ContextItemId.FuncInverse
+            Check.True(L.MoreCount == 7 && L.MoreIds[0] == ContextItemId.FuncInverse
                        && L.MoreIds[1] == ContextItemId.FuncFourCompare
                        && L.MoreIds[2] == ContextItemId.Asymptote
                        && L.MoreIds[3] == ContextItemId.FuncFormula
                        && L.MoreIds[4] == ContextItemId.AxesGrid
                        && L.MoreIds[5] == ContextItemId.FuncInterval
                        && L.MoreIds[6] == ContextItemId.FuncTangent
-                       && L.MoreIds[7] == ContextItemId.FuncTransform,
-                $"{kind} 溢出 8 行：反函数镜像 / 四线对比 / 渐近线 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换", file: "ElemFuncPanel");
+                       && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0,
+                $"{kind} 溢出 7 行：反函数镜像 / 四线对比 / 渐近线 / 解析式 / 网格 / 区间最值 / 切线", file: "ElemFuncPanel");
             UnifiedShapePanel.ComputeLayout(L, kind, frame, 1f, wide, 0, true, true);
             Check.True(L.DropdownCount == 5 && L.DropdownRows[4].MaxY <= L.DropdownPopup.MaxY + 0.01f,
                 $"{kind} 底数下拉 5 行", file: "ElemFuncPanel");
@@ -241,16 +243,17 @@ internal static class UnitTestsElemFuncPanel
         }
 
         UnifiedShapePanel.ComputeLayout(L, PilotKind.PowerFunc, frame, 1f, wide, 0, false, true);
-        Check.True(L.ItemCount == 10 && UnifiedShapePanel.FindItem(L, ContextItemId.FuncPowerPreset) >= 0
-                   && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0,
-            $"幂函数主面板含档位下拉 + 演示（{L.ItemCount} 条）", file: "ElemFuncPanel");
+        Check.True(L.ItemCount == 11 && UnifiedShapePanel.FindItem(L, ContextItemId.FuncPowerPreset) >= 0
+                   && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0
+                   && UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform) >= 0,
+            $"幂函数主面板含档位下拉 + 演示 + 图像变换（{L.ItemCount} 条）", file: "ElemFuncPanel");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.PowerFunc, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 7 && L.MoreIds[0] == ContextItemId.FuncFourCompare
+        Check.True(L.MoreCount == 6 && L.MoreIds[0] == ContextItemId.FuncFourCompare
                    && L.MoreIds[1] == ContextItemId.Asymptote
                    && L.MoreIds[2] == ContextItemId.FuncFormula && L.MoreIds[3] == ContextItemId.AxesGrid
                    && L.MoreIds[4] == ContextItemId.FuncInterval && L.MoreIds[5] == ContextItemId.FuncTangent
-                   && L.MoreIds[6] == ContextItemId.FuncTransform,
-            "幂函数溢出 7 行：五线对比 / 渐近线 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换", file: "ElemFuncPanel");
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0,
+            "幂函数溢出 6 行：五线对比 / 渐近线 / 解析式 / 网格 / 区间最值 / 切线", file: "ElemFuncPanel");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.PowerFunc, frame, 1f, wide, 0, true, true);
         Check.True(L.DropdownCount == 8 && L.DropdownCount <= ContextPanelLayout.MaxDropdownRows,
             $"幂函数经典 8 档下拉全部容下（{L.DropdownCount}）", file: "ElemFuncPanel");
@@ -738,7 +741,8 @@ internal static class UnitTestsElemFuncPanel
         var wide = new RectF { MinX = 0f, MinY = 0f, MaxX = 2000f, MaxY = 1000f };
         var frame = new RectF { MinX = 700f, MinY = 300f, MaxX = 1100f, MaxY = 500f };
         UnifiedShapePanel.ComputeLayout(L, PilotKind.Exponential, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 8 && L.MoreIds[1] == ContextItemId.FuncFourCompare
+        Check.True(L.MoreCount == 7 && L.MoreIds[1] == ContextItemId.FuncFourCompare
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0
                    && UnifiedShapePanel.KindOf(ContextItemId.FuncFourCompare) == ContextItemKind.Toggle,
             "溢出弹层应在反函数镜像之后、渐近线之前挂「四线对比」开关", file: "ElemFuncPanel");
 

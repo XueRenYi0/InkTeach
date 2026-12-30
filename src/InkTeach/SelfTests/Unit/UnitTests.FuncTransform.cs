@@ -1,4 +1,4 @@
-// [职责] 阶段 2 通用函数图像变换纯逻辑回归：13 类支持范围、6 大变换求值顺序与精度、锐利折点采样、三角 π/4 步进、解析式包装、动切线/区间最值联动、一步撤销与 v49 存档往返 / 旧版回退。
+// [职责] 阶段 2 通用函数图像变换纯逻辑回归：13 类支持范围、7 大变换求值顺序与精度、-|f(x)| / -f(-x)、f(ω(x-h)) vs f(ωx-h)、锐利折点采样、三角 π/12 约分与步长档位、解析式包装、动切线/区间最值联动、一步撤销与 v49 共存 / 0x1F 往返 / 旧版回退、13 类主行直达图像变换。
 // [测试] --unittest FuncTransform
 
 using System;
@@ -26,6 +26,8 @@ internal static class UnitTestsFuncTransform
 
     private static bool Near(float a, float b, float tol) => MathF.Abs(a - b) <= tol;
 
+    internal static Stroke MakeFuncForPlacement() => MakeFunc(Tool.Sine, StrokeKind.Sine);
+
     private static (float u, float v) MathOf(Stroke s, Vector2 p)
     {
         var o = new Vector2(s.Points[0].X, s.Points[0].Y);
@@ -35,6 +37,12 @@ internal static class UnitTestsFuncTransform
 
     private static void Set(Stroke s, float h, float k, float w, float a, byte mask, bool ghost = true)
         => s.SetFuncTransform(h, k, w, a, mask, ghost);
+
+    private static bool HasFuncInList(ContextItem[] items, ContextItemId id)
+    {
+        for (int i = 0; i < items.Length; i++) if (items[i].Id == id) return true;
+        return false;
+    }
 
     [UnitTest]
     internal static void FuncTransform_Defaults_AndOrderedEvaluation()
@@ -80,6 +88,14 @@ internal static class UnitTestsFuncTransform
                    && Near(3f, ElemFuncTransform.Evaluate(e, 2f), 1e-4f),
             "整体绝对值 |2^x − 1| 去下翻上", file: "FuncTransform");
 
+        // 先 |f| 再 -f：-|2^x − 1| 去上翻下（不再与 |f| 静默冲突）
+        Set(e, 0f, -1f, 1f, 1f, (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis));
+        Check.True(Near(-0.5f, ElemFuncTransform.Evaluate(e, -1f), 1e-5f)
+                   && Near(0f, ElemFuncTransform.Evaluate(e, 0f), 1e-5f)
+                   && Near(-1f, ElemFuncTransform.Evaluate(e, 1f), 1e-5f)
+                   && Near(-3f, ElemFuncTransform.Evaluate(e, 2f), 1e-4f),
+            "-|2^x − 1| 去上翻下（仅 AbsOuter+FlipXAxis）", file: "FuncTransform");
+
         // 横坐标绝对值 f(|x|)：2^|x| 偶函数，且优先于 f(-x)
         Set(e, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskAbsInner);
         Check.True(Near(4f, ElemFuncTransform.Evaluate(e, -2f), 1e-4f)
@@ -88,20 +104,46 @@ internal static class UnitTestsFuncTransform
         Set(e, 0f, 0f, 1f, 1f, (byte)(ElemFuncTransform.MaskAbsInner | ElemFuncTransform.MaskFlipYAxis));
         Check.True(Near(4f, ElemFuncTransform.Evaluate(e, -2f), 1e-4f), "f(|x|) 与 f(-x) 同时开时 f(|x|) 优先", file: "FuncTransform");
 
-        // 关于 x 轴对称 -f(x) / 关于 y 轴对称 f(-x)
+        // 关于 x 轴对称 -f(x) / 关于 y 轴对称 f(-x) / 原点对称 -f(-x)
         Set(e, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskFlipXAxis);
         Check.True(Near(-1f, ElemFuncTransform.Evaluate(e, 0f), 1e-5f)
                    && Near(-2f, ElemFuncTransform.Evaluate(e, 1f), 1e-5f), "-f(x) 关于 x 轴对称", file: "FuncTransform");
         Set(e, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskFlipYAxis);
         Check.True(Near(0.5f, ElemFuncTransform.Evaluate(e, 1f), 1e-5f)
                    && Near(2f, ElemFuncTransform.Evaluate(e, -1f), 1e-5f), "f(-x) 关于 y 轴对称", file: "FuncTransform");
+        Set(e, 0f, 0f, 1f, 1f, (byte)(ElemFuncTransform.MaskFlipXAxis | ElemFuncTransform.MaskFlipYAxis));
+        Check.True(Near(-1f, ElemFuncTransform.Evaluate(e, 0f), 1e-5f)
+                   && Near(-0.5f, ElemFuncTransform.Evaluate(e, 1f), 1e-5f)
+                   && Near(-2f, ElemFuncTransform.Evaluate(e, -1f), 1e-5f),
+            "-f(-x) 原点对称", file: "FuncTransform");
 
-        // 组合顺序：x1=|x| → u=ω(x1−h) → y0=f(u) → A·y0+k → -y → |y|
+        // 变换顺序：默认先伸缩后平移 f(ω(x−h)) vs 先平移后伸缩 f(ωx−h)
+        Set(e, 1f, 0f, 2f, 1f, 0);
+        Check.True(Near(2f, ElemFuncTransform.Evaluate(e, 1.5f), 1e-4f)
+                   && Near(4f, ElemFuncTransform.Evaluate(e, 2f), 1e-4f),
+            "先伸缩后平移：2^(2(x−1))", file: "FuncTransform");
+        Set(e, 1f, 0f, 2f, 1f, ElemFuncTransform.MaskShiftFirst);
+        Check.True(Near(4f, ElemFuncTransform.Evaluate(e, 1.5f), 1e-4f)
+                   && Near(2f, ElemFuncTransform.Evaluate(e, 1f), 1e-4f)
+                   && Near(1f, ElemFuncTransform.Evaluate(e, 0.5f), 1e-4f),
+            "先平移后伸缩：2^(2x−1)", file: "FuncTransform");
+
+        // 临界点按顺序计算：先平移后伸缩的极点 x = h/ω
+        var rec = MakeFunc(Tool.Reciprocal, StrokeKind.Reciprocal);
+        Set(rec, 1f, 0f, 2f, 1f, ElemFuncTransform.MaskShiftFirst);
+        var cuts = new System.Collections.Generic.List<float>();
+        ElemFuncTransform.CollectCriticalCuts(rec, -1f, 2f, cuts);
+        bool hasShiftFirstPole = false;
+        for (int i = 0; i < cuts.Count; i++)
+            if (Near(cuts[i], 0.5f, 1e-4f)) hasShiftFirstPole = true;
+        Check.True(hasShiftFirstPole, "先平移后伸缩：1/(2x−1) 的临界极点 x=0.5 被采样", file: "FuncTransform");
+
+        // 组合顺序：x1=|x| → u=ω(x1−h) → y0=f(u) → A·y0+k → |y| → -y（-|f(x)|）
         Set(e, 1f, -1f, 2f, 2f, (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis), true);
-        Check.True(Near(1f, ElemFuncTransform.Evaluate(e, 1f), 1e-4f)
-                   && Near(0.5f, ElemFuncTransform.Evaluate(e, 0f), 1e-4f)
-                   && Near(0.875f, ElemFuncTransform.Evaluate(e, -1f), 1e-4f),
-            "复合变换严格按教材顺序求值（A·y+k → -y → |y|）", file: "FuncTransform");
+        Check.True(Near(-1f, ElemFuncTransform.Evaluate(e, 1f), 1e-4f)
+                   && Near(-0.5f, ElemFuncTransform.Evaluate(e, 0f), 1e-4f)
+                   && Near(-0.875f, ElemFuncTransform.Evaluate(e, -1f), 1e-4f),
+            "复合变换严格按教材顺序求值（A·y+k → |y| → -y）", file: "FuncTransform");
     }
 
     [UnitTest]
@@ -124,6 +166,22 @@ internal static class UnitTestsFuncTransform
             }
         Check.True(cusp && leftOk && rightOk, "|2^x − 1| 采样精确穿过 V 尖点 (0,0) 且两侧正确", file: "FuncTransform");
 
+        // 去上翻下 -|2^x − 1|：倒 V 尖点 (0,0)，两侧都在下方
+        Set(exp, 0f, -1f, 1f, 1f,
+            (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis));
+        var negBranches = ElemFuncGeometry.MainPolylines(exp);
+        bool negCusp = false, negLeftOk = false, negRightOk = false;
+        foreach (var b in negBranches)
+            foreach (var p in b)
+            {
+                var (u, v) = MathOf(exp, p);
+                if (MathF.Abs(u) < 2e-3f && MathF.Abs(v) < 1e-3f) negCusp = true;
+                if (MathF.Abs(u + 1f) < 0.04f && MathF.Abs(v + 0.5f) < 0.02f) negLeftOk = true;
+                if (MathF.Abs(u - 1f) < 0.04f && MathF.Abs(v + 1f) < 0.03f) negRightOk = true;
+            }
+        Check.True(negCusp && negLeftOk && negRightOk,
+            "-|2^x − 1| 采样穿过倒 V 尖点 (0,0) 且两侧为负", file: "FuncTransform");
+
         // 横坐标绝对值：sin|x| 偶函数
         var sin = MakeFunc(Tool.Sine, StrokeKind.Sine);
         Set(sin, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskAbsInner);
@@ -135,7 +193,6 @@ internal static class UnitTestsFuncTransform
         var log = MakeFunc(Tool.Logarithmic, StrokeKind.Logarithmic);
         Set(log, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskAbsInner);
         var lb = ElemFuncGeometry.MainPolylines(log);
-        Check.True(lb.Count >= 2, $"ln|x| 应分左右两支（count={lb.Count}）", file: "FuncTransform");
         Check.True(lb.Count >= 2, $"ln|x| 应分左右两支（count={lb.Count}）", file: "FuncTransform");
         bool hasPosBranch = false, hasNegBranch = false;
         foreach (var b in lb)
@@ -191,11 +248,59 @@ internal static class UnitTestsFuncTransform
             sin.SetFuncTransform(h, 0f, 1f, 1f, 0, true);
             h = ElemFuncTransform.StepShiftX(sin, 1);
         }
-        Check.True(Near(MathF.PI, h, 1e-4f), $"三角函数平移步长 π/4，四次到 π（实际 {h}）", file: "FuncTransform");
+        Check.True(Near(MathF.PI, h, 1e-4f), $"旧两参 StepShiftX 步长 π/4，四次到 π（实际 {h}）", file: "FuncTransform");
+
+        // 新步长重载：π/6 连续步进与分数格式化
+        sin.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        float h6 = ElemFuncTransform.StepShiftX(sin, 1, MathF.PI / 6f);
+        Check.True(Near(MathF.PI / 6f, h6, 1e-4f), "StepShiftX 指定 π/6 步长", file: "FuncTransform");
+        sin.SetFuncTransform(h6, 0f, 1f, 1f, 0, true);
+        h6 = ElemFuncTransform.StepShiftX(sin, 1, MathF.PI / 6f);
+        Check.True(Near(MathF.PI / 3f, h6, 1e-4f), "π/6 连续两步到 π/3", file: "FuncTransform");
+        sin.SetFuncTransform(h6, 0f, 1f, 1f, 0, true);
+        h6 = ElemFuncTransform.StepShiftX(sin, 1, MathF.PI / 6f);
+        Check.True(Near(MathF.PI / 2f, h6, 1e-4f), "π/6 连续三步到 π/2", file: "FuncTransform");
+
+        // 普通函数 0.5 / 1 步长与垂直步长重载
+        var lin = MakeFunc(Tool.Linear, StrokeKind.Linear);
+        lin.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        float lx = ElemFuncTransform.StepShiftX(lin, 1, 0.5f);
+        Check.True(Near(0.5f, lx, 1e-5f), "普通函数 StepShiftX 指定 0.5 步长", file: "FuncTransform");
+        lin.SetFuncTransform(lx, 0f, 1f, 1f, 0, true);
+        lx = ElemFuncTransform.StepShiftX(lin, 1, 0.5f);
+        Check.True(Near(1f, lx, 1e-5f), "0.5 连续两步到 1", file: "FuncTransform");
+        Check.True(Near(0.5f, ElemFuncTransform.StepShiftY(lin, 1, 0.5f), 1e-5f)
+                   && Near(-0.5f, ElemFuncTransform.StepShiftY(lin, -1, 0.5f), 1e-5f),
+            "普通函数 StepShiftY 指定 0.5 步长", file: "FuncTransform");
+
+        // π/12 公倍数约分（教材标准写法）
+        Check.Equal("+π/6", ElemFuncTransform.FormatShiftX(sin, MathF.PI / 6f), file: "FuncTransform");
         Check.Equal("+π/4", ElemFuncTransform.FormatShiftX(sin, MathF.PI / 4f), file: "FuncTransform");
+        Check.Equal("+π/3", ElemFuncTransform.FormatShiftX(sin, MathF.PI / 3f), file: "FuncTransform");
+        Check.Equal("+π/2", ElemFuncTransform.FormatShiftX(sin, MathF.PI / 2f), file: "FuncTransform");
+        Check.Equal("+2π/3", ElemFuncTransform.FormatShiftX(sin, 2f * MathF.PI / 3f), file: "FuncTransform");
+        Check.Equal("+3π/4", ElemFuncTransform.FormatShiftX(sin, 3f * MathF.PI / 4f), file: "FuncTransform");
+        Check.Equal("+5π/6", ElemFuncTransform.FormatShiftX(sin, 5f * MathF.PI / 6f), file: "FuncTransform");
+        Check.Equal("+π", ElemFuncTransform.FormatShiftX(sin, MathF.PI), file: "FuncTransform");
+        Check.Equal("+7π/6", ElemFuncTransform.FormatShiftX(sin, 7f * MathF.PI / 6f), file: "FuncTransform");
         Check.Equal("-π/2", ElemFuncTransform.FormatShiftX(sin, -MathF.PI / 2f), file: "FuncTransform");
-        Check.Equal("+1", ElemFuncTransform.FormatShiftX(MakeFunc(Tool.Linear, StrokeKind.Linear), 1f), file: "FuncTransform");
+        Check.Equal("-π/3", ElemFuncTransform.FormatShiftX(sin, -MathF.PI / 3f), file: "FuncTransform");
+        Check.Equal("+1", ElemFuncTransform.FormatShiftX(lin, 1f), file: "FuncTransform");
         Check.Equal("0", ElemFuncTransform.FormatShiftX(sin, 0f), file: "FuncTransform");
+
+        // 可读方向文案
+        Check.Equal("原位", ElemFuncTransform.FormatShiftXDirection(sin, 0f), file: "FuncTransform");
+        Check.Equal("右移 π/6", ElemFuncTransform.FormatShiftXDirection(sin, MathF.PI / 6f), file: "FuncTransform");
+        Check.Equal("左移 π/6", ElemFuncTransform.FormatShiftXDirection(sin, -MathF.PI / 6f), file: "FuncTransform");
+        Check.Equal("右移 1", ElemFuncTransform.FormatShiftXDirection(lin, 1f), file: "FuncTransform");
+        Check.Equal("左移 0.5", ElemFuncTransform.FormatShiftXDirection(lin, -0.5f), file: "FuncTransform");
+        Check.Equal("原位", ElemFuncTransform.FormatShiftYDirection(0f), file: "FuncTransform");
+        Check.Equal("上移 1", ElemFuncTransform.FormatShiftYDirection(1f), file: "FuncTransform");
+        Check.Equal("下移 0.5", ElemFuncTransform.FormatShiftYDirection(-0.5f), file: "FuncTransform");
+
+        // 伸缩档位 ⅓
+        Check.Equal("⅓", ElemFuncTransform.FormatScale(ElemFuncTransform.ScaleThird), file: "FuncTransform");
+        Check.Equal("½", ElemFuncTransform.FormatScale(0.5f), file: "FuncTransform");
 
         var cos = MakeFunc(Tool.Cosine, StrokeKind.Cosine);
         Set(cos, 0f, 1f, 1f, 1f, 0);
@@ -233,18 +338,38 @@ internal static class UnitTestsFuncTransform
         var sin = MakeFunc(Tool.Sine, StrokeKind.Sine);
         Set(sin, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskAbsOuter);
         Check.Equal("y = |sin x|", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
+        Set(sin, 0f, 0f, 1f, 1f,
+            (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis));
+        Check.Equal("y = -|sin x|", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
         Set(sin, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskAbsInner);
         Check.Equal("y = sin|x|", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
         Set(sin, MathF.PI / 4f, 0f, 1f, 1f, 0);
         Check.Equal("y = sin(x - π/4)", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
+        Set(sin, MathF.PI / 6f, 0f, 1f, 1f, 0);
+        Check.Equal("y = sin(x - π/6)", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
+        Set(sin, -MathF.PI / 6f, 0f, 1f, 1f, 0);
+        Check.Equal("y = sin(x + π/6)", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
         Set(sin, 0f, 1f, 1f, 2f, 0);
         Check.Equal("y = 2·sin x + 1", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
         Set(sin, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskFlipXAxis);
         Check.Equal("y = -sin x", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
 
+        // 先伸缩后平移 vs 先平移后伸缩：解析式严格区分括号位置与三角相位
+        Set(sin, MathF.PI / 6f, 0f, 2f, 1f, 0);
+        Check.Equal("y = sin(2(x - π/6))", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
+        Set(sin, MathF.PI / 6f, 0f, 2f, 1f, ElemFuncTransform.MaskShiftFirst);
+        Check.Equal("y = sin(2x - π/6)", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
+        Set(sin, 1f, 0f, 2f, 1f, 0);
+        Check.Equal("y = sin(2(x - 1))", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
+        Set(sin, 1f, 0f, 2f, 1f, ElemFuncTransform.MaskShiftFirst);
+        Check.Equal("y = sin(2x - 1)", ElemFuncGeometry.FormatFormula(sin), file: "FuncTransform");
+
         var exp = MakeFunc(Tool.Exponential, StrokeKind.Exponential);
         Set(exp, 0f, -1f, 1f, 1f, ElemFuncTransform.MaskAbsOuter);
         Check.Equal("y = |2^x - 1|", ElemFuncGeometry.FormatFormula(exp), file: "FuncTransform");
+        Set(exp, 0f, -1f, 1f, 1f,
+            (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis));
+        Check.Equal("y = -|2^x - 1|", ElemFuncGeometry.FormatFormula(exp), file: "FuncTransform");
         Set(exp, 1f, 1f, 1f, 2f, 0);
         Check.Equal("y = 2·2^(x - 1) + 1", ElemFuncGeometry.FormatFormula(exp), file: "FuncTransform");
         Set(exp, 0f, 0f, 1f, 1f, ElemFuncTransform.MaskFlipYAxis);
@@ -315,11 +440,26 @@ internal static class UnitTestsFuncTransform
         Check.True(doc.Undo() && s.HasFuncTransform && Near(2f, s.FuncScaleY, 1e-5f),
             "撤销复位回旧变换", file: "FuncTransform");
 
-        // v49 存档往返
-        Check.Equal(49, InkSerializer.FormatVersion, file: "InkSerializer");
+        // MaskShiftFirst（Bit4）撤销/重做保留
+        var shiftAct = new SetFuncTransformAction(s, 1f, 0f, 2f, 1f,
+            (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskShiftFirst), true);
+        shiftAct.Redo(doc);
+        doc.CommitInteractive(shiftAct);
+        Check.True(s.FuncFlipMask == (ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskShiftFirst)
+                   && Near(4f, ElemFuncTransform.Evaluate(s, 1.5f), 1e-4f),
+            "SetFuncTransformAction 保留 MaskShiftFirst（Bit4）并改变求值", file: "FuncTransform");
+        Check.True(doc.Undo() && s.FuncFlipMask == ElemFuncTransform.MaskAbsOuter,
+            "撤销后恢复旧翻转掩码", file: "FuncTransform");
+        doc.Redo();
+        Check.True(s.FuncFlipMask == (ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskShiftFirst),
+            "重做恢复 MaskShiftFirst", file: "FuncTransform");
+        // 后续存档往返前先复位到确定状态
         s.SetFuncTransform(1.5f, -2f, 3f, 0.5f,
             (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskAbsInner
                    | ElemFuncTransform.MaskFlipXAxis | ElemFuncTransform.MaskFlipYAxis), false);
+
+        // v49/v50 存档往返（含高位掩码）；非 CustomFunc 不追加 v50 字节
+        Check.Equal(50, InkSerializer.FormatVersion, file: "InkSerializer");
         byte[] blob = InkSerializer.SaveStrokes(new[] { s });
         Check.Equal(InkSerializer.FormatVersion, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
         var back = InkSerializer.LoadStrokes(blob, out _)[0];
@@ -331,6 +471,13 @@ internal static class UnitTestsFuncTransform
         Check.True(s.Clone().HasFuncTransform && Near(1.5f, s.Clone().FuncShiftX, 1e-5f)
                    && s.Clone().FuncFlipMask == 15 && !s.Clone().FuncShowOrigGhost,
             "Clone 复制变换字段与残影开关", file: "FuncTransform");
+
+        // Bit4 + 全部位 0x1F：v49 原字节布局不变，读回完整
+        s.SetFuncTransform(2f, -1f, 2f, 3f, 0x1F, false);
+        var backAll = InkSerializer.LoadStrokes(InkSerializer.SaveStrokes(new[] { s }), out _)[0];
+        Check.True(backAll.FuncFlipMask == 0x1F && backAll.HasFuncTransform
+                   && Near(2f, backAll.FuncScaleX, 1e-5f) && Near(3f, backAll.FuncScaleY, 1e-5f),
+            "v49 字节布局不变且 0x1F（含先平移后伸缩 Bit4）完整往返", file: "InkSerializer");
 
         // 恒等变换：v49 只多 1 字节标记，读回仍恒等
         var plain = MakeFunc(Tool.Sine, StrokeKind.Sine);
@@ -353,8 +500,20 @@ internal static class UnitTestsFuncTransform
     [UnitTest]
     internal static void FuncTransform_PanelLayout_Overflow_AndNextState()
     {
+        AssertFuncTransformOverflowPlacement();
+        var s = MakeFunc(Tool.Sine, StrokeKind.Sine);
+        var L = new ContextPanelLayout();
+        var vp = new RectF { MinX = 0f, MinY = 0f, MaxX = 1200f, MaxY = 800f };
+        var frame = new RectF { MinX = 300f, MinY = 280f, MaxX = 520f, MaxY = 460f };
+        AssertFuncTransformSingleCardLayout(s, L, vp, frame);
+        AssertFuncTransformChipToggles(s);
+        AssertFuncTransformStepsAndScale(s);
+    }
+
+    private static void AssertFuncTransformOverflowPlacement()
+    {
         Check.Equal(ContextItemKind.Action, UnifiedShapePanel.KindOf(ContextItemId.FuncTransform), file: "FuncTransform");
-        Check.Equal("图像变换 ▸", UnifiedShapePanel.ToggleLabel(ContextItemId.FuncTransform), file: "FuncTransform");
+        Check.Equal("图像变换", UnifiedShapePanel.ToggleLabel(ContextItemId.FuncTransform), file: "FuncTransform");
         Check.Equal("图像变换", UnifiedShapePanel.TooltipTitle(ContextItemId.FuncTransform), file: "FuncTransform");
         var supported = new[]
         {
@@ -364,60 +523,217 @@ internal static class UnitTestsFuncTransform
         };
         foreach (var pk in supported)
         {
+            var math = UnifiedShapePanel.MathItemsOf(pk);
+            int idxFt = -1, idxMore = -1;
+            for (int i = 0; i < math.Length; i++)
+            {
+                if (math[i].Id == ContextItemId.FuncTransform) idxFt = i;
+                if (math[i].Id == ContextItemId.MoreMath) idxMore = i;
+            }
             var ov = UnifiedShapePanel.OverflowItemsOf(pk);
-            Check.True(Array.IndexOf(ov, ContextItemId.FuncTransform) >= 0
+            Check.True(HasFuncInList(math, ContextItemId.FuncTransform)
+                       && idxFt >= 0 && idxMore == idxFt + 1
+                       && Array.IndexOf(ov, ContextItemId.FuncTransform) < 0
                        && ov.Length <= ContextPanelLayout.MaxMoreRows,
-                $"{pk} 的「更多」包含图像变换且不超行数", file: "FuncTransform");
+                $"{pk} 主行在「更多」前直达图像变换，溢出菜单不再重复（ft={idxFt} more={idxMore}）", file: "FuncTransform");
         }
         Check.True(Array.IndexOf(UnifiedShapePanel.OverflowItemsOf(PilotKind.NormalDist),
             ContextItemId.FuncTransform) < 0, "正态分布保持干净不接图像变换", file: "FuncTransform");
+    }
 
-        var s = MakeFunc(Tool.Sine, StrokeKind.Sine);
-        var L = new ContextPanelLayout();
-        var vp = new RectF { MinX = 0f, MinY = 0f, MaxX = 1200f, MaxY = 800f };
-        var frame = new RectF { MinX = 300f, MinY = 280f, MaxX = 520f, MaxY = 460f };
+    private static void AssertFuncTransformSingleCardLayout(Stroke s, ContextPanelLayout L, RectF vp, RectF frame)
+    {
         UnifiedShapePanel.ComputeLayout(L, PilotKind.SineWave, frame, 1f, vp, 0, false,
-            rotateVisible: true, moreOpen: true, stroke: s, funcTransformOpen: true);
-        Check.True(!L.MorePopup.IsEmpty && !L.FuncTransformPopup.IsEmpty
+            rotateVisible: true, moreOpen: false, stroke: s, funcTransformOpen: true);
+        int ftIdx = UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform);
+        var btn = ftIdx >= 0 ? L.Rects[ftIdx] : RectF.Empty;
+        Check.True(!L.FuncTransformPopup.IsEmpty && L.MorePopup.IsEmpty && !btn.IsEmpty
                    && Near(UnifiedShapePanel.FuncTransformWidthLogical,
                        L.FuncTransformPopup.MaxX - L.FuncTransformPopup.MinX, 0.5f)
+                   && Near(UnifiedShapePanel.FuncTransformHeightLogical,
+                       L.FuncTransformPopup.MaxY - L.FuncTransformPopup.MinY, 0.5f)
                    && L.FuncTransformPopup.MinX >= vp.MinX && L.FuncTransformPopup.MaxX <= vp.MaxX
                    && L.FuncTransformPopup.MinY >= vp.MinY && L.FuncTransformPopup.MaxY <= vp.MaxY,
-            "图像变换浮层宽 248 且夹进可见工作区", file: "FuncTransform");
+            "图像变换单卡浮层宽 288、落位可见工作区内且主行按钮存在，不再展开更多", file: "FuncTransform");
+        // 防挡图：浮层落在函数选区 avoid 右侧，与 avoid / 主条 card 均零重叠
+        Check.True(L.FuncTransformPopup.MinX >= frame.MaxX - 0.01f
+                   && UnitTestsFuncTransformPlacement.OverlapArea(L.FuncTransformPopup, frame) <= 0.01f
+                   && UnitTestsFuncTransformPlacement.OverlapArea(L.FuncTransformPopup, L.Card) <= 0.01f,
+            "图像变换单卡落在函数选区右侧且与 avoid / card 零重叠", file: "FuncTransform");
         for (int i = 0; i < UnifiedShapePanel.FuncTransformSlotCount; i++)
         {
-            if (!UnifiedShapePanel.IsFuncTransformClickable((FuncTransformSlot)i)) continue;
+            var slot = (FuncTransformSlot)i;
+            if (!UnifiedShapePanel.IsFuncTransformClickable(slot)) continue;
             var r = L.FuncTransformRects[i];
-            Check.True(r.MaxY - r.MinY >= 32f - 0.01f, $"槽位 {i} 高度 ≥ 32 逻辑像素", file: "FuncTransform");
+            Check.True(r.MaxY - r.MinY >= 36f - 0.01f, $"槽位 {slot} 高度 ≥ 36 逻辑像素", file: "FuncTransform");
+            Check.True(r.MaxX - r.MinX >= 36f - 0.01f, $"槽位 {slot} 宽度 ≥ 36 逻辑像素", file: "FuncTransform");
         }
         var absOuter = L.FuncTransformRects[(int)FuncTransformSlot.AbsOuter];
         var hit = UnifiedShapePanel.HitTest(L, (absOuter.MinX + absOuter.MaxX) * 0.5f,
             (absOuter.MinY + absOuter.MaxY) * 0.5f);
         Check.True(hit.Kind == ContextHitKind.FuncTransformItem && hit.Row == (int)FuncTransformSlot.AbsOuter,
-            "HitTest 命中图像变换子面板槽位", file: "FuncTransform");
+            "HitTest 命中图像变换单卡槽位", file: "FuncTransform");
+    }
 
-        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.AbsOuter, out var hx, out var hy,
-            out var sx, out var sy, out var mask, out var ghost);
+    private static void AssertFuncTransformChipToggles(Stroke s)
+    {
+        // 6 枚芯片互斥 / 精准高亮与切换
+        s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.AbsOuter,
+            out var hx, out var hy, out var sx, out var sy, out var mask, out var ghost);
         Check.True(mask == ElemFuncTransform.MaskAbsOuter, "点 |f(x)| 切换 Bit0", file: "FuncTransform");
         s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.AbsOuter)
+                   && !UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.AbsOuterNeg),
+            "|f(x)| 芯片高亮，-|f(x)| 不亮", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.AbsOuterNeg,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(mask == (ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis)
+                   && UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.AbsOuterNeg)
+                   && !UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.AbsOuter),
+            "点 -|f(x)| 置 AbsOuter+FlipXAxis 且只亮去上翻下", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.AbsOuterNeg,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(mask == 0, "-|f(x)| 再点一次清 AbsOuter+FlipXAxis", file: "FuncTransform");
+
+        s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.FlipXAxis,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(mask == ElemFuncTransform.MaskFlipXAxis
+                   && UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.FlipXAxis),
+            "点 -f(x) 置 FlipXAxis", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.FlipYAxis,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(mask == (ElemFuncTransform.MaskFlipXAxis | ElemFuncTransform.MaskFlipYAxis)
+                   && UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.FlipOrigin)
+                   && !UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.FlipXAxis)
+                   && !UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.FlipYAxis),
+            "FlipXAxis + FlipYAxis 合成原点对称且只亮 FlipOrigin", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.FlipXAxis,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(mask == ElemFuncTransform.MaskFlipXAxis
+                   && UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.FlipXAxis),
+            "原点对称点 -f(x) 转为纯 x 轴对称", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.FlipOrigin,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(mask == (ElemFuncTransform.MaskFlipXAxis | ElemFuncTransform.MaskFlipYAxis)
+                   && UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.FlipOrigin),
+            "点 -f(-x) 置原点对称", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.FlipOrigin,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(mask == 0, "原点对称再点一次清两位翻折", file: "FuncTransform");
+
+        // f(|x|) 开启时自动清 f(-x)；AbsInner 点击切换
+        s.SetFuncTransform(0f, 0f, 1f, 1f, ElemFuncTransform.MaskFlipYAxis, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.AbsInner,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        Check.True(mask == ElemFuncTransform.MaskAbsInner, "开启 f(|x|) 自动清 f(-x)", file: "FuncTransform");
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.AbsInner,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        Check.True(mask == 0, "再点 f(|x|) 关闭", file: "FuncTransform");
+
+        // 变换顺序双选 + 复位清 MaskShiftFirst
+        s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.OrderShiftFirst,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        Check.True(mask == ElemFuncTransform.MaskShiftFirst
+                   && UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.OrderShiftFirst)
+                   && !UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.OrderScaleFirst),
+            "先平移后伸缩置 Bit4 并高亮该芯片", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.AbsOuter,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        Check.True(mask == (ElemFuncTransform.MaskShiftFirst | ElemFuncTransform.MaskAbsOuter),
+            "其它翻折操作保留变换顺序 Bit4", file: "FuncTransform");
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.OrderScaleFirst,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        Check.True(mask == ElemFuncTransform.MaskAbsOuter, "点先伸缩后平移清 Bit4", file: "FuncTransform");
+    }
+
+    private static void AssertFuncTransformStepsAndScale(Stroke s)
+    {
+        float hx = 0f, hy = 0f, sx = 1f, sy = 1f;
+        byte mask = 0;
+        bool ghost = true;
+        // 步长档位
         s.Kind = StrokeKind.Linear;
         s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
-        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftXPlus, out hx, out hy, out sx, out sy, out mask, out ghost);
-        Check.True(Near(1f, hx, 1e-5f), "普通函数左/右平移步长 1", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftXPlus,
+            out hx, out hy, out sx, out sy, out mask, out ghost, stepMode: 0);
+        Check.True(Near(1f, hx, 1e-5f), "普通函数默认步长 1", file: "FuncTransform");
+        s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftXPlus,
+            out hx, out hy, out sx, out sy, out mask, out ghost, stepMode: 1);
+        Check.True(Near(0.5f, hx, 1e-5f), "普通函数步长 0.5", file: "FuncTransform");
+        s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftYMinus,
+            out hx, out hy, out sx, out sy, out mask, out ghost, stepMode: 1);
+        Check.True(Near(-0.5f, hy, 1e-5f), "普通函数垂直步长 0.5", file: "FuncTransform");
         s.Kind = StrokeKind.Sine;
         s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
-        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftXPlus, out hx, out hy, out sx, out sy, out mask, out ghost);
-        Check.True(Near(MathF.PI / 4f, hx, 1e-5f), "三角函数左右平移步长 π/4", file: "FuncTransform");
-        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftYMinus, out hx, out hy, out sx, out sy, out mask, out ghost);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftXPlus,
+            out hx, out hy, out sx, out sy, out mask, out ghost, stepMode: 0);
+        Check.True(Near(MathF.PI / 6f, hx, 1e-5f), "三角函数默认步长 π/6", file: "FuncTransform");
+        s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftXPlus,
+            out hx, out hy, out sx, out sy, out mask, out ghost, stepMode: 1);
+        Check.True(Near(MathF.PI / 4f, hx, 1e-5f), "三角函数步长 π/4", file: "FuncTransform");
+        s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftXPlus,
+            out hx, out hy, out sx, out sy, out mask, out ghost, stepMode: 2);
+        Check.True(Near(MathF.PI / 2f, hx, 1e-5f), "三角函数步长 π/2", file: "FuncTransform");
+        s.SetFuncTransform(0f, 0f, 1f, 1f, 0, true);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ShiftYMinus,
+            out hx, out hy, out sx, out sy, out mask, out ghost, stepMode: 0);
         Check.True(Near(-1f, hy, 1e-5f), "上下平移步长 1", file: "FuncTransform");
-        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ScaleXHalf, out hx, out hy, out sx, out sy, out mask, out ghost);
+        Check.Equal(1, UnifiedShapePanel.NextFuncTransformStepMode(StrokeKind.Linear, 0), file: "FuncTransform");
+        Check.Equal(0, UnifiedShapePanel.NextFuncTransformStepMode(StrokeKind.Linear, 1), file: "FuncTransform");
+        Check.Equal(1, UnifiedShapePanel.NextFuncTransformStepMode(StrokeKind.Sine, 0), file: "FuncTransform");
+        Check.Equal(2, UnifiedShapePanel.NextFuncTransformStepMode(StrokeKind.Sine, 1), file: "FuncTransform");
+        Check.Equal(0, UnifiedShapePanel.NextFuncTransformStepMode(StrokeKind.Sine, 2), file: "FuncTransform");
+        var linStep = MakeFunc(Tool.Linear, StrokeKind.Linear);
+        Check.Equal("步长 1", UnifiedShapePanel.FuncTransformStepModeText(linStep, 0), file: "FuncTransform");
+        Check.Equal("步长 0.5", UnifiedShapePanel.FuncTransformStepModeText(linStep, 1), file: "FuncTransform");
+        Check.Equal("步长 π/6", UnifiedShapePanel.FuncTransformStepModeText(s, 0), file: "FuncTransform");
+        Check.Equal("步长 π/4", UnifiedShapePanel.FuncTransformStepModeText(s, 1), file: "FuncTransform");
+        Check.Equal("步长 π/2", UnifiedShapePanel.FuncTransformStepModeText(s, 2), file: "FuncTransform");
+
+        // 伸缩档位 / 贴图 / 原图虚线 / 复位
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ScaleXThird,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
+        Check.True(Near(ElemFuncTransform.ScaleThird, sx, 1e-5f), "横向伸缩档位 ⅓", file: "FuncTransform");
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ScaleXHalf,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
         Check.True(Near(0.5f, sx, 1e-5f), "横向伸缩档位 ½", file: "FuncTransform");
-        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ScaleYThree, out hx, out hy, out sx, out sy, out mask, out ghost);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.ScaleYThree,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
         Check.True(Near(3f, sy, 1e-5f), "纵向伸缩档位 3", file: "FuncTransform");
-        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.GhostToggle, out hx, out hy, out sx, out sy, out mask, out ghost);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.GhostToggle,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
         Check.True(!ghost, "原图虚线开关取反", file: "FuncTransform");
-        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.Reset, out hx, out hy, out sx, out sy, out mask, out ghost);
+        s.SetFuncTransform(1f, 2f, 2f, 3f, (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskShiftFirst), false);
+        UnifiedShapePanel.TryNextFuncTransform(s, FuncTransformSlot.Reset,
+            out hx, out hy, out sx, out sy, out mask, out ghost);
         Check.True(hx == 0f && hy == 0f && sx == 1f && sy == 1f && mask == 0 && ghost,
-            "复位恢复恒等变换与默认原图虚线", file: "FuncTransform");
+            "复位恢复恒等变换、清 MaskShiftFirst 与默认原图虚线", file: "FuncTransform");
+        s.SetFuncTransform(hx, hy, sx, sy, mask, ghost);
+
+        // 贴图芯片联动 FuncShowFormula（IsFuncTransformActive）
+        s.SetFuncShowFormula(false);
+        bool offActive = UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.FormulaToggle);
+        s.SetFuncShowFormula(true);
+        bool onActive = UnifiedShapePanel.IsFuncTransformActive(s, FuncTransformSlot.FormulaToggle);
+        Check.True(!offActive && onActive, "贴图芯片高亮跟随 s.FuncShowFormula", file: "FuncTransform");
+        Check.Equal("原位", UnifiedShapePanel.FuncTransformStaticText(s, FuncTransformSlot.ShiftXValue),
+            file: "FuncTransform");
     }
 }

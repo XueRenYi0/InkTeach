@@ -256,12 +256,12 @@ internal static class UnitTestsElemFuncStageB
         var wide = new RectF { MinX = 0f, MinY = 0f, MaxX = 2000f, MaxY = 1000f };
         var frame = new RectF { MinX = 700f, MinY = 300f, MaxX = 1100f, MaxY = 500f };
         UnifiedShapePanel.ComputeLayout(L, PilotKind.PowerFunc, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 7 && L.MoreIds[0] == ContextItemId.FuncFourCompare
+        Check.True(L.MoreCount == 6 && L.MoreIds[0] == ContextItemId.FuncFourCompare
                    && L.MoreIds[5] == ContextItemId.FuncTangent
-                   && L.MoreIds[6] == ContextItemId.FuncTransform
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0
                    && UnifiedShapePanel.KindOf(ContextItemId.FuncFourCompare) == ContextItemKind.Toggle
                    && UnifiedShapePanel.KindOf(ContextItemId.Demo) == ContextItemKind.Demo,
-            "幂函数溢出弹层首行「五线对比」+ 数学区演示按钮", file: "StageB");
+            "幂函数溢出弹层首行「五线对比」+ 数学区演示按钮（图像变换已前置主行）", file: "StageB");
 
         var doc = new InkDocument();
         doc.AddStroke(p);

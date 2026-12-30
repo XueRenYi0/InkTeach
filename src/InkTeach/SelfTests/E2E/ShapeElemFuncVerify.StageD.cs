@@ -35,11 +35,12 @@ internal sealed partial class App
         if (w == null) return c.Done();
         ElemSelect(w);
         var L0 = UnifiedPanelLayoutNow();
-        c.Ok("正弦型·默认选中面板：PilotKind.SineWave 单行 [坐标系][▶演示][⌄更多]",
+        c.Ok("正弦型·默认选中面板：PilotKind.SineWave 单行 [坐标系][▶演示][图像变换][⌄更多]",
             UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.SineWave && !L0.TwoRows
             && UnifiedShapePanel.FindItem(L0, ContextItemId.Axes) == 1
             && UnifiedShapePanel.FindItem(L0, ContextItemId.Demo) == 2
-            && UnifiedShapePanel.FindItem(L0, ContextItemId.MoreMath) == 3,
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.FuncTransform) == 3
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.MoreMath) == 4,
             L0 == null ? "layout null" : $"active={UnifiedPanelActive} kind={L0.Kind} twoRows={L0.TwoRows}");
 
         // ---- 拖 FuncParam2（平衡/初相点）：改 φ, B ----
@@ -107,15 +108,12 @@ internal sealed partial class App
             (ContextItemId.FuncInterval, "区间最值"),
             (ContextItemId.FuncTangent, "切线"),
         };
-        bool moreOk = more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 7 && !Lm.MorePopup.IsEmpty;
+        bool moreOk = more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 6 && !Lm.MorePopup.IsEmpty;
         for (int i = 0; i < wantMore.Length && moreOk; i++)
             moreOk &= Lm.MoreIds[i] == wantMore[i].Item1
                 && UnifiedShapePanel.ToggleLabel(w, wantMore[i].Item1) == wantMore[i].Item2
                 && UnifiedShapePanel.KindOf(wantMore[i].Item1) == ContextItemKind.Toggle;
-        moreOk &= Lm.MoreIds[6] == ContextItemId.FuncTransform
-            && UnifiedShapePanel.ToggleLabel(w, ContextItemId.FuncTransform) == "图像变换 ▸"
-            && UnifiedShapePanel.KindOf(ContextItemId.FuncTransform) == ContextItemKind.Action;
-        c.Ok("正弦型·「更多」溢出 7 行顺序与标签：原图 sin x / 五点标注 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换",
+        c.Ok("正弦型·「更多」溢出 6 行顺序与标签：原图 sin x / 五点标注 / 解析式 / 网格 / 区间最值 / 切线",
             moreOk,
             Lm == null ? "layout null" : $"more={more} rows={Lm.MoreCount} open={ConicPanel.MoreOpen}");
 
@@ -227,8 +225,10 @@ internal sealed partial class App
             $"axes={w.ShowAxes} minU={minU / MathF.PI:F2}π maxU={maxU / MathF.PI:F2}π f={ElemFuncGeometry.FormatFormula(w)}");
         ElemSelect(w);
         var L0 = UnifiedPanelLayoutNow();
-        c.Ok("正弦·面板无 [T▾] 周期下拉：[✕][坐标系][▶演示][⌄更多] 9 条",
-            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigWave && L0.ItemCount == 9
+        c.Ok("正弦·面板无 [T▾] 周期下拉：[✕][坐标系][▶演示][图像变换][⌄更多] 10 条",
+            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigWave && L0.ItemCount == 10
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.FuncTransform) == 3
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.MoreMath) == 4
             && L0.DropdownCount == 0 && L0.DropdownPopup.IsEmpty
             && UnifiedShapePanel.FindItem(L0, ContextItemId.TrigPeriods) < 0
             && UnifiedShapePanel.DropdownItemFor(PilotKind.TrigWave) == ContextItemId.None,
@@ -353,9 +353,11 @@ internal sealed partial class App
             $"axes={tan.ShowAxes} asym={tan.ShowAsymptotes} [{minU:F2},{maxU:F2}] f={ElemFuncGeometry.FormatFormula(tan)}");
         ElemSelect(tan);
         var L0 = UnifiedPanelLayoutNow();
-        c.Ok("正切·面板：TrigTangent、9 条、含 ▶演示、无 [T▾] 周期下拉",
-            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigTangent && L0.ItemCount == 9
+        c.Ok("正切·面板：TrigTangent、10 条、含 ▶演示、无 [T▾] 周期下拉",
+            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigTangent && L0.ItemCount == 10
             && UnifiedShapePanel.FindItem(L0, ContextItemId.Demo) == 2
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.FuncTransform) == 3
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.MoreMath) == 4
             && UnifiedShapePanel.FindItem(L0, ContextItemId.TrigPeriods) < 0,
             L0 == null ? "layout null" : $"items={L0.ItemCount} demo={UnifiedShapePanel.FindItem(L0, ContextItemId.Demo)}");
         var asym0 = ElemFuncGeometry.AsymptoteLines(tan);
@@ -444,28 +446,26 @@ internal sealed partial class App
         ElemSelect(sine);
         bool moreS = ElemClickItem(ContextItemId.MoreMath); SettleFrames(10);
         var Ls = UnifiedPanelLayoutNow();
-        c.Ok("正弦·更多溢出 6 行：五点标注 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换",
-            moreS && ConicPanel.MoreOpen && Ls != null && Ls.MoreCount == 6
+        c.Ok("正弦·更多溢出 5 行：五点标注 / 解析式 / 网格 / 区间最值 / 切线",
+            moreS && ConicPanel.MoreOpen && Ls != null && Ls.MoreCount == 5
             && Ls.MoreIds[0] == ContextItemId.TrigKeyPoints
             && Ls.MoreIds[1] == ContextItemId.FuncFormula
             && Ls.MoreIds[2] == ContextItemId.AxesGrid
             && Ls.MoreIds[3] == ContextItemId.FuncInterval
             && Ls.MoreIds[4] == ContextItemId.FuncTangent
-            && Ls.MoreIds[5] == ContextItemId.FuncTransform
             && UnifiedShapePanel.ToggleLabel(sine, ContextItemId.FuncInterval) == "区间最值",
             Ls == null ? "layout null" : $"more={moreS} rows={Ls.MoreCount}");
         var tan = ElemBatch2Wave(Tool.Tangent, StrokeKind.Tangent, 120f, 140f);
         ElemSelect(tan);
         bool moreT = ElemClickItem(ContextItemId.MoreMath); SettleFrames(10);
         var Lt = UnifiedPanelLayoutNow();
-        c.Ok("正切·更多溢出 6 行：渐近线 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换",
-            moreT && ConicPanel.MoreOpen && Lt != null && Lt.MoreCount == 6
+        c.Ok("正切·更多溢出 5 行：渐近线 / 解析式 / 网格 / 区间最值 / 切线",
+            moreT && ConicPanel.MoreOpen && Lt != null && Lt.MoreCount == 5
             && Lt.MoreIds[0] == ContextItemId.Asymptote
             && Lt.MoreIds[1] == ContextItemId.FuncFormula
             && Lt.MoreIds[2] == ContextItemId.AxesGrid
             && Lt.MoreIds[3] == ContextItemId.FuncInterval
             && Lt.MoreIds[4] == ContextItemId.FuncTangent
-            && Lt.MoreIds[5] == ContextItemId.FuncTransform
             && UnifiedShapePanel.ToggleLabel(tan, ContextItemId.Asymptote) == "渐近线",
             Lt == null ? "layout null" : $"more={moreT} rows={Lt.MoreCount}");
         return c.Done();

@@ -248,6 +248,7 @@ public partial class InkEngine
         if (PenAssist == PenAssistMode.Smart && ActiveStroke != null)
             TrySmartPenShapeOnEnd();
 
+        Stroke autoOpenFuncExpr = null;
         if (ActiveStroke != null)
         {
             // **多笔图形**：松手 = **这一笔完成**（照 InkClass：推进就发生在 MouseUp，
@@ -572,6 +573,9 @@ public partial class InkEngine
                 _autoSelCollapsed = true;
                 _dirty = true;
             }
+            // M2：拖出新建自定义函数松手完成并自动选中后，真实交互场景直接打开一体化公式编辑器浮层。
+            if (committedShape != null && committedShape.Kind == StrokeKind.CustomFunc && !SelfCheckMode)
+                autoOpenFuncExpr = committedShape;
             // **停顿变出来的那个框，工具还是笔** —— 所以还要记一笔"这一次选中
             // 是停顿给的"，否则那个框会"画得出来、点不着"（见 `_dwellSelected`）。
             // 直线上这一位是 false（它抬手不选中，见上面）：没有选中框，也就没有"点不着"的问题。
@@ -598,12 +602,21 @@ public partial class InkEngine
         // 它在收尾里会被清掉。
         bool pendingTextEdit = _pendingTextEdit && SelDragging
                             && !_selDragMoved && _dragHandle == SelHandle.None;
+        if (ConicPanel.FuncExprDragging || ConicPanel.FuncTransformDragging) FinishPopupDrag();
+        bool pendingFuncExprEdit = ConicPanel.FuncExprPendingEdit && SelDragging
+                                   && !_selDragMoved && _dragHandle == SelHandle.None;
+        var pendingFuncExprStroke = ConicPanel.FuncExprPendingStroke;
+        ConicPanel.FuncExprPendingEdit = false;
+        ConicPanel.FuncExprPendingStroke = null;
         bool wasSelDragging = SelDragging;
         if (wasSelDragging) EndSelDrag();
         if (wasSelDragging)
         {
             if (pendingTextEdit) EnterPendingTextBoxEdit();
             else _pendingTextEdit = false;
+            if (pendingFuncExprEdit && pendingFuncExprStroke != null
+                && Doc.Selected.Count == 1 && ReferenceEquals(Doc.Selected[0], pendingFuncExprStroke))
+                autoOpenFuncExpr = pendingFuncExprStroke;
         }
         else if (_sliderDragging) EndWidthSliderDrag();        // 粗细滑条：松手 = 一步撤销
         else if (_colorDragging) EndColorPickerDrag(PointerX, PointerY);   // 取色板：板内应用 / 板外取消
@@ -612,6 +625,7 @@ public partial class InkEngine
         EndStrokeMeasure();      // 兜底：没收过的分支（取消、切换工具等）也把总账结掉
         _drawing = false;
         _dirty = true;
+        if (autoOpenFuncExpr != null) OpenFuncExprEditor(autoOpenFuncExpr);
         _cntDown = _cntMove = _cntUp = _cntCaptureLost = 0;
         // 手测台：一次拖拽收尾。**必须在 EndErase 之后**——撤销栈深度要算上刚提交的那一步。
         EraserTelemetry?.EndDrag(Doc, Doc.UndoDepth, NowMs);

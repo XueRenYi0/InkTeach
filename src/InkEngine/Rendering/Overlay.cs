@@ -600,9 +600,9 @@ internal sealed partial class OverlayWindow : IDisposable
     /// <summary>轻提示的格式：居中、12.5 逻辑像素。</summary>
     private IDWriteTextFormat _toastFmt;
     private float _toastFmtPx;
-    /// <summary>选中条弹层的行文字：左对齐/居中两版，**都垂直居中**（图标对齐）。</summary>
-    private IDWriteTextFormat _menuLeftFmt, _menuCenterFmt;
-    private float _menuLeftPx, _menuCenterPx;
+    /// <summary>选中条弹层的行文字：左对齐/居中两版，**都垂直居中**（图标对齐）；另备粗体版给公式输入与预览。</summary>
+    private IDWriteTextFormat _menuLeftFmt, _menuCenterFmt, _menuLeftBoldFmt, _menuCenterBoldFmt;
+    private float _menuLeftPx, _menuCenterPx, _menuLeftBoldPx, _menuCenterBoldPx;
 
     // 内容层的改动也要记两帧：后缓冲里躺着的是两帧前的画面。
     private readonly List<RectF> _contentDirtyNow = new();

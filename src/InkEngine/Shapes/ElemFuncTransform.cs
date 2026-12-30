@@ -1,4 +1,4 @@
-// [职责] 初等 / 三角 / 自定义函数通用图像变换：f(ω(x−h))、A·f+k、关于轴翻折、整体/横坐标绝对值、原图残影、锐利折点精确采样、动切线导数与解析式包装。
+// [职责] 初等 / 三角 / 自定义函数通用图像变换：f(ω(x−h)) / f(ωx−h)、A·f+k、关于轴翻折、整体/横坐标绝对值、原图残影、锐利折点精确采样、动切线导数与解析式包装。
 // [测试] --unittest FuncTransform / --conicpaneltest
 
 using System;
@@ -8,19 +8,22 @@ using System.Numerics;
 
 namespace InkEngine;
 
-internal static class ElemFuncTransform
+internal static partial class ElemFuncTransform
 {
     public const byte MaskAbsOuter = 1;
     public const byte MaskAbsInner = 2;
     public const byte MaskFlipXAxis = 4;
     public const byte MaskFlipYAxis = 8;
+    public const byte MaskShiftFirst = 16;
 
+    public const float ScaleThird = 1f / 3f;
     public const float ScaleHalf = 0.5f;
     public const float ScaleOne = 1f;
     public const float ScaleTwo = 2f;
     public const float ScaleThree = 3f;
     public const float MinScale = 0.05f;
     public const float ShiftStep = 1f;
+    public const float ShiftStepHalf = 0.5f;
 
     private const float ValueEps = 5e-4f;
     private const int RootIterations = 24;
@@ -57,7 +60,7 @@ internal static class ElemFuncTransform
     public static float SanitizeShift(float raw) => float.IsFinite(raw) ? raw : 0f;
 
     // =====================================================================
-    //  统一求值：先 x 对称/绝对值 → u = ω(x1 − h) → 原函数 → A·y+k → -y → |y|
+    //  统一求值：先 x 对称/绝对值 → u = ω(x1 − h) 或 ωx1 − h → 原函数 → A·y+k → |y| → -y
     // =====================================================================
 
     public static float TransformU(Stroke s, float x)
@@ -66,7 +69,9 @@ internal static class ElemFuncTransform
         float x1 = (mask & MaskAbsInner) != 0 ? MathF.Abs(x)
             : (mask & MaskFlipYAxis) != 0 ? -x : x;
         float w = SanitizeScale(s.FuncScaleX);
-        return w * (x1 - SanitizeShift(s.FuncShiftX));
+        float h = SanitizeShift(s.FuncShiftX);
+        if ((mask & MaskShiftFirst) != 0) return w * x1 - h;
+        return w * (x1 - h);
     }
 
     public static bool TryBaseValue(Stroke s, float u, out float y)
@@ -139,7 +144,7 @@ internal static class ElemFuncTransform
                 break;
             }
             case StrokeKind.CustomFunc:
-                y = ElemFuncCustom.Eval(s.CustomFuncExpr, u);
+                y = ElemFuncCustom.Eval(s, u);
                 break;
             default:
                 return false;
@@ -170,7 +175,7 @@ internal static class ElemFuncTransform
         return float.IsFinite(v) ? v : float.NaN;
     }
 
-    /// <summary>求变换后的线性部分 y1（整体绝对值之前）与最终值 yFinal。</summary>
+    /// <summary>求变换后的线性部分 y1（整体绝对值之前）与最终值 yFinal（先 |y| 再 -y，支持 -|f(x)|）。</summary>
     public static bool TryEvaluateLinear(Stroke s, float x, out float y1, out float yFinal)
     {
         y1 = 0f; yFinal = float.NaN;
@@ -178,10 +183,12 @@ internal static class ElemFuncTransform
         float u = TransformU(s, x);
         if (!TryBaseValue(s, u, out float y0)) return false;
         float y = SanitizeScale(s.FuncScaleY) * y0 + SanitizeShift(s.FuncShiftY);
-        if ((s.FuncFlipMask & MaskFlipXAxis) != 0) y = -y;
         if (!float.IsFinite(y)) return false;
         y1 = y;
-        yFinal = (s.FuncFlipMask & MaskAbsOuter) != 0 ? MathF.Abs(y) : y;
+        byte mask = s.FuncFlipMask;
+        float yf = (mask & MaskAbsOuter) != 0 ? MathF.Abs(y) : y;
+        if ((mask & MaskFlipXAxis) != 0) yf = -yf;
+        yFinal = yf;
         return float.IsFinite(yFinal);
     }
 
@@ -259,10 +266,11 @@ internal static class ElemFuncTransform
         if ((mask & MaskAbsInner) != 0) Add(0f);
         float omegaT = SanitizeScale(s.FuncScaleX);
         float shift = SanitizeShift(s.FuncShiftX);
+        bool shiftFirst = (mask & MaskShiftFirst) != 0;
         void MapU(float us)
         {
             if (!(omegaT > 1e-6f)) return;
-            float x1 = shift + us / omegaT;
+            float x1 = shiftFirst ? (us + shift) / omegaT : shift + us / omegaT;
             if ((mask & MaskAbsInner) != 0)
             {
                 if (x1 < -1e-4f) return;
@@ -293,7 +301,9 @@ internal static class ElemFuncTransform
         }
         else if ((mask & MaskFlipYAxis) != 0) { x1a = -maxU; x1b = -minU; }
         else { x1a = minU; x1b = maxU; }
-        float ua = omegaT * (x1a - shift), ub = omegaT * (x1b - shift);
+        bool shiftFirst = (mask & MaskShiftFirst) != 0;
+        float ua = shiftFirst ? omegaT * x1a - shift : omegaT * (x1a - shift);
+        float ub = shiftFirst ? omegaT * x1b - shift : omegaT * (x1b - shift);
         float umin = MathF.Min(ua, ub), umax = MathF.Max(ua, ub);
         int k0 = (int)MathF.Floor(umin * omegaBase / MathF.PI - 0.5f) - 1;
         int k1 = (int)MathF.Ceiling(umax * omegaBase / MathF.PI - 0.5f) + 1;
@@ -413,8 +423,7 @@ internal static class ElemFuncTransform
                 prev = smp;
                 continue;
             }
-            if (absOuter && s.FuncFlipMask != 0
-                && (prev.Y1 < 0f) != (smp.Y1 < 0f)
+            if (absOuter && (prev.Y1 < 0f) != (smp.Y1 < 0f)
                 && TryFindRoot(s, prev.X, smp.X, prev.Y1, out float rootX))
             {
                 AppendSegment(prev.X, prev.YF, rootX, 0f);
@@ -468,7 +477,8 @@ internal static class ElemFuncTransform
             if (MathF.Abs(ym) > 4f * (MathF.Max(MathF.Abs(a.YF), MathF.Abs(b.YF)) + height)) return true;
             if (bothHigh && ym > MathF.Max(a.YF, b.YF) * 1.5f + height) return true;
             if (bothLow && ym < MathF.Min(a.YF, b.YF) * 1.5f - height) return true;
-            if ((s.FuncFlipMask & MaskAbsOuter) != 0 && MathF.Abs(ym) > MathF.Max(a.YF, b.YF) * 2f + height)
+            if ((s.FuncFlipMask & MaskAbsOuter) != 0
+                && MathF.Abs(ym) > MathF.Max(MathF.Abs(a.YF), MathF.Abs(b.YF)) * 2f + height)
                 return true;
         }
         return false;
@@ -512,248 +522,7 @@ internal static class ElemFuncTransform
         return ElemFuncGeometry.SampleWindow(s.Kind, o, unit, minU, maxU, minV, maxV,
             ElemFuncGeometry.EffectiveParam(s), 0, ElemFuncGeometry.EffectiveParamB(s),
             ElemFuncGeometry.EffectiveParamC(s), ElemFuncGeometry.EffectiveParamD(s),
-            s.CustomFuncExpr);
+            s.CustomFuncExpr, ElemFuncCustom.EffectiveParamA(s));
     }
 
-    // =====================================================================
-    //  平移步进 / 展示值与解析式包装
-    // =====================================================================
-
-    public static float ShiftStepOf(StrokeKind kind)
-        => IsTrigShiftKind(kind) ? MathF.PI / 4f : ShiftStep;
-
-    /// <summary>平移 h 的步进值：普通函数 1，三角函数 π/4；连续点按当前档位加一步并消除浮点累积误差。</summary>
-    public static float StepShiftX(Stroke s, int dir)
-    {
-        if (s == null) return 0f;
-        float step = ShiftStepOf(s.Kind);
-        float cur = SanitizeShift(s.FuncShiftX);
-        float next = cur + dir * step;
-        float snapped = MathF.Round(next / step) * step;
-        if (MathF.Abs(next - snapped) < 1e-4f) next = snapped;
-        return MathF.Abs(next) < 1e-5f ? 0f : next;
-    }
-
-    public static float StepShiftY(Stroke s, int dir)
-    {
-        if (s == null) return 0f;
-        float cur = SanitizeShift(s.FuncShiftY);
-        float next = cur + dir * ShiftStep;
-        if (MathF.Abs(next) < 1e-5f) return 0f;
-        return next;
-    }
-
-    public static string Num(float v)
-    {
-        if (MathF.Abs(v) < ValueEps) return "0";
-        float r = MathF.Round(v * 1000f) / 1000f;
-        if (MathF.Abs(r) < ValueEps) return "0";
-        if (MathF.Abs(r - MathF.Round(r)) < 1e-4f) return ((int)MathF.Round(r)).ToString(CultureInfo.InvariantCulture);
-        return r.ToString("0.###", CultureInfo.InvariantCulture);
-    }
-
-    public static string FormatScale(float v)
-    {
-        if (MathF.Abs(v - ScaleHalf) < 1e-3f) return "½";
-        if (MathF.Abs(v - ScaleOne) < 1e-3f) return "1";
-        if (MathF.Abs(v - ScaleTwo) < 1e-3f) return "2";
-        if (MathF.Abs(v - ScaleThree) < 1e-3f) return "3";
-        return Num(v);
-    }
-
-    private static bool TryPiQuarter(float v, out int k)
-    {
-        float q = v / (MathF.PI / 4f);
-        int r = (int)MathF.Round(q);
-        if (MathF.Abs(q - r) < 2e-3f) { k = r; return true; }
-        k = 0;
-        return false;
-    }
-
-    private static string PiQuarterText(int k)
-    {
-        if (k == 0) return "0";
-        string sign = k > 0 ? "+" : "-";
-        int a = Math.Abs(k);
-        int whole = a / 4, rem = a % 4;
-        string body = rem switch
-        {
-            0 => whole == 1 ? "π" : whole + "π",
-            1 => "π/4",
-            2 => "π/2",
-            3 => "3π/4",
-            _ => "π/4",
-        };
-        if (rem != 0 && whole > 0) body = whole + body;
-        return sign + body;
-    }
-
-    public static string FormatShiftX(Stroke s, float h)
-    {
-        h = SanitizeShift(h);
-        if (MathF.Abs(h) < ValueEps) return "0";
-        if (s != null && IsTrigShiftKind(s.Kind) && TryPiQuarter(h, out int k))
-            return PiQuarterText(k);
-        return (h > 0f ? "+" : "-") + Num(MathF.Abs(h));
-    }
-
-    public static string FormatShiftY(float k)
-    {
-        if (MathF.Abs(k) < ValueEps) return "0";
-        return (k > 0f ? "+" : "-") + Num(MathF.Abs(k));
-    }
-
-    public static string WrapFormula(Stroke s, string baseFormula)
-    {
-        if (s == null || string.IsNullOrEmpty(baseFormula)) return baseFormula ?? "";
-        string body = baseFormula.StartsWith("y = ", StringComparison.Ordinal)
-            ? baseFormula[4..] : baseFormula;
-        string arg = BuildArgumentDisplay(s);
-        string expr = SubstituteX(body, arg);
-        expr = ApplyVerticalDisplay(s, expr);
-        return "y = " + expr;
-    }
-
-    private static string BuildArgumentDisplay(Stroke s)
-    {
-        byte mask = s.FuncFlipMask;
-        float w = SanitizeScale(s.FuncScaleX);
-        float h = SanitizeShift(s.FuncShiftX);
-        bool hasH = MathF.Abs(h) >= ValueEps;
-        bool hasW = MathF.Abs(w - 1f) >= 1e-4f;
-        string inner = (mask & MaskAbsInner) != 0 ? "|x|"
-            : (mask & MaskFlipYAxis) != 0 ? "-x" : "x";
-        if (!hasW && !hasH) return inner;
-        if (!hasH)
-        {
-            string wText = FormatScale(w);
-            if (inner == "x") return wText + "x";
-            if (inner == "-x") return "-" + wText + "x";
-            return wText + inner;
-        }
-        string shift = h > 0f ? " - " + FormatMagnitude(s, h) : " + " + FormatMagnitude(s, -h);
-        string shifted = inner + shift;
-        if (!hasW) return shifted;
-        return FormatScale(w) + "(" + shifted + ")";
-    }
-
-    private static string FormatMagnitude(Stroke s, float v)
-    {
-        if (IsTrigShiftKind(s.Kind) && TryPiQuarter(v, out int k) && k > 0)
-        {
-            int whole = k / 4, rem = k % 4;
-            string body = rem switch
-            {
-                0 => whole == 1 ? "π" : whole + "π",
-                1 => "π/4",
-                2 => "π/2",
-                3 => "3π/4",
-                _ => "π/4",
-            };
-            return rem != 0 && whole > 0 ? whole + body : body;
-        }
-        return Num(v);
-    }
-
-    private static string SubstituteX(string body, string arg)
-    {
-        if (arg == "x") return body;
-        if (arg == "|x|")
-        {
-            body = ReplaceStandaloneX(body, arg, wrap: false);
-            return body.Replace("eˣ", "e^|x|", StringComparison.Ordinal)
-                       .Replace("e⁻ˣ", "e^(-|x|)", StringComparison.Ordinal);
-        }
-        bool simple = arg == "-x";
-        body = ReplaceStandaloneX(body, arg, wrap: !simple);
-        string wrapped = "(" + arg + ")";
-        return body.Replace("eˣ", "e^" + wrapped, StringComparison.Ordinal)
-                   .Replace("e⁻ˣ", "e^(-(" + arg + "))", StringComparison.Ordinal);
-    }
-
-    private static string ReplaceStandaloneX(string body, string arg, bool wrap)
-    {
-        var sb = new System.Text.StringBuilder(body.Length + 8);
-        for (int i = 0; i < body.Length; i++)
-        {
-            char c = body[i];
-            if (c != 'x' || !IsStandaloneX(body, i)) { sb.Append(c); continue; }
-            int prev = i - 1;
-            while (prev >= 0 && body[prev] == ' ') prev--;
-            char prevCh = prev >= 0 ? body[prev] : '\0';
-            char nextCh = i + 1 < body.Length ? body[i + 1] : '\0';
-            bool funcCtx = char.IsLetter(prevCh);
-            bool divCtx = prevCh == '/';
-            bool powCtx = prevCh == '^';
-            bool supCtx = nextCh == '²' || nextCh == '³' || nextCh == 'ˣ';
-            bool needParen = wrap;
-            if (arg == "-x")
-                needParen = funcCtx || divCtx || powCtx || supCtx || prevCh == '·' || char.IsDigit(prevCh);
-            if (funcCtx && sb.Length > 0 && sb[^1] == ' ')
-            {
-                int k = sb.Length - 1;
-                while (k > 0 && sb[k - 1] == ' ') k--;
-                sb.Length = Math.Min(sb.Length, k);
-            }
-            if (needParen) sb.Append('(').Append(arg).Append(')');
-            else sb.Append(arg);
-        }
-        return sb.ToString();
-    }
-
-    private static bool IsStandaloneX(string s, int i)
-    {
-        if (i > 0)
-        {
-            char p = s[i - 1];
-            if (char.IsLetterOrDigit(p) || p == '_') return false;
-        }
-        if (i + 1 < s.Length)
-        {
-            char n = s[i + 1];
-            if (char.IsLetterOrDigit(n) || n == '_') return false;
-        }
-        return true;
-    }
-
-    private static bool HasTopLevelAddSub(string expr)
-    {
-        int depth = 0;
-        bool bar = false;
-        for (int i = 0; i < expr.Length; i++)
-        {
-            char c = expr[i];
-            if (c is '(' or '（') { depth++; continue; }
-            if (c is ')' or '）') { if (depth > 0) depth--; continue; }
-            if (c == '|') { bar = !bar; continue; }
-            if (depth == 0 && !bar && (c == '+' || c == '-') && i > 0) return true;
-        }
-        return false;
-    }
-
-    private static string ApplyVerticalDisplay(Stroke s, string expr)
-    {
-        float a = SanitizeScale(s.FuncScaleY);
-        float k = SanitizeShift(s.FuncShiftY);
-        bool topAdd = HasTopLevelAddSub(expr);
-        if (MathF.Abs(a - 1f) >= 1e-4f)
-        {
-            string factor = MathF.Abs(a + 1f) < 1e-4f ? "-" : FormatScale(MathF.Abs(a)) + "·";
-            if (a < 0f && factor != "-") factor = "-" + factor;
-            string inner = topAdd ? "(" + expr + ")" : expr;
-            expr = factor + inner;
-        }
-        if (MathF.Abs(k) >= ValueEps)
-        {
-            string kText = Num(MathF.Abs(k));
-            expr = expr + (k > 0f ? " + " : " - ") + kText;
-        }
-        if ((s.FuncFlipMask & MaskFlipXAxis) != 0)
-        {
-            topAdd = HasTopLevelAddSub(expr);
-            expr = (topAdd || MathF.Abs(a - 1f) >= 1e-4f && a < 0f ? "-(" + expr + ")" : "-" + expr);
-        }
-        if ((s.FuncFlipMask & MaskAbsOuter) != 0) expr = "|" + expr + "|";
-        return expr;
-    }
 }

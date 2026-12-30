@@ -1346,7 +1346,7 @@ public sealed partial class FullUi
                 Execute = () => ActivateHub(c),
             });
         }
-        foreach (int code in new[] { AiTileCode, DocCamTileCode, HelpTileCode, PluginsTileCode })
+        foreach (int code in new[] { AiTileCode, NoiseTileCode, DocCamTileCode, HelpTileCode, PluginsTileCode })
         {
             int c = code;
             var info = HubTileInfo(c);

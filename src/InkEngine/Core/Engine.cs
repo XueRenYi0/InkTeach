@@ -98,6 +98,9 @@ public partial class InkEngine
     /// <summary>内嵌视频展台会话（同白板/PPT 同级的一等渲染与输入层，毫秒级打开）。</summary>
     internal readonly DocCamSession DocCam = new();
 
+    /// <summary>课堂实时分贝仪会话（角落悬浮分贝徽章 + 设置弹层 + 满屏红灯/三花五气结算特效）。</summary>
+    internal readonly NoiseMeterSession NoiseMeter = new();
+
     /// <summary>自检/基准模式：**不读也不写**用户配置（判据要确定，更不能改用户的设置）。</summary>
     /// <summary>
     /// 这个参数**是开关、不是自检 mode** 吗？是的话不该把程序带进自检模式。
@@ -2535,6 +2538,12 @@ public partial class InkEngine
     internal float VertexPreviewFuncTangentX => _vertexPreviewFuncTangentX;
     private float _vertexPreviewFuncTangentX = float.NaN;
 
+    /// <summary>M4：拖水平穿线 y=m 手柄时的预览高度；NaN = 这一拖不是拖穿线。</summary>
+    internal float VertexPreviewFuncScanY => _vertexPreviewFuncScanY;
+    private float _vertexPreviewFuncScanY = float.NaN;
+    private bool _vertexPreviewScanYSnapped;
+    private string _vertexPreviewScanYHint = "";
+
     /// <summary>
     /// 拖初等函数 X/Y 视野范围手柄时预览中的锁定单位格距；NaN = 这一拖不是拖范围柄。
     /// 起手若原对象未锁定（NaN）则锁定为当时自动格距，拖动期间单位格距不变、只改 halfX/halfY。
@@ -2733,6 +2742,8 @@ public partial class InkEngine
         NumberLineInterval,
         /// <summary>通用动切线切点 P：胶囊显示 P(x, y) k = …（k = 0 附水平切线提示）。</summary>
         FuncTangent,
+        /// <summary>M4 自定义函数水平穿线 y=m：胶囊直接显示 VertexReadoutText（实时交点个数 / 相切）。</summary>
+        FuncScanLine,
         /// <summary>三次函数形态手柄：value = a，secondary = p。</summary>
         FuncCubicShape,
         /// <summary>三次函数拐点手柄：value = h，secondary = k。</summary>
@@ -3367,7 +3378,7 @@ public partial class InkEngine
 
     /// <summary>Stamped whenever a pointer message is handled, so the loop can
     /// report how long input took to reach the screen.</summary>
-    private void StampInput() => _lastInputMs = _lastActivityMs = _clock.Elapsed.TotalMilliseconds;
+    internal void StampInput() => _lastInputMs = _lastActivityMs = _clock.Elapsed.TotalMilliseconds;
 
     /// <summary>
     /// 把"这一帧覆盖的那条最新输入"记成一条延时样本。调用点在每个窗口都

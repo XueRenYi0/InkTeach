@@ -83,9 +83,14 @@ internal bool UnifiedPanelActive
     {
         if (!UnifiedShapePanel.IsActiveSelection(Doc.Selected, out var s, out var kind)) return null;
         var frame = LiveSelectionFrame.CanvasAabb;
+        bool funcExprOpen = ConicPanel.FuncExprEditor.IsOpen
+                            && ReferenceEquals(ConicPanel.FuncExprEditor.Target, s);
+        int funcExprTab = funcExprOpen ? ConicPanel.FuncExprEditor.ActiveTab : 0;
+        int funcExprPresets = funcExprOpen ? ConicPanel.FuncExprEditor.PresetCount : 0;
         return ConicPanel.LayoutNow(Doc, s, kind, frame, FurnitureDpi,
                                     FurnitureViewport, UnifiedShapePanel.ExtraRowCount(s), ConicPanel.LayoutRevision,
                                     ConicPanel.DropdownOpen, ConicPanel.MoreOpen, ConicPanel.FuncTransformOpen,
+                                    funcExprOpen, funcExprTab, funcExprPresets,
                                     SelectionHandles.RotateHandleVisible(s), UnifiedPanelKeepOut(s, frame));
     }
 
@@ -138,6 +143,11 @@ internal bool UnifiedPanelActive
     /// <summary>。ص。ͳһ。。。。。。。。。。。㣨û。。。ǿղ。。。。。??/summary>
     internal bool HandleUnifiedPanelEscape()
     {
+        if (ConicPanel.FuncExprEditor.IsOpen)
+        {
+            CloseFuncExprEditor();
+            return true;
+        }
         if (!(ConicPanel.MoreOpen || ConicPanel.FuncTransformOpen || ConicPanel.DropdownOpen)) return false;
         CloseUnifiedDropdown();
         return true;
@@ -164,11 +174,15 @@ internal bool UnifiedPanelActive
         if (!UnifiedShapePanel.IsActiveSelection(Doc.Selected, out var s, out _))
         {
             if (ConicPanel.Owner is Stroke lost && lost.ConicDemoOn) ExitConicDemo(lost);
+            if (ConicPanel.ParamAnimPlaying || ConicPanel.ParamAnimStroke != null) StopParamAnim();
             if (ConicPanel.DropdownOpen || ConicPanel.MoreOpen || ConicPanel.FuncTransformOpen
+                || ConicPanel.FuncExprEditor.IsOpen
                 || ConicPanel.HoverItem != ContextItemId.None
                 || ConicPanel.HoverDropdownRow >= 0 || ConicPanel.HoverMoreRow >= 0
-                || ConicPanel.HoverFuncTransform >= 0 || ConicPanel.Owner != null)
+                || ConicPanel.HoverFuncTransform >= 0 || ConicPanel.HoverParamSlot >= 0
+                || ConicPanel.Owner != null)
             {
+                if (ConicPanel.FuncExprEditor.IsOpen) CloseFuncExprEditor();
                 ConicPanel.DropdownOpen = false;
                 ConicPanel.DropdownStroke = null;
                 ConicPanel.MoreOpen = false;
@@ -177,6 +191,7 @@ internal bool UnifiedPanelActive
                 ConicPanel.HoverItem = ContextItemId.None;
                 ConicPanel.HoverDropdownRow = -1;
                 ConicPanel.HoverMoreRow = -1;
+                ConicPanel.HoverParamSlot = -1;
                 ConicPanel.Owner = null;
                 _dirty = true;
             }
@@ -185,15 +200,21 @@ internal bool UnifiedPanelActive
         if (!ReferenceEquals(ConicPanel.Owner, s))
         {
             if (ConicPanel.Owner is Stroke prev && prev.ConicDemoOn) ExitConicDemo(prev);
+            if (ConicPanel.ParamAnimStroke != null && !ReferenceEquals(ConicPanel.ParamAnimStroke, s))
+                StopParamAnim();
+            if (ConicPanel.FuncExprEditor.IsOpen
+                && !ReferenceEquals(ConicPanel.FuncExprEditor.Target, s)) CloseFuncExprEditor();
             ConicPanel.Owner = s;
             ConicPanel.DropdownOpen = false;
             ConicPanel.DropdownStroke = null;
             ConicPanel.MoreOpen = false;
             ConicPanel.MoreStroke = null;
             ConicPanel.ClearFuncTransformOpen();
+            ConicPanel.ClearFuncExprOffset();
             ConicPanel.HoverItem = ContextItemId.None;
             ConicPanel.HoverDropdownRow = -1;
             ConicPanel.HoverMoreRow = -1;
+            ConicPanel.HoverParamSlot = -1;
             _dirty = true;
         }
         else if (ConicPanel.DropdownOpen && !ReferenceEquals(ConicPanel.DropdownStroke, s))
@@ -214,7 +235,18 @@ internal bool UnifiedPanelActive
             _dirty = true;
         }
 
+        // 浮层关闭（含外部直接 Close）或换选对象后，拖拽偏移自动归零。
+        ConicPanel.ResetClosedPopupOffsets();
+
         // 。。ʾ。。。。。。。。。。ʾ̬。Ҳ。。。ʱÿ֡。ƽ。。。。。д。ĵ。 / 。。ʷ。。ֻ。ػ。。。ʾ。。。。。。。??
+        // M3：含参自定义函数参数滑块往复动画（纯运行态；取消选中 / 面板收起时自动停播）。
+        if (ConicPanel.ParamAnimPlaying && ReferenceEquals(ConicPanel.ParamAnimStroke, s)
+            && !BarDrawnCollapsed)
+            AdvanceParamAnim(s);
+        else if (ConicPanel.ParamAnimStroke != null
+                 && (!ReferenceEquals(ConicPanel.ParamAnimStroke, s) || BarDrawnCollapsed))
+            StopParamAnim();
+
         // 演示态推进：7 类初等函数 + 正弦/余弦走统一描点/五点作图演示，其余圆锥曲线走原 ConicDemo。
         if (s.ConicDemoOn)
         {
@@ -246,17 +278,18 @@ internal bool UnifiedPanelActive
         var kind = UnifiedShapePanel.KindOf(s);
         var L = UnifiedPanelLayoutNow();
 
-        // 阶段 2：「更多 → 图像变换 ▸」紧凑浮层：命中槽位立即生效并一步撤销，浮层保持打开可连点。
-        if (!L.FuncTransformPopup.IsEmpty && L.FuncTransformPopup.Contains(x, y))
+        // M2：自定义函数一体化公式编辑器浮层优先：浮层内点击按槽位处理；点浮层外先关闭再照常分流。
+        if (ConicPanel.FuncExprEditor.IsOpen)
         {
-            int fslot = UnifiedShapePanel.FuncTransformSlotAt(L, x, y);
-            if (fslot >= 0)
-            {
-                var slot = (FuncTransformSlot)fslot;
-                if (UnifiedShapePanel.IsFuncTransformClickable(slot)) ApplyFuncTransformSlot(s, slot);
-            }
-            return true;
+            if (!L.FuncExprEditorPopup.IsEmpty && L.FuncExprEditorPopup.Contains(x, y))
+                return HandleFuncExprEditorClick(L, x, y);
+            CloseFuncExprEditor();
         }
+
+        // 阶段 2：「更多 → 图像变换 ▸」紧凑浮层：命中槽位立即生效并一步撤销（浮层保持打开可连点）；
+        // 非可点击槽位 / 顶部与区头空白按下则拖动挪位（运行态，不落盘、不进撤销）。
+        if (!L.FuncTransformPopup.IsEmpty && L.FuncTransformPopup.Contains(x, y))
+            return HandleFuncTransformPopupPress(s, L, x, y);
 
         // 1) 下拉弹层：命中某行就应用该档位（弹层保持打开或按业务关闭）。
         if (!L.DropdownPopup.IsEmpty && L.DropdownPopup.Contains(x, y))
@@ -279,6 +312,10 @@ internal bool UnifiedPanelActive
             }
             return true;
         }
+
+        // M3：含参自定义函数参数滑块副行（播放 / 步进 / 量程 / 轨道），优先于卡片空白命中。
+        if (UnifiedShapePanel.HasParamRow(s) && !L.ExtraRect.IsEmpty && L.ExtraRect.Contains(x, y))
+            return HandleParamRowClick(s, L, x, y);
 
         // 1.5) 演示展开第二行：播放/暂停、换支
         if (s.ConicDemoOn && !L.ExtraRect.IsEmpty && L.ExtraRect.Contains(x, y))
@@ -391,12 +428,12 @@ internal bool UnifiedPanelActive
                 ConicPanel.DropdownOpen = !ConicPanel.DropdownOpen;
                 ConicPanel.DropdownStroke = ConicPanel.DropdownOpen ? s : null;
                 ConicPanel.HoverDropdownRow = -1;
+                ConicPanel.ClearFuncTransformOpen();
                 if (ConicPanel.DropdownOpen)
                 {
                     ConicPanel.MoreOpen = false;
                     ConicPanel.MoreStroke = null;
                     ConicPanel.HoverMoreRow = -1;
-                    ConicPanel.ClearFuncTransformOpen();
                 }
                 _dirty = true;
                 return true;
@@ -407,15 +444,12 @@ internal bool UnifiedPanelActive
                 ConicPanel.MoreOpen = !ConicPanel.MoreOpen;
                 ConicPanel.MoreStroke = ConicPanel.MoreOpen ? s : null;
                 ConicPanel.HoverMoreRow = -1;
+                ConicPanel.ClearFuncTransformOpen();
                 if (ConicPanel.MoreOpen)
                 {
                     ConicPanel.DropdownOpen = false;
                     ConicPanel.DropdownStroke = null;
                     ConicPanel.HoverDropdownRow = -1;
-                }
-                else
-                {
-                    ConicPanel.ClearFuncTransformOpen();
                 }
                 _dirty = true;
                 return true;
@@ -604,44 +638,11 @@ internal bool UnifiedPanelActive
         _dirty = true;
     }
 
-    /// <summary>自定义函数主行「编辑公式」：弹原生轻量 Win32 模态框，确认后走可撤销动作（一步撤销回旧公式）。</summary>
+    /// <summary>自定义函数主行「编辑公式」：打开一体化公式编辑器浮层（Direct2D 软键盘 + 实体键盘直通 + 母图模板）。</summary>
     internal void EditCustomFuncExpr(Stroke s)
     {
         if (s == null || s.Kind != StrokeKind.CustomFunc) return;
-        if (!ExportDialogEnabled)
-        {
-            SetInkStatus("自检模式不弹对话框");
-            return;
-        }
-        string next = null;
-        BorrowFocusForDialog();
-        ExportDialogOpen = true;
-        try
-        {
-            if (!CustomFuncExprDialog.Ask(OwnerHwnd(), s.CustomFuncExpr, out next))
-            {
-                SetInkStatus("已取消编辑公式");
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            SetInkStatus("编辑公式失败：" + ex.Message);
-            return;
-        }
-        finally
-        {
-            ExportDialogOpen = false;
-            ReturnFocusAfterDialog();
-        }
-        if (string.IsNullOrWhiteSpace(next)) return;
-        var act = new SetCustomFuncExprAction(s, next);
-        if (!act.HasChange) return;
-        act.Redo(Doc);
-        Doc.CommitInteractive(act);
-        CloseUnifiedDropdown();
-        SetInkStatus("已更新函数表达式：" + ElemFuncCustom.FormatFormula(s.CustomFuncExpr));
-        _dirty = true;
+        OpenFuncExprEditor(s);
     }
 
     /// <summary>点了「更多」溢出弹层的第 <paramref name="row"/> 行：开关项切开关、动作项执行动作（弹层保持打开，可连点）。</summary>
@@ -681,6 +682,9 @@ internal bool UnifiedPanelActive
         ContextItemId.FuncFormula => SetConicPropAction.Prop.FuncShowFormula,
         ContextItemId.FuncInterval => SetConicPropAction.Prop.FuncShowInterval,
         ContextItemId.FuncTangent => SetConicPropAction.Prop.FuncShowTangent,
+        ContextItemId.FuncDerivative => SetConicPropAction.Prop.CustomFuncShowDerivative,
+        ContextItemId.FuncCriticalPoints => SetConicPropAction.Prop.CustomFuncShowCriticalPoints,
+        ContextItemId.FuncScanLine => SetConicPropAction.Prop.CustomFuncShowScanLine,
         ContextItemId.TrigKeyPoints => SetConicPropAction.Prop.FocusTriangle,
         ContextItemId.CoordGrid => SetConicPropAction.Prop.AxesGrid,
         ContextItemId.CoordTicks or ContextItemId.NumberTicks => SetConicPropAction.Prop.AxisTicks,
@@ -788,4 +792,5 @@ internal bool UnifiedPanelActive
         _dirty = true;
     }
 
+    internal void OpenFuncExprEditor(Stroke s) => FuncExprEditorHost.Open(this, s); internal void CloseFuncExprEditor() => FuncExprEditorHost.Close(this); internal void CommitFuncExprEditor() => FuncExprEditorHost.Commit(this); internal bool HandleFuncExprEditorClick(in ContextPanelLayout L, float x, float y) => FuncExprEditorHost.HandleClick(this, in L, x, y); private Stroke HitCustomFuncFormulaLabel(float x, float y) => FuncExprEditorHost.HitFormulaLabel(this, x, y); private void ArmFuncExprEditOnDoubleClick(Stroke s) => FuncExprEditorHost.ArmDoubleClick(this, s);
 }

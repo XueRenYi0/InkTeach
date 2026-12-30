@@ -103,7 +103,8 @@ internal static class UnitTestsCore
         // 2026-12-25 v47：每条笔画末尾再追加通用动切线开关（FuncShowTangent 1 字节）+ 切点横坐标（FuncTangentX 4 字节）。
         // 2026-12-26 v48：仅 StrokeKind.CustomFunc 在末尾追加表达式字符串；其它笔画零额外字节，这里只头版本号变了。
         // 2026-12-26 v49：每条笔画末尾追加 1 字节通用图像变换标志（恒等时仅此 1 字节）。
-        Check.Equal("C49E658ACA8693F14579A0127B59555F00CCD57F68533A73A99C8DB012CB3BD8",
+        // 2026-12-29 v50：仅 StrokeKind.CustomFunc 追加含参字段 13 字节；其它笔画零额外字节，这里只头版本号变了。
+        Check.Equal("90A44EDCBC5E6E06FF095B42BE7245DAC06961FFAA0B3E94836342BDE4FD4226",
             hash, file: "InkSerializer");
     }
 

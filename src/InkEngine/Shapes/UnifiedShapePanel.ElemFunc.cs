@@ -16,6 +16,7 @@ internal static partial class UnifiedShapePanel
     {
         AxesItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
@@ -24,6 +25,7 @@ internal static partial class UnifiedShapePanel
         AxesItem,
         FuncBasePresetItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
@@ -32,6 +34,7 @@ internal static partial class UnifiedShapePanel
         AxesItem,
         FuncPowerPresetItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
@@ -39,6 +42,7 @@ internal static partial class UnifiedShapePanel
     {
         AxesItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
@@ -46,6 +50,7 @@ internal static partial class UnifiedShapePanel
     {
         AxesItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
@@ -53,6 +58,7 @@ internal static partial class UnifiedShapePanel
     {
         AxesItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
@@ -60,23 +66,26 @@ internal static partial class UnifiedShapePanel
     {
         AxesItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
-    // 正弦型 y = A sin(ωx + φ) + B（StrokeKind.Wave）：数学区单行 [✕] [坐标系] [▶演示] [⌄更多]。
+    // 正弦型 y = A sin(ωx + φ) + B（StrokeKind.Wave）：数学区单行 [✕] [坐标系] [▶演示] [图像变换] [⌄更多]。
     private static readonly ContextItem[] SineWaveMath =
     {
         AxesItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
-    // 三角函数（正弦 / 余弦 / 正切）：与正弦型 / 7 类初等函数统一数学区 [✕][坐标系][▶演示][⌄更多]，
+    // 三角函数（正弦 / 余弦 / 正切）：与正弦型 / 7 类初等函数统一数学区 [✕][坐标系][▶演示][图像变换][⌄更多]，
     // 取消 [T ▾] 周期数下拉；更多溢出 4 行（五点标注/解析式/网格/区间最值 或 渐近线/解析式/网格/区间最值）。
     private static readonly ContextItem[] TrigWaveMath =
     {
         AxesItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
@@ -84,68 +93,65 @@ internal static partial class UnifiedShapePanel
     {
         AxesItem,
         DemoItem,
+        FuncTransformItem,
         MoreMathItem,
     };
 
     private static readonly ContextItemId[] ReciprocalOverflow =
     {
         ContextItemId.FuncAreaRect, ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid,
-        ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform,
+        ContextItemId.FuncInterval, ContextItemId.FuncTangent,
     };
 
     private static readonly ContextItemId[] ExpLogOverflow =
     {
         ContextItemId.FuncInverse, ContextItemId.FuncFourCompare, ContextItemId.Asymptote,
         ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval,
-        ContextItemId.FuncTangent, ContextItemId.FuncTransform,
+        ContextItemId.FuncTangent,
     };
 
     private static readonly ContextItemId[] PowerFuncOverflow =
     {
         ContextItemId.FuncFourCompare, ContextItemId.Asymptote, ContextItemId.FuncFormula,
         ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
-        ContextItemId.FuncTransform,
     };
 
     private static readonly ContextItemId[] LinearOverflow =
     {
         ContextItemId.FuncFormula, ContextItemId.AxesGrid,
-        ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform,
+        ContextItemId.FuncInterval, ContextItemId.FuncTangent,
     };
 
     private static readonly ContextItemId[] CurveAxisOverflow =
     {
         ContextItemId.Asymptote, ContextItemId.FuncFormula, ContextItemId.AxesGrid,
-        ContextItemId.FuncInterval, ContextItemId.FuncTangent, ContextItemId.FuncTransform,
+        ContextItemId.FuncInterval, ContextItemId.FuncTangent,
     };
 
     private static readonly ContextItemId[] TrigWaveOverflow =
     {
         ContextItemId.TrigKeyPoints, ContextItemId.FuncFormula,
         ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
-        ContextItemId.FuncTransform,
     };
 
-    // 正弦型：原图 sin x（复用 FuncInverse）/ 五点标注（复用 TrigKeyPoints）/ 解析式 / 网格 / 区间最值 / 切线 / 图像变换。
+    // 正弦型：原图 sin x（复用 FuncInverse）/ 五点标注（复用 TrigKeyPoints）/ 解析式 / 网格 / 区间最值 / 切线。
     private static readonly ContextItemId[] SineWaveOverflow =
     {
         ContextItemId.FuncInverse, ContextItemId.TrigKeyPoints, ContextItemId.FuncFormula,
         ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
-        ContextItemId.FuncTransform,
     };
 
     private static readonly ContextItemId[] TrigTangentOverflow =
     {
         ContextItemId.Asymptote, ContextItemId.FuncFormula,
         ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
-        ContextItemId.FuncTransform,
     };
 
-    // 三次函数：极值/拐点（复用 TrigKeyPoints / FocusTriangle）、切线、解析式、网格、区间最值、图像变换。
+    // 三次函数：极值/拐点（复用 TrigKeyPoints / FocusTriangle）、切线、解析式、网格、区间最值。
     private static readonly ContextItemId[] CubicOverflow =
     {
         ContextItemId.TrigKeyPoints, ContextItemId.FuncTangent, ContextItemId.FuncFormula,
-        ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTransform,
+        ContextItemId.AxesGrid, ContextItemId.FuncInterval,
     };
 
     /// <summary>指数 / 对数常用底数档位（面板顺序）。</summary>
@@ -177,6 +183,9 @@ internal static partial class UnifiedShapePanel
         ContextItemId.FuncFormula => "解析式",
         ContextItemId.FuncInterval => "区间最值",
         ContextItemId.FuncTangent => "切线",
+        ContextItemId.FuncDerivative => "导函数 f'(x)",
+        ContextItemId.FuncCriticalPoints => "零点与极值",
+        ContextItemId.FuncScanLine => "水平穿线 y=m",
         _ => "",
     };
 
@@ -261,6 +270,8 @@ internal static partial class UnifiedShapePanel
             or ContextItemId.Definition or ContextItemId.FuncAreaRect
             or ContextItemId.FuncInverse or ContextItemId.FuncFourCompare or ContextItemId.FuncFormula
             or ContextItemId.FuncInterval or ContextItemId.FuncTangent or ContextItemId.TrigKeyPoints
+            or ContextItemId.FuncDerivative or ContextItemId.FuncCriticalPoints
+            or ContextItemId.FuncScanLine
             or ContextItemId.CoordGrid or ContextItemId.CoordTicks or ContextItemId.CoordTickLabels
             or ContextItemId.CoordRefYX or ContextItemId.CoordQuadrants or ContextItemId.CoordComplex
             or ContextItemId.SpaceLabels or ContextItemId.SpaceXoyPlane

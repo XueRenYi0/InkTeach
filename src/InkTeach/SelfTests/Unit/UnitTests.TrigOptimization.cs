@@ -431,38 +431,40 @@ internal static class UnitTestsTrigOptimization
         var wide = new RectF { MinX = 0f, MinY = 0f, MaxX = 2000f, MaxY = 1000f };
         var frame = new RectF { MinX = 700f, MinY = 300f, MaxX = 1100f, MaxY = 500f };
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigWave, frame, 1f, wide, 0, true, true);
-        Check.True(L.ItemCount == 9 && L.DropdownCount == 0 && L.DropdownPopup.IsEmpty
+        Check.True(L.ItemCount == 10 && L.DropdownCount == 0 && L.DropdownPopup.IsEmpty
                    && UnifiedShapePanel.FindItem(L, ContextItemId.TrigPeriods) < 0
                    && L.Ids[0] == ContextItemId.Collapse
                    && L.Ids[1] == ContextItemId.Axes && L.Ids[2] == ContextItemId.Demo
-                   && L.Ids[3] == ContextItemId.MoreMath,
-            $"正弦/余弦面板应为 [✕][坐标系][▶演示][⌄更多] 共 9 条且无周期下拉，实际 items={L.ItemCount} dd={L.DropdownCount}",
+                   && L.Ids[3] == ContextItemId.FuncTransform
+                   && L.Ids[4] == ContextItemId.MoreMath,
+            $"正弦/余弦面板应为 [✕][坐标系][▶演示][图像变换][⌄更多] 共 10 条且无周期下拉，实际 items={L.ItemCount} dd={L.DropdownCount}",
             file: "TrigOptimization");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigWave, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 6
+        Check.True(L.MoreCount == 5
                    && L.MoreIds[0] == ContextItemId.TrigKeyPoints
                    && L.MoreIds[1] == ContextItemId.FuncFormula
                    && L.MoreIds[2] == ContextItemId.AxesGrid
                    && L.MoreIds[3] == ContextItemId.FuncInterval
                    && L.MoreIds[4] == ContextItemId.FuncTangent
-                   && L.MoreIds[5] == ContextItemId.FuncTransform
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0
                    && !L.MorePopup.IsEmpty,
-            $"正弦/余弦「更多」= 五点标注/解析式/网格/区间最值/切线/图像变换，实际 {L.MoreCount}",
+            $"正弦/余弦「更多」= 五点标注/解析式/网格/区间最值/切线，实际 {L.MoreCount}",
             file: "TrigOptimization");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigTangent, frame, 1f, wide, 0, false, true);
-        Check.True(L.ItemCount == 9 && L.DropdownCount == 0
+        Check.True(L.ItemCount == 10 && L.DropdownCount == 0
                    && L.Ids[1] == ContextItemId.Axes && L.Ids[2] == ContextItemId.Demo
-                   && L.Ids[3] == ContextItemId.MoreMath,
-            "正切面板应为 [✕][坐标系][▶演示][⌄更多] 共 9 条", file: "TrigOptimization");
+                   && L.Ids[3] == ContextItemId.FuncTransform
+                   && L.Ids[4] == ContextItemId.MoreMath,
+            "正切面板应为 [✕][坐标系][▶演示][图像变换][⌄更多] 共 10 条", file: "TrigOptimization");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigTangent, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 6
+        Check.True(L.MoreCount == 5
                    && L.MoreIds[0] == ContextItemId.Asymptote
                    && L.MoreIds[1] == ContextItemId.FuncFormula
                    && L.MoreIds[2] == ContextItemId.AxesGrid
                    && L.MoreIds[3] == ContextItemId.FuncInterval
                    && L.MoreIds[4] == ContextItemId.FuncTangent
-                   && L.MoreIds[5] == ContextItemId.FuncTransform,
-            $"正切「更多」= 渐近线/解析式/网格/区间最值/切线/图像变换，实际 {L.MoreCount}", file: "TrigOptimization");
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0,
+            $"正切「更多」= 渐近线/解析式/网格/区间最值/切线，实际 {L.MoreCount}", file: "TrigOptimization");
 
         // 小样：正弦 / 余弦展示 1 个清晰完整周期；正切展示主支 + 两条竖虚线渐近线。
         foreach (var tool in new[] { Tool.Sine, Tool.Cosine, Tool.Tangent })

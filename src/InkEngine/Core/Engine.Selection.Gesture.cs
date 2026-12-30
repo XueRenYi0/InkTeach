@@ -190,6 +190,8 @@ public partial class InkEngine
                         return AutoSelZone.Furniture;
                     if (!layout.FuncTransformPopup.IsEmpty && layout.FuncTransformPopup.Contains(x, y))
                         return AutoSelZone.Furniture;
+                    if (!layout.FuncExprEditorPopup.IsEmpty && layout.FuncExprEditorPopup.Contains(x, y))
+                        return AutoSelZone.Furniture;
                 }
             }
             var selMenu = SelectionMenuRectNow();
@@ -351,6 +353,8 @@ public partial class InkEngine
         _dragHitStroke = null;
         ResetAlignSnapLatch();
         ClearAlignTargets();
+        ConicPanel.FuncExprPendingEdit = false;
+        ConicPanel.FuncExprPendingStroke = null;
         float dpi = DpiScale;      // 内容命中容差 / 粗细换算（"纸上的尺"，不跟界面档）
         float ui = FurnitureDpi;   // 选中家具（条 / 面板 / 手柄）的尺寸与命中：屏幕恒定
 
@@ -495,6 +499,30 @@ public partial class InkEngine
             }
         }
 
+        // M2：画布上解析式标签区域单击直达公式编辑器；双击已选中的自定义函数（松手未拖动）也打开。
+        if (!shift && !alt)
+        {
+            var labelStroke = HitCustomFuncFormulaLabel(x, y);
+            if (labelStroke != null)
+            {
+                if (!(Doc.Selected.Count == 1 && ReferenceEquals(Doc.Selected[0], labelStroke)))
+                {
+                    Doc.SelectOnly(new[] { labelStroke });
+                    _autoSelCollapsed = false;
+                }
+                _dirty = true;
+                OpenFuncExprEditor(labelStroke);
+                return true;
+            }
+            if (!SelfCheckMode && Doc.Selected.Count == 1
+                && Doc.Selected[0].Kind == StrokeKind.CustomFunc
+                && (Doc.HitObjectAt(x, y, ClickToleranceLogical * dpi) == Doc.Selected[0]
+                    || SelectionHandles.InsideUiFrame(frame, new Vector2(x, y), ui)))
+            {
+                ArmFuncExprEditOnDoubleClick(Doc.Selected[0]);
+            }
+        }
+
         // —— 1~3：有选中时才谈得上（没选中就直接跳到第 4 步的点选）——
         if (Doc.Selected.Count > 0)
         {
@@ -523,7 +551,7 @@ public partial class InkEngine
                                    or SelHandle.ConicAsymptote or SelHandle.ConicFocalChord or SelHandle.FuncParam
                                    or SelHandle.FuncParam2
                                    or SelHandle.FuncIntervalA or SelHandle.FuncIntervalB
-                                   or SelHandle.FuncTangent;
+                                   or SelHandle.FuncTangent or SelHandle.FuncScanLine;
             if (handleLike && SelectionHandles.ShapeEditable(Doc.Selected, out var shape))
             {
                 var sh = SelectionHandles.HandleOf(shape, h);
@@ -712,6 +740,66 @@ public partial class InkEngine
     internal bool SelectionGestureForTest(float x, float y, bool shift = false, bool alt = false)
         => TryBeginSelectionGesture(x, y, shift, alt);
 
+    /// <summary>「更多 → 图像变换 ▸」浮层按下分流：槽位点击应用 / 非可点击槽位与空白区拖动挪位。</summary>
+    private bool HandleFuncTransformPopupPress(Stroke s, in ContextPanelLayout L, float x, float y)
+    {
+        if (UnifiedShapePanel.IsFuncTransformDragZone(L, x, y))
+        {
+            BeginFuncTransformDrag(x, y);
+            return true;
+        }
+        int fslot = UnifiedShapePanel.FuncTransformSlotAt(L, x, y);
+        if (fslot >= 0)
+        {
+            var slot = (FuncTransformSlot)fslot;
+            if (UnifiedShapePanel.IsFuncTransformClickable(slot)) ApplyFuncTransformSlot(s, slot);
+        }
+        return true;
+    }
+
+    /// <summary>按下公式编辑器浮层的标题栏 / 空白区：进入浮层拖动（运行态，不带动函数、不产生撤销）。</summary>
+    internal void BeginFuncExprDrag(float x, float y)
+    {
+        var cp = ConicPanel;
+        cp.FuncExprDragging = true;
+        cp.FuncTransformDragging = false;
+        cp.PopupDragStartCanvas = new Vector2(x, y);
+        cp.PopupDragStartOffset = cp.FuncExprOffset;
+        _dirty = true;
+    }
+
+    /// <summary>按下图像变换单卡的顶部 / 区头空白或只读槽位：进入单卡拖动（运行态，不产生撤销）。</summary>
+    internal void BeginFuncTransformDrag(float x, float y)
+    {
+        var cp = ConicPanel;
+        cp.FuncTransformDragging = true;
+        cp.FuncExprDragging = false;
+        cp.PopupDragStartCanvas = new Vector2(x, y);
+        cp.PopupDragStartOffset = cp.FuncTransformOffset;
+        _dirty = true;
+    }
+
+    /// <summary>拖动中：按起手偏移 + 指针位移更新浮层偏移（布局侧负责夹回工作区）。</summary>
+    internal void UpdatePopupDrag(float x, float y)
+    {
+        var cp = ConicPanel;
+        if (!cp.FuncExprDragging && !cp.FuncTransformDragging) return;
+        var next = cp.PopupDragStartOffset + (new Vector2(x, y) - cp.PopupDragStartCanvas);
+        if (cp.FuncExprDragging) cp.FuncExprOffset = next;
+        else cp.FuncTransformOffset = next;
+        _dirty = true;
+    }
+
+    /// <summary>松手退出浮层拖动（不产生撤销记录，不动函数图形）。</summary>
+    internal void FinishPopupDrag()
+    {
+        var cp = ConicPanel;
+        if (!cp.FuncExprDragging && !cp.FuncTransformDragging) return;
+        cp.FuncExprDragging = false;
+        cp.FuncTransformDragging = false;
+        _dirty = true;
+    }
+
     /// <summary>自检用：结束一次选择手势（松手）。</summary>
     internal void EndSelectionGestureForTest() => EndSelDrag();
 
@@ -722,6 +810,8 @@ public partial class InkEngine
     /// </summary>
     internal void PanelDragMoveForTest(float x, float y)
     {
+        if (ConicPanel.FuncExprDragging || ConicPanel.FuncTransformDragging) { UpdatePopupDrag(x, y); return; }
+        if (ConicPanel.ParamSliderDragging) { ApplyParamSliderDragAt(x); return; }
         if (_sliderDragging) { DragWidthSliderTo(x); return; }
         if (_colorDragging) DragColorPickerTo(x, y);
     }
@@ -729,6 +819,8 @@ public partial class InkEngine
     /// <summary>自检用：结束浮层拖动（松手）——滑条提交、取色板按指针在不在板内决定应用/取消。</summary>
     internal void EndPanelDragForTest(float x, float y)
     {
+        if (ConicPanel.FuncExprDragging || ConicPanel.FuncTransformDragging) { FinishPopupDrag(); return; }
+        if (ConicPanel.ParamSliderDragging) { FinishParamSliderDrag(); return; }
         if (_sliderDragging) EndWidthSliderDrag();
         else if (_colorDragging) EndColorPickerDrag(x, y);
     }
@@ -1320,6 +1412,12 @@ public partial class InkEngine
     /// </summary>
     private void UpdateSelDrag(float x, float y)
     {
+        // M1/M2 浮层拖动（图像变换单卡 / 公式编辑器）：只改浮层偏移，不碰模型、不进撤销。
+        if (ConicPanel.FuncExprDragging || ConicPanel.FuncTransformDragging) { UpdatePopupDrag(x, y); return; }
+
+        // M3：含参参数滑块拖动（实时改参数，不碰变换，不带动整个函数）。
+        if (ConicPanel.ParamSliderDragging) { ApplyParamSliderDragAt(x); return; }
+
         // 参数滑杆：每帧只改一个参数并重采样，不碰变换。
         if (_figureParamDragging) { ApplyFigureParamAt(x); return; }
 
@@ -1537,6 +1635,12 @@ public partial class InkEngine
     /// </summary>
     private void EndSelDrag()
     {
+        // M1/M2 浮层拖动松手：退出拖动即可，不改模型、不产生撤销记录。
+        if (ConicPanel.FuncExprDragging || ConicPanel.FuncTransformDragging) { FinishPopupDrag(); return; }
+
+        // M3：含参参数滑块：提交一条 SetCustomFuncParamAction（一步撤销），结束。
+        if (ConicPanel.ParamSliderDragging) { FinishParamSliderDrag(); return; }
+
         // 参数滑杆：提交一步撤销，结束。
         if (_figureParamDragging) { FinishFigureParamDrag(); return; }
 
@@ -1606,6 +1710,192 @@ public partial class InkEngine
         ReattachAfterDrag();
 
         _dirty = true;
+    }
+
+    // =====================================================================
+    //  M3 含参自定义函数参数滑块（副行点击 / 拖动 / 往复动画）
+    // =====================================================================
+
+    /// <summary>参数滑块副行点击分发（命中槽位与绘制同源：UnifiedShapePanel.ParamSliderLayout）。返回 true = 已消费。</summary>
+    internal bool HandleParamRowClick(Stroke s, ContextPanelLayout L, float x, float y)
+    {
+        if (!UnifiedShapePanel.HasParamRow(s)) return false;
+        var lay = UnifiedShapePanel.ParamSliderFor(s, L, FurnitureDpi);
+        if (lay.IsEmpty) return true;
+        var slot = UnifiedShapePanel.ParamSlotAt(lay, x, y);
+        switch (slot)
+        {
+            case ParamSliderSlot.Play:
+                ToggleParamAnim(s);
+                break;
+            case ParamSliderSlot.Minus:
+                StepCustomFuncParam(s, -1);
+                break;
+            case ParamSliderSlot.Plus:
+                StepCustomFuncParam(s, 1);
+                break;
+            case ParamSliderSlot.Range:
+                CycleCustomFuncParamRange(s);
+                break;
+            case ParamSliderSlot.Track:
+                BeginParamSliderDrag(s, x, y);
+                break;
+            default:
+                _dirty = true;
+                break;
+        }
+        return true;
+    }
+
+    /// <summary>切换参数往复动画（约 4 秒扫过 [-R, R] 单程；纯运行态、不进撤销）。</summary>
+    private void ToggleParamAnim(Stroke s)
+    {
+        var cp = ConicPanel;
+        if (cp.ParamAnimPlaying && ReferenceEquals(cp.ParamAnimStroke, s))
+        {
+            StopParamAnim();
+            return;
+        }
+        cp.ParamAnimStroke = s;
+        cp.ParamAnimPlaying = true;
+        cp.ParamAnimLastMs = 0;
+        float range = ElemFuncCustom.NormalizeParamRange(s.CustomFuncParamRange);
+        float a = ElemFuncCustom.EffectiveParamA(s);
+        cp.ParamAnimDir = a >= range * 0.999f ? -1 : 1;
+        _dirty = true;
+    }
+
+    internal void StopParamAnim()
+    {
+        var cp = ConicPanel;
+        if (!cp.ParamAnimPlaying && cp.ParamAnimStroke == null && cp.ParamAnimLastMs == 0) return;
+        cp.ParamAnimPlaying = false;
+        cp.ParamAnimStroke = null;
+        cp.ParamAnimLastMs = 0;
+        _dirty = true;
+    }
+
+    /// <summary>每帧推进参数往复动画（复用 StepConicPanel 帧推进机制）：刷新分块缓存、不产生撤销历史。</summary>
+    private void AdvanceParamAnim(Stroke s)
+    {
+        var cp = ConicPanel;
+        if (!cp.ParamAnimPlaying || !ReferenceEquals(cp.ParamAnimStroke, s)) return;
+        if (cp.ParamSliderDragging || !UnifiedShapePanel.HasParamRow(s))
+        {
+            StopParamAnim();
+            return;
+        }
+        double now = NowMs;
+        if (cp.ParamAnimLastMs <= 0) cp.ParamAnimLastMs = (long)now;
+        float dt = (float)Math.Clamp((now - cp.ParamAnimLastMs) / 1000.0, 0.0, 0.05);
+        cp.ParamAnimLastMs = (long)now;
+        if (!(dt > 0f)) return;
+
+        float range = ElemFuncCustom.NormalizeParamRange(s.CustomFuncParamRange);
+        float a = ElemFuncCustom.EffectiveParamA(s);
+        int dir = cp.ParamAnimDir >= 0 ? 1 : -1;
+        float next = a + dir * range * 0.5f * dt;   // 2R / 4s = R/2 per sec
+        if (next >= range) { next = range; cp.ParamAnimDir = -1; }
+        else if (next <= -range) { next = -range; cp.ParamAnimDir = 1; }
+        if (!s.SetCustomFuncParam(next, range)) return;
+        Doc.Dirty.Add(s.PaddedBounds);
+        Doc.Version++;
+        _dirty = true;
+    }
+
+    /// <summary>点 [−] / [+]：步进 ±0.1，一步撤销。</summary>
+    private void StepCustomFuncParam(Stroke s, int dir)
+    {
+        StopParamAnim();
+        float range = ElemFuncCustom.NormalizeParamRange(s.CustomFuncParamRange);
+        float next = UnifiedShapePanel.StepParamA(s.CustomFuncParamA, range, dir);
+        var act = new SetCustomFuncParamAction(s, next, range);
+        if (!act.HasChange) return;
+        act.Redo(Doc);
+        Doc.CommitInteractive(act);
+        _dirty = true;
+    }
+
+    /// <summary>点 [±5]：量程循环 ±5 → ±10 → ±2，并自动夹紧当前 a，一步撤销。</summary>
+    private void CycleCustomFuncParamRange(Stroke s)
+    {
+        StopParamAnim();
+        float nextRange = UnifiedShapePanel.NextParamRange(s.CustomFuncParamRange);
+        float nextA = UnifiedShapePanel.ClampParamA(s.CustomFuncParamA, nextRange);
+        var act = new SetCustomFuncParamAction(s, nextA, nextRange);
+        if (!act.HasChange) return;
+        act.Redo(Doc);
+        Doc.CommitInteractive(act);
+        _dirty = true;
+    }
+
+    /// <summary>按下滑块轨道：进入拖参数手势（立刻跳到点击位置；松手只提交一条历史）。</summary>
+    private void BeginParamSliderDrag(Stroke s, float x, float y)
+    {
+        StopParamAnim();
+        var cp = ConicPanel;
+        cp.ParamSliderDragging = true;
+        cp.ParamSliderStroke = s;
+        cp.ParamSliderStartA = ElemFuncCustom.EffectiveParamA(s);
+        SelDragging = true;
+        _dragIsMove = false;
+        _dragHandle = SelHandle.None;
+        _selDragMoved = true;
+        _dragStartPoint = new Vector2(x, y);
+        ApplyParamSliderDragAt(x);
+        _dirty = true;
+    }
+
+    /// <summary>拖动中：按同一份轨道几何反解 a（吸附 0.1 + 经典值），实时刷新几何与分块。</summary>
+    private void ApplyParamSliderDragAt(float x)
+    {
+        var cp = ConicPanel;
+        var s = cp.ParamSliderStroke;
+        if (!cp.ParamSliderDragging || s == null) return;
+        var L = UnifiedPanelLayoutNow();
+        if (L == null || L.ExtraRect.IsEmpty) return;
+        float range = ElemFuncCustom.NormalizeParamRange(s.CustomFuncParamRange);
+        var lay = UnifiedShapePanel.ComputeParamSlider(L.ExtraRect, FurnitureDpi, range);
+        if (lay.IsEmpty) return;
+        float nextA = UnifiedShapePanel.ParamAFromX(lay, x, range);
+        if (MathF.Abs(nextA - s.CustomFuncParamA) < 1e-4f) return;
+        if (!s.SetCustomFuncParam(nextA, range)) return;
+        Doc.Dirty.Add(s.PaddedBounds);
+        Doc.Version++;
+        _dirty = true;
+    }
+
+    /// <summary>松手：从起手 a 到最终 a 提交一条 SetCustomFuncParamAction（一步撤销）。</summary>
+    private void FinishParamSliderDrag()
+    {
+        var cp = ConicPanel;
+        var s = cp.ParamSliderStroke;
+        float startA = cp.ParamSliderStartA;
+        cp.ParamSliderDragging = false;
+        cp.ParamSliderStroke = null;
+        cp.ParamSliderStartA = 0f;
+        SelDragging = false;
+        _dragIsMove = false;
+        _dragHandle = SelHandle.None;
+        _selDragMoved = false;
+        if (s != null)
+        {
+            float range = ElemFuncCustom.NormalizeParamRange(s.CustomFuncParamRange);
+            float newA = ElemFuncCustom.EffectiveParamA(s);
+            var act = new SetCustomFuncParamAction(s, startA, range, newA, range);
+            if (act.HasChange)
+            {
+                act.Redo(Doc);
+                Doc.CommitInteractive(act);
+            }
+        }
+        _dirty = true;
+    }
+
+    /// <summary>自检用：拖动中的参数滑块移动到画布 x（和真机 OnPointerMove 同一条 ApplyParamSliderDragAt）。</summary>
+    internal void DragParamSliderForTest(float x)
+    {
+        if (ConicPanel.ParamSliderDragging) ApplyParamSliderDragAt(x);
     }
 
 }

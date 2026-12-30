@@ -75,6 +75,8 @@ public partial class InkEngine
         // ——换临时设置路径、关掉导出对话框……用户想对照手感，结果程序进了半个自检状态，
         // **而且他看不出来**。现在这份白名单在 `StartupArgs` 里，并有单测覆盖。
         SelfCheckMode = StartupArgs.IsSelfCheck(mode);
+        // M2：自检模式不碰用户真实 custom-func-history.json（测试可注入 HistoryPathOverride 临时路径）。
+        FuncExprEditorState.SkipRealHistoryPath = SelfCheckMode;
 
         if (mode == "--langaudit")
         {
@@ -1923,6 +1925,7 @@ public partial class InkEngine
             StepEngineTooltip();              // 引擎侧悬停提示的 500ms 延迟（到点点亮）
             StepTimerCard();                  // 课堂计时卡片：推进秒数 / 到点 / 同步接输入小窗
             StepRollCard();                   // 课堂点名卡片：滚动推进 / 同步接输入小窗
+            NoiseMeter.Step(this);            // 课堂实时分贝仪：采样推进 / 呼吸刷新节流 / 同步接输入小窗
             // 设备卡（2026-10-17）：和 StepPpt 一样**两处都调**——Loop 这条负责"空闲也在转"，
             // RenderAll 那条负责自检驱动；函数自己幂等（每天最多传一次）。
             MaybeDeviceCardUpload();
@@ -1994,6 +1997,9 @@ public partial class InkEngine
                 int fadeWait = PageBarFade.Host.WaitMs(NowMs, EffectivePageBarFadeOn, PageBarKeepSolidNow);
                 if (fadeWait > 0)
                     waitMs = waitMs > 0 ? Math.Min(waitMs, fadeWait) : fadeWait;
+                int noiseWait = NoiseMeter.NextWaitMs(NowMs);
+                if (noiseWait > 0)
+                    waitMs = waitMs > 0 ? Math.Min(waitMs, noiseWait) : noiseWait;
                 if (waitMs > 0)
                     Native.MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, (uint)waitMs, Native.QS_ALLINPUT, 0);
                 else
@@ -2420,6 +2426,7 @@ public partial class InkEngine
         StepDocPanFling(); // PDF 手掌拖页松手后的惯性（每帧衰减；自检也走这一条）
         StepTimerCard();  // 课堂计时卡片同理：自检用"抽消息＋渲染"驱动，不走主循环
         StepRollCard();   // 课堂点名卡片同理
+        NoiseMeter.Step(this);
         PumpRadialPalette();   // 呼出盘同理：自检用"抽消息＋渲染"驱动，不走主循环
 
         // 书写期间的 GC 低延迟档：超时退回。放在这里**和自动存档同一个理由**——
@@ -2543,6 +2550,9 @@ public partial class InkEngine
             rendered[0] = true;
             WindowSkipScheduler.Commit(_windows[0], this, scene, true);
         }
+
+        // 课堂实时分贝仪的脏区历史必须在所有窗口都渲染完之后统一消费一次（多屏同帧读取同一份上一帧历史）。
+        NoiseMeter.ConsumeDirtyHistory();
 
         // 本帧的页层版本水位（下一帧据此判断"页图是不是刚变过、要不要全画"）。
         if (scene.Valid) SkipFrameState.Host.PagesVersionBaseline = pagesVerAtFrameStart;
@@ -2914,6 +2924,23 @@ public partial class InkEngine
             return new IntPtr(1);
         }
 
+        // M2：自定义函数公式编辑器打开时，实体键盘直通（WM_KEYDOWN / WM_CHAR / WM_KEYUP 全吃，不触发白板快捷键）。
+        if (ConicPanel.FuncExprEditor.IsOpen)
+        {
+            if (msg == Native.WM_CHAR)
+            {
+                HandleFuncExprEditorChar(wParam);
+                return IntPtr.Zero;
+            }
+            if (msg == Native.WM_KEYDOWN || msg == Native.WM_SYSKEYDOWN)
+            {
+                HandleFuncExprEditorKeyDown(wParam, lParam);
+                return IntPtr.Zero;
+            }
+            if (msg == Native.WM_KEYUP || msg == Native.WM_SYSKEYUP)
+                return IntPtr.Zero;
+        }
+
         // 面板的"接输入小窗"（方案 B）：它只收输入，什么都不画。
         // 键盘消息不能落进小窗默认 DefWindowProc 黑洞：直接放行到下面主 WM_KEYDOWN/WM_KEYUP 统一处理。
         bool inputKeyMsg = msg is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN
@@ -2942,6 +2969,10 @@ public partial class InkEngine
             // 常驻小白点的"接输入小窗"（穿透下点选/拖动；呼出盘展开时收扇区）。
             if (AssistiveDot.IsInputWindow(hWnd))
                 return AssistiveDotInputWndProc(hWnd, msg, wParam, lParam);
+
+            // 课堂实时分贝仪的接输入小窗（穿透下点选/拖拽角落徽章与设置弹层）。
+            if (NoiseMeter.IsInputWindow(hWnd))
+                return NoiseMeter.InputWndProc(this, hWnd, msg, wParam, lParam);
 
             // 点名卡片的"接输入小窗"（同上）。
             if (_rollInputHwnd != IntPtr.Zero && hWnd == _rollInputHwnd)
@@ -3042,7 +3073,8 @@ public partial class InkEngine
                 bool mine = UiContains(hitX, hitY) || PptBarContains(hitX, hitY)
                          || PageEdgeContains(hitX, hitY)
                          || ReplayBarContains(hitX, hitY)
-                         || TimerCardContains(hitX, hitY) || RollCardContains(hitX, hitY);
+                         || TimerCardContains(hitX, hitY) || RollCardContains(hitX, hitY)
+                         || FuncExprEditorContainsScreen(hitX, hitY);
                 if (mine) _cntNcHitClient++;
                 return new IntPtr(mine ? Native.HTCLIENT : Native.HTTRANSPARENT);
 
@@ -3098,6 +3130,7 @@ public partial class InkEngine
 
             case Native.WM_MOUSEACTIVATE:
                 if (FreezeOn) return new IntPtr(Native.MA_NOACTIVATE);
+                if (ConicPanel.FuncExprEditor.IsOpen) return new IntPtr(Native.MA_ACTIVATE);
                 if (_overlayAppFullscreen && !PassThrough && !PptMode)
                     return new IntPtr(Native.MA_ACTIVATE);
                 return new IntPtr(Native.MA_NOACTIVATE);
@@ -3874,7 +3907,7 @@ public partial class InkEngine
         ReassertInput(_timerInputHwnd, _timerInputShown, insertAfter, forcePromote);
         ReassertInput(_rollInputHwnd, _rollInputShown, insertAfter, forcePromote);
         _pageEdge.ReassertTopmost(forcePromote);
-        AssistiveDot.ReassertTopmost(forcePromote);
+        AssistiveDot.ReassertTopmost(forcePromote); NoiseMeter.ReassertTopmost(forcePromote);
     }
 
     /// <summary>
@@ -4027,7 +4060,8 @@ public partial class InkEngine
         return h == _uiInputHwnd || h == _pptInputHwnd || h == _pptZoomInputHwnd
             || h == _timerInputHwnd || h == _rollInputHwnd
             || _pageEdge.IsInputWindow(h)
-            || AssistiveDot.IsInputWindow(h);
+            || AssistiveDot.IsInputWindow(h)
+            || NoiseMeter.IsInputWindow(h);
     }
 
     /// <summary>
@@ -4057,6 +4091,7 @@ public partial class InkEngine
         if (_replayPlaying) d |= FrameDrive.Replay;
         if (TimerWantsFrame) d |= FrameDrive.Timer;
         if (RollWantsFrame) d |= FrameDrive.Roll;
+        if (NoiseMeter.WantsFrame) d |= FrameDrive.Timer;
         if (RadialPaletteActive) d |= FrameDrive.Radial;
         if (TooltipPending) d |= FrameDrive.Tooltip;
         if (DocCam.Active && DocCam.WantsFrame) d |= FrameDrive.Timer;
@@ -4134,4 +4169,10 @@ public partial class InkEngine
             + $"fps={_fps:F0}，记录≈{_lastRecordMs:F1}ms，ws={_workingSetMb:F0}MB");
     }
 
+    internal bool HandleFuncExprEditorKeyDown(IntPtr wParam, IntPtr lParam)
+        => FuncExprEditorHost.HandleKeyDown(this, wParam, lParam);
+    internal bool HandleFuncExprEditorChar(IntPtr wParam)
+        => FuncExprEditorHost.HandleChar(this, wParam);
+    private bool FuncExprEditorContainsScreen(float screenX, float screenY)
+        => FuncExprEditorHost.ContainsScreen(this, screenX, screenY);
 }

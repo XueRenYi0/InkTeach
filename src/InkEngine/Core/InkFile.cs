@@ -136,7 +136,7 @@ public partial class InkEngine
     /// <summary>「墨迹」页显示的上次动作结果（保存/打开成功与失败都写在这儿）。</summary>
     internal string InkStatus { get; private set; } = "";
 
-    private void SetInkStatus(string text)
+    internal void SetInkStatus(string text)
     {
         InkStatus = text;
         Console.WriteLine("[墨迹] " + text);

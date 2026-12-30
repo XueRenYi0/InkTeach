@@ -292,6 +292,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
         ProfileEditorLauncher.TryLaunch(exePath, profilesRoot, out _, msg => Console.WriteLine(msg));
     }
     public void SetUiOverlay(bool open) => _engine.SetUiOverlayFromUi(open);
+    public void ToggleNoiseMeter() => _engine.NoiseMeter.Toggle(_engine);
     public void RefreshOverlayZOrder() => _engine.RefreshOverlayZOrderAfterUiClosed();
     public void SetPageBarPreview(bool on) => _engine.SetPageBarPreviewFromUi(on);
     public void SetRadialPreview(bool on, int sector = -1) => _engine.SetRadialPreviewFromUi(on, sector);

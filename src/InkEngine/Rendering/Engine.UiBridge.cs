@@ -289,10 +289,12 @@ public partial class InkEngine
         DocCamActive = DocCam.Active, DocCamHandMode = DocCam.HandMode,
         CanvasTopmostOn = CanvasTopmostOn,
         PageBarIdleFadeOn = PageBarIdleFadeOn,
+        NoiseMeterOpen = NoiseMeter.Open,
+        NoiseMeterTitleStyle = NoiseMeter.Logic.Config.TitleStyle,
         HotkeyVersion = HotkeyVersion,
     };
 
-    private void NotifyUiStateChanged()
+    internal void NotifyUiStateChanged()
     {
         if (Ui == null) return;
         // [10.2.2 P0] 状态真的变了 → 让 UiHost 的缓存快照失效。

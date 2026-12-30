@@ -817,6 +817,9 @@ internal sealed partial class OverlayWindow
         DrawElemFuncFormula(s, extra);
         // 初等 / 三角函数通用「动切线 &amp; 斜率」：暖橙切线、白底切点、避让斜率标签。
         DrawElemFuncTangent(s, extra);
+        // M4 自定义函数教学三件套：导函数虚线 / 零点极值标注 / 水平穿线 y=m 与交点计数。
+        if (!auxOnly) FuncAnalysisRenderer.DrawElemFuncAnalysis(_ctx, Dpi, s, extra,
+            Brush, FuncFormulaFormat, MeasureTextWidth, DrawElemFuncCompareTag);
         // 正弦 / 余弦「五点标注」实心小圆点。
         DrawTrigKeyDots(s, extra);
         // 正弦型「五点标注」：五颗关键点 + 坐标小标签。

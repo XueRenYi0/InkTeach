@@ -34,6 +34,7 @@ public sealed partial class FullUi
 
     private const int PluginsTileCode = 12;
     private const int DocCamTileCode = 13;
+    private const int NoiseTileCode = 14;
     private const int HubGridCols = 4;
     private const float HubTileH = 98f;
     private const float HubTileGap = 14f;
@@ -41,13 +42,13 @@ public sealed partial class FullUi
     private const float HubSysPrimaryGap = 12f;
     private const float HubSysUtilityH = 36f;
     private const float HubSysUtilityGap = 10f;
-    /// <summary>启动器格子编号上界（0..13；含移除的 3/6/10 与系统栏的 8/12）。</summary>
-    private const int HubTileTotal = 14;
+    /// <summary>启动器格子编号上界（0..14；含移除的 3/6/10、系统栏的 8/12 与分贝仪 14）。</summary>
+    private const int HubTileTotal = 15;
 
     private static readonly int[] HomeGridCodesWithDocCam =
-        { 0, 1, 2, AiTileCode, DocCamTileCode, 4, 7, 5 };
+        { 0, 1, 2, NoiseTileCode, DocCamTileCode, 4, 7, 5 };
     private static readonly int[] HomeGridCodesNoDocCam =
-        { 0, 1, 2, AiTileCode, 4, 7, 5 };
+        { 0, 1, 2, NoiseTileCode, 4, 7, 5 };
 
     /// <summary>主页 4×2 主格顺序（固定 8 格；极端情况下没有视频展台就按 4 列排 7 格）。</summary>
     private int[] HomeGridCodes => DocCamTileVisible ? HomeGridCodesWithDocCam : HomeGridCodesNoDocCam;
@@ -606,6 +607,7 @@ public sealed partial class FullUi
             case 7: return "more.home.recent";
         }
         if (code == AiTileCode) return "more.home.ai";
+        if (code == NoiseTileCode) return "more.home.noise";
         if (code == DocCamTileCode) return "more.home.doccam";
         if (code == HelpTileCode) return "more.home.help";
         if (code == PluginsTileCode) return "more.home.plugins";
@@ -915,6 +917,9 @@ public sealed partial class FullUi
                   ? "语音/文字出题；1A 先出示例题卡（不联网）"
                   : "开发中：AI 出题先暂停，等新想法后再开放",
               AiEntryEnabled, false),
+        NoiseTileCode => ((_host?.State.NoiseMeterTitleStyle ?? 0) switch { 1 => "自习神器", 2 => "自习静修", _ => "自习修仙" },
+              "实时分贝悬浮监测；安静绿 / 偏高黄 / 持续超标红光警示，支持三花聚顶与五气朝元",
+              true, false),
         DocCamTileCode => ("视频展台",
               "高拍仪 / 摄像头高清展示、多图对比，并可一键发到白板或叠加批注",
               true, false),
@@ -962,19 +967,25 @@ public sealed partial class FullUi
     {
         int code = hitCode - MoreHitTile;
         bool hot = _moreHover == hitCode;
+        bool noiseOn = code == NoiseTileCode && _host?.State.NoiseMeterOpen == true;
         var rr = new RoundedRectangle(new Vortice.RawRectF(t.MinX, t.MinY, t.MaxX, t.MaxY), 14f, 14f);
-        Color4 fill = _dark
+        Color4 fill = noiseOn
+            ? (_dark ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.20f)
+                     : new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.12f))
+            : _dark
             ? (hot ? new Color4(0.43f, 0.72f, 1f, 0.16f)
                    : new Color4(1f, 1f, 1f, 0.06f))
             : (hot ? new Color4(0.906f, 0.949f, 0.996f, 1f)
                    : new Color4(0.957f, 0.964f, 0.978f, 1f));
-        Color4 border = _dark
+        Color4 border = noiseOn
+            ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, _dark ? 0.78f : 0.68f)
+            : _dark
             ? (hot ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.52f)
                    : new Color4(1f, 1f, 1f, 0.085f))
             : (hot ? new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.42f)
                    : new Color4(0f, 0f, 0f, 0.065f));
         ctx.FillRoundedRectangle(rr, Brush(ctx, fill));
-        ctx.DrawRoundedRectangle(rr, Brush(ctx, border), 1f);
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, border), noiseOn ? 1.6f : 1f);
 
         Color4 ink = !enabled ? new Color4(InkCol.R, InkCol.G, InkCol.B, 0.38f)
                    : danger ? new Color4(0.84f, 0.22f, 0.22f, 1f)
@@ -1015,6 +1026,7 @@ public sealed partial class FullUi
             1 => "hubRoll",
             2 => "laserSparkle",
             AiTileCode => "mathFormula",
+            NoiseTileCode => "hubNoise",
             DocCamTileCode => "camera",
             4 => "hubFolder",
             7 => "hubRecent",
@@ -1385,6 +1397,10 @@ public sealed partial class FullUi
                 _helpScroll = 0f;
                 _moreH.To(MoreHelpH(), Tokens.MoreOpenMs);
                 Invalidate();
+                break;
+            case NoiseTileCode:                       // 课堂实时分贝仪
+                CloseMore();
+                _host?.Commands.ToggleNoiseMeter();
                 break;
             case PluginsTileCode:                     // 组件状态（10.5.3 起只读；本地重扫由页面进入时做）
                 SetMorePage(MorePage.Plugins, push: true);

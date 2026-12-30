@@ -48,6 +48,7 @@ internal sealed partial class App
         r = PanelUnitCircleTests(); pass += r.pass; fail += r.fail;
         r = PanelNormalDistTests(); pass += r.pass; fail += r.fail;
         r = PanelCustomFuncTests(); pass += r.pass; fail += r.fail;
+        r = PanelCustomFuncParamTests(); pass += r.pass; fail += r.fail;
         r = PanelFuncTransformTests(); pass += r.pass; fail += r.fail;
         r = PanelFocalChordTests(); pass += r.pass; fail += r.fail;
         r = PanelSaveDefaultPrefsTests(); pass += r.pass; fail += r.fail;
@@ -133,13 +134,13 @@ internal sealed partial class App
         return took;
     }
 
-    /// <summary>点开「更多 → 图像变换 ▸」子面板；返回是否已打开且浮层矩形非空。</summary>
+    /// <summary>点开主行「图像变换」单卡浮层；返回是否已打开、浮层矩形非空且「更多」未同时展开。</summary>
     private bool PanelOpenFuncTransform()
     {
-        if (!ConicPanel.MoreOpen && !PanelOpenMore()) return false;
-        bool took = PanelClickMoreRow(ContextItemId.FuncTransform);
+        bool took = PanelClickCardItem(ContextItemId.FuncTransform);
         var L = UnifiedPanelLayoutNow();
-        return took && ConicPanel.FuncTransformOpen && L != null && !L.FuncTransformPopup.IsEmpty;
+        return took && ConicPanel.FuncTransformOpen && L != null && !L.FuncTransformPopup.IsEmpty
+               && !ConicPanel.MoreOpen && L.MorePopup.IsEmpty;
     }
 
     /// <summary>点「图像变换」子面板里的槽位中心（不存在返回 false）。</summary>
@@ -2297,11 +2298,12 @@ internal sealed partial class App
               ElemFuncGeometry.FormatFormula(s));
 
         var L = UnifiedPanelLayoutNow();
-        Check("自定义函数·主行 [收起][坐标系][编辑公式][更多⌄] + 通用区",
-              L != null && L.ItemCount == 9 && L.Ids[0] == ContextItemId.Collapse
+        Check("自定义函数·主行 [收起][坐标系][编辑公式][图像变换][更多⌄] + 通用区",
+              L != null && L.ItemCount == 10 && L.Ids[0] == ContextItemId.Collapse
               && L.Ids[1] == ContextItemId.Axes && L.Ids[2] == ContextItemId.FuncEditExpr
-              && L.Ids[3] == ContextItemId.MoreMath && L.Ids[4] == ContextItemId.Separator
-              && L.Ids[5] == ContextItemId.GenericColor && L.Ids[8] == ContextItemId.GenericMore,
+              && L.Ids[3] == ContextItemId.FuncTransform
+              && L.Ids[4] == ContextItemId.MoreMath && L.Ids[5] == ContextItemId.Separator
+              && L.Ids[6] == ContextItemId.GenericColor && L.Ids[9] == ContextItemId.GenericMore,
               L == null ? "layout null" : $"items={L.ItemCount}");
         Check("自定义函数·条目语义与悬停提示（编辑公式 = Action）",
               UnifiedShapePanel.KindOf(ContextItemId.FuncEditExpr) == ContextItemKind.Action
@@ -2310,7 +2312,13 @@ internal sealed partial class App
               && UnifiedShapePanel.TooltipNote(ContextItemId.FuncEditExpr).Length > 0
               && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncTangent) == "切线"
               && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncFormula) == "解析式"
-              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncInterval) == "区间最值",
+              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncInterval) == "区间最值"
+              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncDerivative) == "导函数 f'(x)"
+              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncCriticalPoints) == "零点与极值"
+              && UnifiedShapePanel.ToggleLabel(s, ContextItemId.FuncScanLine) == "水平穿线 y=m"
+              && UnifiedShapePanel.KindOf(ContextItemId.FuncDerivative) == ContextItemKind.Toggle
+              && UnifiedShapePanel.KindOf(ContextItemId.FuncCriticalPoints) == ContextItemKind.Toggle
+              && UnifiedShapePanel.KindOf(ContextItemId.FuncScanLine) == ContextItemKind.Toggle,
               $"action={UnifiedShapePanel.KindOf(ContextItemId.FuncEditExpr)}");
 
         bool tookAxesOff = PanelClickCardItem(ContextItemId.Axes);
@@ -2321,25 +2329,33 @@ internal sealed partial class App
 
         bool moreOpen = PanelOpenMore();
         var Lm = UnifiedPanelLayoutNow();
-        Check("自定义函数·「更多」溢出 5 行：切线 / 解析式 / 网格 / 区间最值 / 图像变换 + 设为默认样式",
-              moreOpen && Lm.MoreCount == 5
-              && Lm.MoreIds[0] == ContextItemId.FuncTangent
-              && Lm.MoreIds[1] == ContextItemId.FuncFormula
-              && Lm.MoreIds[2] == ContextItemId.AxesGrid
-              && Lm.MoreIds[3] == ContextItemId.FuncInterval
-              && Lm.MoreIds[4] == ContextItemId.FuncTransform
+        Check("自定义函数·「更多」溢出 7 行：导函数/零点极值/水平穿线/切线/解析式/网格/区间最值 + 设为默认样式",
+              moreOpen && Lm.MoreCount == 7
+              && Lm.MoreIds[0] == ContextItemId.FuncDerivative
+              && Lm.MoreIds[1] == ContextItemId.FuncCriticalPoints
+              && Lm.MoreIds[2] == ContextItemId.FuncScanLine
+              && Lm.MoreIds[3] == ContextItemId.FuncTangent
+              && Lm.MoreIds[4] == ContextItemId.FuncFormula
+              && Lm.MoreIds[5] == ContextItemId.AxesGrid
+              && Lm.MoreIds[6] == ContextItemId.FuncInterval
+              && Array.IndexOf(Lm.MoreIds, ContextItemId.FuncTransform) < 0
               && Lm.MoreFooterId == ContextItemId.SaveAsDefault && !Lm.MoreFooterRect.IsEmpty,
               $"open={moreOpen} rows={Lm.MoreCount}");
         int undoBeforeMore = Doc.UndoDepth;
+        bool tookDeriv = PanelClickMoreRow(ContextItemId.FuncDerivative);
+        bool tookCrit = PanelClickMoreRow(ContextItemId.FuncCriticalPoints);
+        bool tookScan = PanelClickMoreRow(ContextItemId.FuncScanLine);
         bool tookTan = PanelClickMoreRow(ContextItemId.FuncTangent);
         bool tookFor = PanelClickMoreRow(ContextItemId.FuncFormula);
         bool tookGrid = PanelClickMoreRow(ContextItemId.AxesGrid);
         bool tookInt = PanelClickMoreRow(ContextItemId.FuncInterval);
-        Check("自定义函数·溢出四项依次置开、各一步撤销、弹层保持",
-              tookTan && tookFor && tookGrid && tookInt
+        Check("自定义函数·溢出七项依次置开、各一步撤销、弹层保持（含 M4 三开关）",
+              tookDeriv && tookCrit && tookScan && tookTan && tookFor && tookGrid && tookInt
+              && s.CustomFuncShowDerivative && s.CustomFuncShowCriticalPoints && s.CustomFuncShowScanLine
+              && s.CustomFuncFlags == 0x07
               && s.FuncShowTangent && s.FuncShowFormula && s.Grid && s.FuncShowInterval
-              && Doc.UndoDepth == undoBeforeMore + 4 && ConicPanel.MoreOpen,
-              $"tan={s.FuncShowTangent} formula={s.FuncShowFormula} grid={s.Grid} int={s.FuncShowInterval} undo={Doc.UndoDepth}");
+              && Doc.UndoDepth == undoBeforeMore + 7 && ConicPanel.MoreOpen,
+              $"deriv={s.CustomFuncShowDerivative} crit={s.CustomFuncShowCriticalPoints} scan={s.CustomFuncShowScanLine} tan={s.FuncShowTangent} formula={s.FuncShowFormula} grid={s.Grid} int={s.FuncShowInterval} undo={Doc.UndoDepth}");
         SettleFrames(100);
         Check("自定义函数·全部辅助开可正常出帧（无异常）",
               !PassThrough && UnifiedPanelActive && ElemFuncGeometry.MainPolylines(s).Count >= 1,
@@ -2347,19 +2363,53 @@ internal sealed partial class App
 
         Span<ShapeHandle> hs = stackalloc ShapeHandle[12];
         int hn = SelectionHandles.ShapeHandlesOf(s, hs);
-        Check("自定义函数·8 颗手柄：切线 / 四轴端 / 区间两端 / 格距（无函数参数手柄）",
-              hn == 8 && hs[0] == ShapeHandle.FuncTangent
-              && hs[1] == ShapeHandle.AxisRight && hs[4] == ShapeHandle.AxisBottom
-              && hs[5] == ShapeHandle.FuncIntervalA && hs[6] == ShapeHandle.FuncIntervalB
-              && hs[7] == ShapeHandle.Vertex3,
+        Check("自定义函数·9 颗手柄：切线 / 穿线 / 四轴端 / 区间两端 / 格距（无函数参数手柄）",
+              hn == 9 && hs[0] == ShapeHandle.FuncTangent && hs[1] == ShapeHandle.FuncScanLine
+              && hs[2] == ShapeHandle.AxisRight && hs[5] == ShapeHandle.AxisBottom
+              && hs[6] == ShapeHandle.FuncIntervalA && hs[7] == ShapeHandle.FuncIntervalB
+              && hs[8] == ShapeHandle.Vertex3,
               $"n={hn}");
         Check("自定义函数·切线几何有效（默认切点 x=0，k=1）",
               ElemFuncTangent.TryGetGeometry(s, out var tg) && tg.Valid && NearF(tg.Slope, 1f, 0.01f),
               $"slope={tg.Slope:F3}");
-        Check("自定义函数·无函数参数手柄互译",
+        Check("自定义函数·无函数参数手柄互译 + 穿线手柄互译",
               SelectionHandles.HandleOf(s, SelHandle.FuncParam) == ShapeHandle.None
-              && SelectionHandles.HandleOf(s, SelHandle.FuncTangent) == ShapeHandle.FuncTangent,
-              $"p={SelectionHandles.HandleOf(s, SelHandle.FuncParam)} tan={SelectionHandles.HandleOf(s, SelHandle.FuncTangent)}");
+              && SelectionHandles.HandleOf(s, SelHandle.FuncTangent) == ShapeHandle.FuncTangent
+              && SelectionHandles.HandleOf(s, SelHandle.FuncScanLine) == ShapeHandle.FuncScanLine,
+              $"p={SelectionHandles.HandleOf(s, SelHandle.FuncParam)} tan={SelectionHandles.HandleOf(s, SelHandle.FuncTangent)} scan={SelectionHandles.HandleOf(s, SelHandle.FuncScanLine)}");
+
+        // M4 水平穿线手柄拖动：实时预览 y=m、自动吸附极值相切临界值、松手一条撤销。
+        int undoBeforeScanDrag = Doc.UndoDepth;
+        ElemFuncGeometry.LocalFrame4(s, out var sfo, out float sfu, out float sfMinU, out float sfMaxU,
+            out float sfMinV, out float sfMaxV);
+        float snapTol = MathF.Max((sfMaxV - sfMinV) * 0.03f, 10f / sfu);
+        var scanHandleC = SelectionHandles.ShapeHandleCanvasPosition(s, ShapeHandle.FuncScanLine);
+        var minLocal = ElemFuncGeometry.ToLocal(sfo, sfu, sfMinU, sfMaxU, sfMinV, sfMaxV,
+            (sfMinU + sfMaxU) * 0.5f, -1f / MathF.E + snapTol * 0.3f);
+        var minCanvas = Vector2.Transform(minLocal, s.Transform);
+        bool scanDown = SelectionGestureForTest(scanHandleC.X, scanHandleC.Y);
+        UpdateSelectionGestureForTest(minCanvas.X, minCanvas.Y);
+        SettleFrames(20);
+        string scanReadout = VertexReadoutText ?? "";
+        float scanPreview = VertexPreviewFuncScanY;
+        bool scanWasDragging = SelDragging;
+        int undoDuringScanDrag = Doc.UndoDepth;
+        bool scanNoUndoYet = undoDuringScanDrag == undoBeforeScanDrag;
+        EndSelectionGestureForTest();
+        Check("自定义函数·拖水平穿线手柄实时碰极值吸附（相切极小 / 1 个交点，不提前进撤销）",
+              scanDown && scanWasDragging && NearF(scanPreview, -1f / MathF.E, 0.02f)
+              && scanReadout.Contains("1 个交点") && scanReadout.Contains("相切")
+              && scanNoUndoYet,
+              $"down={scanDown} dragging={scanWasDragging} preview={scanPreview:F4} readout={scanReadout} undoDuring={undoDuringScanDrag} before={undoBeforeScanDrag}");
+        Check("自定义函数·松手提交一条 CustomFuncScanY 撤销动作（吸附值≈-1/e）",
+              NearF(s.CustomFuncScanY, -1f / MathF.E, 0.02f) && Doc.UndoDepth == undoBeforeScanDrag + 1
+              && float.IsNaN(VertexPreviewFuncScanY),
+              $"scanY={s.CustomFuncScanY:F4} undo={Doc.UndoDepth} preview={VertexPreviewFuncScanY}");
+        bool undoScanDrag = Doc.Undo();
+        Check("自定义函数·撤销穿线拖动一步回到默认档",
+              undoScanDrag && float.IsNaN(s.CustomFuncScanY) && Doc.UndoDepth == undoBeforeScanDrag,
+              $"scanY={s.CustomFuncScanY} undo={Doc.UndoDepth}");
+        SettleFrames(40);
 
         // 改公式动作：一步撤销回旧公式（弹窗确认后的同一条动作）。
         var act = new SetCustomFuncExprAction(s, "abs(x^2-2*x)");
@@ -2383,18 +2433,335 @@ internal sealed partial class App
         CustomFuncExprDialog.AutoCancelForTest = false;
         Check("自定义函数·公式对话框 Esc/取消", cancelled && cancelOpened,
               $"cancelled={cancelled} opened={cancelOpened}");
+        // 自定义函数·公式对话框确认返回输入表达式
         CustomFuncExprDialog.AutoConfirmTextForTest = "ln(x)/x";
         bool confirmed = CustomFuncExprDialog.Ask(IntPtr.Zero, "x*exp(x)", out string dlgExpr);
         CustomFuncExprDialog.AutoConfirmTextForTest = null;
         Check("自定义函数·公式对话框确认返回输入表达式",
               confirmed && CustomFuncExprDialog.LastOpenedForTest && dlgExpr == "ln(x)/x",
               $"confirmed={confirmed} expr={dlgExpr}");
+
+        // ---- M2：一体化公式编辑器浮层（主行打开 / 384 宽 / 槽位 ≥36dp / 页签母图 / 触控键盘 / 实体键盘直通 / 一步撤销）----
+        SettleFrames(30);
+        bool feOpened = PanelClickCardItem(ContextItemId.FuncEditExpr);
+        var Lfe = UnifiedPanelLayoutNow();
+        bool feSlotsOk = feOpened && ConicPanel.FuncExprEditor.IsOpen
+                         && ReferenceEquals(ConicPanel.FuncExprEditor.Target, s)
+                         && !ConicPanel.MoreOpen && !ConicPanel.DropdownOpen && !ConicPanel.FuncTransformOpen
+                         && Lfe != null && !Lfe.FuncExprEditorPopup.IsEmpty
+                         && NearF((Lfe.FuncExprEditorPopup.MaxX - Lfe.FuncExprEditorPopup.MinX) / FurnitureDpi,
+                              UnifiedShapePanel.FuncExprWidthLogical, 0.5f)
+                         && Lfe.FuncExprEditorPopup.MinX >= FurnitureViewport.MinX
+                         && Lfe.FuncExprEditorPopup.MaxX <= FurnitureViewport.MaxX
+                         && Lfe.FuncExprEditorPopup.MinY >= FurnitureViewport.MinY
+                         && Lfe.FuncExprEditorPopup.MaxY <= FurnitureViewport.MaxY;
+        for (int i = 0; i < UnifiedShapePanel.FuncExprSlotCount && feSlotsOk; i++)
+        {
+            var rr = Lfe.FuncExprRects[i];
+            if (rr.IsEmpty) continue;
+            float wL = (rr.MaxX - rr.MinX) / FurnitureDpi;
+            float hL = (rr.MaxY - rr.MinY) / FurnitureDpi;
+            if (hL < 36f - 0.01f) feSlotsOk = false;
+            if (UnifiedShapePanel.IsFuncExprKeySlot(i) ? wL < 42f - 0.01f : wL < 36f - 0.01f) feSlotsOk = false;
+        }
+        Check("自定义函数 2.0·主行打开 384dp 公式编辑器浮层、全部槽位 ≥36dp 且不越界",
+              feSlotsOk,
+              $"opened={feOpened} open={(Lfe != null && ConicPanel.FuncExprEditor.IsOpen)} "
+              + $"w={(Lfe == null ? 0f : (Lfe.FuncExprEditorPopup.MaxX - Lfe.FuncExprEditorPopup.MinX) / FurnitureDpi):F1} "
+              + $"more={ConicPanel.MoreOpen} ft={ConicPanel.FuncTransformOpen}");
+
+        // 按住标题栏空白拖动挪位（运行态：不改模型、不进撤销）
+        var LfeDrag0 = UnifiedPanelLayoutNow();
+        var fePop0 = LfeDrag0.FuncExprEditorPopup;
+        var feCloseR0 = LfeDrag0.FuncExprRects[(int)FuncExprSlot.Close];
+        float feDragX = fePop0.MinX + MathF.Max(8f, (feCloseR0.MinX - fePop0.MinX) * 0.5f);
+        float feDragY = (feCloseR0.MinY + feCloseR0.MaxY) * 0.5f;
+        int undoBeforeFeDrag = Doc.UndoDepth;
+        bool feDragDown = SelectionGestureForTest(feDragX, feDragY);
+        bool feDragFlagOn = ConicPanel.FuncExprDragging;
+        UpdateSelectionGestureForTest(feDragX + 26f * FurnitureDpi, feDragY + 14f * FurnitureDpi);
+        EndSelectionGestureForTest();
+        var LfeDrag1 = UnifiedPanelLayoutNow();
+        var fePop1 = LfeDrag1.FuncExprEditorPopup;
+        Check("自定义函数 2.0·按住标题栏拖动挪位（不改模型/不进撤销）",
+              feDragDown && feDragFlagOn && !ConicPanel.FuncExprDragging
+              && NearF(fePop1.MinX - fePop0.MinX, 26f * FurnitureDpi, 1.5f)
+              && NearF(fePop1.MinY - fePop0.MinY, 14f * FurnitureDpi, 1.5f)
+              && Doc.UndoDepth == undoBeforeFeDrag && s.CustomFuncExpr == "x*exp(x)",
+              $"down={feDragDown} on={feDragFlagOn} d=({fePop1.MinX - fePop0.MinX:F1},{fePop1.MinY - fePop0.MinY:F1}) undo={Doc.UndoDepth}");
+
+        bool ClickFuncExprSlot(FuncExprSlot slot)
+        {
+            var Lc = UnifiedPanelLayoutNow();
+            if (Lc == null || Lc.FuncExprEditorPopup.IsEmpty) return false;
+            var rr = Lc.FuncExprRects[(int)slot];
+            if (rr.IsEmpty) return false;
+            bool took = SelectionGestureForTest((rr.MinX + rr.MaxX) * 0.5f, (rr.MinY + rr.MaxY) * 0.5f);
+            EndSelectionGestureForTest();
+            return took;
+        }
+
+        bool tookTab2 = ClickFuncExprSlot(FuncExprSlot.Tab2);
+        bool tookPreset = ClickFuncExprSlot(FuncExprSlot.Preset0);
+        var edNow = ConicPanel.FuncExprEditor;
+        Check("自定义函数 2.0·页签切到经典综合、点母图 |x²-2x| 实时美化预览",
+              tookTab2 && tookPreset && edNow.IsOpen && edNow.ActiveTab == 2
+              && edNow.Text == "|x^2-2x|" && edNow.IsValid
+              && edNow.PrettyPreview == "y = |x² - 2x|",
+              $"tab={tookTab2} preset={tookPreset} text={edNow.Text} preview={edNow.PrettyPreview}");
+
+        bool tookClear = ClickFuncExprSlot(FuncExprSlot.Clear);
+        bool clearInvalid = tookClear && edNow.Text == "" && !edNow.IsValid && edNow.ValidationError.Length > 0;
+        bool tookLnKey = ClickFuncExprSlot(FuncExprSlot.KeyLn);
+        bool lnCaretInside = edNow.Text == "ln()" && edNow.Caret == 3;
+        bool tookXKey = ClickFuncExprSlot(FuncExprSlot.KeyX);
+        Check("自定义函数 2.0·触控键盘：清空→非法、ln 插入 ln() 光标居中、x 补全 ln(x) 合法",
+              clearInvalid && tookLnKey && lnCaretInside && tookXKey
+              && edNow.Text == "ln(x)" && edNow.IsValid,
+              $"clear={clearInvalid} ln={tookLnKey}/{lnCaretInside} text={edNow.Text} valid={edNow.IsValid}");
+
+        bool kbBack = HandleFuncExprEditorKeyDown(new IntPtr(0x08), IntPtr.Zero);
+        bool kbChar = HandleFuncExprEditorChar(new IntPtr('x'));
+        bool kbEditOk = kbBack && kbChar && edNow.Text == "ln(x)" && edNow.Caret == 4;
+        int undoBeforeKb = Doc.UndoDepth;
+        bool kbEnter = HandleFuncExprEditorKeyDown(new IntPtr(0x0D), IntPtr.Zero);
+        var recentNow = FuncExprEditorState.RecentSnapshot();
+        Check("自定义函数 2.0·实体键盘直通：退格 / WM_CHAR / 回车提交记录历史并关闭",
+              kbEditOk && kbEnter && !edNow.IsOpen && s.CustomFuncExpr == "ln(x)"
+              && Doc.UndoDepth == undoBeforeKb + 1
+              && recentNow.Count >= 1 && recentNow[0] == "ln(x)",
+              $"edit={kbEditOk} enter={kbEnter} expr={s.CustomFuncExpr} undo={Doc.UndoDepth} recent={recentNow.Count}");
+        bool undoKb = Doc.Undo();
+        Check("自定义函数 2.0·公式编辑器提交可一步撤销回旧公式",
+              undoKb && s.CustomFuncExpr == "x*exp(x)" && ElemFuncGeometry.FormatFormula(s) == "y = x·eˣ",
+              $"undo={undoKb} expr={s.CustomFuncExpr}");
+
+        bool reopenedFe = PanelClickCardItem(ContextItemId.FuncEditExpr);
+        bool escFe = HandleFuncExprEditorKeyDown(new IntPtr(0x1B), IntPtr.Zero);
+        Check("自定义函数 2.0·Esc 取消关闭浮层且不改公式",
+              reopenedFe && escFe && !edNow.IsOpen && s.CustomFuncExpr == "x*exp(x)"
+              && Doc.UndoDepth == undoBeforeKb,
+              $"reopen={reopenedFe} esc={escFe} open={edNow.IsOpen} undo={Doc.UndoDepth}");
         SettleFrames(50);
         return (pass, fail);
     }
 
     // =====================================================================
-    //  阶段 2：全系函数「更多 → 图像变换 ▸」紧凑子面板 E2E
+    //  M3：含参自定义函数 $f(x; a)$ 参数滑块副行 E2E
+    //  （副行出现 / 步进 / 量程切换 / 播放切换 / 轨道拖动一步撤销 / 公式编辑器含参模板）
+    // =====================================================================
+
+    private (int pass, int fail) PanelCustomFuncParamTests()
+    {
+        int pass = 0, fail = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) pass++; else fail++;
+            Console.WriteLine($"  {(ok ? "通过" : "失败")}  {name,-42} {detail}");
+        }
+        static bool NearF(float a, float b, float tol = 1e-3f) => MathF.Abs(a - b) <= tol;
+        float cx = _virtualX + 700f, cy = _virtualY + 520f;
+
+        Stroke MakeParamStroke(string expr, float a = 1f, float range = 5f)
+        {
+            var st = new Stroke
+            {
+                Tool = Tool.CustomFunc, Kind = StrokeKind.CustomFunc,
+                Color = new Color4(0.1f, 0.12f, 0.15f, 1f), Width = 4f, ShowAxes = true,
+                CustomFuncExpr = expr,
+            };
+            st.AddPoint(cx, cy, 1f, 0);
+            st.SetEnd(cx + 300f, cy - 160f);
+            ElemFuncCustom.ApplyCreationView(st, keepUnit: false);
+            st.SetCustomFuncParam(a, range);
+            return st;
+        }
+
+        // ---- 1) 含参公式 → 卡片下方自动出现参数滑块副行（≥336dp、轨道 ≥110dp） ----
+        var s = MakeParamStroke("exp(x)-a*x-1");
+        PanelSelect(s);
+        var L = UnifiedPanelLayoutNow();
+        Check("含参自定义函数·选中后自动展开参数滑块副行（HasParamRow/HasExtraRow）",
+              UnifiedPanelActive && UnifiedShapePanel.HasParamRow(s) && UnifiedShapePanel.HasExtraRow(s)
+              && UnifiedShapePanel.ExtraRowCount(s) == 1 && L != null && !L.ExtraRect.IsEmpty,
+              L == null ? "layout null" : $"extra={L.ExtraRect.MinX:F0}..{L.ExtraRect.MaxX:F0} rows={UnifiedShapePanel.ExtraRowCount(s)}");
+        var lay = L == null ? default : UnifiedShapePanel.ParamSliderFor(s, L, FurnitureDpi);
+        Check("含参自定义函数·参数副行布局 336dp 宽、播放/步进/轨道/量程槽位齐全",
+              L != null && !lay.IsEmpty
+              && (L.Card.MaxX - L.Card.MinX) / FurnitureDpi >= 335.9f
+              && NearF((lay.Play.MaxX - lay.Play.MinX) / FurnitureDpi, 30f, 0.1f)
+              && NearF((lay.Minus.MaxX - lay.Minus.MinX) / FurnitureDpi, 26f, 0.1f)
+              && NearF((lay.Plus.MaxX - lay.Plus.MinX) / FurnitureDpi, 26f, 0.1f)
+              && NearF((lay.Track.MaxY - lay.Track.MinY) / FurnitureDpi, 28f, 0.1f)
+              && (lay.Track.MaxX - lay.Track.MinX) / FurnitureDpi >= 109.9f
+              && NearF((lay.Range.MaxX - lay.Range.MinX) / FurnitureDpi, 38f, 0.1f),
+              L == null ? "layout null" : $"card={(L.Card.MaxX - L.Card.MinX) / FurnitureDpi:F1}dp track={(lay.Track.MaxX - lay.Track.MinX) / FurnitureDpi:F1}dp");
+        Check("含参自定义函数·解析式附带参数值标签",
+              ElemFuncGeometry.FormatFormula(s) == "y = eˣ - ax - 1  (a = 1)",
+              ElemFuncGeometry.FormatFormula(s));
+
+        bool ClickParamSlot(ParamSliderSlot slot)
+        {
+            var Lc = UnifiedPanelLayoutNow();
+            if (Lc == null) return false;
+            var lc = UnifiedShapePanel.ParamSliderFor(s, Lc, FurnitureDpi);
+            if (lc.IsEmpty) return false;
+            RectF r = slot switch
+            {
+                ParamSliderSlot.Play => lc.Play,
+                ParamSliderSlot.Minus => lc.Minus,
+                ParamSliderSlot.Track => lc.Track,
+                ParamSliderSlot.Plus => lc.Plus,
+                ParamSliderSlot.Range => lc.Range,
+                _ => lc.Value,
+            };
+            bool took = SelectionGestureForTest((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
+            EndSelectionGestureForTest();
+            return took;
+        }
+
+        // ---- 2) [−]/[+] 步进 ±0.1，一步撤销 ----
+        bool tookPlus = ClickParamSlot(ParamSliderSlot.Plus);
+        Check("含参自定义函数·点 [+] 步进 a 1→1.1、一步撤销",
+              tookPlus && NearF(s.CustomFuncParamA, 1.1f) && Doc.UndoDepth == 1,
+              $"took={tookPlus} a={s.CustomFuncParamA:F2} undo={Doc.UndoDepth}");
+        bool tookMinus = ClickParamSlot(ParamSliderSlot.Minus);
+        Check("含参自定义函数·点 [−] 步进 a 1.1→1.0、再一步撤销",
+              tookMinus && NearF(s.CustomFuncParamA, 1f) && Doc.UndoDepth == 2,
+              $"took={tookMinus} a={s.CustomFuncParamA:F2} undo={Doc.UndoDepth}");
+        bool undo1 = Doc.Undo();
+        bool undo2 = Doc.Undo();
+        Check("含参自定义函数·步进各为独立一步撤销（Ctrl+Z 两次回 1）",
+              undo1 && undo2 && NearF(s.CustomFuncParamA, 1f) && Doc.UndoDepth == 0,
+              $"undo={undo1}/{undo2} a={s.CustomFuncParamA:F2} depth={Doc.UndoDepth}");
+
+        // ---- 3) 量程 [±5] 循环 ±5→±10→±2，并自动夹紧当前 a ----
+        s.SetCustomFuncParam(3f, 5f);
+        Doc.ClearHistory();
+        bool tookR1 = ClickParamSlot(ParamSliderSlot.Range);
+        Check("含参自定义函数·量程循环 ±5→±10、a 保持 3、一步撤销",
+              tookR1 && NearF(s.CustomFuncParamRange, 10f) && NearF(s.CustomFuncParamA, 3f)
+              && Doc.UndoDepth == 1,
+              $"took={tookR1} range={s.CustomFuncParamRange} a={s.CustomFuncParamA:F2} undo={Doc.UndoDepth}");
+        bool tookR2 = ClickParamSlot(ParamSliderSlot.Range);
+        Check("含参自定义函数·量程循环 ±10→±2、当前 a 自动夹紧 3→2、一步撤销",
+              tookR2 && NearF(s.CustomFuncParamRange, 2f) && NearF(s.CustomFuncParamA, 2f)
+              && Doc.UndoDepth == 2,
+              $"took={tookR2} range={s.CustomFuncParamRange} a={s.CustomFuncParamA:F2} undo={Doc.UndoDepth}");
+        bool tookR3 = ClickParamSlot(ParamSliderSlot.Range);
+        Check("含参自定义函数·量程循环 ±2→±5、a 保持 2、一步撤销",
+              tookR3 && NearF(s.CustomFuncParamRange, 5f) && NearF(s.CustomFuncParamA, 2f)
+              && Doc.UndoDepth == 3,
+              $"took={tookR3} range={s.CustomFuncParamRange} a={s.CustomFuncParamA:F2} undo={Doc.UndoDepth}");
+        bool undoRange = Doc.Undo();
+        Check("含参自定义函数·撤销量程切换恢复 ±2 / a=2",
+              undoRange && NearF(s.CustomFuncParamRange, 2f) && NearF(s.CustomFuncParamA, 2f),
+              $"range={s.CustomFuncParamRange} a={s.CustomFuncParamA:F2}");
+
+        // ---- 4) [▶/⏸] 播放往复动画：不产生撤销历史；暂停后值保持 ----
+        s.SetCustomFuncParam(0f, 5f);
+        Doc.ClearHistory();
+        SettleFrames(20);
+        float aBeforePlay = s.CustomFuncParamA;
+        bool tookPlay = ClickParamSlot(ParamSliderSlot.Play);
+        Check("含参自定义函数·点 [▶] 启动往复动画、不产生撤销历史",
+              tookPlay && ConicPanel.ParamAnimPlaying
+              && ReferenceEquals(ConicPanel.ParamAnimStroke, s) && Doc.UndoDepth == 0,
+              $"took={tookPlay} playing={ConicPanel.ParamAnimPlaying} undo={Doc.UndoDepth}");
+        SettleFrames(180);
+        float aAfterPlay = s.CustomFuncParamA;
+        Check("含参自定义函数·播放中参数随帧推进（不写撤销）",
+              MathF.Abs(aAfterPlay - aBeforePlay) > 0.02f && Doc.UndoDepth == 0,
+              $"a {aBeforePlay:F2}→{aAfterPlay:F2} undo={Doc.UndoDepth}");
+        bool tookPause = ClickParamSlot(ParamSliderSlot.Play);
+        float aPaused = s.CustomFuncParamA;
+        SettleFrames(120);
+        Check("含参自定义函数·再点 [⏸] 暂停、保留当前值且不再推进",
+              tookPause && !ConicPanel.ParamAnimPlaying
+              && NearF(s.CustomFuncParamA, aPaused, 1e-4f) && Doc.UndoDepth == 0,
+              $"playing={ConicPanel.ParamAnimPlaying} a={aPaused:F2}→{s.CustomFuncParamA:F2} undo={Doc.UndoDepth}");
+
+        // ---- 5) 轨道拖动：跟手、一步撤销、绝不带动整个函数移动 ----
+        s.SetCustomFuncParam(1f, 5f);
+        Doc.ClearHistory();
+        SettleFrames(10);
+        var transform0 = s.Transform;
+        var p0 = new Vector2(s.Points[0].X, s.Points[0].Y);
+        var Ld = UnifiedPanelLayoutNow();
+        var layd = UnifiedShapePanel.ParamSliderFor(s, Ld, FurnitureDpi);
+        float trackY = (layd.Track.MinY + layd.Track.MaxY) * 0.5f;
+        float startX = UnifiedShapePanel.ParamXOfValue(layd, 0f, 5f);
+        float targetX = UnifiedShapePanel.ParamXOfValue(layd, MathF.E, 5f);
+        bool dragDown = SelectionGestureForTest(startX, trackY);
+        bool dragging = ConicPanel.ParamSliderDragging && SelDragging;
+        PanelDragMoveForTest(targetX, trackY);
+        bool liveSnapped = NearF(s.CustomFuncParamA, MathF.E, 2e-3f);
+        bool noUndoYet = Doc.UndoDepth == 0;
+        bool notMoved = s.Transform.Equals(transform0)
+                        && Vector2.Distance(new Vector2(s.Points[0].X, s.Points[0].Y), p0) < 1e-4f;
+        Check("含参自定义函数·按住轨道拖动：实时更新 a 并强吸附经典值 ±e、不带动函数",
+              dragDown && dragging && liveSnapped && noUndoYet && notMoved,
+              $"down={dragDown} dragging={dragging} a={s.CustomFuncParamA:F4} undo={Doc.UndoDepth} moved={!notMoved}");
+        EndPanelDragForTest(targetX, trackY);
+        Check("含参自定义函数·松手提交一条 SetCustomFuncParamAction（从起手 a=1 到 e）",
+              !ConicPanel.ParamSliderDragging && NearF(s.CustomFuncParamA, MathF.E, 2e-3f)
+              && Doc.UndoDepth == 1,
+              $"drag={ConicPanel.ParamSliderDragging} a={s.CustomFuncParamA:F4} undo={Doc.UndoDepth}");
+        bool undoDrag = Doc.Undo();
+        Check("含参自定义函数·撤销轨道拖动一步回起手值 a=1",
+              undoDrag && NearF(s.CustomFuncParamA, 1f),
+              $"a={s.CustomFuncParamA:F2} depth={Doc.UndoDepth}");
+        bool redoDrag = Doc.Redo();
+        Check("含参自定义函数·重做轨道拖动回 e",
+              redoDrag && NearF(s.CustomFuncParamA, MathF.E, 2e-3f),
+              $"a={s.CustomFuncParamA:F4}");
+        SettleFrames(40);
+
+        // ---- 6) 公式编辑器选入含参模板提交：a 非法回 1、副行自动出现 ----
+        var editorStroke = MakeParamStroke("x*exp(x)");
+        editorStroke.CustomFuncParamA = float.NaN;
+        PanelSelect(editorStroke);
+        var Le0 = UnifiedPanelLayoutNow();
+        bool noRowBefore = Le0 != null && Le0.ExtraRect.IsEmpty
+                           && !UnifiedShapePanel.HasParamRow(editorStroke);
+        bool opened = PanelClickCardItem(ContextItemId.FuncEditExpr);
+        bool tab3 = ClickFuncExprSlotForTest(FuncExprSlot.Tab3);
+        var ed = ConicPanel.FuncExprEditor;
+        int presetIdx = -1;
+        for (int i = 0; i < ed.PresetCount; i++)
+        {
+            if (ElemFuncCustom.UsesParamA(ed.PresetAt(ed.ActiveTab, i).Expr)) { presetIdx = i; break; }
+        }
+        bool pickedPreset = presetIdx >= 0
+                            && ClickFuncExprSlotForTest((FuncExprSlot)((int)FuncExprSlot.Preset0 + presetIdx));
+        string pickedExpr = ed.Text;
+        bool applied = ClickFuncExprSlotForTest(FuncExprSlot.Apply);
+        var Le1 = UnifiedPanelLayoutNow();
+        Check("含参自定义函数·公式编辑器选含参模板提交：a 非法重置 1、副行自动出现",
+              noRowBefore && opened && tab3 && pickedPreset && applied
+              && editorStroke.CustomFuncExpr == pickedExpr
+              && ElemFuncCustom.UsesParamA(editorStroke.CustomFuncExpr)
+              && NearF(editorStroke.CustomFuncParamA, 1f)
+              && UnifiedShapePanel.HasParamRow(editorStroke)
+              && Le1 != null && !Le1.ExtraRect.IsEmpty,
+              $"open={opened} tab3={tab3} preset={presetIdx} expr={editorStroke.CustomFuncExpr} a={editorStroke.CustomFuncParamA:F2} extra={(Le1 != null && !Le1.ExtraRect.IsEmpty)} undo={Doc.UndoDepth}");
+        SettleFrames(50);
+        return (pass, fail);
+
+        bool ClickFuncExprSlotForTest(FuncExprSlot slot)
+        {
+            var Lc = UnifiedPanelLayoutNow();
+            if (Lc == null || Lc.FuncExprEditorPopup.IsEmpty) return false;
+            var rr = Lc.FuncExprRects[(int)slot];
+            if (rr.IsEmpty) return false;
+            bool took = SelectionGestureForTest((rr.MinX + rr.MaxX) * 0.5f, (rr.MinY + rr.MaxY) * 0.5f);
+            EndSelectionGestureForTest();
+            return took;
+        }
+    }
+
+    // =====================================================================
+    //  图像变换 2.0：13 类函数主行直达 + 单卡独立浮层 E2E
     // =====================================================================
 
     private (int pass, int fail) PanelFuncTransformTests()
@@ -2423,17 +2790,37 @@ internal sealed partial class App
         bool open = PanelOpenFuncTransform();
         var L = UnifiedPanelLayoutNow();
         bool sizeOk = open && L != null && NearF((L.FuncTransformPopup.MaxX - L.FuncTransformPopup.MinX) / FurnitureDpi,
-            248f, 1f) && ConicPanel.MoreOpen && !L.MorePopup.IsEmpty;
+            288f, 1f) && !ConicPanel.MoreOpen && L.MorePopup.IsEmpty;
         bool slotsOk = open;
         if (L != null)
             for (int i = 0; i < UnifiedShapePanel.FuncTransformSlotCount && slotsOk; i++)
             {
                 if (!UnifiedShapePanel.IsFuncTransformClickable((FuncTransformSlot)i)) continue;
                 var r = L.FuncTransformRects[i];
-                slotsOk &= (r.MaxY - r.MinY) / FurnitureDpi >= 32f - 0.01f;
+                slotsOk &= (r.MaxY - r.MinY) / FurnitureDpi >= 36f - 0.01f
+                           && (r.MaxX - r.MinX) / FurnitureDpi >= 36f - 0.01f;
             }
-        Check("图像变换·从「更多」打开 248 宽浮层、所有按钮高 ≥32、更多保持展开",
-              sizeOk && slotsOk, $"open={open} width={(L == null ? 0f : (L.FuncTransformPopup.MaxX - L.FuncTransformPopup.MinX) / FurnitureDpi):F1} slots={slotsOk}");
+        Check("图像变换·主行直达打开 288 宽单卡浮层、所有按钮 ≥36dp、更多不同时展开",
+              sizeOk && slotsOk, $"open={open} width={(L == null ? 0f : (L.FuncTransformPopup.MaxX - L.FuncTransformPopup.MinX) / FurnitureDpi):F1} slots={slotsOk} more={ConicPanel.MoreOpen}");
+
+        // 按住单卡顶部空白拖动挪位（运行态：不改模型、不进撤销；拖出偏移后布局实时跟随）
+        var Ldrag0 = UnifiedPanelLayoutNow();
+        var popDrag0 = Ldrag0.FuncTransformPopup;
+        float dragStartX = (popDrag0.MinX + popDrag0.MaxX) * 0.5f;
+        float dragStartY = popDrag0.MinY + 3f * FurnitureDpi;
+        int undoBeforeDrag = Doc.UndoDepth;
+        bool dragDown = SelectionGestureForTest(dragStartX, dragStartY);
+        bool dragFlagOn = ConicPanel.FuncTransformDragging;
+        UpdateSelectionGestureForTest(dragStartX + 30f * FurnitureDpi, dragStartY + 18f * FurnitureDpi);
+        EndSelectionGestureForTest();
+        var Ldrag1 = UnifiedPanelLayoutNow();
+        var popDrag1 = Ldrag1.FuncTransformPopup;
+        Check("图像变换 2.0·按住顶部空白拖动挪位（不改模型/不进撤销）",
+              dragDown && dragFlagOn && !ConicPanel.FuncTransformDragging
+              && NearF(popDrag1.MinX - popDrag0.MinX, 30f * FurnitureDpi, 1.5f)
+              && NearF(popDrag1.MinY - popDrag0.MinY, 18f * FurnitureDpi, 1.5f)
+              && Doc.UndoDepth == undoBeforeDrag && !s.HasFuncTransform,
+              $"down={dragDown} on={dragFlagOn} d=({popDrag1.MinX - popDrag0.MinX:F1},{popDrag1.MinY - popDrag0.MinY:F1}) undo={Doc.UndoDepth}");
 
         bool tookAbs = PanelClickFuncTransformSlot(FuncTransformSlot.AbsOuter);
         bool tookInner = PanelClickFuncTransformSlot(FuncTransformSlot.AbsInner);
@@ -2442,16 +2829,16 @@ internal sealed partial class App
         bool tookScaleX = PanelClickFuncTransformSlot(FuncTransformSlot.ScaleXTwo);
         bool tookScaleY = PanelClickFuncTransformSlot(FuncTransformSlot.ScaleYHalf);
         bool tookGhost = PanelClickFuncTransformSlot(FuncTransformSlot.GhostToggle);
-        Check("图像变换·|f(x)| / f(|x|) / h+π/4 / k+1 / ω=2 / A=½ / 原图虚线 逐项立即生效并各一步撤销",
+        Check("图像变换·|f(x)| / f(|x|) / h+π/6 / k+1 / ω=2 / A=½ / 原图虚线 逐项立即生效并各一步撤销",
               tookAbs && tookInner && tookShiftX && tookShiftY && tookScaleX && tookScaleY && tookGhost
-              && s.FuncFlipMask == 3 && NearF(s.FuncShiftX, MathF.PI / 4f)
+              && s.FuncFlipMask == 3 && NearF(s.FuncShiftX, MathF.PI / 6f)
               && NearF(s.FuncShiftY, 1f) && NearF(s.FuncScaleX, 2f) && NearF(s.FuncScaleY, 0.5f)
               && !s.FuncShowOrigGhost && Doc.UndoDepth == 7 && ConicPanel.FuncTransformOpen,
               $"mask={s.FuncFlipMask} h={s.FuncShiftX:F3} k={s.FuncShiftY} ω={s.FuncScaleX} A={s.FuncScaleY} ghost={s.FuncShowOrigGhost} undo={Doc.UndoDepth}");
         Check("图像变换·解析式自动包装、曲线/原图虚线与动切线可采样",
               ElemFuncGeometry.FormatFormula(s).StartsWith("y = |") && ElemFuncGeometry.MainPolylines(s).Count >= 1
               && ElemFuncTransform.OriginalPolylines(s).Count >= 1
-              && ElemFuncTangent.TryValueAndSlope(s, MathF.PI / 4f + 0.3f, out _, out _),
+              && ElemFuncTangent.TryValueAndSlope(s, MathF.PI / 6f + 0.3f, out _, out _),
               ElemFuncGeometry.FormatFormula(s));
         SettleFrames(80);
 
@@ -2462,7 +2849,7 @@ internal sealed partial class App
               $"has={s.HasFuncTransform} mask={s.FuncFlipMask} ghost={s.FuncShowOrigGhost} undo={Doc.UndoDepth}");
         bool undone = Doc.Undo();
         Check("图像变换·Ctrl+Z 撤销复位回到旧变换",
-              undone && s.HasFuncTransform && s.FuncFlipMask == 3 && NearF(s.FuncShiftX, MathF.PI / 4f)
+              undone && s.HasFuncTransform && s.FuncFlipMask == 3 && NearF(s.FuncShiftX, MathF.PI / 6f)
               && NearF(s.FuncScaleY, 0.5f) && !s.FuncShowOrigGhost,
               $"mask={s.FuncFlipMask} h={s.FuncShiftX:F3} A={s.FuncScaleY}");
         SettleFrames(40);
@@ -2471,9 +2858,10 @@ internal sealed partial class App
         var L2 = UnifiedPanelLayoutNow();
         bool outside = TryClickUnifiedPanel(L2.Card.MinX - 60f, L2.Card.MinY - 60f,
             SelectionHandles.FrameOf(Doc.Selected), LiveSelectionFrame.CanvasAabb);
-        Check("图像变换·点画布空白收起子面板与更多弹层",
-              !outside && !ConicPanel.FuncTransformOpen && !ConicPanel.MoreOpen,
-              $"consumed={outside} ft={ConicPanel.FuncTransformOpen} more={ConicPanel.MoreOpen}");
+        Check("图像变换·点画布空白收起单卡面板",
+              !outside && !ConicPanel.FuncTransformOpen && !ConicPanel.MoreOpen
+              && ConicPanel.FuncTransformOffset == Vector2.Zero,
+              $"consumed={outside} ft={ConicPanel.FuncTransformOpen} more={ConicPanel.MoreOpen} offset={ConicPanel.FuncTransformOffset}");
         SettleFrames(40);
 
         // 重新打开后 Esc 自动收起
@@ -2481,7 +2869,7 @@ internal sealed partial class App
         Native.PostMessage(_windows[0].Hwnd, (uint)Native.WM_KEYDOWN, new IntPtr(0x1B), IntPtr.Zero);
         Native.PostMessage(_windows[0].Hwnd, (uint)Native.WM_KEYUP, new IntPtr(0x1B), IntPtr.Zero);
         SettleFrames(60);
-        Check("图像变换·Esc 自动收起子面板与更多弹层",
+        Check("图像变换·Esc 自动收起单卡面板",
               reopened && !ConicPanel.FuncTransformOpen && !ConicPanel.MoreOpen,
               $"reopened={reopened} ft={ConicPanel.FuncTransformOpen} more={ConicPanel.MoreOpen}");
 
@@ -2498,11 +2886,41 @@ internal sealed partial class App
         bool plusE = PanelClickFuncTransformSlot(FuncTransformSlot.ShiftXPlus);
         bool flipX = PanelClickFuncTransformSlot(FuncTransformSlot.FlipXAxis);
         bool flipY = PanelClickFuncTransformSlot(FuncTransformSlot.FlipYAxis);
-        Check("图像变换·普通函数 h 步长 1、-f(x) 与 f(-x) 各占一位",
+        Check("图像变换·普通函数 h 步长 1、-f(x) 与 f(-x) 合成原点对称",
               openE && plusE && flipX && flipY && NearF(e.FuncShiftX, 1f)
               && e.FuncFlipMask == (ElemFuncTransform.MaskFlipXAxis | ElemFuncTransform.MaskFlipYAxis)
               && Doc.UndoDepth == 3,
               $"h={e.FuncShiftX} mask={e.FuncFlipMask} undo={Doc.UndoDepth}");
+
+        // 新控件：贴图 / 步长胶囊 / 先平移后伸缩 / ⅓ 档位 / 去上翻下 / 复位清 Bit4
+        bool tookFormula = PanelClickFuncTransformSlot(FuncTransformSlot.FormulaToggle);
+        bool formulaOn = e.FuncShowFormula;
+        bool stepToggle = PanelClickFuncTransformSlot(FuncTransformSlot.StepModeToggle);
+        int stepAfter = ConicPanel.FuncTransformStepMode;
+        bool orderShift = PanelClickFuncTransformSlot(FuncTransformSlot.OrderShiftFirst);
+        bool scaleXThird = PanelClickFuncTransformSlot(FuncTransformSlot.ScaleXThird);
+        bool absNeg = PanelClickFuncTransformSlot(FuncTransformSlot.AbsOuterNeg);
+        Check("图像变换 2.0·贴图 / 步长胶囊 / 先平移后伸缩 / ω=⅓ / -|f(x)| 均生效",
+              tookFormula && formulaOn && stepToggle && stepAfter == 1
+              && orderShift && (e.FuncFlipMask & ElemFuncTransform.MaskShiftFirst) != 0
+              && scaleXThird && NearF(e.FuncScaleX, 1f / 3f, 1e-4f)
+              && absNeg && (e.FuncFlipMask & (ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis))
+                  == (ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis),
+              $"formula={formulaOn} step={stepAfter} mask={e.FuncFlipMask} ω={e.FuncScaleX:F3}");
+        bool reset2 = PanelClickFuncTransformSlot(FuncTransformSlot.Reset);
+        Check("图像变换 2.0·复位清零 MaskShiftFirst 并恢复原图虚线",
+              reset2 && !e.HasFuncTransform && e.FuncFlipMask == 0 && e.FuncShowOrigGhost,
+              $"mask={e.FuncFlipMask} has={e.HasFuncTransform} ghost={e.FuncShowOrigGhost}");
+
+        // 从「更多」打开时自动收起图像变换单卡（切换回更多不双卡并排）
+        bool moreTook = PanelOpenMore();
+        Check("图像变换 2.0·点「更多」自动收起图像变换单卡",
+              moreTook && ConicPanel.MoreOpen && !ConicPanel.FuncTransformOpen,
+              $"moreTook={moreTook} more={ConicPanel.MoreOpen} ft={ConicPanel.FuncTransformOpen}");
+        bool ftAgain = PanelClickCardItem(ContextItemId.FuncTransform);
+        Check("图像变换 2.0·点主行图像变换自动收起「更多」（单卡独立）",
+              ftAgain && ConicPanel.FuncTransformOpen && !ConicPanel.MoreOpen,
+              $"ft={ConicPanel.FuncTransformOpen} more={ConicPanel.MoreOpen}");
         SettleFrames(60);
         return (pass, fail);
     }

@@ -75,4 +75,113 @@ internal sealed partial class App
         CloseLibraryPanel();
         ResetLibraryPanelForTest();
     }
+
+    /// <summary>M1–M4 核心验收图：变换 2.0 单卡 / 一体化公式编辑器 / 参数滑块副行 / 导数教学三件套。</summary>
+    private void ShapeElemFuncM1ToM4Show(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        float cx = _virtualX + 760f, cy = _virtualY + 520f;
+        var ink = new Color4(0.12f, 0.15f, 0.22f, 1f);
+
+        FuncMShot(dir, "m1-transform-2.0",
+            ElemShotStroke(Tool.Sine, StrokeKind.Sine, cx, cy, 460f, 240f, ink), s =>
+        {
+            s.ShowAxes = true;
+            s.SetFuncTransform(-MathF.PI / 6f, 0f, 2f, 1f,
+                (byte)(ElemFuncTransform.MaskAbsOuter | ElemFuncTransform.MaskFlipXAxis
+                       | ElemFuncTransform.MaskShiftFirst), true);
+            s.SetFuncShowFormula(true);
+            s.InvalidateMetrics();
+            ConicPanel.DropdownOpen = false; ConicPanel.DropdownStroke = null;
+            ConicPanel.MoreOpen = false; ConicPanel.MoreStroke = null;
+            ConicPanel.FuncTransformOpen = true; ConicPanel.FuncTransformStroke = s;
+            ConicPanel.LayoutRevision++;
+        });
+
+        FuncMShot(dir, "m2-expr-editor",
+            ElemShotStroke(Tool.CustomFunc, StrokeKind.CustomFunc, cx, cy, 460f, 300f, ink), s =>
+        {
+            s.ShowAxes = true;
+            s.SetCustomFuncExpr("|x^2-2x|");
+            s.SetFuncShowFormula(false);
+            var ed = ConicPanel.FuncExprEditor;
+            ed.Open(s);
+            ed.ActiveTab = FuncExprEditorState.TabClassic;
+            ed.HoverSlot = -1;
+            ConicPanel.DropdownOpen = false; ConicPanel.DropdownStroke = null;
+            ConicPanel.MoreOpen = false; ConicPanel.MoreStroke = null;
+            ConicPanel.FuncTransformOpen = false; ConicPanel.FuncTransformStroke = null;
+            ConicPanel.LayoutRevision++;
+        });
+
+        FuncMShot(dir, "m3-param-slider",
+            ElemShotStroke(Tool.CustomFunc, StrokeKind.CustomFunc, cx, cy, 460f, 300f, ink), s =>
+        {
+            s.ShowAxes = true;
+            s.SetCustomFuncExpr("exp(x)-a*x-1");
+            s.SetCustomFuncParam(1.5f, 5f);
+            s.SetFuncShowFormula(true);
+            s.InvalidateMetrics();
+            ConicPanel.DropdownOpen = false; ConicPanel.DropdownStroke = null;
+            ConicPanel.MoreOpen = false; ConicPanel.MoreStroke = null;
+            ConicPanel.FuncTransformOpen = false; ConicPanel.FuncTransformStroke = null;
+            ConicPanel.LayoutRevision++;
+        });
+
+        FuncMShot(dir, "m4-derivative-scanline",
+            ElemShotStroke(Tool.CustomFunc, StrokeKind.CustomFunc, cx, cy, 460f, 320f, ink), s =>
+        {
+            s.ShowAxes = true;
+            s.SetCustomFuncExpr("x*exp(x)");
+            s.SetFuncShowFormula(true);
+            s.SetCustomFuncFlags((byte)(Stroke.CustomFlagDerivative | Stroke.CustomFlagCriticalPoints
+                                        | Stroke.CustomFlagScanLine));
+            s.SetCustomFuncScanY(-0.2f);
+            s.InvalidateMetrics();
+            ConicPanel.DropdownOpen = false; ConicPanel.DropdownStroke = null;
+            ConicPanel.MoreOpen = false; ConicPanel.MoreStroke = null;
+            ConicPanel.FuncTransformOpen = false; ConicPanel.FuncTransformStroke = null;
+            ConicPanel.LayoutRevision++;
+        });
+    }
+
+    /// <summary>单张 M1–M4 截图：区域包含卡片 + ExtraRect + 变换/编辑器浮层 + 函数外框，留 50f 边距。</summary>
+    private void FuncMShot(string dir, string name, Stroke s, Action<Stroke> prep)
+    {
+        Doc.Clear(); Doc.ClearHistory();
+        Tool = Tool.Marquee; CloseSelectionMenu();
+        ConicPanel.DropdownOpen = false; ConicPanel.DropdownStroke = null;
+        ConicPanel.MoreOpen = false; ConicPanel.MoreStroke = null;
+        ConicPanel.FuncTransformOpen = false; ConicPanel.FuncTransformStroke = null;
+        ConicPanel.FuncTransformOffset = System.Numerics.Vector2.Zero;
+        ConicPanel.ClearFuncExprOffset();
+        ConicPanel.HoverDropdownRow = -1; ConicPanel.HoverMoreRow = -1; ConicPanel.HoverFuncTransform = -1;
+        if (ConicPanel.FuncExprEditor.IsOpen) ConicPanel.FuncExprEditor.Close();
+        ConicPanel.FuncExprEditorFocusBorrowed = false;
+        Doc.AddStroke(s); Doc.ClearHistory();
+        Doc.SelectOnly(new[] { s });
+        SettleFrames(120);
+        prep?.Invoke(s);
+        Doc.InvalidateAll();
+        SettleFrames(100);
+        var L = UnifiedPanelLayoutNow();
+        var region = UnifiedPanelKeepOut(s, LiveSelectionFrame.CanvasAabb);
+        var frame = SelectionHandles.FrameOf(new[] { s }).CanvasAabb;
+        if (!frame.IsEmpty) region.Add(frame);
+        if (L != null)
+        {
+            region.Add(L.Card);
+            if (!L.ExtraRect.IsEmpty) region.Add(L.ExtraRect);
+            if (!L.DropdownPopup.IsEmpty) region.Add(L.DropdownPopup);
+            if (!L.MorePopup.IsEmpty) region.Add(L.MorePopup);
+            if (!L.FuncTransformPopup.IsEmpty) region.Add(L.FuncTransformPopup);
+            if (!L.FuncExprEditorPopup.IsEmpty) region.Add(L.FuncExprEditorPopup);
+            var sm = SelectionMenuRectNow();
+            if (!sm.IsEmpty) region.Add(sm);
+        }
+        if (region.IsEmpty) return;
+        string path = Path.Combine(dir, name + ".png");
+        bool ok = OffscreenFloatingShot(path, region.Inflate(50f));
+        Console.WriteLine($"  {name}: {(ok ? "OK" : "失败")}  {path}");
+    }
 }

@@ -54,27 +54,54 @@ internal sealed partial class OverlayWindow
     /// 选中条弹层的行文字格式：左对齐（`⋯`）或居中（AI），
     /// **两种都 ParagraphAlignment.Center**，保证文字和左侧图标垂直对齐。
     /// </summary>
-    private IDWriteTextFormat MenuTextFormat(float dpi, bool center)
+    private IDWriteTextFormat MenuTextFormat(float dpi, bool center, bool bold = false)
     {
         float px = MathF.Max(10f, MathF.Round(12.5f * dpi));
+        var weight = bold ? FontWeight.SemiBold : FontWeight.Normal;
         if (center)
         {
+            if (bold)
+            {
+                if (_menuCenterBoldFmt == null || _menuCenterBoldPx != px)
+                {
+                    _menuCenterBoldFmt?.Dispose();
+                    _menuCenterBoldFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
+                        weight, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
+                    _menuCenterBoldFmt.TextAlignment = TextAlignment.Center;
+                    _menuCenterBoldFmt.ParagraphAlignment = ParagraphAlignment.Center;
+                    _menuCenterBoldPx = px;
+                }
+                return _menuCenterBoldFmt;
+            }
             if (_menuCenterFmt == null || _menuCenterPx != px)
             {
                 _menuCenterFmt?.Dispose();
                 _menuCenterFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
-                    FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
+                    weight, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
                 _menuCenterFmt.TextAlignment = TextAlignment.Center;
                 _menuCenterFmt.ParagraphAlignment = ParagraphAlignment.Center;
                 _menuCenterPx = px;
             }
             return _menuCenterFmt;
         }
+        if (bold)
+        {
+            if (_menuLeftBoldFmt == null || _menuLeftBoldPx != px)
+            {
+                _menuLeftBoldFmt?.Dispose();
+                _menuLeftBoldFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
+                    weight, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
+                _menuLeftBoldFmt.TextAlignment = TextAlignment.Leading;
+                _menuLeftBoldFmt.ParagraphAlignment = ParagraphAlignment.Center;
+                _menuLeftBoldPx = px;
+            }
+            return _menuLeftBoldFmt;
+        }
         if (_menuLeftFmt == null || _menuLeftPx != px)
         {
             _menuLeftFmt?.Dispose();
             _menuLeftFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
-                FontWeight.Normal, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
+                weight, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
             _menuLeftFmt.TextAlignment = TextAlignment.Leading;
             _menuLeftFmt.ParagraphAlignment = ParagraphAlignment.Center;
             _menuLeftPx = px;

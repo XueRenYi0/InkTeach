@@ -1,4 +1,4 @@
-// [职责] 收官增强 2 纯逻辑回归：高三导数「自定义函数表达式」（解析缓存 / 隐式乘号 / 四向采样断枝 / 中心差分求导 / 区间最值 / 对话框预设 / 一步撤销 / v48 存档）与收藏库 6 组数学模板（程序化生成 / 指纹去重导入）。
+// [职责] 自定义函数与收藏库 6 组数学模板纯逻辑回归：表达式解析 / 隐式乘号 / 四向采样断枝 / 中心差分求导 / 区间最值 / 对话框预设 / 一步撤销 / v48 存档，以及模板程序化生成与指纹去重导入。
 // [测试] --unittest CustomFuncAndTemplates
 
 using System;
@@ -13,7 +13,7 @@ namespace InkTeach;
 
 internal static class UnitTestsCustomFuncAndTemplates
 {
-    private static Stroke MakeCustom(string expr = null, float ox = 100f, float oy = 100f, float half = 90f)
+    internal static Stroke MakeCustom(string expr = null, float ox = 100f, float oy = 100f, float half = 90f)
     {
         var s = new Stroke
         {
@@ -27,15 +27,15 @@ internal static class UnitTestsCustomFuncAndTemplates
         return s;
     }
 
-    private static (float u, float v) MathOf(Stroke s, Vector2 p)
+    internal static (float u, float v) MathOf(Stroke s, Vector2 p)
     {
         ElemFuncGeometry.LocalFrame4(s, out var o, out float unit, out _, out _, out _, out _);
         return ((p.X - o.X) / unit, -(p.Y - o.Y) / unit);
     }
 
-    private static float F(Stroke s, float x) => ElemFuncCustom.Eval(s.CustomFuncExpr, x);
+    internal static float F(Stroke s, float x) => ElemFuncCustom.Eval(s.CustomFuncExpr, x);
 
-    private static bool Near(float a, float b, float tol = 1e-3f) => MathF.Abs(a - b) <= tol;
+    internal static bool Near(float a, float b, float tol = 1e-3f) => MathF.Abs(a - b) <= tol;
 
     private static void AssertCustomParsingAndFormula()
     {
@@ -284,11 +284,11 @@ internal static class UnitTestsCustomFuncAndTemplates
         saved.FuncTangentX = 1.5f;
         byte[] blob = InkSerializer.SaveStrokes(new[] { saved });
         Check.Equal(InkSerializer.FormatVersion, BitConverter.ToInt32(blob, 4), file: "InkSerializer");
-        Check.Equal(49, InkSerializer.FormatVersion, file: "InkSerializer");
+        Check.Equal(50, InkSerializer.FormatVersion, file: "InkSerializer");
         var back = InkSerializer.LoadStrokes(blob, out _)[0];
         Check.True(back.Kind == StrokeKind.CustomFunc && back.CustomFuncExpr == "ln(x)/x"
                    && back.FuncShowFormula && back.FuncShowTangent && Near(1.5f, back.FuncTangentX),
-            "v48 自定义函数表达式完整往返", file: "InkSerializer");
+            "v48+ 自定义函数表达式完整往返", file: "InkSerializer");
         Check.True(back.Clone().CustomFuncExpr == "ln(x)/x", "Clone 携带表达式", file: "CustomFunc");
 
         // 非 CustomFunc 笔画 v48 不追加任何字节：与 v47 头长度一致（改头版本即可读）。
@@ -306,13 +306,15 @@ internal static class UnitTestsCustomFuncAndTemplates
         Check.True(lineBack.Kind == StrokeKind.Line && lineBack.Points.Count == 2,
             "非自定义函数笔画零额外字节，v47 头原样可读", file: "InkSerializer");
 
-        // 真 v47 旧文件（裁掉末尾表达式字符串 1 字节长度前缀 + 7 字节 = 8 字节，改头版本 47）→ 默认母图。
-        byte[] customV47 = blob.AsSpan(0, blob.Length - 8).ToArray();
+        // 真 v47 旧文件（裁掉 v50 13 字节 + v49 变换标志 1 字节 + 表达式 1 字节长度前缀 + 7 字节 = 22 字节，改头版本 47）→ 默认母图。
+        byte[] customV47 = blob.AsSpan(0, blob.Length - 22).ToArray();
         BitConverter.GetBytes(47).CopyTo(customV47, 4);
         var fallback = InkSerializer.LoadStrokes(customV47, out _)[0];
         Check.True(fallback.Kind == StrokeKind.CustomFunc
-                   && fallback.CustomFuncExpr == ElemFuncCustom.DefaultExpression,
-            "v47 旧文件读入自定义函数保持默认 x*exp(x)", file: "InkSerializer");
+                   && fallback.CustomFuncExpr == ElemFuncCustom.DefaultExpression
+                   && fallback.CustomFuncParamA == 1f && fallback.CustomFuncParamRange == 5f
+                   && fallback.CustomFuncFlags == 0 && float.IsNaN(fallback.CustomFuncScanY),
+            "v47 旧文件读入自定义函数保持默认 x*exp(x) 与默认含参字段", file: "InkSerializer");
     }
 
     [UnitTest]
@@ -320,7 +322,7 @@ internal static class UnitTestsCustomFuncAndTemplates
     {
         var curve = ShapeCatalog.ForCategory("curve");
         int ci = Array.FindIndex(curve, x => x.Tool == Tool.CustomFunc);
-        Check.True(ci == curve.Length - 1, $"自定义函数卡应在曲线组末尾（ci={ci} len={curve.Length}）", file: "ShapeCatalog");
+        Check.True(ci == 0, $"自定义函数卡应在曲线组第 1 位（ci={ci} len={curve.Length}）", file: "ShapeCatalog");
         Check.Equal("自定义函数", curve[ci].Label, file: "ShapeCatalog");
         Check.Equal("自定义函数", ToolNames.Of(Tool.CustomFunc), file: "ToolNames");
         Check.Equal("自定义函数", ShapeDefaultPrefs.NameOf(StrokeKind.CustomFunc), file: "CustomFunc");
@@ -351,7 +353,7 @@ internal static class UnitTestsCustomFuncAndTemplates
         ContextItemId[] wantMain =
         {
             ContextItemId.Collapse, ContextItemId.Axes, ContextItemId.FuncEditExpr,
-            ContextItemId.MoreMath, ContextItemId.Separator,
+            ContextItemId.FuncTransform, ContextItemId.MoreMath, ContextItemId.Separator,
             ContextItemId.GenericColor, ContextItemId.GenericCopy,
             ContextItemId.GenericDelete, ContextItemId.GenericMore,
         };
@@ -360,14 +362,15 @@ internal static class UnitTestsCustomFuncAndTemplates
             Check.Equal(wantMain[i], L.Ids[i], file: "CustomFunc");
         ContextItemId[] wantOverflow =
         {
-            ContextItemId.FuncTangent, ContextItemId.FuncFormula, ContextItemId.AxesGrid, ContextItemId.FuncInterval,
-            ContextItemId.FuncTransform,
+            ContextItemId.FuncDerivative, ContextItemId.FuncCriticalPoints, ContextItemId.FuncScanLine,
+            ContextItemId.FuncTangent, ContextItemId.FuncFormula, ContextItemId.AxesGrid,
+            ContextItemId.FuncInterval,
         };
         var ov = UnifiedShapePanel.OverflowItemsOf(PilotKind.CustomFunc, s);
         Check.Equal(wantOverflow.Length, ov.Length, file: "CustomFunc");
         for (int i = 0; i < wantOverflow.Length; i++)
             Check.Equal(wantOverflow[i], ov[i], file: "CustomFunc");
-        Check.True(L.MoreCount == 5 && L.MoreFooterId == ContextItemId.SaveAsDefault
+        Check.True(L.MoreCount == 7 && L.MoreFooterId == ContextItemId.SaveAsDefault
                    && !L.MorePopup.IsEmpty && !L.MoreFooterRect.IsEmpty,
             "更多溢出项 + 底部「设为默认样式」布局完整", file: "CustomFunc");
 
@@ -414,19 +417,7 @@ internal static class UnitTestsCustomFuncAndTemplates
             "正方体+建系", "韦恩图（两集合）", "韦恩图（三集合）",
             "正弦余弦对比", "指对反函数对称", "频率分布直方图",
         };
-        for (int i = 0; i < titles.Length; i++)
-        {
-            Check.Equal(titles[i], groups[i].Title, file: "MathTemplates");
-            Check.True(groups[i].Strokes != null && groups[i].Strokes.Count >= 2, $"{titles[i]} 应含原生笔画组合", file: "MathTemplates");
-            foreach (var st in groups[i].Strokes)
-            {
-                Check.True(st != null && st.Points.Count >= 2, $"{titles[i]} 每个对象定义完整", file: "MathTemplates");
-                Check.True(st.Clone() != null, "模板对象可克隆", file: "MathTemplates");
-                byte[] b = InkSerializer.SaveStrokes(new[] { st });
-                Check.True(b.Length > 32 && InkSerializer.LoadStrokes(b, out _).Count == 1,
-                    "模板对象可存档往返", file: "MathTemplates");
-            }
-        }
+        AssertMathTemplateBasics(groups, titles);
 
         // 1. 正方体 + 建系：正方体带顶点字母，空间坐标系原点吸附在 D 点。
         var cubeGroup = groups[0];
@@ -521,6 +512,25 @@ internal static class UnitTestsCustomFuncAndTemplates
 
         AssertMathTemplateImport(titles, groups);
     }
+
+    private static void AssertMathTemplateBasics(List<MathTemplateGroup> groups, string[] titles)
+    {
+        for (int i = 0; i < titles.Length; i++)
+        {
+            Check.Equal(titles[i], groups[i].Title, file: "MathTemplates");
+            Check.True(groups[i].Strokes != null && groups[i].Strokes.Count >= 2, $"{titles[i]} 应含原生笔画组合", file: "MathTemplates");
+            foreach (var st in groups[i].Strokes)
+            {
+                Check.True(st != null && st.Points.Count >= 2, $"{titles[i]} 每个对象定义完整", file: "MathTemplates");
+                Check.True(st.Clone() != null, "模板对象可克隆", file: "MathTemplates");
+                byte[] b = InkSerializer.SaveStrokes(new[] { st });
+                Check.True(b.Length > 32 && InkSerializer.LoadStrokes(b, out _).Count == 1,
+                    "模板对象可存档往返", file: "MathTemplates");
+            }
+        }
+    }
+
+
 
     private static void AssertMathTemplateImport(string[] titles, List<MathTemplateGroup> groups)
     {

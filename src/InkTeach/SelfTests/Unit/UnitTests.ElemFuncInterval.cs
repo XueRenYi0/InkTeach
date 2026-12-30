@@ -228,32 +228,34 @@ internal static class UnitTestsElemFuncInterval
         var wide = new RectF { MinX = 0f, MinY = 0f, MaxX = 2000f, MaxY = 1000f };
         var frame = new RectF { MinX = 700f, MinY = 300f, MaxX = 1100f, MaxY = 500f };
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigWave, frame, 1f, wide, 0, false, true);
-        Check.True(L.ItemCount == 9 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
+        Check.True(L.ItemCount == 10 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.TrigPeriods) < 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0
+                   && UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.MoreMath) >= 0,
-            $"正弦/余弦面板 = 收起+坐标系+演示+更多+分隔+通用4 = 9 且无周期下拉，实际 {L.ItemCount}", file: "ElemFuncInterval");
+            $"正弦/余弦面板 = 收起+坐标系+演示+图像变换+更多+分隔+通用4 = 10 且无周期下拉，实际 {L.ItemCount}", file: "ElemFuncInterval");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigWave, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 6 && L.MoreIds[0] == ContextItemId.TrigKeyPoints
+        Check.True(L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.TrigKeyPoints
                    && L.MoreIds[1] == ContextItemId.FuncFormula
                    && L.MoreIds[2] == ContextItemId.AxesGrid
                    && L.MoreIds[3] == ContextItemId.FuncInterval
                    && L.MoreIds[4] == ContextItemId.FuncTangent
-                   && L.MoreIds[5] == ContextItemId.FuncTransform,
-            "正弦/余弦「更多」= 五点标注/解析式/网格/区间最值/切线/图像变换", file: "ElemFuncInterval");
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0,
+            "正弦/余弦「更多」= 五点标注/解析式/网格/区间最值/切线", file: "ElemFuncInterval");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigTangent, frame, 1f, wide, 0, false, true);
-        Check.True(L.ItemCount == 9 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
+        Check.True(L.ItemCount == 10 && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) >= 0
+                   && UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform) >= 0
                    && UnifiedShapePanel.FindItem(L, ContextItemId.TrigPeriods) < 0,
-            $"正切面板条目 = 9 且含演示、无周期下拉，实际 {L.ItemCount}", file: "ElemFuncInterval");
+            $"正切面板条目 = 10 且含演示、无周期下拉，实际 {L.ItemCount}", file: "ElemFuncInterval");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.TrigTangent, frame, 1f, wide, 0, false, true, moreOpen: true);
-        Check.True(L.MoreCount == 6 && L.MoreIds[0] == ContextItemId.Asymptote
+        Check.True(L.MoreCount == 5 && L.MoreIds[0] == ContextItemId.Asymptote
                    && L.MoreIds[1] == ContextItemId.FuncFormula
                    && L.MoreIds[2] == ContextItemId.AxesGrid
                    && L.MoreIds[3] == ContextItemId.FuncInterval
                    && L.MoreIds[4] == ContextItemId.FuncTangent
-                   && L.MoreIds[5] == ContextItemId.FuncTransform,
-            "正切「更多」= 渐近线/解析式/网格/区间最值/切线/图像变换", file: "ElemFuncInterval");
+                   && Array.IndexOf(L.MoreIds, ContextItemId.FuncTransform) < 0,
+            "正切「更多」= 渐近线/解析式/网格/区间最值/切线", file: "ElemFuncInterval");
 
         Check.Equal("区间最值", UnifiedShapePanel.ToggleLabel(ContextItemId.FuncInterval), file: "ElemFuncInterval");
         Check.Equal("五点标注", UnifiedShapePanel.ToggleLabel(ContextItemId.TrigKeyPoints), file: "ElemFuncInterval");

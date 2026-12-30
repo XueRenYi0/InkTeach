@@ -104,6 +104,18 @@ public partial class InkEngine
             blocksInputBelow: false));
 
         m.Register(new LegacyOverlayLayer(
+            "noise", 595,
+            visible: () => NoiseMeter.Open,
+            bounds: () => NoiseMeter.Open ? NoiseMeter.BoundsScreenRect(this) : RectF.Empty,
+            hit: (x, y) => NoiseMeter.HitLayer(this, x, y),
+            down: (x, y, id, type) => NoiseMeter.PointerDown(this, x, y),
+            move: (x, y, id) => NoiseMeter.PointerMove(this, x, y),
+            up: (x, y, id) => NoiseMeter.PointerUp(this, x, y),
+            dismiss: () => NoiseMeter.DismissPopover(this),
+            dismissPolicy: OverlayDismissPolicy.Escape,
+            blocksInputBelow: false));
+
+        m.Register(new LegacyOverlayLayer(
             "ppt", 500,
             visible: () => !PptBarRect().IsEmpty,
             bounds: PptBarRect,
@@ -220,6 +232,7 @@ public partial class InkEngine
             if (layout != null && !layout.DropdownPopup.IsEmpty) r.Add(layout.DropdownPopup);
             if (layout != null && !layout.MorePopup.IsEmpty) r.Add(layout.MorePopup);
             if (layout != null && !layout.FuncTransformPopup.IsEmpty) r.Add(layout.FuncTransformPopup);
+            if (layout != null && !layout.FuncExprEditorPopup.IsEmpty) r.Add(layout.FuncExprEditorPopup);
         }
         return r;
     }
@@ -242,6 +255,7 @@ public partial class InkEngine
                 if (!layout.DropdownPopup.IsEmpty && layout.DropdownPopup.Contains(x, y)) return true;
                 if (!layout.MorePopup.IsEmpty && layout.MorePopup.Contains(x, y)) return true;
                 if (!layout.FuncTransformPopup.IsEmpty && layout.FuncTransformPopup.Contains(x, y)) return true;
+                if (!layout.FuncExprEditorPopup.IsEmpty && layout.FuncExprEditorPopup.Contains(x, y)) return true;
             }
         }
         var bar = SelectionPanelBarAnchor(aabb);

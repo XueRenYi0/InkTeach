@@ -11,22 +11,30 @@ internal sealed class PlotExpression
 {
     private readonly Node _root;
 
-    private PlotExpression(Node root, string text)
+    private PlotExpression(Node root, string text, bool usesParamA)
     {
         _root = root;
         Text = text;
+        UsesParamA = usesParamA;
     }
 
     public string Text { get; }
 
-    public double Eval(double x)
+    /// <summary>表达式是否引用了动态参数 a（M3 含参函数滑块）。</summary>
+    public bool UsesParamA { get; }
+
+    public double Eval(double x) => Eval(x, 1.0);
+
+    /// <summary>零堆分配含参求值：paramA 只在命中 ParamANode 时读取。</summary>
+    public double Eval(double x, double paramA)
     {
-        double v = _root.Eval(x);
+        double v = _root.Eval(x, paramA);
         return double.IsFinite(v) ? v : double.NaN;
     }
 
     public static PlotExpression Parse(string text,
-                                       IReadOnlyDictionary<string, double> parameters = null)
+                                       IReadOnlyDictionary<string, double> parameters = null,
+                                       bool allowParamA = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         text = Normalize(text.Trim());
@@ -34,10 +42,10 @@ internal sealed class PlotExpression
             text = text[2..].Trim();
         else if (text.StartsWith("y =", StringComparison.OrdinalIgnoreCase))
             text = text[3..].Trim();
-        var p = new Parser(text, parameters);
+        var p = new Parser(text, parameters, allowParamA);
         var root = p.ParseExpression();
         p.ExpectEnd();
-        return new PlotExpression(root, text);
+        return new PlotExpression(root, text, p.UsesParamA);
     }
 
     /// <summary>把常见的 Unicode 数学写法换成解析器认识的 ASCII 写法。</summary>
@@ -53,30 +61,39 @@ internal sealed class PlotExpression
 
     private abstract class Node
     {
-        public abstract double Eval(double x);
+        /// <summary>向下兼容：旧调用方只传 x，参数 a 默认 1.0，不分配任何对象。</summary>
+        public double Eval(double x) => Eval(x, 1.0);
+
+        public abstract double Eval(double x, double paramA);
     }
 
     private sealed class NumberNode(double value) : Node
     {
-        public override double Eval(double x) => value;
+        public override double Eval(double x, double paramA) => value;
     }
 
     private sealed class VariableNode : Node
     {
-        public override double Eval(double x) => x;
+        public override double Eval(double x, double paramA) => x;
+    }
+
+    /// <summary>含参函数动态滑块参数 a（零分配叶子节点）。</summary>
+    private sealed class ParamANode : Node
+    {
+        public override double Eval(double x, double paramA) => paramA;
     }
 
     private sealed class UnaryNode(char op, Node child) : Node
     {
-        public override double Eval(double x)
-            => op == '-' ? -child.Eval(x) : child.Eval(x);
+        public override double Eval(double x, double paramA)
+            => op == '-' ? -child.Eval(x, paramA) : child.Eval(x, paramA);
     }
 
     private sealed class BinaryNode(char op, Node left, Node right) : Node
     {
-        public override double Eval(double x)
+        public override double Eval(double x, double paramA)
         {
-            double a = left.Eval(x), b = right.Eval(x);
+            double a = left.Eval(x, paramA), b = right.Eval(x, paramA);
             return op switch
             {
                 '+' => a + b,
@@ -111,9 +128,9 @@ internal sealed class PlotExpression
 
     private sealed class FunctionNode(string name, Node arg) : Node
     {
-        public override double Eval(double x)
+        public override double Eval(double x, double paramA)
         {
-            double v = arg.Eval(x);
+            double v = arg.Eval(x, paramA);
             return name switch
             {
                 "sin" => Math.Sin(v),
@@ -137,10 +154,10 @@ internal sealed class PlotExpression
         }
     }
 
-    private sealed class Parser(string text, IReadOnlyDictionary<string, double> parameters)
+    private sealed class Parser(string text, IReadOnlyDictionary<string, double> parameters, bool allowParamA)
     {
         private int _i;
-
+        public bool UsesParamA;
         private char Cur => _i < text.Length ? text[_i] : '\0';
 
         private void SkipWs()
@@ -148,13 +165,7 @@ internal sealed class PlotExpression
             while (_i < text.Length && char.IsWhiteSpace(text[_i])) _i++;
         }
 
-        private bool Take(char c)
-        {
-            SkipWs();
-            if (Cur != c) return false;
-            _i++;
-            return true;
-        }
+        private bool Take(char c) { SkipWs(); if (Cur != c) return false; _i++; return true; }
 
         public Node ParseExpression()
         {
@@ -229,6 +240,7 @@ internal sealed class PlotExpression
                 if (name == "pi") return new NumberNode(Math.PI);
                 if (parameters != null && parameters.TryGetValue(name, out double pv))
                     return new NumberNode(pv);
+                if (allowParamA && name == "a") { UsesParamA = true; return new ParamANode(); }
                 if (IsFunction(name))
                 {
                     if (!Take('(')) throw new FormatException($"函数 {name} 缺少括号");

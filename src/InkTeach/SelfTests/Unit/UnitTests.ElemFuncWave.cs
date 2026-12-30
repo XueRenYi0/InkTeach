@@ -359,12 +359,13 @@ internal static class UnitTestsElemFuncWave
         var frame = new RectF { MinX = 0f, MinY = 0f, MaxX = 800f, MaxY = 600f };
         var wide = new RectF { MinX = 0f, MinY = 0f, MaxX = 1600f, MaxY = 900f };
         UnifiedShapePanel.ComputeLayout(L, PilotKind.SineWave, frame, 1f, wide, 0, false, true);
-        Check.True(!L.TwoRows && L.ItemCount == 9
+        Check.True(!L.TwoRows && L.ItemCount == 10
                    && UnifiedShapePanel.FindItem(L, ContextItemId.Axes) == 1
                    && UnifiedShapePanel.FindItem(L, ContextItemId.Demo) == 2
-                   && UnifiedShapePanel.FindItem(L, ContextItemId.MoreMath) == 3
+                   && UnifiedShapePanel.FindItem(L, ContextItemId.FuncTransform) == 3
+                   && UnifiedShapePanel.FindItem(L, ContextItemId.MoreMath) == 4
                    && UnifiedShapePanel.FindItem(L, ContextItemId.FuncInverse) == -1,
-            $"正弦型数学区应单行 [✕][坐标系][▶演示][⌄更多]，实际 items={L.ItemCount} twoRows={L.TwoRows}",
+            $"正弦型数学区应单行 [✕][坐标系][▶演示][图像变换][⌄更多]，实际 items={L.ItemCount} twoRows={L.TwoRows}",
             file: "ElemFuncWave");
         UnifiedShapePanel.ComputeLayout(L, PilotKind.SineWave, frame, 1f, wide, 0, false, true,
             moreOpen: true);
@@ -372,11 +373,10 @@ internal static class UnitTestsElemFuncWave
         {
             ContextItemId.FuncInverse, ContextItemId.TrigKeyPoints, ContextItemId.FuncFormula,
             ContextItemId.AxesGrid, ContextItemId.FuncInterval, ContextItemId.FuncTangent,
-            ContextItemId.FuncTransform,
         };
-        bool moreOk = L.MoreCount == 7 && !L.MorePopup.IsEmpty;
+        bool moreOk = L.MoreCount == 6 && !L.MorePopup.IsEmpty;
         for (int i = 0; i < wantMore.Length && moreOk; i++) moreOk &= L.MoreIds[i] == wantMore[i];
-        Check.True(moreOk, $"正弦型溢出弹层应为 7 行（原图 sin x/五点标注/解析式/网格/区间最值/切线/图像变换），实际 {L.MoreCount}",
+        Check.True(moreOk, $"正弦型溢出弹层应为 6 行（原图 sin x/五点标注/解析式/网格/区间最值/切线），实际 {L.MoreCount}",
             file: "ElemFuncWave");
     }
 }

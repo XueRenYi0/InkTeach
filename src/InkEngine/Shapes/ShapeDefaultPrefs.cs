@@ -31,6 +31,9 @@ internal static class ShapeDefaultPrefs
     private const uint BitFuncShowFourCompare = 1u << 12;
     private const uint BitFuncShowTangent = 1u << 13;
     private const uint BitShowVertexLabels = 1u << 14;
+    private const uint BitCustomFuncDerivative = 1u << 15;
+    private const uint BitCustomFuncCritical = 1u << 16;
+    private const uint BitCustomFuncScanLine = 1u << 17;
 
     private static readonly object Gate = new();
     private static Dictionary<StrokeKind, uint> _defaults;
@@ -105,6 +108,9 @@ internal static class ShapeDefaultPrefs
         if (s.FuncShowFourCompare)
             mask |= BitFuncShowFourCompare | BitShowVertexLabels;   // ShowVertexLabels 复用该持久位
         if (s.FuncShowTangent) mask |= BitFuncShowTangent;
+        if (s.CustomFuncShowDerivative) mask |= BitCustomFuncDerivative;
+        if (s.CustomFuncShowCriticalPoints) mask |= BitCustomFuncCritical;
+        if (s.CustomFuncShowScanLine) mask |= BitCustomFuncScanLine;
         return mask;
     }
 
@@ -127,6 +133,14 @@ internal static class ShapeDefaultPrefs
         s.FuncShowInterval = (mask & BitFuncShowInterval) != 0;
         s.FuncShowFourCompare = (mask & (BitFuncShowFourCompare | BitShowVertexLabels)) != 0;
         s.FuncShowTangent = (mask & BitFuncShowTangent) != 0;
+        if (s.Kind == StrokeKind.CustomFunc)
+        {
+            byte flags = 0;
+            if ((mask & BitCustomFuncDerivative) != 0) flags |= Stroke.CustomFlagDerivative;
+            if ((mask & BitCustomFuncCritical) != 0) flags |= Stroke.CustomFlagCriticalPoints;
+            if ((mask & BitCustomFuncScanLine) != 0) flags |= Stroke.CustomFlagScanLine;
+            s.CustomFuncFlags = flags;
+        }
         // 打上 Solid2 / PlaneGeom2 / SpaceCoordinate / UnitCircle 对应 schema 标记（也兜住旧对象的噪音清理）。
         if (schemaKind)
         {

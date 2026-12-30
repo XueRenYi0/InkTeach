@@ -19,19 +19,19 @@ public partial class InkEngine
     private void RunBarAction(int index, in SelectionFrame frame, in RectF aabb)
         => RunBarButton(SelectionHandles.BarButtonOf(index, BarSurfaceNow), frame, aabb);
 
-    /// <summary>阶段 2：「更多 → 图像变换 ▸」开关紧凑子面板（保持「更多」展开，子面板贴在它侧边）。</summary>
+    /// <summary>「图像变换」单卡浮层开关：打开时自动收起「更多」与下拉，避免双卡并排遮挡曲线。</summary>
     private void ToggleFuncTransformPanel(Stroke s)
     {
         if (s == null || !ElemFuncTransform.Supports(s.Kind)) return;
         bool wasOpen = ConicPanel.FuncTransformOpen && ReferenceEquals(ConicPanel.FuncTransformStroke, s);
         if (!wasOpen)
         {
-            ConicPanel.MoreOpen = true;
-            ConicPanel.MoreStroke = s;
+            ConicPanel.MoreOpen = false;
+            ConicPanel.MoreStroke = null;
+            ConicPanel.HoverMoreRow = -1;
             ConicPanel.DropdownOpen = false;
             ConicPanel.DropdownStroke = null;
             ConicPanel.HoverDropdownRow = -1;
-            ConicPanel.HoverMoreRow = -1;
         }
         ConicPanel.FuncTransformOpen = !wasOpen;
         ConicPanel.FuncTransformStroke = !wasOpen ? s : null;
@@ -42,9 +42,26 @@ public partial class InkEngine
     /// <summary>点击「图像变换」子面板槽位：立即应用并提交一步撤销动作（浮层保持打开可连点）。</summary>
     private void ApplyFuncTransformSlot(Stroke s, FuncTransformSlot slot)
     {
+        if (s == null || !ElemFuncTransform.Supports(s.Kind)) return;
+        if (slot == FuncTransformSlot.FormulaToggle)
+        {
+            var fa = new SetConicPropAction(s, SetConicPropAction.Prop.FuncShowFormula, !s.FuncShowFormula);
+            if (!fa.HasChange) return;
+            fa.Redo(Doc);
+            Doc.CommitInteractive(fa);
+            _dirty = true;
+            return;
+        }
+        if (slot == FuncTransformSlot.StepModeToggle)
+        {
+            ConicPanel.FuncTransformStepMode =
+                UnifiedShapePanel.NextFuncTransformStepMode(s.Kind, ConicPanel.FuncTransformStepMode);
+            _dirty = true;
+            return;
+        }
         if (!UnifiedShapePanel.TryNextFuncTransform(s, slot,
                 out float hx, out float hy, out float sx, out float sy,
-                out byte mask, out bool ghost)) return;
+                out byte mask, out bool ghost, ConicPanel.FuncTransformStepMode)) return;
         var act = new SetFuncTransformAction(s, hx, hy, sx, sy, mask, ghost);
         if (!act.HasChange) return;
         act.Redo(Doc);
@@ -52,26 +69,37 @@ public partial class InkEngine
         _dirty = true;
     }
 
-    /// <summary>统一上下文面板悬停：卡片主行 / 下拉弹层 / 更多溢出 / 阶段 2 图像变换子面板同一份布局源。</summary>
+    /// <summary>统一上下文面板悬停：卡片主行 / 下拉弹层 / 更多溢出 / 阶段 2 图像变换子面板 / M3 参数滑块同一份布局源。</summary>
     internal void UpdateUnifiedPanelHover(float x, float y)
     {
         if (!UnifiedPanelActive || BarDrawnCollapsed)
         {
             if (ConicPanel.HoverItem != ContextItemId.None || ConicPanel.HoverDropdownRow != -1
-                || ConicPanel.HoverMoreRow != -1 || ConicPanel.HoverFuncTransform != -1)
+                || ConicPanel.HoverMoreRow != -1 || ConicPanel.HoverFuncTransform != -1
+                || ConicPanel.HoverParamSlot != -1
+                || ConicPanel.FuncExprEditor.HoverSlot != -1)
             {
                 ConicPanel.HoverItem = ContextItemId.None;
                 ConicPanel.HoverDropdownRow = -1;
                 ConicPanel.HoverMoreRow = -1;
                 ConicPanel.HoverFuncTransform = -1;
+                ConicPanel.HoverParamSlot = -1;
+                ConicPanel.FuncExprEditor.HoverSlot = -1;
                 _dirty = true;
             }
             return;
         }
         var L = UnifiedPanelLayoutNow();
+        var sel = Doc.Selected.Count > 0 ? Doc.Selected[0] : null;
         var item = ContextItemId.None;
-        int row = -1, mrow = -1, fslot = -1;
-        if (!L.FuncTransformPopup.IsEmpty && L.FuncTransformPopup.Contains(x, y))
+        int row = -1, mrow = -1, fslot = -1, pslot = -1;
+        if (ConicPanel.FuncExprEditor.IsOpen && !L.FuncExprEditorPopup.IsEmpty
+            && L.FuncExprEditorPopup.Contains(x, y))
+        {
+            fslot = UnifiedShapePanel.FuncExprSlotAt(L, x, y);
+            if (fslot < 0) fslot = -2;
+        }
+        else if (!L.FuncTransformPopup.IsEmpty && L.FuncTransformPopup.Contains(x, y))
         {
             fslot = UnifiedShapePanel.FuncTransformSlotAt(L, x, y);
             if (fslot < 0) fslot = -2;
@@ -95,13 +123,24 @@ public partial class InkEngine
         {
             item = UnifiedShapePanel.ItemAt(L, x, y);
             if (UnifiedShapePanel.KindOf(item) == ContextItemKind.Separator) item = ContextItemId.None;
+            if (UnifiedShapePanel.HasParamRow(sel) && !L.ExtraRect.IsEmpty && L.ExtraRect.Contains(x, y))
+            {
+                var play = UnifiedShapePanel.ParamSliderFor(sel, L, FurnitureDpi);
+                var ps = UnifiedShapePanel.ParamSlotAt(play, x, y);
+                if (ps != ParamSliderSlot.None && ps != ParamSliderSlot.Value) pslot = (int)ps;
+            }
         }
+        int newFeHover = ConicPanel.FuncExprEditor.IsOpen ? fslot : -1;
         if (item == ConicPanel.HoverItem && row == ConicPanel.HoverDropdownRow
-            && mrow == ConicPanel.HoverMoreRow && fslot == ConicPanel.HoverFuncTransform) return;
+            && mrow == ConicPanel.HoverMoreRow && fslot == ConicPanel.HoverFuncTransform
+            && pslot == ConicPanel.HoverParamSlot
+            && newFeHover == ConicPanel.FuncExprEditor.HoverSlot) return;
         ConicPanel.HoverItem = item;
         ConicPanel.HoverDropdownRow = row;
         ConicPanel.HoverMoreRow = mrow;
         ConicPanel.HoverFuncTransform = fslot;
+        ConicPanel.HoverParamSlot = pslot;
+        ConicPanel.FuncExprEditor.HoverSlot = newFeHover;
         _dirty = true;
     }
 

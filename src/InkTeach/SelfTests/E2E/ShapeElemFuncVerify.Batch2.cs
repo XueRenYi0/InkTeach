@@ -168,7 +168,7 @@ internal sealed partial class App
         int asymRow = -1;
         if (Lm != null) for (int i = 0; i < Lm.MoreCount; i++) if (Lm.MoreIds[i] == ContextItemId.Asymptote) asymRow = i;
         c.Ok("二次函数·演示中「更多」行首为对称轴",
-            more && Lm != null && Lm.MoreCount == 6 && asymRow == 0
+            more && Lm != null && Lm.MoreCount == 5 && asymRow == 0
             && UnifiedShapePanel.ToggleLabel(s, ContextItemId.Asymptote) == "对称轴",
             Lm == null ? "layout null" : $"more={more} rows={Lm.MoreCount} row={asymRow} label={UnifiedShapePanel.ToggleLabel(s, ContextItemId.Asymptote)}");
         bool pin = ElemClickMoreRow(ContextItemId.Asymptote); SettleFrames(10);
@@ -303,7 +303,7 @@ internal sealed partial class App
             n0 == 6 && more && row == 3 && took && s.FuncShowInterval
             && UnifiedShapePanel.IsToggleOn(s, ContextItemId.FuncInterval)
             && n1 == 8 && hs[6] == ShapeHandle.FuncIntervalA && hs[7] == ShapeHandle.FuncIntervalB
-            && ConicPanel.MoreOpen && L1 != null && L1.MoreCount == 6 && Doc.UndoDepth == 1,
+            && ConicPanel.MoreOpen && L1 != null && L1.MoreCount == 5 && Doc.UndoDepth == 1,
             $"n0={n0} more={more} row={row} took={took} interval={s.FuncShowInterval} n1={n1} moreOpen={ConicPanel.MoreOpen} undo={Doc.UndoDepth}");
         bool closed = ElemClickItem(ContextItemId.MoreMath); SettleFrames(6);
         ElemFuncInterval.EffectiveInterval(s, out float x1, out float x2);
@@ -394,24 +394,24 @@ internal sealed partial class App
         var sine = ElemBatch2Wave(Tool.Sine, StrokeKind.Sine, 480f, 100f);
         ElemSelect(sine);
         var L0 = UnifiedPanelLayoutNow();
-        c.Ok("三角函数·正弦接入统一面板：[✕][坐标系][▶演示][⌄更多] 9 条、无 [T▾] 周期下拉",
-            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigWave && L0.ItemCount == 9
+        c.Ok("三角函数·正弦接入统一面板：[✕][坐标系][▶演示][图像变换][⌄更多] 10 条、无 [T▾] 周期下拉",
+            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigWave && L0.ItemCount == 10
             && UnifiedShapePanel.FindItem(L0, ContextItemId.Axes) == 1
             && UnifiedShapePanel.FindItem(L0, ContextItemId.Demo) == 2
-            && UnifiedShapePanel.FindItem(L0, ContextItemId.MoreMath) == 3
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.FuncTransform) == 3
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.MoreMath) == 4
             && UnifiedShapePanel.FindItem(L0, ContextItemId.TrigPeriods) < 0
             && UnifiedShapePanel.DropdownItemFor(PilotKind.TrigWave) == ContextItemId.None,
             L0 == null ? "layout null" : $"active={UnifiedPanelActive} kind={L0.Kind} items={L0.ItemCount}");
         bool more = ElemClickItem(ContextItemId.MoreMath); SettleFrames(8);
         var Lm = UnifiedPanelLayoutNow();
-        c.Ok("正弦·「更多」= 五点标注 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换 6 行",
-            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 6
+        c.Ok("正弦·「更多」= 五点标注 / 解析式 / 网格 / 区间最值 / 切线 5 行",
+            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 5
             && Lm.MoreIds[0] == ContextItemId.TrigKeyPoints
             && Lm.MoreIds[1] == ContextItemId.FuncFormula
             && Lm.MoreIds[2] == ContextItemId.AxesGrid
             && Lm.MoreIds[3] == ContextItemId.FuncInterval
-            && Lm.MoreIds[4] == ContextItemId.FuncTangent
-            && Lm.MoreIds[5] == ContextItemId.FuncTransform,
+            && Lm.MoreIds[4] == ContextItemId.FuncTangent,
             Lm == null ? "layout null" : $"more={more} open={ConicPanel.MoreOpen} rows={Lm.MoreCount}");
         bool key = ElemClickMoreRow(ContextItemId.TrigKeyPoints); SettleFrames(10);
         var dots = true;
@@ -462,23 +462,23 @@ internal sealed partial class App
         var tan = ElemBatch2Wave(Tool.Tangent, StrokeKind.Tangent, 120f, 140f);
         ElemSelect(tan);
         var L0 = UnifiedPanelLayoutNow();
-        c.Ok("三角函数·正切接入统一面板：Kind=TrigTangent、9 条、含演示按钮、无周期下拉",
-            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigTangent && L0.ItemCount == 9
+        c.Ok("三角函数·正切接入统一面板：Kind=TrigTangent、10 条、含演示按钮、无周期下拉",
+            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigTangent && L0.ItemCount == 10
             && UnifiedShapePanel.FindItem(L0, ContextItemId.Axes) == 1
             && UnifiedShapePanel.FindItem(L0, ContextItemId.Demo) == 2
-            && UnifiedShapePanel.FindItem(L0, ContextItemId.MoreMath) == 3
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.FuncTransform) == 3
+            && UnifiedShapePanel.FindItem(L0, ContextItemId.MoreMath) == 4
             && UnifiedShapePanel.FindItem(L0, ContextItemId.TrigPeriods) < 0,
             L0 == null ? "layout null" : $"active={UnifiedPanelActive} kind={L0.Kind} items={L0.ItemCount}");
         bool more = ElemClickItem(ContextItemId.MoreMath); SettleFrames(8);
         var Lm = UnifiedPanelLayoutNow();
-        c.Ok("正切·「更多」= 渐近线 / 解析式 / 网格 / 区间最值 / 切线 / 图像变换 6 行",
-            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 6
+        c.Ok("正切·「更多」= 渐近线 / 解析式 / 网格 / 区间最值 / 切线 5 行",
+            more && ConicPanel.MoreOpen && Lm != null && Lm.MoreCount == 5
             && Lm.MoreIds[0] == ContextItemId.Asymptote
             && Lm.MoreIds[1] == ContextItemId.FuncFormula
             && Lm.MoreIds[2] == ContextItemId.AxesGrid
             && Lm.MoreIds[3] == ContextItemId.FuncInterval
-            && Lm.MoreIds[4] == ContextItemId.FuncTangent
-            && Lm.MoreIds[5] == ContextItemId.FuncTransform,
+            && Lm.MoreIds[4] == ContextItemId.FuncTangent,
             Lm == null ? "layout null" : $"more={more} rows={Lm.MoreCount}");
         var asym = ElemFuncGeometry.AsymptoteLines(tan);
         var aux0 = tan.AuxLocalBounds().Inflate(0.5f);
@@ -519,8 +519,8 @@ internal sealed partial class App
         sine.InvalidateMetrics();
         ElemSelect(sine);
         var L0 = UnifiedPanelLayoutNow();
-        c.Ok("正弦·面板确认无 [T▾] 周期下拉（9 条）",
-            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigWave && L0.ItemCount == 9
+        c.Ok("正弦·面板确认无 [T▾] 周期下拉（10 条）",
+            UnifiedPanelActive && L0 != null && L0.Kind == PilotKind.TrigWave && L0.ItemCount == 10
             && UnifiedShapePanel.FindItem(L0, ContextItemId.TrigPeriods) < 0
             && UnifiedShapePanel.DropdownItemFor(PilotKind.TrigWave) == ContextItemId.None
             && UnifiedShapePanel.DropdownOptionCount(PilotKind.TrigWave) == 0,

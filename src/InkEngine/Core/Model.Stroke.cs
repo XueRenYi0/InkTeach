@@ -132,6 +132,18 @@ internal sealed partial class Stroke
     /// </summary>
     public string CustomFuncExpr = "x*exp(x)";
 
+    /// <summary>M3 含参自定义函数动态参数 a（默认 1；仅 StrokeKind.CustomFunc 使用，v50 存档）。</summary>
+    public float CustomFuncParamA = 1f;
+
+    /// <summary>M3 参数滑块量程档位（合法 2 / 5 / 10，默认 5；v50 存档）。</summary>
+    public float CustomFuncParamRange = 5f;
+
+    /// <summary>M3/M4 自定义函数扩展位：Bit0 显示导数、Bit1 显示极值点、Bit2 显示水平扫描线（默认 0；v50 存档）。</summary>
+    public byte CustomFuncFlags;
+
+    /// <summary>M4 预留：自定义函数水平穿线 y = m（NaN = 未启用；v50 存档）。</summary>
+    public float CustomFuncScanY = float.NaN;
+
     /// <summary>正弦 / 余弦续画周期数（1..3，默认 1）。</summary>
     public int TrigPeriods = 1;
 

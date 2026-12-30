@@ -2264,6 +2264,7 @@ public partial class InkEngine
         LoadTimerPrefs();
         LoadRollPrefs();
         LoadNames();
+        NoiseMeter.LoadPrefs(this);
     }
 
     // ---- 自检钩子（开发期用）------------------------------------------------

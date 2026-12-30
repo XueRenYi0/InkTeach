@@ -69,7 +69,7 @@ internal static partial class ElemFuncGeometry
     public static List<List<Vector2>> SampleWindow(StrokeKind kind, Vector2 o, float unit,
         float minU, float maxU, float minV, float maxV,
         float rawParam, int segments = 0, float rawParamB = float.NaN, float rawParamC = float.NaN,
-        float rawParamD = float.NaN, string customExpr = null)
+        float rawParamD = float.NaN, string customExpr = null, double customParamA = 1.0)
     {
         var result = new List<List<Vector2>>();
         if (!IsElemFuncKind(kind)) return result;
@@ -115,7 +115,7 @@ internal static partial class ElemFuncGeometry
                     ElemFuncNormal.EffectiveMu(kind, rawParamB), segments, result);
                 break;
             case StrokeKind.CustomFunc:
-                ElemFuncCustom.SampleCustom(customExpr, o, unit, minU, maxU, minV, maxV, result);
+                ElemFuncCustom.SampleCustom(customExpr, o, unit, minU, maxU, minV, maxV, result, customParamA);
                 break;
             case StrokeKind.Wave:
             case StrokeKind.Sine:

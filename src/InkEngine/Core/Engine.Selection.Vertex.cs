@@ -51,6 +51,9 @@ public partial class InkEngine
         _vertexPreviewFuncIntervalA = float.NaN;
         _vertexPreviewFuncIntervalB = float.NaN;
         _vertexPreviewFuncTangentX = float.NaN;
+        _vertexPreviewFuncScanY = float.NaN;
+        _vertexPreviewScanYSnapped = false;
+        _vertexPreviewScanYHint = "";
         _vertexPreviewTrigAxesExtendX = float.NaN;
         _vertexPreviewFuncNegHalfX = s.FuncNegHalfX;
         _vertexPreviewFuncNegHalfY = s.FuncNegHalfY;
@@ -270,6 +273,9 @@ public partial class InkEngine
         // 通用动切线：拖切点手柄只改切点横坐标 FuncTangentX（点表不变，一步撤销）。
         float funcTangentX = _vertexPreviewFuncTangentX;
         bool funcTangentDrag = moved && s != null && !float.IsNaN(funcTangentX);
+        // M4 水平穿线：拖 y=m 手柄只改 CustomFuncScanY（点表不变，一步撤销）。
+        float funcScanY = _vertexPreviewFuncScanY;
+        bool funcScanYDrag = moved && s != null && !float.IsNaN(funcScanY);
         // 三角函数：拖坐标系正 x 轴右端手柄只改 TrigAxesExtendX（不拉伸波形点）。
         float trigAxesExtend = _vertexPreviewTrigAxesExtendX;
         bool trigAxesExtendDrag = moved && s != null && !float.IsNaN(trigAxesExtend);
@@ -313,6 +319,9 @@ public partial class InkEngine
         else if (funcTangentDrag)
             Doc.ApplyGeometry(s, pts, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, funcTangentX);
+        else if (funcScanYDrag)
+            Doc.ApplyGeometry(s, pts, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, funcScanY);
         else if (trigAxesExtendDrag)
             Doc.ApplyGeometry(s, pts, newTrigAxesExtendX: trigAxesExtend);
         else if (moved && s != null && pts != null) Doc.ApplyGeometry(s, pts);
@@ -374,6 +383,9 @@ public partial class InkEngine
         _vertexPreviewFuncIntervalA = float.NaN;
         _vertexPreviewFuncIntervalB = float.NaN;
         _vertexPreviewFuncTangentX = float.NaN;
+        _vertexPreviewFuncScanY = float.NaN;
+        _vertexPreviewScanYSnapped = false;
+        _vertexPreviewScanYHint = "";
         _vertexPreviewTrigAxesExtendX = float.NaN;
         _vertexPreviewFuncUnit = float.NaN;
         _vertexPreviewFuncNegHalfX = float.NaN;
@@ -1069,6 +1081,14 @@ public partial class InkEngine
                 break;
             }
 
+            // M4 水平穿线 y=m 手柄：纵向拖动反解 m，自动吸附 0 / 极值相切临界值。
+            case StrokeKind.CustomFunc when _vertexHandle == ShapeHandle.FuncScanLine:
+            {
+                _vertexPreviewFuncScanY = ElemFuncAnalysis.ScanYFromLocal(
+                    s, local, out _vertexPreviewScanYSnapped, out _vertexPreviewScanYHint);
+                break;
+            }
+
             // 初等函数：通用定义域区间左右端点手柄（只改对应端点，保持 x₁ < x₂ − 0.15）。
             case StrokeKind.Reciprocal or StrokeKind.Exponential
                 or StrokeKind.Logarithmic or StrokeKind.PowerFunc
@@ -1685,6 +1705,17 @@ public partial class InkEngine
                 _vertexReadout = VertexReadoutKind.FuncTangent;
                 _vertexReadoutValue = x0;
                 _vertexReadoutText = ElemFuncTangent.FormatReadout(s, x0);
+            }
+            else if (_vertexHandle == ShapeHandle.FuncScanLine)
+            {
+                float m = float.IsNaN(_vertexPreviewFuncScanY)
+                    ? ElemFuncAnalysis.EffectiveScanY(s)
+                    : _vertexPreviewFuncScanY;
+                int count = ElemFuncAnalysis.SolveHorizontalIntersections(s, m).Count;
+                _vertexReadout = VertexReadoutKind.FuncScanLine;
+                _vertexReadoutValue = m;
+                _vertexReadoutText = ElemFuncAnalysis.FormatScanReadout(
+                    m, count, _vertexPreviewScanYSnapped, _vertexPreviewScanYHint);
             }
             else if (_vertexHandle is ShapeHandle.FuncIntervalA or ShapeHandle.FuncIntervalB)
             {

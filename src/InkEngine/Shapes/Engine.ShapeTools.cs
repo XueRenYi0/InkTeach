@@ -751,6 +751,8 @@ public partial class InkEngine
                     && kind != StrokeKind.SpaceCoordinate && !Stroke.IsSolid2Kind(kind)
                     && !Stroke.IsPlaneGeom2Kind(kind)),
             ShowAxes = Stroke.IsElemFuncKind(kind) || kind == StrokeKind.SpaceCoordinate,
+            // M2：自定义函数新建默认把解析式贴图打开（老师一眼看到 y=…）；用户保存的默认样式可在下面覆盖。
+            FuncShowFormula = kind == StrokeKind.CustomFunc,
             // 数轴：刻度数字默认开（反相复用 ParabolaShowDefinition 位：false = 显示）。
             ParabolaShowDefinition = false,
             FuncShowAreaRect = Stroke.IsSolid2Kind(kind) || kind == StrokeKind.SpaceCoordinate
@@ -1895,7 +1897,7 @@ public partial class InkEngine
         finally { Marshal.FreeHGlobal(buf); }
     }
 
-    private bool ReadPointer(uint id, out float x, out float y, out float pressure,
+    internal bool ReadPointer(uint id, out float x, out float y, out float pressure,
                              out bool inverted, out uint pointerType)
     {        x = y = 0; pressure = 0.5f; inverted = false; pointerType = 0;
         if (!Native.GetPointerInfo(id, out var pi)) return false;

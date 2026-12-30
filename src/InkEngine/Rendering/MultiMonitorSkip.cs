@@ -275,6 +275,7 @@ internal static class WindowSkipScheduler
         if (app.ReplayActive) r.Add(app.ReplayBarRect());
         if (app.TimerCardOpen) r.Add(app.TimerCardRect());
         if (app.RollCardOpen) r.Add(app.RollCardRect());
+        if (app.NoiseMeter.Open) r.Add(app.NoiseMeter.BoundsScreenRect(app));
         if (app.DocResumeVisible && app.DocView.IsOpen) r.Add(app.DocResumeCardRect());
         return r;
     }
