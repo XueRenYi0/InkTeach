@@ -1,16 +1,16 @@
 ﻿<#
 打包插件离线/在线分发包，并生成 dist\plugins\plugins.json 清单（ADR-006）。
+注：AI 助手与公式引擎已改为宿主内置原生 D2D 引擎，不再作为外置子进程插件打包。
 
 用法：
     powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin pdfium
-    powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin ai
     powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin doccam
     powershell -ExecutionPolicy Bypass -File tools/publish-plugin.ps1 -Plugin all -NoManifest
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("pdfium", "ai", "doccam", "all")]
+    [ValidateSet("pdfium", "doccam", "all")]
     [string]$Plugin,
     [switch]$NoManifest
 )
@@ -87,54 +87,6 @@ if ($Plugin -eq "pdfium" -or $Plugin -eq "all") {
     [System.IO.File]::WriteAllText((Join-Path $stage "plugin.json"), $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
 
     $zipName = "inkteach-plugin-pdfium-$ver-win-x64.zip"
-    $zipPath = Join-Path $outRoot $zipName
-    if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-    Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -Force
-    Remove-Item $stage -Recurse -Force
-
-    $zipSha = Get-Sha256 $zipPath
-    $zipLen = (Get-Item $zipPath).Length
-    $manifestObj.sizeBytes = $zipLen
-    $manifestObj.sha256 = $zipSha
-    $entries += $manifestObj
-
-    Write-Host ("插件打包完成：{0}（{1:N2} MB，sha256 {2}…）" -f $zipPath, ($zipLen / 1MB), $zipSha.Substring(0, 12)) -ForegroundColor Green
-}
-
-if ($Plugin -eq "ai" -or $Plugin -eq "all") {
-    $aiProj = Join-Path $root "src\Plugins\InkPlugin.Ai\InkPlugin.Ai.csproj"
-    $ver = "1.0.0"
-    $stage = Join-Path $outRoot ".stage-ai"
-    if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-    New-Item -ItemType Directory -Path $stage -Force | Out-Null
-
-    $eap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    & dotnet publish $aiProj -c Release -r win-x64 --self-contained true -p:PublishAot=true -p:PublishAsWinExe=true -p:DebugType=None -p:OptimizationPreference=Size -p:EventSourceSupport=false -p:UseSystemResourceKeys=true -p:HttpActivityPropagationSupport=false -p:MetricsSupport=false -p:MetadataUpdaterSupport=false -p:DebuggerSupport=false -o $stage --nologo -v q
-    $pubCode = $LASTEXITCODE
-    $ErrorActionPreference = $eap
-    if ($pubCode -ne 0) { throw "InkPlugin.Ai 发布失败（退出码 $pubCode）" }
-
-    Get-ChildItem $stage -Filter *.pdb -ErrorAction SilentlyContinue | Remove-Item -Force
-
-    $manifestObj = [ordered]@{
-        id             = "ai"
-        name           = "AI 助手与公式引擎"
-        version        = $ver
-        kind           = 1
-        description    = "支持 AI 题卡识别、LaTeX 公式高清渲染、识别作图与手写优化（按需下载）。"
-        minHostVersion = $hostVer
-        sizeBytes      = 0
-        sha256         = ""
-        url            = "https://github.com/XueRenYi0/InkTeach/releases/latest/download/inkteach-plugin-ai-$ver-win-x64.zip"
-        cnUrl          = "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v$hostVer/inkteach-plugin-ai-$ver-win-x64.zip"
-        entry          = "InkPlugin.Ai.exe"
-        capabilities   = @("ai.ocr", "ai.card", "math.render")
-    }
-    $manifestJson = $manifestObj | ConvertTo-Json -Depth 4
-    [System.IO.File]::WriteAllText((Join-Path $stage "plugin.json"), $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
-
-    $zipName = "inkteach-plugin-ai-$ver-win-x64.zip"
     $zipPath = Join-Path $outRoot $zipName
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
     Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -Force

@@ -3,7 +3,7 @@
 > 生成：2026-12-30 ／ 脚本：`tools/gen-section-map.ps1` ／ 只列 >= 600 行的文件。
 > 用法：``Read`` 大文件前先在这里找段落标题，再只读那一段（行号漂移后重跑脚本即可）。
 
-## src/InkEngine/Ai/AiCard.cs（2,494 行）
+## src/InkEngine/Ai/AiCard.cs（2,661 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -16,29 +16,18 @@
 | 506 | `internal sealed class TextBoxLine` |
 | 530 | `internal sealed class TextBoxRun` |
 | 550 | `internal static class TextBoxLayout` |
-| 1448 | `public partial class InkEngine` |
-| 1454 | `private sealed class AiPlotDone` |
-| 1645 | `private sealed class ImageCardDone` |
-| 2034 | `private sealed class CardAnswersDone` |
+| 1450 | `public partial class InkEngine` |
+| 1456 | `private sealed class AiPlotDone` |
+| 1646 | `private sealed class ImageCardDone` |
+| 1974 | `private sealed class AiTeachingDone` |
+| 2201 | `private sealed class CardAnswersDone` |
 
 | 行 | 段落 |
 | --- | --- |
-| 1643 | 图片 → 题卡（2026-11-10） |
-| 2032 | 卡上「生成答案」（按需，默认不跑） |
-| 2242 | 命中 / 拖动 |
-
-## src/InkEngine/Ai/AiPlotMapper.cs（636 行）
-
-| 行 | 顶层类型 |
-| --- | --- |
-| 18 | `internal static class AiPlotMapper` |
-
-| 行 | 段落 |
-| --- | --- |
-| 70 | 函数（单条 / 多条同坐标系 / 含参 a / 分段函数） |
-| 249 | 圆锥曲线（圆 / 椭圆 / 双曲线 / 抛物线） |
-| 378 | 立体几何（全部走 v11.3 Solid2 原生对象） |
-| 486 | 平面几何（全部走 v11.3 PlaneGeom2 / 原生图形） |
+| 1644 | 图片 → 题卡（2026-11-10） |
+| 1972 | 阶段 4：一键变式题 / 分步讲题与找错（后台异步 + 一步撤销） |
+| 2199 | 卡上「生成答案」（按需，默认不跑） |
+| 2409 | 命中 / 拖动 |
 
 ## src/InkEngine/Classroom/Classroom.cs（2,313 行）
 
@@ -988,7 +977,7 @@
 | 690 | 取清单 |
 | 794 | 下载与校验 |
 
-## src/InkEngine/Plugins/PluginHost.cs（716 行）
+## src/InkEngine/Plugins/PluginHost.cs（651 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1234,7 +1223,7 @@
 | 24 | 多边形读数（规格 9.7）：三角形的三个内角 / 平行四边形的两个夹角 |
 | 1464 | 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头） |
 
-## src/InkEngine/Rendering/Overlay.SelectionBar.cs（2,321 行）
+## src/InkEngine/Rendering/Overlay.SelectionBar.cs（2,355 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1242,16 +1231,16 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 685 | ① 粗细滑条（连续；拖动实时数值；右端笔尖预览） |
-| 760 | ②③ 线型：实线 / 虚线 / 点线 |
-| 801 | ④ 色板 |
-| 903 | ① 饱和度（横）／明度（纵）方块 |
-| 918 | ② 竖直色相条 |
-| 935 | ③ 当前色预览 |
-| 951 | 取色板两张缓存位图（色相/尺寸变了才重画） |
-| 2037 | M2：一体化数学软键盘公式编辑器浮层（绘制与命中同源：读取 FuncExprRects） |
+| 719 | ① 粗细滑条（连续；拖动实时数值；右端笔尖预览） |
+| 794 | ②③ 线型：实线 / 虚线 / 点线 |
+| 835 | ④ 色板 |
+| 937 | ① 饱和度（横）／明度（纵）方块 |
+| 952 | ② 竖直色相条 |
+| 969 | ③ 当前色预览 |
+| 985 | 取色板两张缓存位图（色相/尺寸变了才重画） |
+| 2071 | M2：一体化数学软键盘公式编辑器浮层（绘制与命中同源：读取 FuncExprRects） |
 
-## src/InkEngine/Rendering/Overlay.Ui.cs（2,337 行）
+## src/InkEngine/Rendering/Overlay.Ui.cs（2,341 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1518,17 +1507,6 @@
 | 726 | ITextHost vtable |
 | 1075 | native helpers |
 
-## src/InkTeach/DevTools/App.Dev.AiShow.cs（1,084 行）
-
-| 行 | 顶层类型 |
-| --- | --- |
-| 17 | `internal sealed partial class App` |
-
-| 行 | 段落 |
-| --- | --- |
-| 105 | 拖动 / 改宽 / 点答案（走和真机同一条指针路径） |
-| 181 | 普通文本框：同一套对象/存档/8 手柄 |
-
 ## src/InkTeach/DevTools/App.Dev.Bench.cs（661 行）
 
 | 行 | 顶层类型 |
@@ -1599,12 +1577,6 @@
 | 1659 | 多笔语料 |
 | 1710 | 两笔 → 双曲线：语料与辅助量（2026-09-26 三轮实测用的） |
 | 1992 | 小工具 |
-
-## src/InkTeach/Host/App.Modes.Ink.cs（603 行）
-
-| 行 | 顶层类型 |
-| --- | --- |
-| 15 | `internal sealed partial class App` |
 
 ## src/InkTeach/Host/App.Modes.Sys.cs（608 行）
 
@@ -2398,7 +2370,7 @@
 | 310 | J 组：高清补丁（PDF >100% 的可见区设备分辨率小图） |
 | 556 | J2 组：驱动窗口 / 换倍率不闪 / 渲到一半关文档（2026-11-16 评审 P0/P1） |
 
-## src/InkTeach/SelfTests/Unit/UnitTestRunner.cs（803 行）
+## src/InkTeach/SelfTests/Unit/UnitTestRunner.cs（795 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2801,4 +2773,4 @@
 
 ---
 
-共 148 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`
+共 145 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`

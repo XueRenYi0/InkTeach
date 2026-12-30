@@ -254,125 +254,102 @@ internal static class AiPlotMapper
         var c = spec.Conic;
         if (c == null) return;
         var col = c.Color.A > 0.1f ? c.Color : defaultInk;
-        float cx = (box.MinX + box.MaxX) * 0.5f;
-        float cy = (box.MinY + box.MaxY) * 0.5f;
+        float cx = (box.MinX + box.MaxX) * 0.5f, cy = (box.MinY + box.MaxY) * 0.5f;
         float maxW = MathF.Max(220f * u, (box.MaxX - box.MinX) * 0.62f);
         float maxH = MathF.Max(180f * u, (box.MaxY - box.MinY) * 0.62f);
         string type = (c.Type ?? "ellipse").Trim().ToLowerInvariant();
-
         if (type == "circle" || (type == "ellipse" && MathF.Abs(c.A - c.B) < 0.01f))
-        {
-            float r = MathF.Min(maxW, maxH) * 0.42f;
-            var s = new Stroke
-            {
-                Tool = Tool.Circle,
-                Kind = StrokeKind.Circle,
-                Color = col,
-                Width = strokeW,
-                FuncShowAreaRect = true,
-                ShowAsymptotes = false,
-            };
-            s.AddPoint(cx - r, cy - r, 1f, 0);
-            s.AddPoint(cx + r, cy + r, 1f, 0);
-            s.RecomputeBounds();
-            dst.Add(s);
-            return;
-        }
+            dst.Add(MakeCircleStroke(cx, cy, MathF.Min(maxW, maxH) * 0.42f, col, strokeW));
+        else if (type == "ellipse")
+            dst.Add(MakeEllipseStroke(c, cx, cy, maxW, maxH, u, col, strokeW));
+        else if (type == "hyperbola")
+            dst.Add(MakeHyperbolaStroke(c, cx, cy, maxW, maxH, u, col, strokeW));
+        else
+            dst.Add(MakeParabolaStroke(c, cx, cy, maxW, maxH, u, col, strokeW));
+    }
 
-        if (type == "ellipse")
+    private static Stroke MakeCircleStroke(float cx, float cy, float r, Color4 col, float strokeW)
+    {
+        var s = new Stroke
         {
-            float a = MathF.Max(0.2f, c.A);
-            float b = MathF.Max(0.2f, c.B);
-            bool vert = string.Equals(c.Axis, "y", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(c.Axis, "up", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(c.Axis, "down", StringComparison.OrdinalIgnoreCase);
-            float rxMath = vert ? MathF.Min(a, b) : a;
-            float ryMath = vert ? MathF.Max(a, b) : b;
-            float scale = MathF.Min((maxW * 0.5f) / rxMath, (maxH * 0.5f) / ryMath);
-            float rx = MathF.Max(40f * u, rxMath * scale);
-            float ry = MathF.Max(30f * u, ryMath * scale);
-            var s = new Stroke
-            {
-                Tool = Tool.ConicEllipse,
-                Kind = StrokeKind.ConicEllipse,
-                Color = col,
-                Width = strokeW,
-                ShowAxes = true,
-                FocusTriangle = false,
-            };
-            s.AddPoint(cx - rx, cy - ry, 1f, 0);
-            s.AddPoint(cx + rx, cy + ry, 1f, 0);
-            s.RecomputeBounds();
-            dst.Add(s);
-            return;
-        }
+            Tool = Tool.Circle, Kind = StrokeKind.Circle,
+            Color = col, Width = strokeW, FuncShowAreaRect = true, ShowAsymptotes = false,
+        };
+        s.AddPoint(cx - r, cy - r, 1f, 0);
+        s.AddPoint(cx + r, cy + r, 1f, 0);
+        s.RecomputeBounds();
+        return s;
+    }
 
-        if (type == "hyperbola")
+    private static Stroke MakeEllipseStroke(PlotConic c, float cx, float cy, float maxW, float maxH,
+                                            float u, Color4 col, float strokeW)
+    {
+        float a = MathF.Max(0.2f, c.A), b = MathF.Max(0.2f, c.B);
+        bool vert = string.Equals(c.Axis, "y", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(c.Axis, "up", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(c.Axis, "down", StringComparison.OrdinalIgnoreCase);
+        float rxMath = vert ? MathF.Min(a, b) : a, ryMath = vert ? MathF.Max(a, b) : b;
+        float scale = MathF.Min((maxW * 0.5f) / rxMath, (maxH * 0.5f) / ryMath);
+        float rx = MathF.Max(40f * u, rxMath * scale), ry = MathF.Max(30f * u, ryMath * scale);
+        var s = new Stroke
         {
-            float a = MathF.Max(0.2f, c.A);
-            float b = MathF.Max(0.2f, c.B);
-            bool vert = string.Equals(c.Axis, "y", StringComparison.OrdinalIgnoreCase);
-            float unit = MathF.Min(maxW / (MathF.Max(a, b) * 5.2f), maxH / (MathF.Max(a, b) * 5.2f));
-            unit = Math.Clamp(unit, 18f * u, 60f * u);
-            float ax = MathF.Max(22f * u, (vert ? b : a) * unit);
-            float by = MathF.Max(22f * u, (vert ? a : b) * unit);
+            Tool = Tool.ConicEllipse, Kind = StrokeKind.ConicEllipse,
+            Color = col, Width = strokeW, ShowAxes = true, FocusTriangle = false,
+        };
+        s.AddPoint(cx - rx, cy - ry, 1f, 0);
+        s.AddPoint(cx + rx, cy + ry, 1f, 0);
+        s.RecomputeBounds();
+        return s;
+    }
 
-            var s = new Stroke
-            {
-                Tool = Tool.Hyperbola,
-                Kind = StrokeKind.Hyperbola,
-                Color = col,
-                Width = strokeW,
-                ShowAxes = true,
-                ShowAsymptotes = true,
-                CurveAxis = vert ? CurveAxis.TransverseY : CurveAxis.TransverseX,
-            };
-            s.SetHyperbolaFromAsymptote(cx, cy, cx + ax, cy - by, 14f * u);
-            // 取曲线上 t ≈ 1.35 的一点定开口与可视范围
-            float ch = MathF.Cosh(1.35f);
-            float sh = MathF.Sinh(1.35f);
-            float px = vert ? cx + ax * sh : cx + ax * ch;
-            float py = vert ? cy - by * ch : cy - by * sh;
-            s.SetHyperbolaThroughPoint(px, py);
-            s.RecomputeBounds();
-            dst.Add(s);
-            return;
-        }
-
-        // parabola
+    private static Stroke MakeHyperbolaStroke(PlotConic c, float cx, float cy, float maxW, float maxH,
+                                              float u, Color4 col, float strokeW)
+    {
+        float a = MathF.Max(0.2f, c.A), b = MathF.Max(0.2f, c.B);
+        bool vert = string.Equals(c.Axis, "y", StringComparison.OrdinalIgnoreCase);
+        float unit = Math.Clamp(MathF.Min(maxW, maxH) / (MathF.Max(a, b) * 5.2f), 18f * u, 60f * u);
+        float ax = MathF.Max(22f * u, (vert ? b : a) * unit), by = MathF.Max(22f * u, (vert ? a : b) * unit);
+        var s = new Stroke
         {
-            float p = MathF.Max(0.25f, c.A);
-            var axis = (c.Axis ?? "right").Trim().ToLowerInvariant() switch
-            {
-                "left" => CurveAxis.OpenLeft,
-                "up" => CurveAxis.OpenUp,
-                "down" => CurveAxis.OpenDown,
-                _ => CurveAxis.OpenRight,
-            };
-            float pPx = Math.Clamp(p * 32f * u, 28f * u, 110f * u);
-            float reach = MathF.Min(maxW, maxH) * 0.42f;
-            float spread = MathF.Sqrt(2f * pPx * reach);
-            Vector2 end = axis switch
-            {
-                CurveAxis.OpenLeft => new Vector2(cx - reach, cy - spread),
-                CurveAxis.OpenUp => new Vector2(cx + spread, cy - reach),
-                CurveAxis.OpenDown => new Vector2(cx + spread, cy + reach),
-                _ => new Vector2(cx + reach, cy - spread),
-            };
-            var s = new Stroke
-            {
-                Tool = Tool.Parabola,
-                Kind = StrokeKind.Parabola,
-                Color = col,
-                Width = strokeW,
-                ShowAxes = true,
-                CurveAxis = axis,
-            };
-            s.SetParabolaVertex(cx, cy);
-            s.SetParabolaThroughPoint(end.X, end.Y);
-            s.RecomputeBounds();
-            dst.Add(s);
-        }
+            Tool = Tool.Hyperbola, Kind = StrokeKind.Hyperbola,
+            Color = col, Width = strokeW, ShowAxes = true, ShowAsymptotes = true,
+            CurveAxis = vert ? CurveAxis.TransverseY : CurveAxis.TransverseX,
+        };
+        s.SetHyperbolaFromAsymptote(cx, cy, cx + ax, cy - by, 14f * u);
+        float ch = MathF.Cosh(1.35f), sh = MathF.Sinh(1.35f);
+        s.SetHyperbolaThroughPoint(vert ? cx + ax * sh : cx + ax * ch, vert ? cy - by * ch : cy - by * sh);
+        s.RecomputeBounds();
+        return s;
+    }
+
+    private static Stroke MakeParabolaStroke(PlotConic c, float cx, float cy, float maxW, float maxH,
+                                             float u, Color4 col, float strokeW)
+    {
+        float p = MathF.Max(0.25f, c.A);
+        var axis = (c.Axis ?? "right").Trim().ToLowerInvariant() switch
+        {
+            "left" => CurveAxis.OpenLeft, "up" => CurveAxis.OpenUp,
+            "down" => CurveAxis.OpenDown, _ => CurveAxis.OpenRight,
+        };
+        float pPx = Math.Clamp(p * 32f * u, 28f * u, 110f * u);
+        float reach = MathF.Min(maxW, maxH) * 0.42f;
+        float spread = MathF.Sqrt(2f * pPx * reach);
+        Vector2 end = axis switch
+        {
+            CurveAxis.OpenLeft => new Vector2(cx - reach, cy - spread),
+            CurveAxis.OpenUp => new Vector2(cx + spread, cy - reach),
+            CurveAxis.OpenDown => new Vector2(cx + spread, cy + reach),
+            _ => new Vector2(cx + reach, cy - spread),
+        };
+        var s = new Stroke
+        {
+            Tool = Tool.Parabola, Kind = StrokeKind.Parabola,
+            Color = col, Width = strokeW, ShowAxes = true, CurveAxis = axis,
+        };
+        s.SetParabolaVertex(cx, cy);
+        s.SetParabolaThroughPoint(end.X, end.Y);
+        s.RecomputeBounds();
+        return s;
     }
 
     // ---- 立体几何（全部走 v11.3 Solid2 原生对象）------------------------------
@@ -489,113 +466,48 @@ internal static class AiPlotMapper
                                    Color4 defaultInk, List<Stroke> dst)
     {
         string raw = ((spec?.PlaneType ?? "") + " " + (spec?.Title ?? "")).Trim().ToLowerInvariant();
-        float cx = (box.MinX + box.MaxX) * 0.5f;
-        float cy = (box.MinY + box.MaxY) * 0.5f;
+        float cx = (box.MinX + box.MaxX) * 0.5f, cy = (box.MinY + box.MaxY) * 0.5f;
         float maxW = MathF.Max(220f * u, (box.MaxX - box.MinX) * 0.52f);
         float maxH = MathF.Max(180f * u, (box.MaxY - box.MinY) * 0.54f);
 
         if (raw.Contains("circle") || raw.Contains("圆"))
-        {
-            float r = MathF.Min(maxW, maxH) * 0.45f;
-            var s = new Stroke
-            {
-                Tool = Tool.Circle, Kind = StrokeKind.Circle,
-                Color = defaultInk, Width = strokeW,
-                FuncShowAreaRect = true, ShowAsymptotes = false,
-            };
-            s.AddPoint(cx - r, cy - r, 1f, 0);
-            s.AddPoint(cx + r, cy + r, 1f, 0);
-            s.RecomputeBounds();
-            dst.Add(s);
-            return;
-        }
-
+        { dst.Add(MakeCircleStroke(cx, cy, MathF.Min(maxW, maxH) * 0.45f, defaultInk, strokeW)); return; }
         if (raw.Contains("parallelogram") || raw.Contains("平行四边形"))
-        {
-            float hw = maxW * 0.42f, hh = maxH * 0.34f;
-            var s = new Stroke
-            {
-                Tool = Tool.Parallelogram, Kind = StrokeKind.Parallelogram,
-                Color = defaultInk, Width = strokeW,
-            };
-            s.AddPoint(cx - hw, cy - hh, 1f, 0);
-            s.AddPoint(cx + hw, cy + hh, 1f, 0);
-            s.RecomputeBounds();
-            dst.Add(s);
-            return;
-        }
-
+        { dst.Add(MakeBoxPlaneStroke(Tool.Parallelogram, StrokeKind.Parallelogram, cx, cy, maxW * 0.42f, maxH * 0.34f, defaultInk, strokeW)); return; }
         if (raw.Contains("trapezoid") || raw.Contains("梯形"))
-        {
-            float hw = maxW * 0.44f, hh = maxH * 0.36f;
-            var s = new Stroke
-            {
-                Tool = Tool.Trapezoid, Kind = StrokeKind.Trapezoid,
-                Color = defaultInk, Width = strokeW,
-            };
-            s.AddPoint(cx - hw, cy - hh, 1f, 0);
-            s.AddPoint(cx + hw, cy + hh, 1f, 0);
-            s.RecomputeBounds();
-            dst.Add(s);
-            return;
-        }
-
+        { dst.Add(MakeBoxPlaneStroke(Tool.Trapezoid, StrokeKind.Trapezoid, cx, cy, maxW * 0.44f, maxH * 0.36f, defaultInk, strokeW)); return; }
         if (raw.Contains("rect") || raw.Contains("square") || raw.Contains("矩形") || raw.Contains("长方形") || raw.Contains("正方形"))
         {
             bool sq = raw.Contains("square") || raw.Contains("正方形");
             float hw = sq ? MathF.Min(maxW, maxH) * 0.40f : maxW * 0.44f;
-            float hh = sq ? hw : maxH * 0.34f;
-            var s = new Stroke
-            {
-                Tool = Tool.Rectangle, Kind = StrokeKind.Rectangle,
-                Color = defaultInk, Width = strokeW,
-            };
-            s.AddPoint(cx - hw, cy - hh, 1f, 0);
-            s.AddPoint(cx + hw, cy + hh, 1f, 0);
-            s.RecomputeBounds();
-            dst.Add(s);
+            dst.Add(MakeBoxPlaneStroke(Tool.Rectangle, StrokeKind.Rectangle, cx, cy, hw, sq ? hw : maxH * 0.34f, defaultInk, strokeW));
             return;
         }
-
         if (raw.Contains("pentagon") || raw.Contains("五边形"))
-        {
-            float r = MathF.Min(maxW, maxH) * 0.42f;
-            var s = new Stroke
-            {
-                Tool = Tool.RegularPentagon, Kind = StrokeKind.RegularPentagon,
-                Color = defaultInk, Width = strokeW,
-            };
-            s.AddPoint(cx - r, cy - r, 1f, 0);
-            s.AddPoint(cx + r, cy + r, 1f, 0);
-            s.RecomputeBounds();
-            dst.Add(s);
-            return;
-        }
-
+        { float r = MathF.Min(maxW, maxH) * 0.42f; dst.Add(MakeBoxPlaneStroke(Tool.RegularPentagon, StrokeKind.RegularPentagon, cx, cy, r, r, defaultInk, strokeW)); return; }
         if (raw.Contains("hexagon") || raw.Contains("六边形"))
-        {
-            float r = MathF.Min(maxW, maxH) * 0.42f;
-            var s = new Stroke
-            {
-                Tool = Tool.RegularHexagon, Kind = StrokeKind.RegularHexagon,
-                Color = defaultInk, Width = strokeW,
-            };
-            s.AddPoint(cx - r, cy - r, 1f, 0);
-            s.AddPoint(cx + r, cy + r, 1f, 0);
-            s.RecomputeBounds();
-            dst.Add(s);
-            return;
-        }
+        { float r = MathF.Min(maxW, maxH) * 0.42f; dst.Add(MakeBoxPlaneStroke(Tool.RegularHexagon, StrokeKind.RegularHexagon, cx, cy, r, r, defaultInk, strokeW)); return; }
 
-        // 默认或三角形：优先用 AI 返回的精确 3 顶点坐标，保留直角/等腰/等边比例
+        dst.Add(MakeTriangleStroke(spec, cx, cy, maxW, maxH, defaultInk, strokeW));
+    }
+
+    private static Stroke MakeBoxPlaneStroke(Tool tool, StrokeKind kind, float cx, float cy,
+                                             float hw, float hh, Color4 col, float strokeW)
+    {
+        var s = new Stroke { Tool = tool, Kind = kind, Color = col, Width = strokeW };
+        s.AddPoint(cx - hw, cy - hh, 1f, 0);
+        s.AddPoint(cx + hw, cy + hh, 1f, 0);
+        s.RecomputeBounds();
+        return s;
+    }
+
+    private static Stroke MakeTriangleStroke(PlotSpec spec, float cx, float cy,
+                                             float maxW, float maxH, Color4 col, float strokeW)
+    {
         var tri = new Stroke
         {
-            Tool = Tool.Triangle,
-            Kind = StrokeKind.Triangle,
-            Color = defaultInk,
-            Width = strokeW,
-            FuncShowAreaRect = true,   // PlaneGeom2 schema 标记
-            ShowAsymptotes = false,
+            Tool = Tool.Triangle, Kind = StrokeKind.Triangle,
+            Color = col, Width = strokeW, FuncShowAreaRect = true, ShowAsymptotes = false,
         };
         if (spec?.Figure?.Points2D != null && spec.Figure.Points2D.Count >= 3)
         {
@@ -605,21 +517,15 @@ internal static class AiPlotMapper
             if (pts.Count < 3)
             {
                 pts.Clear();
-                foreach (var p in spec.Figure.Points2D.Values)
-                {
-                    pts.Add(p);
-                    if (pts.Count == 3) break;
-                }
+                foreach (var p in spec.Figure.Points2D.Values) { pts.Add(p); if (pts.Count == 3) break; }
             }
             float minX = MathF.Min(pts[0].X, MathF.Min(pts[1].X, pts[2].X));
             float maxX = MathF.Max(pts[0].X, MathF.Max(pts[1].X, pts[2].X));
             float minY = MathF.Min(pts[0].Y, MathF.Min(pts[1].Y, pts[2].Y));
             float maxY = MathF.Max(pts[0].Y, MathF.Max(pts[1].Y, pts[2].Y));
-            float bw = MathF.Max(0.1f, maxX - minX);
-            float bh = MathF.Max(0.1f, maxY - minY);
+            float bw = MathF.Max(0.1f, maxX - minX), bh = MathF.Max(0.1f, maxY - minY);
             float sc = MathF.Min(maxW / bw, maxH / bh);
-            float ox = cx - bw * sc * 0.5f;
-            float oy = cy + bh * sc * 0.5f;
+            float ox = cx - bw * sc * 0.5f, oy = cy + bh * sc * 0.5f;
             for (int i = 0; i < 3; i++)
                 tri.AddPoint(ox + (pts[i].X - minX) * sc, oy - (pts[i].Y - minY) * sc, 1f, 0);
         }
@@ -631,6 +537,6 @@ internal static class AiPlotMapper
             tri.AddPoint(cx + hw, cy + hh, 1f, 0);
         }
         tri.RecomputeBounds();
-        dst.Add(tri);
+        return tri;
     }
 }
