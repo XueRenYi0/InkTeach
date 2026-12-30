@@ -1020,7 +1020,9 @@ internal static class ShapeRecognize
         //    完全和墨迹对不上"就是它）。$P 把整条笔迹当**无序点云**和模板比，
         //    对上面那些毛病天生免疫，而且它是学术界公开、被大量项目用过的东西。
         //    **$P 只负责"像哪个"**，"长什么样"仍然由下面的拟合给、由验收那一关把关。
-        var ranked = PointCloudRec.Recognize(ToPcPoints(raw, strokeIds), 4);
+        // 取前 5 名：6 类图形里给未闭合三角形/正方形多留一档候选（缺口会拉偏 $P 排名），
+        // 几何拟合仍有 InkNearOutline / InkCoversEveryEdge / InkNearBoxLines 验收兜底。
+        var ranked = PointCloudRec.Recognize(ToPcPoints(raw, strokeIds), 5);
         if (ranked.Count == 0) return ShapeGuess.None("点云识别没有候选（笔迹太短或退化）");
         foreach (var r in ranked)
         {
@@ -1466,7 +1468,27 @@ internal static class ShapeRecognize
             return ShapeGuess.None($"矩形框贴不住（最远 {dR:F0} > 容差 {tol:F0}）");
         if (!InkCoversEveryEdge(src, quad, tol, out float coverR))
             return ShapeGuess.None($"矩形框有一条边没画：最差那条边只盖住 {coverR * 100f:F0}%"
-                                   + "（要 ≥60%；收笔差一截 或 框对歪了，都落在这条上）");
+                                   + "（常规要 ≥60%，仅容错一条边 ≥45% 且其余 ≥75%；框对歪了、缺口太大都落在这条上）");
+
+        float aspect = MathF.Max(bw, bh) / MathF.Max(1e-3f, MathF.Min(bw, bh));
+        if (aspect <= SquareAspectRatioMax)
+        {
+            float side = (bw + bh) * 0.5f;
+            var sqCa = new Vector2(boxCenter.X - side * 0.5f, boxCenter.Y - side * 0.5f);
+            var sqCb = new Vector2(boxCenter.X + side * 0.5f, boxCenter.Y + side * 0.5f);
+            var sqQuad = RectQuad(sqCa, sqCb, boxTilted ? -boxTilt : 0f, boxCenter);
+            float diag = MathF.Max(1e-3f, Diagonal(src));
+            if (InkNearBoxLines(src, sqQuad, tol, out float dSq)
+                && dSq / diag <= SquareSnapMaxDevRatio)
+            {
+                string sqRule = boxTilted
+                    ? $"正方形 {side:F0}×{side:F0}，姿态 {-boxTilt:F0}°（最远差 {dSq:F0}）"
+                    : $"正方形 {side:F0}×{side:F0}（最远差 {dSq:F0}）";
+                return boxTilted
+                    ? ShapeGuess.HitRot(StrokeKind.Rectangle, 0.9f, sqRule, -boxTilt, boxCenter, sqCa, sqCb)
+                    : ShapeGuess.Hit(StrokeKind.Rectangle, 0.9f, sqRule, sqCa, sqCb);
+            }
+        }
 
         string rule = boxTilted
             ? $"矩形 {bw:F0}×{bh:F0}，姿态 {-boxTilt:F0}°（最远差 {dR:F0}）"
@@ -1474,6 +1496,287 @@ internal static class ShapeRecognize
         return boxTilted
             ? ShapeGuess.HitRot(StrokeKind.Rectangle, 0.9f, rule, -boxTilt, boxCenter, ca, cb)
             : ShapeGuess.Hit(StrokeKind.Rectangle, 0.9f, rule, ca, cb);
+    }
+
+    /// <summary>正方形吸附：长宽比 ≤ 1.12 时按均值等边化；保留中心与姿态角，须用真实墨迹复核通过才采纳。</summary>
+    internal const float SquareAspectRatioMax = 1.12f;
+
+    /// <summary>正方形吸附复核的偏差红线（最大偏差 ÷ 墨迹对角线）。</summary>
+    private const float SquareSnapMaxDevRatio = 0.085f;
+
+    // =====================================================================
+    //  三角形规整（2026-12-31）
+    //
+    //  优先级：等边 > 等腰直角 > 直角 > 等腰 > 一般三角形底边拉平。
+    //  只做纯几何规整，是否采纳由 TryFitTriangle 用真实墨迹复核决定。
+    // =====================================================================
+
+    private const float TriangleEquilateralSideRatioMax = 1.14f;
+    private const float TriangleEquilateralAngleTolDeg = 9f;
+    private const float TriangleRightAngleTolDeg = 8f;
+    private const float TriangleIsoscelesSideRatioMax = 1.12f;
+    private const float TriangleBaseLevelDeg = 8f;
+    private const float TriangleAxisSnapDeg = 8f;
+
+    /// <summary>规整后三角形贴合复核的偏差红线（最大偏差 ÷ 墨迹对角线）。</summary>
+    private const float TriangleSnapMaxDevRatio = 0.085f;
+
+    /// <summary>
+    /// **三角形纯几何规整**（保持重心尽量不变；无匹配时原样返回并给空 note）。
+    /// 输入 3 个顶点；返回规整后的 3 点（顺序与输入一致）。
+    /// </summary>
+    internal static Vector2[] RegularizeTriangle(Vector2[] tri, out string snapNote)
+    {
+        snapNote = "";
+        if (tri == null || tri.Length != 3 || !IsFiniteNonDegenerateTriangle(tri)) return tri;
+
+        var A = tri[0]; var B = tri[1]; var C = tri[2];
+        float lAB = Vector2.Distance(A, B);
+        float lBC = Vector2.Distance(B, C);
+        float lCA = Vector2.Distance(C, A);
+        float lMin = MathF.Min(lAB, MathF.Min(lBC, lCA));
+        float lMax = MathF.Max(lAB, MathF.Max(lBC, lCA));
+        if (lMin < 1e-4f) return tri;
+
+        float angA = InteriorAngleDeg(B, A, C);
+        float angB = InteriorAngleDeg(A, B, C);
+        float angC = InteriorAngleDeg(A, C, B);
+        var G = (A + B + C) / 3f;
+
+        // ① 等边：三边比 ≤ 1.14 且三角都在 60°±9° 内
+        if (lMax / lMin <= TriangleEquilateralSideRatioMax
+            && MathF.Abs(angA - 60f) <= TriangleEquilateralAngleTolDeg
+            && MathF.Abs(angB - 60f) <= TriangleEquilateralAngleTolDeg
+            && MathF.Abs(angC - 60f) <= TriangleEquilateralAngleTolDeg)
+        {
+            snapNote = "等边三角形";
+            return BuildEquilateralRegularized(tri, lAB, lBC, lCA, G);
+        }
+
+        // ② 直角（含等腰直角）：存在内角在 90°±8° 内
+        int rightIdx = -1;
+        float dA = MathF.Abs(angA - 90f), dB = MathF.Abs(angB - 90f), dC = MathF.Abs(angC - 90f);
+        float minRightD = float.MaxValue;
+        if (dA <= TriangleRightAngleTolDeg) { minRightD = dA; rightIdx = 0; }
+        if (dB <= TriangleRightAngleTolDeg && dB < minRightD) { minRightD = dB; rightIdx = 1; }
+        if (dC <= TriangleRightAngleTolDeg && dC < minRightD) { minRightD = dC; rightIdx = 2; }
+        if (rightIdx >= 0)
+        {
+            var right = BuildRightRegularized(tri, rightIdx, G, out snapNote);
+            return right ?? tri;
+        }
+
+        // ③ 等腰：不满足等边/直角，但存在最接近的一对边长度比 ≤ 1.12
+        var iso = BuildIsoscelesRegularized(tri, lAB, lBC, lCA, out string isoNote);
+        if (iso != null) { snapNote = isoNote; return iso; }
+
+        // ④ 一般三角形底边拉平：最接近水平的边 ≤ 8°（优先屏幕下方，即平均 Y 更大）
+        var leveled = TryLevelTriangleBase(tri, G, out string levelNote);
+        if (leveled != null) { snapNote = levelNote; return leveled; }
+
+        return tri;
+    }
+
+    private static Vector2[] BuildEquilateralRegularized(Vector2[] tri, float lAB, float lBC, float lCA, Vector2 G)
+    {
+        var A = tri[0]; var B = tri[1]; var C = tri[2];
+        float tAB = EdgeTiltDeg(A, B), tBC = EdgeTiltDeg(B, C), tCA = EdgeTiltDeg(C, A);
+        int i0, i1, i2;
+        float minTilt;
+        if (tAB <= tBC && tAB <= tCA) { i0 = 0; i1 = 1; i2 = 2; minTilt = tAB; }
+        else if (tBC <= tCA) { i0 = 1; i1 = 2; i2 = 0; minTilt = tBC; }
+        else { i0 = 2; i1 = 0; i2 = 1; minTilt = tCA; }
+
+        var baseVec = tri[i1] - tri[i0];
+        var u = minTilt <= TriangleBaseLevelDeg
+            ? new Vector2(baseVec.X >= 0f ? 1f : -1f, 0f)
+            : Vector2.Normalize(baseVec);
+        float side = (lAB + lBC + lCA) / 3f;
+        float h = side * MathF.Sqrt(3f) * 0.5f;
+        var n0 = new Vector2(-u.Y, u.X);
+        float sideSign = Vector2.Dot(tri[i2] - tri[i0], n0) >= 0f ? 1f : -1f;
+        var nApex = n0 * sideSign;
+        var m = G - nApex * (h / 3f);
+        var outp = new Vector2[3];
+        outp[i2] = G + nApex * (2f * h / 3f);
+        outp[i0] = m - u * (side * 0.5f);
+        outp[i1] = m + u * (side * 0.5f);
+        return outp;
+    }
+
+    private static Vector2[] BuildRightRegularized(Vector2[] tri, int rightIdx, Vector2 G, out string note)
+    {
+        note = "";
+        int ri = rightIdx, pi, qi;
+        if (ri == 0) { pi = 1; qi = 2; }
+        else if (ri == 1) { pi = 0; qi = 2; }
+        else { pi = 0; qi = 1; }
+        var R = tri[ri]; var P = tri[pi]; var Q = tri[qi];
+        float lu = Vector2.Distance(R, P), lv = Vector2.Distance(R, Q);
+        if (lu < 1e-4f || lv < 1e-4f) return null;
+        float legRatio = MathF.Max(lu, lv) / MathF.Min(lu, lv);
+        bool rightIso = legRatio <= TriangleIsoscelesSideRatioMax;
+        var outp = new Vector2[3];
+
+        // 屋顶型：斜边近水平 ≤8° 且两腰近似等长 → 拉平斜边成等腰直角
+        if (rightIso && EdgeTiltDeg(P, Q) <= TriangleBaseLevelDeg)
+        {
+            var hyp = Q - P;
+            var baseU = new Vector2(hyp.X >= 0f ? 1f : -1f, 0f);
+            float legLen = (lu + lv) * 0.5f;
+            float H = legLen * MathF.Sqrt(2f);
+            var n = new Vector2(-baseU.Y, baseU.X);
+            var midPQ = (P + Q) * 0.5f;
+            float sideSign = Vector2.Dot(R - midPQ, n) >= 0f ? 1f : -1f;
+            var nApex = n * sideSign;
+            outp[ri] = G + nApex * (H / 3f);
+            var m = G - nApex * (H / 6f);
+            outp[pi] = m - baseU * (H * 0.5f);
+            outp[qi] = m + baseU * (H * 0.5f);
+            note = "等腰直角三角形";
+            return outp;
+        }
+
+        var e1 = Vector2.Normalize(P - R);
+        var e2 = Vector2.Normalize(Q - R);
+        float tilt1 = VectorTiltDeg(e1), tilt2 = VectorTiltDeg(e2);
+        bool e1Axis = tilt1 <= TriangleAxisSnapDeg || 90f - tilt1 <= TriangleAxisSnapDeg;
+        bool e2Axis = tilt2 <= TriangleAxisSnapDeg || 90f - tilt2 <= TriangleAxisSnapDeg;
+        Vector2 axis1, axis2;
+        if (e1Axis)
+        {
+            axis1 = SnapVectorToAxis(e1);
+            var perp = new Vector2(-axis1.Y, axis1.X);
+            axis2 = Vector2.Dot(e2, perp) >= 0f ? perp : -perp;
+        }
+        else if (e2Axis)
+        {
+            axis2 = SnapVectorToAxis(e2);
+            var perp = new Vector2(-axis2.Y, axis2.X);
+            axis1 = Vector2.Dot(e1, perp) >= 0f ? perp : -perp;
+        }
+        else
+        {
+            // 两直角边各对称微调半角：绕角平分线把两腰拉到 ±45°
+            var bis = Vector2.Normalize(e1 + e2);
+            var pp = new Vector2(-bis.Y, bis.X);
+            float sgn = Vector2.Dot(e1, pp) >= 0f ? 1f : -1f;
+            axis1 = Vector2.Normalize(bis + pp * sgn);
+            var perp = new Vector2(-axis1.Y, axis1.X);
+            axis2 = Vector2.Dot(e2, perp) >= 0f ? perp : -perp;
+        }
+        float L1 = rightIso ? (lu + lv) * 0.5f : lu;
+        float L2 = rightIso ? (lu + lv) * 0.5f : lv;
+        var Rnew = G - (axis1 * L1 + axis2 * L2) / 3f;
+        outp[ri] = Rnew;
+        outp[pi] = Rnew + axis1 * L1;
+        outp[qi] = Rnew + axis2 * L2;
+        note = rightIso ? "等腰直角三角形" : "直角三角形";
+        return outp;
+    }
+
+    private static Vector2[] BuildIsoscelesRegularized(Vector2[] tri, float lAB, float lBC, float lCA, out string note)
+    {
+        note = "";
+        float rA = PairRatio(lAB, lCA);   // 顶角 A，两腰 AB / AC
+        float rB = PairRatio(lAB, lBC);   // 顶角 B，两腰 BA / BC
+        float rC = PairRatio(lCA, lBC);   // 顶角 C，两腰 CA / CB
+        int apexIdx; float bestRatio; int j, k;
+        if (rA <= rB && rA <= rC) { apexIdx = 0; bestRatio = rA; j = 1; k = 2; }
+        else if (rB <= rC) { apexIdx = 1; bestRatio = rB; j = 0; k = 2; }
+        else { apexIdx = 2; bestRatio = rC; j = 0; k = 1; }
+        if (bestRatio > TriangleIsoscelesSideRatioMax) return null;
+
+        var b0 = tri[j]; var b1 = tri[k]; var apex = tri[apexIdx];
+        var baseVec0 = b1 - b0;
+        float Lb = baseVec0.Length();
+        if (Lb <= 1e-4f) return null;
+        var u0 = baseVec0 / Lb;
+        var n0 = new Vector2(-u0.Y, u0.X);
+        float hSigned = Vector2.Dot(apex - b0, n0);
+        var m = (b0 + b1) * 0.5f;
+        Vector2 u, n;
+        if (EdgeTiltDeg(b0, b1) <= TriangleBaseLevelDeg)
+        {
+            u = new Vector2(baseVec0.X >= 0f ? 1f : -1f, 0f);
+            n = new Vector2(-u.Y, u.X);
+        }
+        else { u = u0; n = n0; }
+        var outp = new Vector2[3];
+        outp[apexIdx] = m + n * hSigned;
+        outp[j] = m - u * (Lb * 0.5f);
+        outp[k] = m + u * (Lb * 0.5f);
+        note = "等腰三角形";
+        return outp;
+    }
+
+    private static Vector2[] TryLevelTriangleBase(Vector2[] tri, Vector2 G, out string note)
+    {
+        note = "";
+        int bi = -1, bj = -1;
+        float bestY = float.MinValue, bestTilt = float.MaxValue;
+        void ConsiderEdge(int i, int j2, float tilt)
+        {
+            if (tilt > TriangleBaseLevelDeg) return;
+            float avgY = (tri[i].Y + tri[j2].Y) * 0.5f;
+            if (avgY > bestY + 1e-4f
+                || (MathF.Abs(avgY - bestY) <= 1e-4f && tilt < bestTilt))
+            {
+                bestY = avgY; bestTilt = tilt; bi = i; bj = j2;
+            }
+        }
+        ConsiderEdge(0, 1, EdgeTiltDeg(tri[0], tri[1]));
+        ConsiderEdge(1, 2, EdgeTiltDeg(tri[1], tri[2]));
+        ConsiderEdge(2, 0, EdgeTiltDeg(tri[2], tri[0]));
+        if (bi < 0) return null;
+
+        var edge = tri[bj] - tri[bi];
+        float deg = MathF.Atan2(edge.Y, edge.X) * 180f / MathF.PI;
+        deg = NormalizeTilt180(deg);
+        float rad = -deg * MathF.PI / 180f;
+        note = "底边拉平";
+        return new[] { RotateOne(tri[0], G, rad), RotateOne(tri[1], G, rad), RotateOne(tri[2], G, rad) };
+    }
+
+    private static bool IsFiniteNonDegenerateTriangle(Vector2[] t)
+    {
+        if (t == null || t.Length != 3) return false;
+        for (int i = 0; i < 3; i++)
+            if (!float.IsFinite(t[i].X) || !float.IsFinite(t[i].Y)) return false;
+        float area2 = MathF.Abs((t[1].X - t[0].X) * (t[2].Y - t[0].Y)
+                              - (t[1].Y - t[0].Y) * (t[2].X - t[0].X));
+        if (area2 <= 1e-3f) return false;
+        return Vector2.Distance(t[0], t[1]) > 1e-3f
+            && Vector2.Distance(t[1], t[2]) > 1e-3f
+            && Vector2.Distance(t[2], t[0]) > 1e-3f;
+    }
+
+    /// <summary>线段与水平线的夹角（0~90°）。</summary>
+    private static float EdgeTiltDeg(Vector2 a, Vector2 b) => VectorTiltDeg(b - a);
+
+    /// <summary>向量与水平线的夹角（0~90°）：竖直线 = 90°。</summary>
+    private static float VectorTiltDeg(Vector2 v)
+    {
+        float ax = MathF.Abs(v.X), ay = MathF.Abs(v.Y);
+        if (ax < 1e-6f && ay < 1e-6f) return 0f;
+        return MathF.Atan2(ay, ax) * 180f / MathF.PI;
+    }
+
+    /// <summary>把接近水平/竖直的向量吸到最近的坐标轴（保持原方向）。</summary>
+    private static Vector2 SnapVectorToAxis(Vector2 v)
+    {
+        float tilt = VectorTiltDeg(v);
+        if (tilt <= 90f - tilt)
+            return new Vector2(v.X >= 0f ? 1f : -1f, 0f);
+        return new Vector2(0f, v.Y >= 0f ? 1f : -1f);
+    }
+
+    /// <summary>两长度比值（大/小；退化时返回一个大数）。</summary>
+    private static float PairRatio(float a, float b)
+    {
+        float lo = MathF.Min(a, b);
+        if (lo < 1e-4f) return 1e9f;
+        return MathF.Max(a, b) / lo;
     }
 
     /// <summary>
@@ -1490,7 +1793,29 @@ internal static class ShapeRecognize
             return ShapeGuess.None($"三条边贴不住墨迹（最远 {d:F0} > 容差 {tol:F0}）");
         if (!InkCoversEveryEdge(src, tri, tol, out float coverT))
             return ShapeGuess.None($"三角形有一条边没画：最差那条边只盖住 {coverT * 100f:F0}%");
-        return ShapeGuess.Hit(StrokeKind.Triangle, 0.9f, $"三角形（最远差 {d:F0}）", tri[0], tri[1], tri[2]);
+
+        // 规整成等边 / 等腰直角 / 直角 / 等腰 / 底边拉平，但必须用**真实墨迹**复核通过才采用；
+        // 复核不过就无损回退原三角形（不能因为规整拒掉一个原本合格的三角形）。
+        var chosen = tri;
+        float chosenD = d;
+        string snapNote = "";
+        var regTri = RegularizeTriangle(tri, out string note);
+        if (regTri != null && !string.IsNullOrEmpty(note) && IsFiniteNonDegenerateTriangle(regTri))
+        {
+            float regTol = MathF.Max(tol * 1.25f, FitTolFloorLogical * scale);
+            float diag = MathF.Max(1e-3f, Diagonal(src));
+            if (InkNearOutline(src, regTri, regTol, out float dReg)
+                && dReg / diag <= TriangleSnapMaxDevRatio)
+            {
+                chosen = regTri;
+                chosenD = dReg;
+                snapNote = note;
+            }
+        }
+        string rule = snapNote.Length == 0
+            ? $"三角形（最远差 {d:F0}）"
+            : $"{snapNote}（最远差 {chosenD:F0}）";
+        return ShapeGuess.Hit(StrokeKind.Triangle, 0.9f, rule, chosen[0], chosen[1], chosen[2]);
     }
 
     /// <summary>
@@ -3045,7 +3370,9 @@ internal static class ShapeRecognize
                                        out Vector2[] picked, out string why)
     {
         picked = Array.Empty<Vector2>();
-        var (p, closed) = LoopRotated(src);
+        // 角点提取用"缺口线性插值补全"的闭合环（只影响角点/边直度判断，
+        // 后续 InkNearOutline / InkCoversEveryEdge 仍用原始真实墨迹 src 验收）。
+        var (p, closed) = LoopRotated(src, bridgeGap: true);
         var corners = FindCorners(p, closed);
         if (corners.Count < n) { why = $"角点只有 {corners.Count} 个（要 {n} 个）"; return false; }
 
@@ -3186,15 +3513,17 @@ internal static class ShapeRecognize
                                            float tol, out float worstCover)
     {
         const int Samples = 20;
-        // ⚠ **门槛试过放宽到 0.45，又放回来了**（2026-09-26，用户报"椭圆和矩形两个都常常
-        //   什么都不认"之后做的实验）：实测对**手画语料没有任何影响** ——
-        //   因为"收笔差半条边"的那个缺口，在**角上那截墨**（离缺口端点不到一个容差）
-        //   的帮衬下覆盖率本来就过了 60%（`--inktest` 里"矩形·大缺口"这条难例
-        //   在 0.6 和 0.45 下都是 **40/40 认对**）。没有量出好处，就不动它
-        //   —— 这道闸的本职是挡"V 形被补成三角形 / U 形被补成矩形"（那些覆盖率只有约 20%）。
-        const float Enough = 0.6f;
+        // 常规边覆盖率门槛 60%（12/20）。为照顾"最后一条边少画一截"的未闭合正方形/三角形：
+        // 允许**至多 1 条边**落在 [45%, 60%)（9~11/20），前提是其余所有边都 ≥ 75%（15/20）。
+        // 严格护栏：任意边 <45%（<9/20）或有 ≥2 条边 <60% 一律拒绝 —— V 形 / U 形
+        // 的收口边覆盖率只有约 20%，仍然挡得住。
+        const int EnoughHits = 12;       // 0.60
+        const int RelaxedMinHits = 9;    // 0.45
+        const int OtherEdgeMinHits = 15; // 0.75
         int n = outline.Count;
         worstCover = 1f;
+        var hits = new int[n];
+        int lowCount = 0;
         for (int k = 0; k < n; k++)
         {
             var a = outline[k];
@@ -3208,9 +3537,19 @@ internal static class ShapeRecognize
                     if (Vector2.Distance(q, p) <= tol) { hit++; break; }
                 }
             }
+            hits[k] = hit;
             float cover = hit / (float)Samples;
             if (cover < worstCover) worstCover = cover;
-            if (hit < Samples * Enough) return false;
+            if (hit < RelaxedMinHits) return false;
+            if (hit < EnoughHits) lowCount++;
+        }
+        if (lowCount == 0) return true;
+        if (lowCount > 1) return false;
+        // 恰好 1 条边落在 [45%, 60%)：其余每条边都必须 ≥ 75%
+        for (int k = 0; k < n; k++)
+        {
+            if (hits[k] < EnoughHits) continue;          // 唯一放宽的那条边
+            if (hits[k] < OtherEdgeMinHits) return false;
         }
         return true;
     }
@@ -3434,17 +3773,33 @@ internal static class ShapeRecognize
     ///（见 <see cref="FindCorners"/> 里的 `At`）——因为那个数组其实是个环，
     /// 没有"两端"。不围起来的（缺口 > 35% 周长）就原样返回一个副本。
     /// </summary>
-    private static (List<Vector2> pts, bool closed) LoopRotated(IReadOnlyList<Vector2> p)
+    private static (List<Vector2> pts, bool closed) LoopRotated(IReadOnlyList<Vector2> p, bool bridgeGap = false)
     {
         int n = p.Count;
         float total = PathLength(p);
         if (total <= 0f || n < 4) return (new List<Vector2>(p), false);
-        if (Vector2.Distance(p[0], p[^1]) / total > LooseCloseGapRatio)
+        float gap = Vector2.Distance(p[0], p[^1]);
+        if (gap / total > LooseCloseGapRatio)
             return (new List<Vector2>(p), false);
 
-        var rot = new List<Vector2>(n);
-        int half = n / 2;
-        for (int i = 0; i < n; i++) rot.Add(p[(i + half) % n]);
+        // 缺口补全闭合环（仅限角点提取用）：在 p[^1] → p[0] 之间按 ResampleStep 等距插值补点，
+        // 让 FindCorners / AllEdgesStraight 在等距闭合环上工作，避免跨缺口窗口失衡、
+        // 把停笔点误选成顶点，或让边直度误判"边不直"。
+        List<Vector2> loop;
+        if (bridgeGap && gap > ResampleStep * 1.5f)
+        {
+            int segs = Math.Max(2, (int)MathF.Round(gap / ResampleStep));
+            loop = new List<Vector2>(n + segs - 1);
+            for (int i = 0; i < n; i++) loop.Add(p[i]);
+            for (int k = 1; k < segs; k++)
+                loop.Add(Vector2.Lerp(p[^1], p[0], k / (float)segs));
+        }
+        else loop = new List<Vector2>(p);
+
+        int m = loop.Count;
+        var rot = new List<Vector2>(m);
+        int half = m / 2;
+        for (int i = 0; i < m; i++) rot.Add(loop[(i + half) % m]);
         return (rot, true);
     }
 

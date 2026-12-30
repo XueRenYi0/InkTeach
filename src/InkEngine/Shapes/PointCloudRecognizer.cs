@@ -296,8 +296,8 @@ internal static class PointCloudRec
             for (int a = 0; a < 180; a += 20)
                 list.Add((NameEllipse, Rot(Ellipse(1f, 1f / ratio), a)));
 
-        // 矩形：长宽比 1.2 / 1.6 / 2.4 / 3.5；转 0~170°（矩形差 90° 是同一件事，多放几个无妨）
-        foreach (float ratio in new[] { 1.2f, 1.6f, 2.4f, 3.5f })
+        // 矩形：长宽比 1.0（标准正方形）/ 1.2 / 1.6 / 2.4 / 3.5；转 0~170°（矩形差 90° 是同一件事，多放几个无妨）
+        foreach (float ratio in new[] { 1.0f, 1.2f, 1.6f, 2.4f, 3.5f })
             for (int a = 0; a < 90; a += 20)
                 list.Add((NameRectangle, Rot(Rect(1f, 1f / ratio), a)));
 

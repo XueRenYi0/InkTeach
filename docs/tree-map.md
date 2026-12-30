@@ -300,7 +300,7 @@
       - `ShapeDefaultPrefs.cs` 272 行 — 图形默认样式偏好：按 StrokeKind 记住面板开关组合，落盘 shape-defaults.json（NativeAOT 零反射手写读…
       - `ShapeLibrary.cs` 826 行 — 收藏条目存储：.ink/.meta、分类、回收站、指纹去重。
       - `ShapePreview.cs` 247 行
-      - `ShapeRecognize.cs` 3,970 行 — 一笔墨迹 → 图形识别（$P 点云 + 拟合 + 贴合判据）。
+      - `ShapeRecognize.cs` 4,325 行 — 一笔墨迹 → 图形识别（$P 点云 + 拟合 + 贴合判据）。
       - `ShapeRelationSnap.cs` 639 行 — 图形绘制 / 直线箭头端点拖动期的几何关系吸附：垂直垂足 / 垂线 / 相切 / 共线延长 / 平行。
       - `UnifiedShapePanel.Axis2.cs` 201 行 — 统一上下文面板的独立坐标系 2.0 / 智能数轴 / 空间直角坐标系扩展：条目目录、溢出项、标签与悬停提示。
       - `UnifiedShapePanel.cs` 1,055 行 — 三件圆锥曲线试点选中后的统一上下文面板：条目目录、数学区图标化 + 不常用项溢出收纳、布局/折行/定位/弹层几何与命中（绘制/命中/脏区同源…
@@ -478,7 +478,7 @@
         - `DocCamDiag.cs` 140 行 — 摄像头后端兼容性诊断（--doccamdiag）：对比 MF 与系统能看到哪些设备，定位"拿不到摄像头"。
         - `DocCamPerf.cs` 73 行 — 视频展台性能基准（--doccamperf）：量化每帧各环节耗时，用于优化前后对比。
         - `DocCamProbe.cs` 62 行 — 视频展台实机探针（--doccamprobe）：验证采集路径与相机属性探测没被改坏。
-        - `UnitTestRunner.cs` 759 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
+        - `UnitTestRunner.cs` 782 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
         - `UnitTests.AiCore.cs` 369 行 — AI 独立模块底座单测：AiHttpClient 请求体/关思考/JSON 抽取、AiRegistry 与记忆状态持久化、选中条 Class…
         - `UnitTests.Algo.cs` 161 行 — L1 纯逻辑测试：空闲瘦身状态机（IdleMemoryTrimmer）。
         - `UnitTests.Args.cs` 288 行 — 启动参数解析的零窗口单测：mode 判定 / 开关白名单 / --lang / --startup / --nosettings。
@@ -517,6 +517,7 @@
         - `UnitTests.R12.cs` 203 行 — R12 单元测试：笔锋追赶段 / 空闲内存回收节奏 / 展台相册压实 / 翻页条待机淡出。
         - `UnitTests.RadialDot.cs` 192 行 — 阶段 4-1 呼出盘目录 / 小白点纯逻辑单测。
         - `UnitTests.RelationSnap.cs` 357 行 — L1 纯逻辑测试：几何关系吸附 2.0（垂直 / 相切 / 平行 / 共线 / 优先级）。
+        - `UnitTests.ShapeRecognize.cs` 443 行 — L1 纯逻辑测试：多边形手绘识别优化（未闭合容错 + 正方形/三角形自动规整）。
         - `UnitTests.Solid2.cs` 1,618 行 — P1 立体几何纯逻辑回归：阶段 1（9 张卡目录 / 棱数 3..6 / 3 档视角消隐 / 长方体锚点与规整 / 旋转体与球辅助几何）+ …
         - `UnitTests.SpaceCoord2.cs` 396 行 — P1 阶段 2 空间直角坐标系纯逻辑回归：建系吸附 / 立体锚点 / 装饰开关 / 标准斜二测 135° / 撤销与存档往返。
         - `UnitTests.TangentAndCubic.cs` 797 行 — P0-3 通用切线 + 三次函数纯逻辑回归：12 类函数解析求导与定义域防护、四向窗口裁剪/默认切点/读数、三次函数采样/极值/拐点/手柄反…
@@ -575,7 +576,7 @@
       - `FullUi.PenShelf.cs` 680 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
       - `FullUi.Settings.cs` 4,816 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
       - `FullUi.Settings.PenPicker.cs` 698 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
-      - `HelpUi.cs` 345 行
+      - `HelpUi.cs` 350 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
 
     **InkUi/Shell/**

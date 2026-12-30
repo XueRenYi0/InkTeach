@@ -29,6 +29,11 @@ public sealed partial class FullUi
 
     private static readonly ReleaseNoteEntry[] ReleaseNotesEntries =
     {
+        new("11.4.2", "2026-12-31", new[]
+        {
+            "未闭合多边形容错升级：正方形与三角形收口缺口自动补全，支持单边覆盖率放宽至 45%（同时严格守住 V/U 形防误触）",
+            "正方形与三角形自动规整：接近 1:1 的矩形自动吸附成标准正方形；三角形支持等边、等腰直角、直角、等腰与底边拉平自动规整",
+        }),
         new("11.4.1", "2026-12-31", new[]
         {
             "WPS 与 PowerPoint 切换放映时自动校准宿主与页码，修复卡翻页与换页残留批注",
