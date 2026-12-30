@@ -17,6 +17,7 @@ internal static class UnitTestsNoiseCultivation
         VerifyRealmLayoutGeometry(); VerifyLogicIntegration();
         VerifyExamBoostCurveAndCatchUp(); VerifySparklineAndReportGrades(); VerifySprintBonusAndCancel();
         VerifyNineBadgesAndDedupe(); VerifyPersistenceV5AndLegacyCompat();
+        VerifySoundSynth();
     }
 
     private static string NewTempPath()
@@ -546,6 +547,145 @@ internal static class UnitTestsNoiseCultivation
                 && d.Current.LectureGuardUses == 0, "旧 V4 JSON 新字段应缺省为 0/空");
             var leg = Record(d, NoiseEffectStyle.ThreeFlowers, 3, new DateTime(2027, 1, 2));
             Check.Equal((int)NoiseBadgeFlags.AbsoluteDomain, leg.Newly, "旧 V4 档案读入后应能正常解锁新成就");
+        }
+        finally { NoiseCultivationStore.PathOverride = old; Cleanup(path); }
+    }
+    private static void VerifySoundSynth()
+    {
+        VerifyWav(NoiseSoundSynth.BuildAlertWav(), 0.45, 0.65, "alert");
+        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 3);
+        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 2);
+        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 1);
+        VerifyFinaleVariant(NoiseEffectStyle.ThreeFlowers, 0);
+        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 5);
+        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 3);
+        VerifyFinaleVariant(NoiseEffectStyle.FiveElements, 0);
+        VerifySoundDispatchAndDefaults();
+    }
+    private static void VerifyFinaleVariant(NoiseEffectStyle style, int stage)
+    {
+        byte[] normal = NoiseSoundSynth.BuildFinaleWav(style, stage, false);
+        byte[] bt = NoiseSoundSynth.BuildFinaleWav(style, stage, true);
+        double nDur = VerifyWav(normal, 1.5, 4.6, $"{style}-{stage}");
+        double bDur = VerifyWav(bt, 1.5, 4.6, $"{style}-{stage}-bt");
+        (double lo, double hi) spec = style == NoiseEffectStyle.FiveElements
+            ? stage >= 5 ? (4.1, 4.6) : stage == 3 ? (2.6, 3.2) : (1.6, 2.1)
+            : stage >= 3 ? (3.6, 4.0) : stage == 2 ? (2.4, 2.8) : stage == 1 ? (1.8, 2.2) : (1.6, 2.0);
+        Check.True(nDur >= spec.lo && nDur <= spec.hi, $"{style}-{stage} 普通版时长 {nDur:F2}s 应落在 {spec.lo}~{spec.hi}s");
+        Check.True(bDur >= nDur - 0.001, $"{style}-{stage} 破境版不应短于普通版: {bDur:F2} < {nDur:F2}");
+        Check.True(!normal.AsSpan().SequenceEqual(bt.AsSpan()), $"{style}-{stage} 破境版应与普通版不同");
+        double normalTail = TailHighEnergy(normal, 1.55);
+        double btTail = TailHighEnergy(bt, 1.55);
+        Check.True(btTail > normalTail * 1.01, $"{style}-{stage} 破境玉磬应增强高音尾韵: {normalTail:F2} -> {btTail:F2}");
+    }
+    private static double VerifyWav(byte[] wav, double minSec, double maxSec, string tag)
+    {
+        Check.True(wav != null && wav.Length > 44, $"{tag} WAV 为空");
+        if (wav == null || wav.Length <= 44) return 0.0;
+        Check.True(wav[0] == (byte)'R' && wav[1] == (byte)'I' && wav[2] == (byte)'F' && wav[3] == (byte)'F'
+            && wav[8] == (byte)'W' && wav[9] == (byte)'A' && wav[10] == (byte)'V' && wav[11] == (byte)'E'
+            && wav[12] == (byte)'f' && wav[13] == (byte)'m' && wav[14] == (byte)'t' && wav[15] == (byte)' '
+            && wav[36] == (byte)'d' && wav[37] == (byte)'a' && wav[38] == (byte)'t' && wav[39] == (byte)'a', $"{tag} RIFF/WAVE 头标识错误");
+        int riffSize = BitConverter.ToInt32(wav, 4), fmtSize = BitConverter.ToInt32(wav, 16), dataSize = BitConverter.ToInt32(wav, 40);
+        int fmt = BitConverter.ToInt16(wav, 20), ch = BitConverter.ToInt16(wav, 22), sr = BitConverter.ToInt32(wav, 24);
+        int br = BitConverter.ToInt32(wav, 28), ba = BitConverter.ToInt16(wav, 32), bits = BitConverter.ToInt16(wav, 34);
+        Check.True(riffSize == wav.Length - 8 && fmtSize == 16 && dataSize == wav.Length - 44 && (dataSize & 1) == 0,
+            $"{tag} WAV 尺寸字段不匹配: riff={riffSize} fmt={fmtSize} data={dataSize} len={wav.Length}");
+        Check.True(fmt == 1 && ch == 1 && sr == 24000 && br == 48000 && ba == 2 && bits == 16,
+            $"{tag} PCM 格式头错误: fmt={fmt} ch={ch} sr={sr} br={br} ba={ba} bits={bits}");
+        int n = dataSize / 2; double seconds = n / 24000.0;
+        Check.True(seconds >= minSec && seconds <= maxSec, $"{tag} 时长越界: {seconds:F2}s");
+        int peak = 0; long energy = 0; bool clipped = false;
+        for (int i = 0; i < n; i++)
+        {
+            int v = BitConverter.ToInt16(wav, 44 + i * 2);
+            int a = Math.Abs(v);
+            if (a > peak) peak = a;
+            if (a >= 32767) clipped = true;
+            energy += (long)v * v;
+        }
+        int first = BitConverter.ToInt16(wav, 44), last = BitConverter.ToInt16(wav, wav.Length - 2);
+        Check.True(peak > 100 && energy > 0, $"{tag} 采样应非全零（peak={peak}）");
+        Check.True(!clipped && peak < 32760, $"{tag} 采样应无削波（peak={peak}）");
+        Check.True(first == 0 && last == 0, $"{tag} 淡入/淡出应以零起止（{first}/{last}）");
+        return seconds;
+    }
+    private static double TailHighEnergy(byte[] wav, double fromSec)
+    {
+        int n = (wav.Length - 44) / 2;
+        int start = Math.Clamp((int)Math.Round(fromSec * 24000.0), 2, Math.Max(2, n - 1));
+        double sum = 0.0; int count = 0;
+        for (int i = start; i < n; i++)
+        {
+            double s0 = BitConverter.ToInt16(wav, 44 + i * 2);
+            double s1 = BitConverter.ToInt16(wav, 44 + (i - 1) * 2);
+            double s2 = BitConverter.ToInt16(wav, 44 + (i - 2) * 2);
+            double d = s0 - 2.0 * s1 + s2;
+            sum += d * d; count++;
+        }
+        return count > 0 ? sum / count : 0.0;
+    }
+    private static void VerifySoundDispatchAndDefaults()
+    {
+        var cfg = new NoiseMeterConfig();
+        Check.True(!cfg.SoundAlertOn && cfg.FinaleSoundOn, "方案 A 默认值应为 SoundAlertOn=false、FinaleSoundOn=true");
+        cfg.FinaleSoundOn = false; cfg.SoundAlertOn = true; cfg.ResetDefaults();
+        Check.True(!cfg.SoundAlertOn && cfg.FinaleSoundOn, "ResetDefaults 应恢复方案 A 双开关默认值");
+        string old = NoiseCultivationStore.PathOverride; string path = NewTempPath(); NoiseCultivationStore.PathOverride = path;
+        try
+        {
+            var logic = new NoiseMeterLogic();
+            logic.Cultivation.Load(true, new DateTime(2026, 9, 1));
+            Check.Equal(0, logic.FinaleSeq);
+            logic.Config.EffectStyle = NoiseEffectStyle.ThreeFlowers; logic.Config.SetTargetMinutes(1); logic.Config.SetBreakMinutes(0);
+            double now = 0; FeedLogic(logic, ref now, 30f, 61f);
+            Check.True(logic.FinaleActive && !logic.FinaleIsPreview && logic.FinaleSeq == 1, $"真实结算应自增 FinaleSeq: seq={logic.FinaleSeq}");
+            logic.TriggerPreviewFinale(); Check.Equal(2, logic.FinaleSeq);
+            logic.TriggerPreviewFinale(); Check.Equal(3, logic.FinaleSeq);
+            logic.StopFinale();
+            NoiseSoundSynth.ResetTestStats();
+            int lastSeq = 0;
+            logic.Config.FinaleSoundOn = false; logic.Config.SoundAlertOn = false;
+            NoiseSoundSynth.Sync(logic, ref lastSeq, true, true);
+            Check.True(NoiseSoundSynth.PlayCountForTest == 0 && lastSeq == 0, "双关时不应播放任何声音");
+            logic.Config.SoundAlertOn = true;
+            NoiseSoundSynth.Sync(logic, ref lastSeq, true, true);
+            Check.True(NoiseSoundSynth.PlayCountForTest == 1 && NoiseSoundSynth.LastPlayedKindForTest == "alert" && lastSeq == 0,
+                $"仅开警戒音应只播 alert: count={NoiseSoundSynth.PlayCountForTest} kind={NoiseSoundSynth.LastPlayedKindForTest}");
+            NoiseSoundSynth.Sync(logic, ref lastSeq, false, true);
+            Check.Equal(1, NoiseSoundSynth.PlayCountForTest);
+            logic.Config.SoundAlertOn = false; logic.Config.FinaleSoundOn = true;
+            logic.TriggerPreviewFinale(); int seq1 = logic.FinaleSeq; lastSeq = 0;
+            NoiseSoundSynth.ResetTestStats();
+            NoiseSoundSynth.Sync(logic, ref lastSeq, true, true);
+            Check.True(NoiseSoundSynth.PlayCountForTest == 1 && NoiseSoundSynth.LastPlayedKindForTest == "three" && lastSeq == seq1,
+                $"开启特效音预览应播 three 且不误播警戒音: count={NoiseSoundSynth.PlayCountForTest} kind={NoiseSoundSynth.LastPlayedKindForTest}");
+            NoiseSoundSynth.Sync(logic, ref lastSeq, false, true);
+            Check.Equal(1, NoiseSoundSynth.PlayCountForTest);
+            logic.TriggerPreviewFinale(3, 2); NoiseSoundSynth.ResetTestStats();
+            NoiseSoundSynth.Sync(logic, ref lastSeq, false, true);
+            Check.True(NoiseSoundSynth.PlayCountForTest == 1 && NoiseSoundSynth.LastPlayedKindForTest == "three-bt",
+                $"破境预览应播三花升华: kind={NoiseSoundSynth.LastPlayedKindForTest}");
+            logic.Config.EffectStyle = NoiseEffectStyle.FiveElements; logic.TriggerPreviewFinale(); NoiseSoundSynth.ResetTestStats();
+            NoiseSoundSynth.Sync(logic, ref lastSeq, false, true);
+            Check.True(NoiseSoundSynth.PlayCountForTest == 1 && NoiseSoundSynth.LastPlayedKindForTest == "five",
+                $"五气预览应播 five: kind={NoiseSoundSynth.LastPlayedKindForTest}");
+            logic.Config.FinaleSoundOn = false; logic.Config.SoundAlertOn = true;
+            logic.TriggerPreviewFinale(); int seqOff = logic.FinaleSeq; lastSeq = seqOff - 1;
+            NoiseSoundSynth.ResetTestStats();
+            NoiseSoundSynth.Sync(logic, ref lastSeq, true, true);
+            Check.True(NoiseSoundSynth.PlayCountForTest == 0 && lastSeq == seqOff,
+                $"关闭特效音后预览应静默但记录序号: count={NoiseSoundSynth.PlayCountForTest} seq={lastSeq}/{seqOff}");
+            logic.Config.FinaleSoundOn = true; logic.TriggerPreviewFinale(); int directSeq = -1;
+            NoiseSoundSynth.ResetTestStats();
+            NoiseSoundSynth.PlayFinaleNow(logic, ref directSeq, true);
+            Check.True(directSeq == logic.FinaleSeq && NoiseSoundSynth.PlayCountForTest == 1
+                && NoiseSoundSynth.LastPlayedKindForTest.StartsWith("five", StringComparison.Ordinal), "PlayFinaleNow 应记录序号并播放五气");
+            NoiseSoundSynth.Stop();
+            Check.True(NoiseSoundSynth.StopCountForTest == 1, "Stop 应记录停止次数");
+            NoiseSoundSynth.ResetTestStats();
+            Check.True(NoiseSoundSynth.LastPlayedKindForTest == "" && NoiseSoundSynth.PlayCountForTest == 0
+                && NoiseSoundSynth.StopCountForTest == 0, "ResetTestStats 应清零观测字段");
         }
         finally { NoiseCultivationStore.PathOverride = old; Cleanup(path); }
     }

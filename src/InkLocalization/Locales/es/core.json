@@ -354,6 +354,8 @@
     "校准中 {0}%": "Calibrando {0}%",
     "全屏红光": "Luz roja a pantalla completa",
     "提示音": "Sonido de aviso",
+    "警戒音": "Tono de alerta",
+    "特效音": "Sonido de efecto",
     "超标 {0} 次（清零）": "Excedidos {0} (reiniciar)",
     "去开启麦克风权限": "Abrir permiso de micrófono",
     "打开声音设置": "Abrir ajustes de sonido",

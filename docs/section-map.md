@@ -94,7 +94,7 @@
 | 541 | 底行：名单 / 学号范围 |
 | 567 | 绘制小工具 |
 
-## src/InkEngine/Classroom/NoiseMeterLogic.cs（759 行）
+## src/InkEngine/Classroom/NoiseMeterLogic.cs（763 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -106,9 +106,9 @@
 | 12 | `internal enum NoiseSessionPhase { Studying = 0, Break = 1 }` |
 | 13 | `internal enum NoiseWallpaperTheme { MathCosmos = 0, PoetryInk = 1, XianxiaScroll = 2, MinimalAurora = 3 }` |
 | 15 | `internal sealed class NoiseMeterConfig` |
-| 120 | `internal sealed class NoiseMeterLogic` |
+| 121 | `internal sealed class NoiseMeterLogic` |
 
-## src/InkEngine/Classroom/NoiseMeterRender.cs（785 行）
+## src/InkEngine/Classroom/NoiseMeterRender.cs（786 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -120,7 +120,7 @@
 | 159 | 角落分贝徽章 |
 | 576 | 双页签设置弹层 |
 
-## src/InkEngine/Classroom/NoiseMeterSession.cs（792 行）
+## src/InkEngine/Classroom/NoiseMeterSession.cs（793 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2513,6 +2513,12 @@
 | --- | --- |
 | 11 | `internal static class UnitTestsFuncTransform` |
 
+## src/InkTeach/SelfTests/Unit/UnitTests.NoiseCultivation.cs（694 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 11 | `internal static class UnitTestsNoiseCultivation` |
+
 ## src/InkTeach/SelfTests/Unit/UnitTests.NoiseMeter.cs（790 行）
 
 | 行 | 顶层类型 |
@@ -2793,4 +2799,4 @@
 
 ---
 
-共 147 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`
+共 148 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`

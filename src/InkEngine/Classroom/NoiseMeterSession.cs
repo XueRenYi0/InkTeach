@@ -17,7 +17,7 @@ internal sealed class NoiseMeterSession : IDisposable
     private readonly NoiseMeterWallpaper _wallpaper = new();
     private readonly List<NoiseMicDevice> _devices = new();
     private bool _prefsLoaded, _disposed, _popoverOpen;
-    private int _lastUndoDepth;
+    private int _lastUndoDepth, _lastFinaleSeq;
     private DateTime? _mockWallClock;
     private volatile bool _open;
     private NoisePopoverTab _activeTab;
@@ -86,7 +86,7 @@ internal sealed class NoiseMeterSession : IDisposable
         _open = false;
         _popoverOpen = false;
         _pressing = _dragging = _resizing = _hoverBadge = false;
-        _capture.Stop();
+        _capture.Stop(); NoiseSoundSynth.Stop();
         HideInputWindows();
         _wallpaper.ReleaseCache();
         if (engine != null) { engine._dirty = true; engine.NotifyUiStateChanged(); }
@@ -95,7 +95,7 @@ internal sealed class NoiseMeterSession : IDisposable
     {
         if (_disposed) return;
         _open = false;
-        _capture.Dispose();
+        _capture.Dispose(); NoiseSoundSynth.Stop();
         HideInputWindows();
         DestroyInputWindow(ref _badgeInputHwnd);
         DestroyInputWindow(ref _popoverInputHwnd);
@@ -150,6 +150,7 @@ internal sealed class NoiseMeterSession : IDisposable
         if (float.TryParse(engine.GetUiPref("noiseCalib"), NumberStyles.Float, CultureInfo.InvariantCulture, out float cal))
             Logic.Config.SetCalibrationOffset(cal);
         Logic.Config.SoundAlertOn = engine.GetUiPref("noiseSound") == "1";
+        Logic.Config.FinaleSoundOn = engine.GetUiPref("noiseFinaleSound") != "0";
         string flash = engine.GetUiPref("noiseScreenFlash");
         if (flash != null) Logic.Config.ScreenFlashOn = flash != "0";
         Logic.Config.DeviceId = engine.GetUiPref("noiseDevice") ?? "";
@@ -188,6 +189,7 @@ internal sealed class NoiseMeterSession : IDisposable
         engine.SetUiPref("noiseCalib", MathF.Abs(cfg.CalibrationOffsetDb) < 0.0005f ? null
             : cfg.CalibrationOffsetDb.ToString("F2", CultureInfo.InvariantCulture));
         engine.SetUiPref("noiseSound", cfg.SoundAlertOn ? "1" : null);
+        engine.SetUiPref("noiseFinaleSound", cfg.FinaleSoundOn ? null : "0");
         engine.SetUiPref("noiseScreenFlash", cfg.ScreenFlashOn ? null : "0");
         engine.SetUiPref("noisePreset", cfg.Preset == NoisePreset.SelfStudy ? null : ((int)cfg.Preset).ToString());
         engine.SetUiPref("noiseDevice", string.IsNullOrEmpty(cfg.DeviceId) ? null : cfg.DeviceId);
@@ -246,11 +248,7 @@ internal sealed class NoiseMeterSession : IDisposable
         }
         double localSec = _mockLocalSecondsOfDay ?? DateTime.Now.TimeOfDay.TotalSeconds;
         Logic.Step(nowMs, rawDb, hasSample, out bool triggerSound, localSec);
-        if (triggerSound)
-        {
-            try { Native.MessageBeep(0x00000040); }
-            catch (Exception) { /* 有意忽略：提示音失败不影响监测（ADR-005 D5） */ }
-        }
+        NoiseSoundSynth.Sync(Logic, ref _lastFinaleSeq, triggerSound, engine.SelfCheckMode);
         if (WallpaperVisibleNow(engine))
         {
             if (_wallpaper.AdvanceQuote(nowMs)) engine._dirty = true;
@@ -637,6 +635,9 @@ internal sealed class NoiseMeterSession : IDisposable
                 Logic.Config.AutoLectureOn = !Logic.Config.AutoLectureOn; SavePrefs(engine); break;
             case NoiseHitZone.ToggleSound:
                 Logic.Config.SoundAlertOn = !Logic.Config.SoundAlertOn; SavePrefs(engine); break;
+            case NoiseHitZone.ToggleFinaleSound:
+                Logic.Config.FinaleSoundOn = !Logic.Config.FinaleSoundOn;
+                if (!Logic.Config.FinaleSoundOn) NoiseSoundSynth.Stop(); SavePrefs(engine); break;
             case NoiseHitZone.ResetExceedCount: Logic.ResetExceedCount(); break;
             case NoiseHitZone.ResetDefaults: ResetDefaults(engine); break;
             case NoiseHitZone.OpenSystemMic: OpenSystemMic(engine); break;
@@ -659,8 +660,8 @@ internal sealed class NoiseMeterSession : IDisposable
             case NoiseHitZone.DurPlus: SetDuration(engine, Logic.Config.TargetMinutes + 5); break;
             case NoiseHitZone.ResetEnergy: Logic.ResetEnergySession(); break;
             case NoiseHitZone.PreviewFinale:
-                if (Logic.FinaleActive && Logic.FinaleIsPreview) Logic.StopFinale();
-                else Logic.TriggerPreviewFinale();
+                if (Logic.FinaleActive && Logic.FinaleIsPreview) { Logic.StopFinale(); NoiseSoundSynth.Stop(); }
+                else { Logic.TriggerPreviewFinale(); NoiseSoundSynth.PlayFinaleNow(Logic, ref _lastFinaleSeq, engine.SelfCheckMode); }
                 break;
             case NoiseHitZone.ToggleWallpaper:
                 Logic.Config.WallpaperOn = !Logic.Config.WallpaperOn;
@@ -706,13 +707,13 @@ internal sealed class NoiseMeterSession : IDisposable
     }
     private void SetEffect(InkEngine engine, NoiseEffectStyle style)
     {
-        if (Logic.FinaleActive && Logic.FinaleIsPreview) Logic.StopFinale();
+        if (Logic.FinaleActive && Logic.FinaleIsPreview) { Logic.StopFinale(); NoiseSoundSynth.Stop(); }
         Logic.Config.EffectStyle = style;
         SavePrefs(engine);
     }
     private void ResetDefaults(InkEngine engine)
     {
-        if (Logic.FinaleActive) Logic.StopFinale();
+        if (Logic.FinaleActive) { Logic.StopFinale(); NoiseSoundSynth.Stop(); }
         Logic.ResetAllToDefaults();
         RefreshDevices();
         StartCapture(engine);

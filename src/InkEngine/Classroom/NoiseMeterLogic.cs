@@ -31,6 +31,7 @@ internal sealed class NoiseMeterConfig
     public float CalibrationOffsetDb { get; private set; }
     public float UserScale { get; private set; } = 1.0f;
     public bool SoundAlertOn { get; set; }
+    public bool FinaleSoundOn { get; set; } = true;
     public bool ScreenFlashOn { get; set; } = true;
     public NoiseEffectStyle EffectStyle { get; set; } = NoiseEffectStyle.ThreeFlowers;
     public int TargetMinutes { get; private set; } = DefaultTargetMinutes;
@@ -101,7 +102,7 @@ internal sealed class NoiseMeterConfig
     public void ResetDefaults()
     {
         YellowDb = DefaultYellowDb; RedDb = DefaultRedDb; HoldSeconds = DefaultHoldSec;
-        CalibrationOffsetDb = 0f; UserScale = 1.0f; SoundAlertOn = false; ScreenFlashOn = true;
+        CalibrationOffsetDb = 0f; UserScale = 1.0f; SoundAlertOn = false; FinaleSoundOn = true; ScreenFlashOn = true;
         EffectStyle = NoiseEffectStyle.ThreeFlowers; TargetMinutes = DefaultTargetMinutes;
         DrainLevel = NoiseDrainLevel.Standard; Preset = NoisePreset.SelfStudy; DeviceId = "";
         BreakMinutes = DefaultBreakMinutes; ScheduleMode = NoiseScheduleMode.ManualCycle;
@@ -179,6 +180,7 @@ internal sealed class NoiseMeterLogic
     public float StagePulseAnim { get; private set; }
     public bool SessionCompleted { get; private set; }
     public bool FinaleActive { get; private set; }
+    public int FinaleSeq { get; private set; }
     public float FinaleTimeSec { get; private set; }
     public float FinaleDurationSec => ThreeFlowerFinaleSec;
     public int FinaleStageCount { get; private set; }
@@ -609,6 +611,7 @@ internal sealed class NoiseMeterLogic
         FinaleStageCount = CurrentStageCount;
         FinaleIsPreview = false;
         FinaleActive = true;
+        FinaleSeq++;
         FinaleTimeSec = 0f;
         bool sprintBonus = Config.FinalSprintOn && !FinalSprintFailed && SessionElapsedSec >= SessionTargetSec * 0.8f;
         bool broke = Cultivation.RecordSessionCompletion(Config.EffectStyle, FinaleStageCount, DateTime.Now,
@@ -701,6 +704,7 @@ internal sealed class NoiseMeterLogic
         FinaleStageCount = stage;
         FinaleIsPreview = true;
         FinaleActive = true;
+        FinaleSeq++;
         FinaleTimeSec = 0f;
         LastBreakthroughRealm = breakthroughRealm;
     }

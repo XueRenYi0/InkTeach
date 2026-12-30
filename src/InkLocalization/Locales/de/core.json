@@ -354,6 +354,8 @@
     "校准中 {0}%": "Kalibrierung {0}%",
     "全屏红光": "Vollbild-Rotlicht",
     "提示音": "Hinweiston",
+    "警戒音": "Warnton",
+    "特效音": "Effektklang",
     "超标 {0} 次（清零）": "{0}× überschritten (zurücksetzen)",
     "去开启麦克风权限": "Mikrofonberechtigung öffnen",
     "打开声音设置": "Soundeinstellungen öffnen",

@@ -354,6 +354,8 @@
     "校准中 {0}%": "Calibrating {0}%",
     "全屏红光": "Full-screen red glow",
     "提示音": "Alert sound",
+    "警戒音": "Alert tone",
+    "特效音": "Effect sound",
     "超标 {0} 次（清零）": "Exceeded {0}× (reset)",
     "去开启麦克风权限": "Open microphone permission",
     "打开声音设置": "Open sound settings",

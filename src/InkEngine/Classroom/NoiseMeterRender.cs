@@ -662,7 +662,7 @@ internal sealed class NoiseMeterRender : IDisposable
         DrawCalibrateButton(ctx, session, theme, rects.CalibrateBtn, u);
         DrawChip(ctx, rects.ToggleScreenFlash, "全屏红光", cfg.ScreenFlashOn, theme, u, 11f);
         DrawChip(ctx, rects.ToggleAutoLecture, "落笔免检", cfg.AutoLectureOn, theme, u, 11f);
-        DrawChip(ctx, rects.ToggleSound, "提示音", cfg.SoundAlertOn, theme, u, 11f);
+        DrawChip(ctx, rects.ToggleSound, "警戒音", cfg.SoundAlertOn, theme, u, 11f);
         DrawChip(ctx, rects.ResetExceedCount,
             Loc.T("超标 {0} 次 · 清零", session.Logic.ExceedCount), false, theme, u, 11f, raw: true);
         DrawChip(ctx, rects.ResetDefaults, "恢复默认", false, theme, u, 11f);
@@ -745,6 +745,7 @@ internal sealed class NoiseMeterRender : IDisposable
         DrawChip(ctx, rects.WallpaperThemeCycle, Loc.T("主题：{0} ▾", NoiseMeterWallpaper.ThemeName(cfg.WallpaperTheme)),
             false, theme, u, 11f, raw: true);
         DrawChip(ctx, rects.ResetEnergy, "重置本节", false, theme, u, 11.5f);
+        DrawChip(ctx, rects.ToggleFinaleSound, "特效音", cfg.FinaleSoundOn, theme, u, 11f);
         bool preview = logic.FinaleActive && logic.FinaleIsPreview;
         DrawChip(ctx, rects.PreviewFinale, preview ? "停止预览" : "预览圆满特效", true, theme, u, 13f);
     }

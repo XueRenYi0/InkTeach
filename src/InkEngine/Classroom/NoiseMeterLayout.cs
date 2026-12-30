@@ -20,7 +20,7 @@ internal enum NoiseHitZone
     DurPreset0, DurPreset1, DurPreset2, DurPreset3,
     DurMinus, DurPlus, ResetEnergy, PreviewFinale, PopoverBody,
     ToggleWallpaper, WallpaperThemeCycle,
-    TabRealm, CycleYear, CycleSemester, ArchiveYear, RestoreYear0, RestoreYear1, RestoreYear2, OpenClassProfile,
+    TabRealm, CycleYear, CycleSemester, ArchiveYear, RestoreYear0, RestoreYear1, RestoreYear2, OpenClassProfile, ToggleFinaleSound,
 }
 
 /// <summary>弹层内所有可交互控件的矩形快照；RectFor 对非当前页签/非当前计时模式返回 Empty。</summary>
@@ -75,6 +75,7 @@ internal readonly struct NoisePopoverRects
     public RectF ToggleWallpaper { get; init; }
     public RectF WallpaperThemeCycle { get; init; }
     public RectF ResetEnergy { get; init; }
+    public RectF ToggleFinaleSound { get; init; }
     public RectF PreviewFinale { get; init; }
 
     public RectF RealmCard { get; init; }
@@ -137,6 +138,7 @@ internal readonly struct NoisePopoverRects
             case NoiseHitZone.DurMinus: return e ? DurMinus : RectF.Empty;
             case NoiseHitZone.DurPlus: return e ? DurPlus : RectF.Empty;
             case NoiseHitZone.ResetEnergy: return e ? ResetEnergy : RectF.Empty;
+            case NoiseHitZone.ToggleFinaleSound: return e ? ToggleFinaleSound : RectF.Empty;
             case NoiseHitZone.PreviewFinale: return e ? PreviewFinale : RectF.Empty;
             case NoiseHitZone.ToggleWallpaper: return e ? ToggleWallpaper : RectF.Empty;
             case NoiseHitZone.WallpaperThemeCycle: return e ? WallpaperThemeCycle : RectF.Empty;
@@ -188,7 +190,7 @@ internal static class NoiseMeterLayout
         NoiseHitZone.StartTimeMinus, NoiseHitZone.StartTimePlus, NoiseHitZone.PeriodMinus, NoiseHitZone.PeriodPlus,
         NoiseHitZone.BreakMinus, NoiseHitZone.BreakPlus,
         NoiseHitZone.DurPreset0, NoiseHitZone.DurPreset1, NoiseHitZone.DurPreset2, NoiseHitZone.DurPreset3,
-        NoiseHitZone.DurMinus, NoiseHitZone.DurPlus, NoiseHitZone.ResetEnergy, NoiseHitZone.PreviewFinale,
+        NoiseHitZone.DurMinus, NoiseHitZone.DurPlus, NoiseHitZone.ResetEnergy, NoiseHitZone.ToggleFinaleSound, NoiseHitZone.PreviewFinale,
         NoiseHitZone.ToggleWallpaper, NoiseHitZone.WallpaperThemeCycle,
     };
 
@@ -392,9 +394,11 @@ internal static class NoiseMeterLayout
         RectF toggleWallpaper = Make(x0, y, wpW, rh);
         RectF wallpaperTheme = Make(x0 + wpW + 6f * u, y, innerW - wpW - 6f * u, rh);
         y += rh + gap;
-        float actionUsable = innerW - 6f * u;
-        RectF resetEnergy = Make(x0, y, actionUsable * 0.40f, ActionH * u);
-        RectF preview = Make(x0 + actionUsable * 0.40f + 6f * u, y, actionUsable * 0.60f, ActionH * u);
+        float actionUsable = innerW - 8f * u;
+        float actionGap = 4f * u;
+        RectF resetEnergy = Make(x0, y, actionUsable * 0.27f, ActionH * u);
+        RectF toggleFinaleSound = Make(resetEnergy.MaxX + actionGap, y, actionUsable * 0.27f, ActionH * u);
+        RectF preview = Make(toggleFinaleSound.MaxX + actionGap, y, actionUsable * 0.46f, ActionH * u);
         return new NoisePopoverRects
         {
             Tab = NoisePopoverTab.Effects, SchedMode = schedMode, ShowSystemMicAction = showSystemMicAction, Popover = pop,
@@ -406,7 +410,7 @@ internal static class NoiseMeterLayout
             DurPreset0 = d0, DurPreset1 = d1, DurPreset2 = d2, DurPreset3 = d3,
             DurMinus = durMinus, DurPlus = durPlus, PreviewInfo = info,
             ToggleWallpaper = toggleWallpaper, WallpaperThemeCycle = wallpaperTheme,
-            ResetEnergy = resetEnergy, PreviewFinale = preview,
+            ResetEnergy = resetEnergy, ToggleFinaleSound = toggleFinaleSound, PreviewFinale = preview,
         };
     }
 

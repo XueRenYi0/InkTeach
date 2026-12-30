@@ -89,6 +89,32 @@ internal static class NoiseStudyV5Test
             inside && !overlap && zoneOk && badges9 && MathF.Abs(height - 374f * app.UiUnit) < 1f,
             $"inside={inside} overlap={overlap} zone={zoneOk} badges={badges9} h={height:F0}");
         s.DismissPopover(app); l.ResetAllToDefaults(); app.SettleFrames(20);
+        // 4) 方案 A：第 2 页签「特效音」开关 + 预览圆满立即出声/停止静音
+        l.ResetAllToDefaults(); NoiseSoundSynth.ResetTestStats();
+        s.SetPopoverForTest(true, NoisePopoverTab.Effects); app.SettleFrames(20);
+        ClickZone(app, NoiseHitZone.ToggleFinaleSound);
+        bool off1 = !l.Config.FinaleSoundOn;
+        ClickZone(app, NoiseHitZone.ToggleFinaleSound);
+        bool on1 = l.Config.FinaleSoundOn;
+        int play0 = NoiseSoundSynth.PlayCountForTest;
+        ClickZone(app, NoiseHitZone.PreviewFinale);
+        string kind = NoiseSoundSynth.LastPlayedKindForTest;
+        int play1 = NoiseSoundSynth.PlayCountForTest;
+        bool previewPlays = l.FinaleActive && l.FinaleIsPreview && play1 > play0
+            && (kind.Contains("three") || kind.Contains("five"));
+        int stop0 = NoiseSoundSynth.StopCountForTest;
+        ClickZone(app, NoiseHitZone.PreviewFinale);
+        int stop1 = NoiseSoundSynth.StopCountForTest;
+        bool stopStops = !l.FinaleActive && stop1 > stop0;
+        ClickZone(app, NoiseHitZone.ToggleFinaleSound);
+        bool off2 = !l.Config.FinaleSoundOn;
+        int play2 = NoiseSoundSynth.PlayCountForTest;
+        ClickZone(app, NoiseHitZone.PreviewFinale);
+        bool silentPreview = l.FinaleActive && NoiseSoundSynth.PlayCountForTest == play2;
+        check("方案 A 第 2 页签特效音开关：开启预览即播、停止即静、关闭不播",
+            off1 && on1 && previewPlays && stopStops && off2 && silentPreview,
+            $"off1={off1} on1={on1} play={play0}->{play1} kind={kind} stop={stop0}->{stop1} off2={off2} play2={play2}->{NoiseSoundSynth.PlayCountForTest}");
+        ClickZone(app, NoiseHitZone.PreviewFinale); s.DismissPopover(app); l.ResetAllToDefaults(); app.SettleFrames(20);
     }
     private static NoisePopoverRects PopRects(App app)
     {
