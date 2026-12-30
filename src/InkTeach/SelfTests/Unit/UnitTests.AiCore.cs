@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.IO;
 using InkEngine;
+using Vortice.Mathematics;
 
 namespace InkTeach;
 
@@ -192,5 +193,88 @@ internal static class UnitTestsAiCore
         var barShape = SelectionHandles.BarRect(sel, dpi, vis, SelBarSurface.Shape);
         var barShapeCount = SelectionHandles.BarRect(sel, dpi, vis, SelectionHandles.BarButtonCountFor(SelBarSurface.Shape));
         Check.Near(barShapeCount.MaxX - barShapeCount.MinX, barShape.MaxX - barShape.MinX, 0.05f);
+    }
+
+    public static void AiPlotMapper_Functions_Conics_Solids_Planes_MapToNativeV11()
+    {
+        var box = new RectF { MinX = 200f, MinY = 100f, MaxX = 1100f, MaxY = 740f };
+        var ink = new Color4(0.12f, 0.14f, 0.18f, 1f);
+
+        // 1) 含单参非 a 函数：自动映射主参数到 a，接入原生 CustomFuncParamA
+        var fnSpec = new PlotSpec { Kind = "functions", XMin = -4f, XMax = 4f, Title = "含参二次" };
+        fnSpec.Params["k"] = 2.5;
+        fnSpec.Series.Add(new PlotSeries { Expr = "y = k*x^2 - 2*x + 1" });
+        var fnStrokes = AiPlotMapper.BuildStrokes(fnSpec, box, 1f, ink);
+        Check.Equal(1, fnStrokes.Count);
+        Check.Equal(StrokeKind.CustomFunc, fnStrokes[0].Kind);
+        Check.True(fnStrokes[0].ShowAxes && fnStrokes[0].FuncShowFormula, "函数应自带坐标系和解析式");
+        Check.Near(2.5f, fnStrokes[0].CustomFuncParamA, 0.01f);
+        Check.True(ElemFuncCustom.Validate(fnStrokes[0].CustomFuncExpr, out _), "映射后的表达式应通过 CustomFunc 校验");
+
+        // 2) 同坐标系多条曲线：共享原点与单位格距，仅首条画坐标系
+        var multiSpec = new PlotSpec { Kind = "functions", XMin = -5f, XMax = 5f };
+        multiSpec.Series.Add(new PlotSeries { Expr = "x^2" });
+        multiSpec.Series.Add(new PlotSeries { Expr = "2*x+1" });
+        var multi = AiPlotMapper.BuildStrokes(multiSpec, box, 1f, ink);
+        Check.Equal(2, multi.Count);
+        Check.True(multi[0].ShowAxes && !multi[1].ShowAxes, "同系多曲线仅首条开坐标系");
+        Check.Near(multi[0].Points[0].X, multi[1].Points[0].X, 0.01f);
+        Check.Near(multi[0].Points[0].Y, multi[1].Points[0].Y, 0.01f);
+        Check.Near(multi[0].FuncUnitLocal, multi[1].FuncUnitLocal, 0.01f);
+
+        // 3) 分段函数：每段转为共享坐标系的原生 CustomFunc
+        var pwSpec = new PlotSpec { Kind = "functions", XMin = -4f, XMax = 4f };
+        var pwSeries = new PlotSeries();
+        pwSeries.Pieces.Add(new PlotPiece { Expr = "2^x", MinX = 0f });
+        pwSeries.Pieces.Add(new PlotPiece { Expr = "x^2", MaxX = 0f });
+        pwSpec.Series.Add(pwSeries);
+        var pw = AiPlotMapper.BuildStrokes(pwSpec, box, 1f, ink);
+        Check.Equal(2, pw.Count);
+        Check.Equal(StrokeKind.CustomFunc, pw[0].Kind);
+        Check.Equal(StrokeKind.CustomFunc, pw[1].Kind);
+
+        // 4) 圆锥曲线：圆 → Circle (PlaneGeom2)，椭圆/双曲线/抛物线 → 原生对象
+        var circleSpec = new PlotSpec { Kind = "conic", Conic = new PlotConic { Type = "ellipse", A = 3f, B = 3f } };
+        var circle = AiPlotMapper.BuildStrokes(circleSpec, box, 1f, ink);
+        Check.Equal(1, circle.Count);
+        Check.Equal(StrokeKind.Circle, circle[0].Kind);
+        Check.True(circle[0].FuncShowAreaRect, "圆应启用 PlaneGeom2 schema");
+
+        var ellSpec = new PlotSpec { Kind = "conic", Conic = new PlotConic { Type = "ellipse", A = 4f, B = 2f } };
+        Check.Equal(StrokeKind.ConicEllipse, AiPlotMapper.BuildStrokes(ellSpec, box, 1f, ink)[0].Kind);
+
+        var hypSpec = new PlotSpec { Kind = "conic", Conic = new PlotConic { Type = "hyperbola", A = 3f, B = 2f, Axis = "x" } };
+        var hyp = AiPlotMapper.BuildStrokes(hypSpec, box, 1f, ink)[0];
+        Check.Equal(StrokeKind.Hyperbola, hyp.Kind);
+        Check.True(hyp.ShowAxes && hyp.ShowAsymptotes, "双曲线应带坐标系和渐近线");
+
+        var parSpec = new PlotSpec { Kind = "conic", Conic = new PlotConic { Type = "parabola", A = 2f, Axis = "up" } };
+        var par = AiPlotMapper.BuildStrokes(parSpec, box, 1f, ink)[0];
+        Check.Equal(StrokeKind.Parabola, par.Kind);
+        Check.Equal(CurveAxis.OpenUp, par.CurveAxis);
+
+        // 5) 立体几何：全部走原生 Solid2（FuncShowAreaRect=true）
+        var cubeSpec = new PlotSpec { Kind = "solid", SolidType = "cube", Title = "正方体" };
+        var cube = AiPlotMapper.BuildStrokes(cubeSpec, box, 1f, ink)[0];
+        Check.Equal(StrokeKind.Cuboid, cube.Kind);
+        Check.True(cube.FuncShowAreaRect && cube.TrigPeriods == 1, "正方体应启用 Solid2 schema");
+
+        var pyrSpec = new PlotSpec { Kind = "solid", SolidType = "pyramid", SolidSides = 3, Title = "三棱锥" };
+        var pyr = AiPlotMapper.BuildStrokes(pyrSpec, box, 1f, ink)[0];
+        Check.Equal(StrokeKind.Pyramid, pyr.Kind);
+        Check.Equal(3, pyr.PrismSides);
+
+        var sphSpec = new PlotSpec { Kind = "solid", Title = "半径为2的球" };
+        Check.Equal(StrokeKind.Sphere, AiPlotMapper.BuildStrokes(sphSpec, box, 1f, ink)[0].Kind);
+
+        // 6) 平面几何：三角形走原生 PlaneGeom2 并保留直角几何比例
+        var triSpec = new PlotSpec { Kind = "plane", PlaneType = "triangle", Figure = new FigureSpec() };
+        triSpec.Figure.Points2D["A"] = new System.Numerics.Vector2(0, 0);
+        triSpec.Figure.Points2D["B"] = new System.Numerics.Vector2(4, 0);
+        triSpec.Figure.Points2D["C"] = new System.Numerics.Vector2(0, 3);
+        var tri = AiPlotMapper.BuildStrokes(triSpec, box, 1f, ink)[0];
+        Check.Equal(StrokeKind.Triangle, tri.Kind);
+        Check.True(tri.FuncShowAreaRect, "三角形应启用 PlaneGeom2 schema");
+        Check.Equal(3, tri.Points.Count);
     }
 }

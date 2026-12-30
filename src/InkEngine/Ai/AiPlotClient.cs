@@ -77,19 +77,16 @@ internal static class AiPlotClient
             "抛物线用 axis=right/left/up/down、a=焦准距 p。\n" +
             "**圆**：必须用 type=ellipse 且 a=b（例如 x^2+y^2=4 → a=b=2），绝对不要给 a≠b；" +
             "只有方程/图形本身是椭圆时才给 a≠b。\n" +
-            "3) 平面几何：\n" +
-            "{\"kind\":\"plane\",\"figure\":{\"kind\":\"geometry2d\"," +
+            "3) 平面几何（直接生成原生可交互平面几何对象）：\n" +
+            "{\"kind\":\"plane\",\"plane_type\":\"triangle\",\"figure\":{\"kind\":\"geometry2d\"," +
             "\"points\":{\"A\":[0,0],\"B\":[4,0],\"C\":[0,3]}," +
             "\"segments\":[[\"A\",\"B\"],[\"B\",\"C\"],[\"C\",\"A\"]]," +
             "\"labels\":{\"A\":\"A\",\"B\":\"B\",\"C\":\"C\"}},\"title\":\"直角三角形\"}\n" +
-            "4) 立体几何：\n" +
-            "{\"kind\":\"solid\",\"figure\":{\"kind\":\"geometry3d\"," +
-            "\"points\":{\"A\":[0,0,0],\"B\":[2,0,0],\"C\":[2,2,0],\"D\":[0,2,0]," +
-            "\"A1\":[0,0,2],\"B1\":[2,0,2],\"C1\":[2,2,2],\"D1\":[0,2,2]}," +
-            "\"edges\":[[\"A\",\"B\"],[\"B\",\"C\"],[\"C\",\"D\"],[\"D\",\"A\"]," +
-            "[\"A1\",\"B1\"],[\"B1\",\"C1\"],[\"C1\",\"D1\"],[\"D1\",\"A1\"]," +
-            "[\"A\",\"A1\"],[\"B\",\"B1\"],[\"C\",\"C1\"],[\"D\",\"D1\"]]," +
-            "\"labels\":{\"A\":\"A\",\"B\":\"B\"}},\"title\":\"正方体\"}\n" +
+            "plane_type 支持 triangle / circle / rectangle / parallelogram / trapezoid / pentagon / hexagon。\n" +
+            "4) 立体几何（直接生成原生 Solid2 立体对象）：\n" +
+            "{\"kind\":\"solid\",\"solid_type\":\"cube\",\"sides\":4,\"title\":\"正方体\"}\n" +
+            "solid_type 支持 cube / cuboid / prism / pyramid / frustum / cylinder / cone / conefrustum / sphere；" +
+            "棱柱/棱锥/棱台在 sides 里写底面边数 3..6。\n" +
             (fromImage
                 ? "如果图里是函数图象，反推出最可能的解析式；有参数就保留 a/b/c 并给默认值。" +
                   "只选一个最贴近的 kind，不要把整张图当成几何点线硬拆。\n"
@@ -142,16 +139,20 @@ internal static class AiPlotClient
 
             if (spec.Kind is "plane" or "solid")
             {
-                if (!root.TryGetProperty("figure", out var fig)
-                    || fig.ValueKind != JsonValueKind.Object)
+                if (root.TryGetProperty("figure", out var fig)
+                    && fig.ValueKind == JsonValueKind.Object)
                 {
-                    res.Error = "模型没有给出 figure 点线数据";
+                    spec.Figure = FigureSpec.Parse(fig.GetRawText());
+                }
+                if (spec.Kind == "plane" && string.IsNullOrWhiteSpace(spec.PlaneType) && spec.Figure == null)
+                {
+                    res.Error = "模型没有给出平面几何类型或点线数据";
                     return res;
                 }
-                spec.Figure = FigureSpec.Parse(fig.GetRawText());
-                if (spec.Figure == null)
+                if (spec.Kind == "solid" && string.IsNullOrWhiteSpace(spec.SolidType)
+                    && spec.Figure == null && string.IsNullOrWhiteSpace(spec.Title))
                 {
-                    res.Error = "模型给的 figure 点线无法解析";
+                    res.Error = "模型没有给出立体几何类型";
                     return res;
                 }
                 if (string.IsNullOrWhiteSpace(spec.Title))

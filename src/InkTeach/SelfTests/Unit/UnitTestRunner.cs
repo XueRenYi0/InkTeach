@@ -739,6 +739,7 @@ internal static class UnitTestRunner
         (nameof(UnitTestsAiCore.AiHttpClient_BuildChatBody_ThinkingAndJsonExtract), UnitTestsAiCore.AiHttpClient_BuildChatBody_ThinkingAndJsonExtract),
         (nameof(UnitTestsAiCore.AiRegistry_StateMemory_AndPersistenceRoundTrip), UnitTestsAiCore.AiRegistry_StateMemory_AndPersistenceRoundTrip),
         (nameof(UnitTestsAiCore.SelectionHandles_AiSplitButton_GeometryAndHitTest), UnitTestsAiCore.SelectionHandles_AiSplitButton_GeometryAndHitTest),
+        (nameof(UnitTestsAiCore.AiPlotMapper_Functions_Conics_Solids_Planes_MapToNativeV11), UnitTestsAiCore.AiPlotMapper_Functions_Conics_Solids_Planes_MapToNativeV11),
     };
 
     public static int Run(string[] args)

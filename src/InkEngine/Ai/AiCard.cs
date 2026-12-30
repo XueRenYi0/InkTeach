@@ -1455,7 +1455,6 @@ public partial class InkEngine
     {
         public bool Ok;
         public string Error = "";
-        public ImageData Image;
         public PlotSpec Spec;
         public double Seconds;
     }
@@ -1493,17 +1492,10 @@ public partial class InkEngine
             {
                 var r = await AiPlotClient.ParseAsync(prompt, cfg, CancellationToken.None)
                                      .ConfigureAwait(false);
-                bool vector = r.Ok && r.Spec != null
-                              && r.Spec.Kind is "functions" or "conic";
-                ImageData img = null;
-                if (r.Ok && r.Spec != null && !vector) img = PlotRenderer.Render(r.Spec);
                 done = new AiPlotDone
                 {
-                    Ok = r.Ok && (vector || img != null),
-                    Error = r.Ok
-                        ? (vector || img != null ? "" : "没有可渲染的数据")
-                        : r.Error,
-                    Image = img,
+                    Ok = r.Ok && r.Spec != null,
+                    Error = r.Ok ? (r.Spec != null ? "" : "没有可绘制的数学对象") : r.Error,
                     Spec = r.Spec,
                     Seconds = r.Seconds,
                 };
@@ -1574,17 +1566,10 @@ public partial class InkEngine
                                              .ConfigureAwait(false);
                     }
                 }
-                bool vector = r.Ok && r.Spec != null
-                              && r.Spec.Kind is "functions" or "conic";
-                ImageData img = null;
-                if (r.Ok && r.Spec != null && !vector) img = PlotRenderer.Render(r.Spec);
                 done = new AiPlotDone
                 {
-                    Ok = r.Ok && (vector || img != null),
-                    Error = r.Ok
-                        ? (vector || img != null ? "" : "没有可渲染的数据")
-                        : r.Error,
-                    Image = img,
+                    Ok = r.Ok && r.Spec != null,
+                    Error = r.Ok ? (r.Spec != null ? "" : "没有可绘制的数学对象") : r.Error,
                     Spec = r.Spec,
                     Seconds = r.Seconds,
                 };
@@ -1598,18 +1583,14 @@ public partial class InkEngine
         });
     }
 
-    /// <summary>主循环调用：把后台作好的图/矢量对象插到画布（只在主线程改 Doc）。</summary>
+    /// <summary>主循环调用：把后台解析出的 PlotSpec 直接映射为 v11.3 原生数学对象插入画布（一步撤销）。</summary>
     internal void StepAiPlot()
     {
         var done = Interlocked.Exchange(ref _aiPlotDone, null);
         if (done == null) return;
         _aiPlotBusy = false;
-        // 菜单里的进度行要收掉：否则“正在解析作图…”会一直挂着，
-        // 看起来像没执行完（2026-11-11 用户反馈）。
         SetHandOcrStatus("");
-        bool vector = done.Ok && done.Spec != null
-                      && done.Spec.Kind is "functions" or "conic";
-        if (!done.Ok || (!vector && done.Image == null))
+        if (!done.Ok || done.Spec == null)
         {
             ShowToast(Loc.T("AI 作图失败：{0}", ClipAiPlot(done.Error, 40)), 3500);
             return;
@@ -1617,32 +1598,38 @@ public partial class InkEngine
 
         var screen = ScreenRectPhysical();
         float u = MathF.Max(0.75f, DpiScale);
-        float maxW = MathF.Max(320f * u, (screen.MaxX - screen.MinX) * 0.82f);
-        float maxH = MathF.Max(240f * u, (screen.MaxY - screen.MinY) * 0.82f);
-        float localW = vector ? 1100f : done.Image.Width;
-        float localH = vector ? 760f : done.Image.Height;
-        float scale = MathF.Min(1f, MathF.Min(maxW / localW, maxH / localH));
-        var s = new Stroke
+        float padX = MathF.Max(48f * u, (screen.MaxX - screen.MinX) * 0.12f);
+        float padY = MathF.Max(48f * u, (screen.MaxY - screen.MinY) * 0.14f);
+        var targetBox = new RectF
         {
-            Tool = Tool.Capture,
-            Kind = vector ? StrokeKind.Figure : StrokeKind.Image,
-            Color = new Color4(1f, 1f, 1f, 1f),
-            Width = 0f,
-            Image = vector ? null : done.Image,
-            Figure = vector ? done.Spec : null,
+            MinX = ScreenToCanvasX(screen.MinX + padX),
+            MinY = ScreenToCanvasY(screen.MinY + padY),
+            MaxX = ScreenToCanvasX(screen.MaxX - padX),
+            MaxY = ScreenToCanvasY(screen.MaxY - padY),
         };
-        s.SetPoints(new[]
+        var defaultInk = new Color4(0.12f, 0.14f, 0.18f, 1f);
+        var strokes = AiPlotMapper.BuildStrokes(done.Spec, targetBox, DpiScale, defaultInk);
+        if (strokes.Count == 0)
         {
-            new Vector2(0f, 0f),
-            new Vector2(localW, localH),
-        });
-        float w = localW * scale, h = localH * scale;
-        float x = ScreenToCanvasX(screen.MinX + (screen.MaxX - screen.MinX - w) * 0.5f);
-        float y = ScreenToCanvasY(screen.MinY + (screen.MaxY - screen.MinY - h) * 0.5f);
-        s.Transform = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(x, y);
-        Doc.AddStroke(s);
-        Doc.SelectOnly(new[] { s });
-        SetInkStatus(Loc.T("AI 作图完成：{0}", done.Spec?.Title ?? ""));
+            ShowToast("AI 作图失败：无法映射为原生数学对象", 3500);
+            return;
+        }
+
+        if (strokes.Count == 1)
+        {
+            Doc.AddStroke(strokes[0]);
+            Doc.SelectOnly(new[] { strokes[0] });
+        }
+        else
+        {
+            var add = new AddStrokesAction();
+            add.Strokes.AddRange(strokes);
+            add.Redo(Doc);
+            Doc.CommitInteractive(add);
+            Doc.SelectOnly(strokes);
+        }
+
+        SetInkStatus(Loc.T("AI 作图完成：{0}", done.Spec.Title ?? ""));
         ShowToast(Loc.T("AI 作图完成（{0}s）", done.Seconds));
         _dirty = true;
         NotifyUiStateChanged();

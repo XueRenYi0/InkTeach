@@ -119,6 +119,9 @@ internal static class PlotSpecJson
             Title = Str(root, "title"),
             XMin = Num(root, "xmin", -5f),
             XMax = Num(root, "xmax", 5f),
+            SolidType = Str(root, "solid_type"),
+            SolidSides = (int)MathF.Round(Num(root, "sides", 0f)),
+            PlaneType = Str(root, "plane_type"),
         };
 
         // AI 协议用 domain:[xmin,xmax]；存档用 xmin/xmax。两者都认。
@@ -206,7 +209,7 @@ internal static class PlotSpecJson
         if (root.TryGetProperty("conic", out var cr) && cr.ValueKind == JsonValueKind.Object)
         {
             string type = Str(cr, "type").Trim().ToLowerInvariant();
-            if (type is not ("ellipse" or "hyperbola" or "parabola")) type = "ellipse";
+            if (type is not ("circle" or "ellipse" or "hyperbola" or "parabola")) type = "ellipse";
             var c = new PlotConic
             {
                 Type = type,

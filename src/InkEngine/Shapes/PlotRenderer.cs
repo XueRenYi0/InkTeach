@@ -50,10 +50,10 @@ internal sealed class PlotSpec
     public readonly Dictionary<string, double> Params = new();
     public PlotConic Conic;
     public FigureSpec Figure;
-}
-
-/// <summary>AI 作图渲染桩：主程序已剥离 SkiaSharp，实际作图渲染归 InkPlugin.Ai（ADR-006）。</summary>
-internal static class PlotRenderer
-{
-    public static ImageData Render(PlotSpec spec, int width = 1100, int height = 760) => null;
+    /// <summary>原生立体几何类型：cube / cuboid / prism / pyramid / frustum / cylinder / cone / conefrustum / sphere。</summary>
+    public string SolidType = "";
+    /// <summary>棱柱/棱锥/棱台底面边数（3..6）。</summary>
+    public int SolidSides;
+    /// <summary>原生平面几何类型：triangle / circle / rectangle / parallelogram / trapezoid / pentagon / hexagon。</summary>
+    public string PlaneType = "";
 }

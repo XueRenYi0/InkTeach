@@ -153,30 +153,20 @@ internal sealed partial class App
                 ? spec?.Conic != null
                 : series >= c.MinSeries;
             bool renderOk = false;
-            ImageData img = null;
             if (kindOk)
             {
-                try { img = PlotRenderer.Render(spec); renderOk = img != null; }
-                catch (Exception ex) { err = "render:" + ex.Message; }
+                try
+                {
+                    var box = new RectF { MinX = 200f, MinY = 120f, MaxX = 1100f, MaxY = 740f };
+                    var strokes = AiPlotMapper.BuildStrokes(spec, box, 1f, new Vortice.Mathematics.Color4(0.12f, 0.14f, 0.18f, 1f));
+                    renderOk = strokes.Count > 0;
+                }
+                catch (Exception ex) { err = "map:" + ex.Message; }
             }
             bool ok = kindOk && seriesOk && tagOk && piecesOk && paramsOk && renderOk;
             if (ok) pass++;
             catTotal[c.Cat] = catTotal.GetValueOrDefault(c.Cat) + 1;
             if (ok) catPass[c.Cat] = catPass.GetValueOrDefault(c.Cat) + 1;
-
-            if (img != null)
-            {
-                string path = Path.Combine(dir,
-                    $"{(ok ? "ok" : "fail")}-{i:00}-{c.Cat}.png");
-                try
-                {
-                    var bytes = ExportFormats.Encode(path, img.Bgra, img.Width, img.Height,
-                                                     1, out _);
-                    if (bytes != null) File.WriteAllBytes(path, bytes);
-                }
-                catch { /* 有意忽略：清理/删除失败不影响主流程（ADR-005 D5） */ }
-                img.Release();
-            }
 
             string shortPrompt = c.Prompt.Length > 42 ? c.Prompt[..42] + "…" : c.Prompt;
             Console.WriteLine($"{(ok ? "PASS" : "FAIL")} [{c.Cat}] {shortPrompt}");
