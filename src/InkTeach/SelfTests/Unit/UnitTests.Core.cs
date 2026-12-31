@@ -705,4 +705,12 @@ internal static class UnitTestsCore
             catch { /* 只清理本次测试专用目录。 */ }
         }
     }
+
+    [UnitTest]
+    internal static void AreaEraser_AllStrokeKinds_ProtectionAndMeltAudit()
+        => AreaEraserAuditSupport.AuditAllKinds();
+
+    [UnitTest]
+    internal static void AreaEraser_CoordinateOutlineBreak_And_SectorExactSampling()
+        => AreaEraserAuditSupport.AuditCoordinateAndSector();
 }

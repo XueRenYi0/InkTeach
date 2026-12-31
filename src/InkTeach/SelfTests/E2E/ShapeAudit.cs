@@ -163,6 +163,77 @@ internal sealed partial class App
               allowedHit > 0 && Doc.Strokes.Count > 0
               && Doc.Strokes[0].Kind != StrokeKind.Circle,
               $"命中 {allowedHit}，首条 Kind={Doc.Strokes[0].Kind}");
+
+        void CheckBoxShape(string label, StrokeKind kind, float x0, float y0,
+                           float x1, float y1, float ex, float ey)
+        {
+            var shape = new Stroke
+            {
+                Tool = kind == StrokeKind.Rectangle ? Tool.Rectangle : Tool.Ellipse,
+                Kind = kind,
+                Color = new Vortice.Mathematics.Color4(0f, 0f, 0f, 1f), Width = 4f,
+            };
+            shape.AddPoint(x0, y0, 1f, 0);
+            shape.SetEnd(x1, y1);
+            Doc.Clear();
+            Doc.ClearHistory();
+            Doc.AddStroke(shape);
+            int protect = Doc.EraseRectAt(ex, ey, 30f, 30f, allowShapes: false);
+            Check($"面积擦保护图形：{label}完整保留",
+                  protect == 0 && Doc.Strokes.Count == 1
+                  && ReferenceEquals(Doc.Strokes[0], shape) && Doc.Strokes[0].Kind == kind,
+                  $"命中 {protect}，对象 {Doc.Strokes.Count} 个，Kind={Doc.Strokes[0].Kind}");
+            int allowed = Doc.EraseRectAt(ex, ey, 30f, 30f, allowShapes: true);
+            bool allInk = allowed > 0 && Doc.Strokes.Count > 0;
+            foreach (var piece in Doc.Strokes)
+                if (piece.Kind != StrokeKind.Freehand || !piece.ExactPolyline) allInk = false;
+            Check($"面积擦允许图形：{label}熔成笔迹", allInk,
+                  $"命中 {allowed}，对象 {Doc.Strokes.Count} 个，首条 Kind={Doc.Strokes[0].Kind}");
+        }
+        CheckBoxShape("矩形", StrokeKind.Rectangle, 400f, 400f, 600f, 500f, 500f, 400f);
+        CheckBoxShape("椭圆", StrokeKind.Ellipse, 500f, 500f, 650f, 560f, 650f, 500f);
+
+        var figure = new Stroke
+        {
+            Tool = Tool.Pen, Kind = StrokeKind.Figure,
+            Color = new Vortice.Mathematics.Color4(0f, 0f, 0f, 1f), Width = 4f,
+        };
+        figure.AddPoint(400f, 400f, 1f, 0);
+        figure.AddPoint(600f, 500f, 1f, 0);
+        Doc.Clear();
+        Doc.ClearHistory();
+        Doc.AddStroke(figure);
+        int figProtected = Doc.EraseRectAt(500f, 450f, 60f, 60f, allowShapes: false);
+        int figAllowed = Doc.EraseRectAt(500f, 450f, 60f, 60f, allowShapes: true);
+        Check("面积擦保护对象：交互矢量图（含按 Alt）不擦",
+              figProtected == 0 && figAllowed == 0 && Doc.Strokes.Count == 1
+              && ReferenceEquals(Doc.Strokes[0], figure)
+              && Doc.Strokes[0].Kind == StrokeKind.Figure,
+              $"默认命中 {figProtected}，允许命中 {figAllowed}，对象 {Doc.Strokes.Count} 个");
+
+        // 精确折线（Freehand + ExactPolyline，含折线工具产出）：默认保护；按 Alt 才允许擦断。
+        var polyline = new Stroke
+        {
+            Tool = Tool.Polyline, Kind = StrokeKind.Freehand, ExactPolyline = true,
+            Color = new Vortice.Mathematics.Color4(0f, 0f, 0f, 1f), Width = 4f,
+        };
+        polyline.AddPoint(100f, 300f, 1f, 0);
+        polyline.AddPoint(250f, 300f, 1f, 8);
+        polyline.AddPoint(400f, 300f, 1f, 16);
+        Doc.Clear();
+        Doc.ClearHistory();
+        Doc.AddStroke(polyline);
+        int lineProtected = Doc.EraseRectAt(250f, 300f, 30f, 30f, allowShapes: false);
+        Check("面积擦保护折线：默认完整保留",
+              lineProtected == 0 && Doc.Strokes.Count == 1
+              && ReferenceEquals(Doc.Strokes[0], polyline) && Doc.Strokes[0].ExactPolyline,
+              $"命中 {lineProtected}，对象 {Doc.Strokes.Count} 个，ExactPolyline={Doc.Strokes[0].ExactPolyline}");
+        int lineAllowed = Doc.EraseRectAt(250f, 300f, 30f, 30f, allowShapes: true);
+        bool lineSlice = lineAllowed > 0 && Doc.Strokes.Count >= 2;
+        foreach (var piece in Doc.Strokes)
+            if (piece.Kind != StrokeKind.Freehand || !piece.ExactPolyline) lineSlice = false;
+        Check("面积擦允许折线：按 Alt 切成笔迹段", lineSlice,
+              $"命中 {lineAllowed}，对象 {Doc.Strokes.Count} 个，首条 Kind={Doc.Strokes[0].Kind}");
         return (pass, fail);
     }
 

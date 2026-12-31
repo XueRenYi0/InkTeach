@@ -376,7 +376,7 @@
 | 1548 | `internal sealed class SetSpaceCoordStandard135Action : EditAction` |
 | 1607 | `internal sealed class SetConicGeometryAction : EditAction` |
 
-## src/InkEngine/Core/Model.InkDocument.cs（2,181 行）
+## src/InkEngine/Core/Model.InkDocument.cs（2,183 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -389,7 +389,7 @@
 | 160 | 页（每页一套内容） |
 | 401 | mutation primitives (no history; the actions below drive these) |
 | 504 | user operations |
-| 1770 | 属性编辑（颜色 / 粗细 / 锁定）与层级 |
+| 1772 | 属性编辑（颜色 / 粗细 / 锁定）与层级 |
 
 ## src/InkEngine/Core/Model.Stroke.cs（1,255 行）
 
@@ -459,7 +459,7 @@
 | 245 | 四面体（两笔：底面三角形 → 顶点） |
 | 269 | 棱柱 / 棱锥 / 棱台（两笔：底面正 n 边形 → 顶上那个中心） |
 
-## src/InkEngine/Core/Model.Stroke.Tangent.cs（3,303 行）
+## src/InkEngine/Core/Model.Stroke.Tangent.cs（3,325 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -469,12 +469,12 @@
 | 行 | 段落 |
 | --- | --- |
 | 13 | **正切 y = tan x**（2026-09-20 第十五批） |
-| 2052 | 空间坐标系：三根从原点出发的轴（抬笔分段，避免连出假线） |
-| 2088 | 初等函数两批：各支独立（抬笔标记分隔，绝不跨渐近线连线）＋ 定点小圆 |
-| 2678 | 书写中：超长单笔的分段增量几何缓存（2026-11-25） |
-| 3030 | 空间直角坐标系：原点 → 三个正半轴端点，各带一个箭头 |
-| 3054 | 数轴：一条水平线 + 右端一个箭头 |
-| 3063 | 坐标系：十字轴 + 两个箭头 |
+| 2073 | 空间坐标系：三根从原点出发的轴（抬笔分段，避免连出假线） |
+| 2110 | 初等函数两批：各支独立（抬笔标记分隔，绝不跨渐近线连线）＋ 定点小圆 |
+| 2700 | 书写中：超长单笔的分段增量几何缓存（2026-11-25） |
+| 3052 | 空间直角坐标系：原点 → 三个正半轴端点，各带一个箭头 |
+| 3076 | 数轴：一条水平线 + 右端一个箭头 |
+| 3085 | 坐标系：十字轴 + 两个箭头 |
 
 ## src/InkEngine/Core/Model.Types.cs（995 行）
 
@@ -2372,7 +2372,7 @@
 | 310 | J 组：高清补丁（PDF >100% 的可见区设备分辨率小图） |
 | 556 | J2 组：驱动窗口 / 换倍率不闪 / 渲到一半关文档（2026-11-16 评审 P0/P1） |
 
-## src/InkTeach/SelfTests/Unit/UnitTestRunner.cs（782 行）
+## src/InkTeach/SelfTests/Unit/UnitTestRunner.cs（786 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2386,7 +2386,7 @@
 | --- | --- |
 | 13 | `internal static partial class UnitTestsConicProperties` |
 
-## src/InkTeach/SelfTests/Unit/UnitTests.Core.cs（708 行）
+## src/InkTeach/SelfTests/Unit/UnitTests.Core.cs（716 行）
 
 | 行 | 顶层类型 |
 | --- | --- |

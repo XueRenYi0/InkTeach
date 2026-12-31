@@ -565,7 +565,7 @@ public partial class InkEngine
             foreach (var s in Doc.Selected)
             {
                 if (!s.IsImage) allImages = false;
-                if (!Stroke.IsShapeKind(s.Kind)) allShapes = false;
+                if (!Stroke.IsAnyShapeKind(s.Kind)) allShapes = false;
             }
             if (allImages) return SelBarSurface.Image;
             if (allShapes)

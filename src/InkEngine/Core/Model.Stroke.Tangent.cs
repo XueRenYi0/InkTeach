@@ -1165,6 +1165,27 @@ internal sealed partial class Stroke
            || IsCurveKind(kind);
 
     /// <summary>
+    /// 是不是**产品语义上的任意图形**（包含 <see cref="StrokeKind.Rectangle"/> 与全部参数化图形；
+    /// 排除自由笔迹 / 图像 / 文本框 / 字形 / 交互矢量图）。
+    ///
+    /// 与 <see cref="IsShapeKind"/> 分工：
+    ///   · <see cref="IsShapeKind"/> = 参数化图形（局部 AABB 不等于墨迹框、发定义元素手柄，刻意不含矩形）；
+    ///   · 本函数 = 全部图形（面积擦默认保护、图形选中条判断都走它，不漏矩形）。
+    /// </summary>
+    public static bool IsAnyShapeKind(StrokeKind kind)
+        => kind == StrokeKind.Rectangle || IsShapeKind(kind);
+
+    /// <summary>
+    /// 这一条对象在**默认面积擦**（未按 Alt）下是否受图形保护：
+    ///   · 全部 43 种图形（含矩形，<see cref="IsAnyShapeKind"/>）；
+    ///   · 精确折线（<c>Kind == Freehand &amp;&amp; ExactPolyline</c>）：包含「折线」工具画出的
+    ///     折线/多边形、停顿成型识别出的折线、以及按 Alt 熔墨后保留的几何折线碎片。
+    /// 普通手写 / 荧光笔迹（<c>ExactPolyline == false</c>）不受保护，照常局部擦除。
+    /// </summary>
+    public bool IsAreaEraserProtected
+        => IsAnyShapeKind(Kind) || (Kind == StrokeKind.Freehand && ExactPolyline);
+
+    /// <summary>
     /// **"中心 ＋ 两个半轴"定义的那两种椭圆**（<see cref="StrokeKind.Ellipse"/> 与
     /// <see cref="StrokeKind.ConicEllipse"/>）——几何、紧框、两个半轴手柄、存档
     /// **全部共用一份**，差别只有"带不带焦点"。
@@ -2045,7 +2066,7 @@ internal sealed partial class Stroke
 
             case StrokeKind.Sector:
             {
-                list.AddRange(SectorOutlinePoints());
+                list.AddRange(SectorOutlinePoints(exact));
                 break;
             }
 
@@ -2080,6 +2101,7 @@ internal sealed partial class Stroke
                 }
                 list.Add(new Vector2(minX, o.Y));
                 list.Add(new Vector2(maxX, o.Y));
+                list.Add(OutlineBreak);
                 list.Add(new Vector2(o.X, minY));
                 list.Add(new Vector2(o.X, maxY));
                 break;

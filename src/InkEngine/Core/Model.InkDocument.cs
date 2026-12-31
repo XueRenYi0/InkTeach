@@ -1354,12 +1354,14 @@ internal sealed class InkDocument
         {
             var s = _queryScratch[i];
             if (s.IsImage) continue;
-            // AI 题卡和图像同一条规矩：像素橡皮不啃内容；要删整张用对象橡皮 / 选择框。
-            if (s.Kind == StrokeKind.TextBox) continue;
+            // AI 题卡、交互矢量图与图像同口径：像素橡皮无论是否按 Alt 都不啃内容；
+            // 要删整张用对象橡皮 / 选择框。
+            if (s.Kind is StrokeKind.TextBox or StrokeKind.Figure) continue;
             if (s.Locked) continue;        // 同整笔橡皮：锁定的不擦（见 Stroke.Locked）
-            // 面积擦**默认保护参数化图形**（2026-12-12 用户群反馈：数学大题要保留完整三角形）。
-            // 图形请用整笔橡皮整条删；按住 Alt / 设置里放开才允许熔成笔迹再切。
-            if (!allowShapes && Stroke.IsShapeKind(s.Kind)) continue;
+            // 面积擦**默认保护全部图形（含矩形）与精确折线**（2026-12-12 用户群反馈：数学大题要保留完整三角形；
+            // 折线工具 / 停顿成型 / 熔墨碎片同样按图形保护，见 Stroke.IsAreaEraserProtected）。
+            // 图形与折线请用整笔橡皮整条删；按住 Alt / 设置里放开才允许熔成笔迹再切。
+            if (!allowShapes && s.IsAreaEraserProtected) continue;
             if (!s.PaddedBounds.Intersects(rect)) continue;
             if (s.Kind == StrokeKind.Glyph) continue;   // Glyph 用整笔橡皮做布尔减，像素橡皮不啃
             if (s.Kind != StrokeKind.Freehand && !ShapeTouchesRect(s, rect)) continue;
