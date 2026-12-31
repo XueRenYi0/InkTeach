@@ -256,6 +256,7 @@ internal static class UnitTestRunner
             UnitTestsCore.CaptureButtons_FourButtons_OrderAndClampedInViewport),
         (nameof(UnitTestsCore.BoardCapturePlacement_NormalAndTall_TopCenteredWithWriteSpace),
             UnitTestsCore.BoardCapturePlacement_NormalAndTall_TopCenteredWithWriteSpace),
+        (nameof(UnitTestsCaptureHotkeys.PromotedHotkey_BlockReason_TellsWhatToDo), UnitTestsCaptureHotkeys.PromotedHotkey_BlockReason_TellsWhatToDo),
         (nameof(UnitTestsCaptureHotkeys.CaptureBoardSamePagePlacement_EmptyBelowRightFullAndClamped),
             UnitTestsCaptureHotkeys.CaptureBoardSamePagePlacement_EmptyBelowRightFullAndClamped),
         (nameof(UnitTestsCaptureHotkeys.KeyMap_GlobalDefaults_ClearedPersistence_Roundtrip),

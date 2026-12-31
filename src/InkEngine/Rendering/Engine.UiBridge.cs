@@ -1534,7 +1534,8 @@ public partial class InkEngine
         return new HotkeyView
         {
             IsGlobal = isGlobal, Action = action, IsBound = bound,
-            AnnotationGlobal = !isGlobal && IsPromoted(action),
+            AnnotationGlobal = promoted,
+            GlobalBlocked = isGlobal || promoted ? "" : PromotedBlockReason(Keys, action, b.Chord, IsPromoted),
             ChordText = bound ? b.Chord.ToString() : "",
             IsDefault = b.IsDefault,
             HasFailure = failure.Length > 0, Failure = failure,

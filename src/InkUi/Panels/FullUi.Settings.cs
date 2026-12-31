@@ -1867,8 +1867,26 @@ public sealed partial class FullUi
     private const int MoreHitHotkeyScopeBase = 740;
 
     private int _hotkeyRecordIndex = -1;
-    private string _hotkeyFeedback = "";
-    private bool _hotkeyFeedbackIsError;
+    private readonly HotkeyFeedback _hotkeyFeedback = new();
+
+    /// <summary>快捷键页最近一次操作的反馈。</summary>
+    private sealed class HotkeyFeedback
+    {
+        public string Text = "";
+        public bool IsError;
+        /// <summary>说的是哪一行的「全局生效」勾选框（-1 = 不针对某行）。顶部那行提示滚下去就看不见，
+        /// 勾选失败必须写在那一行上。</summary>
+        public int ScopeRow = -1;
+
+        public void Set(string text, bool isError, int scopeRow = -1)
+        {
+            Text = text ?? "";
+            IsError = isError;
+            ScopeRow = isError ? scopeRow : -1;
+        }
+
+        public void Clear() => Set("", false);
+    }
 
     /// <summary>设置页右侧是**一整页连续内容**（不是一分类一页）：滚轮/拖动上下滑，
     /// 左侧分类只是"跳到哪一段"。所以滚动位置是页面级状态，不是分类级。</summary>
@@ -4527,10 +4545,9 @@ public sealed partial class FullUi
         return _host.GetHotkeyView(row.IsGlobal, row.Action);
     }
 
-    private void SetHotkeyFeedback(string text, bool isError)
+    private void SetHotkeyFeedback(string text, bool isError, int scopeRow = -1)
     {
-        _hotkeyFeedback = text ?? "";
-        _hotkeyFeedbackIsError = isError;
+        _hotkeyFeedback.Set(text, isError, scopeRow);
         Invalidate();
     }
 
@@ -4541,7 +4558,7 @@ public sealed partial class FullUi
         // 录入结束/取消/清空/关闭：立即卸掉低级键盘钩子（稳态零钩子）。
         _host?.Commands.SetHotkeyCaptureActive(false);
         if (!wasRecording) return;
-        if (clearFeedback) { _hotkeyFeedback = ""; _hotkeyFeedbackIsError = false; }
+        if (clearFeedback) _hotkeyFeedback.Clear();
         Invalidate();
     }
 
@@ -4554,8 +4571,7 @@ public sealed partial class FullUi
     {
         if (index < 0 || index >= HotkeyRows.Length) return false;
         _hotkeyRecordIndex = index;
-        _hotkeyFeedback = "";
-        _hotkeyFeedbackIsError = false;
+        _hotkeyFeedback.Clear();
         _host?.Commands.SetHotkeyCaptureActive(true);
         Invalidate();
         return _hotkeyRecordIndex >= 0;
@@ -4577,14 +4593,13 @@ public sealed partial class FullUi
             bool enable = !HotkeyRowView(i).AnnotationGlobal;
             string error = "";
             bool ok = _host != null && _host.Commands.SetAnnotationGlobal(HotkeyRows[i].Action, enable, out error);
-            SetHotkeyFeedback(ok ? (enable ? "已启用全局生效" : "已恢复批注模式生效") : error, !ok);
+            SetHotkeyFeedback(ok ? (enable ? "已启用全局生效" : "已恢复批注模式生效") : error, !ok, i);
             return;
         }
         if (hit >= MoreHitHotkeyRowBase && hit < MoreHitHotkeyRowBase + HotkeyRows.Length)
         {
             _hotkeyRecordIndex = hit - MoreHitHotkeyRowBase;
-            _hotkeyFeedback = "";
-            _hotkeyFeedbackIsError = false;
+            _hotkeyFeedback.Clear();
             _host?.Commands.SetHotkeyCaptureActive(true);
             Invalidate();
             return;
@@ -4693,10 +4708,10 @@ public sealed partial class FullUi
             infoText = $"正在录入「{HotkeyRows[_hotkeyRecordIndex].Label}」：请按下组合键… Esc 取消 / Backspace/Delete 清空";
             infoCol = Tokens.Accent;
         }
-        else if (!string.IsNullOrEmpty(_hotkeyFeedback))
+        else if (!string.IsNullOrEmpty(_hotkeyFeedback.Text))
         {
-            infoText = _hotkeyFeedback;
-            infoCol = _hotkeyFeedbackIsError ? warn : Tokens.Accent;
+            infoText = _hotkeyFeedback.Text;
+            infoCol = _hotkeyFeedback.IsError ? warn : Tokens.Accent;
         }
         else
         {
@@ -4754,6 +4769,22 @@ public sealed partial class FullUi
         _widgets.Text(ctx, glyph, r, 12f, Brush(ctx, col), center: true);
     }
 
+    /// <summary>勾选框旁边的字：平时是名字；勾不上时跟着原因；刚点过而失败的那一行用红字。</summary>
+    private string HotkeyScopeText(int i, in HotkeyView view, out bool isError)
+    {
+        const string name = "穿透 / 全局生效";
+        isError = _hotkeyFeedback.IsError && _hotkeyFeedback.ScopeRow == i;
+        string why = isError ? _hotkeyFeedback.Text : view.GlobalBlocked;
+        return string.IsNullOrEmpty(why) ? name : $"{name}：{why}";
+    }
+
+    /// <summary>自检用：某一行勾选框旁边现在写的字。</summary>
+    internal string HotkeyScopeTextForTest(KeyAction action)
+    {
+        int i = Array.FindIndex(HotkeyRows, row => !row.IsGlobal && row.Action == action);
+        return i < 0 ? "" : HotkeyScopeText(i, HotkeyRowView(i), out _);
+    }
+
     private void DrawHotkeyRow(ID2D1DeviceContext ctx, int i)
     {
         var row = HotkeyRowRect(i);
@@ -4799,10 +4830,17 @@ public sealed partial class FullUi
             var scope = HotkeyScopeRect(i);
             var box = new RectF { MinX = scope.MinX, MinY = scope.MinY + 10f, MaxX = scope.MinX + 20f, MaxY = scope.MinY + 30f };
             var rr = new RoundedRectangle(new Vortice.RawRectF(box.MinX, box.MinY, box.MaxX, box.MaxY), 4f, 4f);
-            ctx.DrawRoundedRectangle(rr, Brush(ctx, view.AnnotationGlobal ? Tokens.Accent : BorderCol), 1f);
+            bool blocked = !string.IsNullOrEmpty(view.GlobalBlocked);
+            string scopeText = HotkeyScopeText(i, view, out bool scopeError);
+            // 勾不上的那几行画淡，并把原因写在旁边：以前只在页面最上面提示一句，滚下来根本看不见，
+            // 老师只觉得“小框点不动”（2026-12-31 反馈）。
+            if (blocked) ctx.FillRoundedRectangle(rr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.18f)));
+            ctx.DrawRoundedRectangle(rr, Brush(ctx, view.AnnotationGlobal ? Tokens.Accent
+                : blocked ? new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.5f) : BorderCol), 1f);
             if (view.AnnotationGlobal) _widgets.Text(ctx, "✓", box, 14f, Brush(ctx, Tokens.Accent), center: true);
             scope.MinX = box.MaxX + 8f;
-            _widgets.TextLeftMiddle(ctx, "穿透 / 全局生效", scope, 12f, Brush(ctx, view.AnnotationGlobal ? Tokens.Accent : MutedCol));
+            _widgets.TextLeftMiddle(ctx, scopeText, scope, 12f, Brush(ctx,
+                scopeError ? new Color4(0.85f, 0.22f, 0.22f, 1f) : view.AnnotationGlobal ? Tokens.Accent : MutedCol));
         }
     }
 

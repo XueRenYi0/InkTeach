@@ -1451,25 +1451,30 @@ public partial class InkEngine
     // 同一个作用域开关对应设置里的一行，别名仍是原来的批注快捷键。
     private bool ValidatePromotedChord(KeyAction action, KeyChord chord, out string error)
     {
-        error = "";
-        if (!chord.IsValid || !chord.HasModifier)
-        {
-            error = "全局生效需要包含 Ctrl 或 Alt 的组合键";
-            return false;
-        }
-        foreach (var b in Keys.For(KeyScope.Global))
+        error = PromotedBlockReason(Keys, action, chord, IsPromoted);
+        return error.Length == 0;
+    }
+
+    /// <summary>
+    /// 这一行为什么不能勾「全局生效」（空串 = 可以勾）。设置页直接把它写在勾选框旁边，
+    /// 所以每条都要说清下一步怎么办。纯判据，供界面、注册和单测共用。
+    /// </summary>
+    internal static string PromotedBlockReason(KeyMap keys, KeyAction action, KeyChord chord,
+                                               Func<KeyAction, bool> isPromoted)
+    {
+        if (!chord.IsValid) return "还没有快捷键，先在右边录一个";
+        if (!chord.HasModifier) return "单键会抢走打字，请换成带 Ctrl 或 Alt 的组合键";
+        foreach (var b in keys.For(KeyScope.Global))
         {
             if (!b.Chord.Equals(chord)) continue;
-            error = $"{chord} 已被全局热键「{KeyMap.Describe(b.Action)}」占用";
-            return false;
+            return b.Action == action
+                ? "这个键已经是全局热键，不用再勾"
+                : $"和全局热键「{KeyMap.Describe(b.Action)}」重复，请换一个组合键";
         }
-        foreach (var b in Keys.For(KeyScope.Annotation))
-        {
-            if (b.Action == action || !IsPromoted(b.Action) || !b.Chord.Equals(chord)) continue;
-            error = $"{chord} 已被「{KeyMap.Describe(b.Action)}」全局占用";
-            return false;
-        }
-        return true;
+        foreach (var b in keys.For(KeyScope.Annotation))
+            if (b.Action != action && isPromoted(b.Action) && b.Chord.Equals(chord))
+                return $"和「{KeyMap.Describe(b.Action)}」的全局键重复，请换一个组合键";
+        return "";
     }
 
     internal bool SetAnnotationGlobalFromUi(KeyAction action, bool enabled, out string error)

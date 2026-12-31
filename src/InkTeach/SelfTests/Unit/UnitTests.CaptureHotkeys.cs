@@ -167,4 +167,38 @@ internal static class UnitTestsCaptureHotkeys
             new KeyChord(KeyChord.ModCtrl, '9'), _ => { annoProbe = true; return false; }, out string errAnnoFree);
         Check.True(okAnnoFree && !annoProbe, "批注内键不走系统探测：" + errAnnoFree);
     }
+
+    /// <summary>「全局生效」勾不上时必须说得出原因（2026-12-31 反馈：定格以上的小框大多点不动）。</summary>
+    [UnitTest]
+    internal static void PromotedHotkey_BlockReason_TellsWhatToDo()
+    {
+        var keys = KeyMap.Default();
+        string Why(KeyAction a, Func<KeyAction, bool> promoted = null)
+            => InkEngine.InkEngine.PromotedBlockReason(keys, a, keys.Find(KeyScope.Annotation, a).Chord,
+                                                       promoted ?? (_ => false));
+        void Bind(KeyAction a, string chord)
+        {
+            Check.True(KeyChord.TryParse(chord, out var c, out _), chord);
+            Check.True(keys.TrySet(KeyScope.Annotation, a, c, out string err), err);
+        }
+
+        foreach (var a in new[] { KeyAction.ToolPen, KeyAction.ToolHighlighter, KeyAction.ToolLaser, KeyAction.ToolEraser,
+                                  KeyAction.ToolMarquee, KeyAction.ToolCapture, KeyAction.ToggleBoard, KeyAction.ToggleFreeze })
+            Check.Equal("", Why(a));                        // 出厂键位都勾得上
+
+        // 反馈截图里的配置：和上面的全局热键撞了、清空了、改成单键
+        Bind(KeyAction.ToggleFreeze, "Ctrl+Alt+Shift+Q");
+        Check.True(Why(KeyAction.ToggleFreeze).Contains("呼出盘"), Why(KeyAction.ToggleFreeze));
+        Bind(KeyAction.Clear, "Ctrl+Alt+Shift+X");
+        Check.True(Why(KeyAction.Clear).Contains("退出"), Why(KeyAction.Clear));
+        Bind(KeyAction.ToolPen, "Ctrl+Alt+Shift+P");
+        Check.True(Why(KeyAction.ToolPen).Contains("不用再勾"), Why(KeyAction.ToolPen));
+        Check.True(keys.TryClear(KeyScope.Annotation, KeyAction.ToggleBoard), "清空白板键");
+        Check.True(Why(KeyAction.ToggleBoard).Contains("录一个"), Why(KeyAction.ToggleBoard));
+        Bind(KeyAction.ToolEraser, "F8");
+        Check.True(Why(KeyAction.ToolEraser).Contains("单键"), Why(KeyAction.ToolEraser));
+
+        // 键不撞就照旧能勾；已经勾上的自己不算冲突
+        Check.Equal("", Why(KeyAction.Undo, a => a == KeyAction.Undo));
+    }
 }

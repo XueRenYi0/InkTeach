@@ -1621,6 +1621,8 @@ public readonly struct HotkeyView
 {
     public bool IsGlobal { get; init; }
     public bool AnnotationGlobal { get; init; }
+    /// <summary>现在为什么勾不上「全局生效」（空 = 可以勾）。写在勾选框旁边，别让人以为是点不动。</summary>
+    public string GlobalBlocked { get; init; }
     public KeyAction Action { get; init; }
     public bool IsBound { get; init; }
     public string ChordText { get; init; }
