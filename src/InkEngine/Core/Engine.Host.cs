@@ -1412,8 +1412,259 @@ public partial class InkEngine
         return ok;
     }
 
+    private readonly ShortcutRegistrationGroup _desktopNavRegistration = new();
+    private readonly ShortcutRegistrationGroup _freezeRegistration = new();
+    private int _globalDesiredHotkeyCount;
+    private double _globalRetryAtMs;
+
+    private void RefreshGlobalDesiredCount()
+        => _globalDesiredHotkeyCount = Keys.For(KeyScope.Global).Count(b => b.Chord.IsValid);
+
+    private void RetryGlobalHotkeys()
+    {
+        if (_windows.Count == 0 || _registeredHotkeyIds.Count == _globalDesiredHotkeyCount
+            || NowMs < _globalRetryAtMs) return;
+        _globalRetryAtMs = NowMs + 1000;
+        int before = _registeredHotkeyIds.Count;
+        for (int i = 0; i < _hotkeyActions.Count; i++)
+        {
+            int id = i + 1;
+            if (_registeredHotkeyIds.Contains(id)) continue;
+            var binding = Keys.Find(KeyScope.Global, _hotkeyActions[i]);
+            if (binding == null || !binding.Chord.IsValid) continue;
+            if (!Native.RegisterHotKey(_windows[0].Hwnd, id, HotkeyModifiers(binding.Chord), binding.Chord.Vk)) continue;
+            _registeredHotkeyIds.Add(id);
+            RemoveGlobalFailure(binding.Action);
+        }
+        _hotkeysRegistered = _registeredHotkeyIds.Count;
+        if (_registeredHotkeyIds.Count != before) { HotkeyVersion++; NotifyUiStateChanged(); }
+    }
+
+    private const int PromotedHotkeyBase = 301;
+    private readonly List<(KeyAction Action, KeyChord Chord)> _promotedHotkeys = new();
+    private readonly HashSet<int> _promotedRegistered = new();
+    private double _promotedRetryAtMs;
+
+    private static string PromotedPref(KeyAction action) => $"hotkey.global.{action}";
+    private bool IsPromoted(KeyAction action) => GetUiPref(PromotedPref(action)) == "1";
+
+    // 同一个作用域开关对应设置里的一行，别名仍是原来的批注快捷键。
+    private bool ValidatePromotedChord(KeyAction action, KeyChord chord, out string error)
+    {
+        error = "";
+        if (!chord.IsValid || !chord.HasModifier)
+        {
+            error = "全局生效需要包含 Ctrl 或 Alt 的组合键";
+            return false;
+        }
+        foreach (var b in Keys.For(KeyScope.Global))
+        {
+            if (!b.Chord.Equals(chord)) continue;
+            error = $"{chord} 已被全局热键「{KeyMap.Describe(b.Action)}」占用";
+            return false;
+        }
+        foreach (var b in Keys.For(KeyScope.Annotation))
+        {
+            if (b.Action == action || !IsPromoted(b.Action) || !b.Chord.Equals(chord)) continue;
+            error = $"{chord} 已被「{KeyMap.Describe(b.Action)}」全局占用";
+            return false;
+        }
+        return true;
+    }
+
+    internal bool SetAnnotationGlobalFromUi(KeyAction action, bool enabled, out string error)
+    {
+        error = "";
+        var binding = Keys.Find(KeyScope.Annotation, action);
+        if (binding == null) { error = "没有此批注快捷键"; return false; }
+        if (enabled && !ValidatePromotedChord(action, binding.Chord, out error)) return false;
+        if (IsPromoted(action) == enabled) return true;
+        SetUiPref(PromotedPref(action), enabled ? "1" : null);
+        RebuildShortcutRegistrations();
+        if (enabled && _windows.Count > 0 && !IsPromotedRegistered(action))
+        {
+            SetUiPref(PromotedPref(action), null);
+            RebuildShortcutRegistrations();
+            error = $"{binding.Chord} 已被其他程序占用，请换组合键";
+            return false;
+        }
+        HotkeyVersion++;
+        PersistHotkeySettings();
+        NotifyUiStateChanged();
+        return true;
+    }
+
+    internal bool IsPromotedRegistered(KeyAction action)
+    {
+        for (int i = 0; i < _promotedHotkeys.Count; i++)
+            if (_promotedHotkeys[i].Action == action && _promotedRegistered.Contains(PromotedHotkeyBase + i)) return true;
+        return false;
+    }
+
+    // 常驻键与临时键共用注册优先级：先释放临时键，注册常驻键，再补回当前模式的临时键。
+    private void RebuildShortcutRegistrations()
+    {
+        RegisterPptHotkeys(false);
+        RegisterFreezeHotkeys(false);
+        RefreshGlobalDesiredCount();
+        RebuildPromotedHotkeys();
+        SyncModeHotkeys();
+    }
+
+    private void RebuildPromotedHotkeys()
+    {
+        if (_windows.Count == 0) return;
+        ClearPromotedHotkeys();
+        var seen = new HashSet<KeyAction>();
+        foreach (var binding in Keys.For(KeyScope.Annotation))
+        {
+            if (!seen.Add(binding.Action) || !IsPromoted(binding.Action)
+                || !ValidatePromotedChord(binding.Action, binding.Chord, out _)) continue;
+            _promotedHotkeys.Add((binding.Action, binding.Chord));
+        }
+        _promotedRetryAtMs = 0;
+        RetryPromotedHotkeys();
+    }
+
+    private void ClearPromotedHotkeys()
+    {
+        if (_windows.Count > 0)
+            foreach (int id in _promotedRegistered) Native.UnregisterHotKey(_windows[0].Hwnd, id);
+        _promotedRegistered.Clear();
+        _promotedHotkeys.Clear();
+    }
+
+    private void RetryPromotedHotkeys()
+    {
+        if (_windows.Count == 0 || _promotedRegistered.Count == _promotedHotkeys.Count || NowMs < _promotedRetryAtMs) return;
+        _promotedRetryAtMs = NowMs + 1000;
+        for (int i = 0; i < _promotedHotkeys.Count; i++)
+        {
+            int id = PromotedHotkeyBase + i;
+            if (_promotedRegistered.Contains(id)) continue;
+            var entry = _promotedHotkeys[i];
+            if (Native.RegisterHotKey(_windows[0].Hwnd, id, ChordMod(entry.Chord) | (entry.Action is KeyAction.Undo or KeyAction.Redo ? 0u : Native.MOD_NOREPEAT), entry.Chord.Vk))
+                _promotedRegistered.Add(id);
+        }
+    }
+
+    private bool IsPromotedChord(uint mod, uint vk)
+        => _promotedHotkeys.Any(k => k.Chord.Modifiers == mod && k.Chord.Vk == vk);
+
+    private bool TryDispatchPromotedHotkey(int id, uint? nativeChord)
+    {
+        int slot = id - PromotedHotkeyBase;
+        if (slot < 0 || slot >= _promotedHotkeys.Count) return false;
+        if (!_promotedRegistered.Contains(id)) return true;
+        var entry = _promotedHotkeys[slot];
+        if (nativeChord.HasValue && nativeChord.Value != (entry.Chord.Modifiers | entry.Chord.Vk << 16)) return true;
+        if (!TryRecordShortcut(entry.Chord.Modifiers, entry.Chord.Vk)) RunAction(entry.Action, fromGlobalHotkey: true);
+        ApplyCursor();
+        _dirty = true;
+        return true;
+    }
+    private bool PptKeyboardEditing => _textBoxEditing || ConicPanel.FuncExprEditor.IsOpen || Ui?.KeyboardTextEditing == true;
+
+    // 裸翻页键的唯一分发规则。窗口键盘消息与放映全局热键共用；普通菜单不影响翻页。
+    private bool TryRoutePptPagingKey(int vk, uint mods, bool isRepeat)
+    {
+        if (!PptMode || mods != 0 || PptKeyboardEditing || CaptureActive || ColorPickActive)
+            return false;
+        foreach (var key in ShortcutRouting.PptPagingKeys)
+        {
+            if (key.Vk != (uint)vk) continue;
+            if (!isRepeat) RunAction(key.Act);
+            _dirty = true;
+            return true;
+        }
+        return false;
+    }
+
+    private bool TryForwardPptEscape(int vk, uint mods, bool isRepeat)
+    {
+        if (vk != 0x1B || mods != 0 || !PptMode || BoardOn || PptKeyboardEditing
+            || UiOverlayOpen || Doc.Selected.Count > 0) return false;
+        if (isRepeat) return true;
+        if (PptMenuOpen || PptPagePanelOpen || PptZoomMenuOpen)
+        {
+            PptMenuOpen = false;
+            PptPagePanelOpen = false;
+            PptZoomMenuOpen = false;
+            _dirty = true;
+        }
+        else PptExitFromUi();
+        return true;
+    }
+
+
+    private bool TryRecordShortcut(uint mods, uint vk)
+    {
+        if (Ui == null || !Ui.HandleUiHotkey(mods, vk)) return false;
+        ApplyCursor();
+        _dirty = true;
+        return true;
+    }
+
+    private void HandleHotkey(int id, uint? nativeChord = null)
+    {
+        if (nativeChord.HasValue) nativeChord &= 0xffff0007u;
+        if (TryDispatchPromotedHotkey(id, nativeChord)) return;
+        // 聚焦放大：Esc 只在聚焦期间注册成全局键 → 退出聚焦，而不是把放映结束掉。
+        if (id == FocusHotkeyId)
+        {
+            ExitFocus("Esc");
+            ApplyCursor();
+            _dirty = true;
+            return;
+        }
+        // 放映临时热键使用真实注册的和弦，走同一套批注键盘路由。
+        if (id >= PptHotkeyBase && id < PptHotkeyBase + _pptActiveHotkeys.Count)
+        {
+            if (!PptHotkeysWanted || !_pptRegisteredHotkeyIds.Contains(id)) return;
+            var key = _pptActiveHotkeys[id - PptHotkeyBase];
+            if (nativeChord.HasValue && nativeChord.Value != (key.Mod | key.Vk << 16)) return;
+            HandleKeyDownCore((int)key.Vk, key.Mod, false);
+            ApplyCursor();
+            _dirty = true;
+            return;
+        }
+        // 桌面批注导航键（121–124）：↑ ↓ PageUp PageDown 挪动笔迹层 / 微调选中。
+        if (id >= DesktopNavHotkeyBase && id < DesktopNavHotkeyBase + DesktopNavHotkeysVks.Length)
+        {
+            if (!DesktopNavHotkeysWantedNow) return;
+            if (nativeChord.HasValue && (!_desktopNavRegistration.Contains(id)
+                || nativeChord.Value != DesktopNavHotkeysVks[id - DesktopNavHotkeyBase] << 16)) return;
+            HandleDesktopNavHotkey(id - DesktopNavHotkeyBase);
+            _dirty = true;
+            return;
+        }
+        // 定格临时全局键（141 起）：走与普通批注快捷键同一条命令入口。
+        if (id >= FreezeHotkeyBase && id < FreezeHotkeyBase + _freezeActiveHotkeys.Count)
+        {
+            var key = _freezeActiveHotkeys[id - FreezeHotkeyBase];
+            if (nativeChord.HasValue && (!_freezeRegistration.Contains(id) || nativeChord.Value != (key.Mod | key.Vk << 16))) return;
+            HandleFreezeHotkey(id - FreezeHotkeyBase);
+            return;
+        }
+        // id 是"注册顺序"，动作由键位表决定（见 RegisterHotkeys）。
+        var action = ActionForHotkeyId(id);
+        if (action == KeyAction.None) return;
+        // 设置页正在录入快捷键：当前已注册的全局热键会以 WM_HOTKEY 到达（不是 WM_KEYDOWN），
+        // 先交给界面录入处理器当候选组合，不能直接触发原动作。
+        if (nativeChord.HasValue && !_registeredHotkeyIds.Contains(id)) return;
+        var gb = Keys.Find(KeyScope.Global, action);
+        if (gb == null || !gb.Chord.IsValid) return;
+        if (nativeChord.HasValue && nativeChord.Value != (gb.Chord.Modifiers | gb.Chord.Vk << 16)) return;
+        if (TryRecordShortcut(gb.Chord.Modifiers, gb.Chord.Vk)) return;
+        RunAction(action, fromGlobalHotkey: true);
+        // 换工具/换模式之后指针形状立刻要跟着变。
+        ApplyCursor();
+        _dirty = true;
+    }
+
     private void RegisterHotkeys()
     {
+        ClearPromotedHotkeys();
         // 全局热键**不再是一串写死的 (id, key)**：动作与键位由 Keys 这张表决定，
         // id 只是"注册顺序"，HandleHotkey 拿它反查动作。这样键位可配置、可查冲突，
         // 而引擎里不认识"Ctrl+Alt+P"这种东西。
@@ -1453,6 +1704,9 @@ public partial class InkEngine
                 _hotkeysRegistered++;
             }
         }
+        RefreshGlobalDesiredCount();
+        _globalRetryAtMs = NowMs + 1000;
+        RebuildPromotedHotkeys();
         Console.WriteLine($"registered {_hotkeysRegistered}/{Keys.Bindings.Count(b => b.Scope == KeyScope.Global && b.Chord.IsValid)} global hotkeys");
     }
 
@@ -1471,7 +1725,7 @@ public partial class InkEngine
     // 我们的键不起作用"）——穿透 = "这一段键盘归下层程序"，所以这几个键临时注销，
     // PPT/WPS 自己的 Ctrl+P/E/L/Z、←→ 等恢复可用；退出穿透时若还在放映，立刻收回
     // （统一走 SyncModeHotkeys，见 SetPassThrough）。
-    private const int PptHotkeyBase = 81;          // 一小段专用 id（常规热键是 1..N，别撞）
+    private const int PptHotkeyBase = 201;         // 独立 id 段，避开聚焦 Esc、桌面导航和定格热键
 
     /// <summary>
     /// 动态构建放映临时全局热键表（纯逻辑，供 RegisterPptHotkeys 与 --unittest 共用）：
@@ -1507,15 +1761,7 @@ public partial class InkEngine
         //   · 2026-12-16：PageUp/PageDown 也进临时全局键表（只在放映期、不穿透时），
         //     键盘落点不再依赖"焦点必须在 WPS 还是我们窗口"；有选中对象时也翻页；
         //   · 白板开着时这两个动作先翻白板屏（沿用既有约定，不误翻底层 PPT）。
-        foreach (var fixedKey in new (uint Vk, KeyAction Act)[]
-        {
-            (0x21 /*PageUp*/, KeyAction.FlipPageUp),
-            (0x22 /*PageDown*/, KeyAction.FlipPageDown),
-            (0x25 /*←*/, KeyAction.PptPrev),
-            (0x27 /*→*/, KeyAction.PptNext),
-            (0x26 /*↑*/, KeyAction.PptPrev),
-            (0x28 /*↓*/, KeyAction.PptNext),
-        })
+        foreach (var fixedKey in ShortcutRouting.PptPagingKeys)
         {
             if (!seen.Add((0u, fixedKey.Vk))) continue;
             list.Add((0u, fixedKey.Vk, fixedKey.Act, true));
@@ -1525,11 +1771,14 @@ public partial class InkEngine
 
     private bool _pptHotkeysOn;
     private List<(uint Mod, uint Vk, KeyAction Act, bool NoRepeat)> _pptActiveHotkeys = new();
+    private readonly HashSet<int> _pptRegisteredHotkeyIds = new();
+    private double _pptHotkeyRetryAtMs;
 
     /// <summary>现在该不该挂放映临时全局键：放映中 **且不穿透**。
     /// 穿透 = "这一段键盘归下层程序"（用户 2026-09-30 定："穿透模式下，PPT 的键起作用、
     /// 我们的键不起作用"），所以穿透期间让路，退出穿透立刻收回。</summary>
-    private bool PptHotkeysWanted => PptMode && !PassThrough;
+    private bool PptHotkeysWanted => PptMode && !PassThrough && !PptKeyboardEditing
+        && !CaptureActive && !ColorPickActive;
 
     /// <summary>
     /// **模式变了就调这一个**（进/退放映、穿透、白板、文档、展台、回放、定格、文本编辑、整页界面…）：
@@ -1541,7 +1790,9 @@ public partial class InkEngine
     /// </summary>
     private void SyncModeHotkeys()
     {
-        bool ppt = PptHotkeysWanted, nav = DesktopNavHotkeysWanted, freeze = FreezeHotkeysWanted;
+        RetryGlobalHotkeys();
+        RetryPromotedHotkeys();
+        bool ppt = PptHotkeysWanted, nav = DesktopNavHotkeysWanted, freeze = !PptMode && FreezeHotkeysWanted;
         if (!ppt) RegisterPptHotkeys(false);
         if (!nav) RegisterDesktopNavHotkeys(false);
         if (!freeze) RegisterFreezeHotkeys(false);
@@ -1553,35 +1804,38 @@ public partial class InkEngine
     /// <summary>挂/摘放映临时全局键（真正碰系统的那一层）。</summary>
     private void RegisterPptHotkeys(bool on)
     {
-        if (_pptHotkeysOn == on || _windows.Count == 0) return;
+        if (_windows.Count == 0) return;
         IntPtr h = _windows[0].Hwnd;
-        int failed = 0;
-        if (on)
+        if (!on)
         {
-            _pptActiveHotkeys = BuildPptHotkeys(Keys).ToList();
-            for (int i = 0; i < _pptActiveHotkeys.Count; i++)
-            {
-                int id = PptHotkeyBase + i;
-                var (mod, vk, act, noRepeat) = _pptActiveHotkeys[i];
-                if (!Native.RegisterHotKey(h, id, mod | (noRepeat ? Native.MOD_NOREPEAT : 0u), vk))
-                {
-                    failed++;
-                    Console.WriteLine($"hotkey 放映临时键 #{i}（{KeyMap.Describe(act)}，vk=0x{vk:X2}）注册失败，"
-                                      + $"错误 {Marshal.GetLastWin32Error()}");
-                }
-            }
-        }
-        else
-        {
-            for (int i = 0; i < _pptActiveHotkeys.Count; i++)
-                Native.UnregisterHotKey(h, PptHotkeyBase + i);
+            if (!_pptHotkeysOn) return;
+            foreach (int id in _pptRegisteredHotkeyIds) Native.UnregisterHotKey(h, id);
+            _pptRegisteredHotkeyIds.Clear();
             _pptActiveHotkeys.Clear();
+            _pptHotkeysOn = false;
+            return;
         }
-        _pptHotkeysOn = on;
-        Console.WriteLine(on
-            ? $"放映批注模式：工具/撤销/重做/白板键（{_pptActiveHotkeys.Count} 条，含翻页键）已临时升级为全局热键"
-              + (failed > 0 ? $"（{failed} 个未注册上，见上）" : "")
-            : "放映临时全局热键已注销（退出放映或开着穿透）");
+        bool first = !_pptHotkeysOn;
+        if (first)
+        {
+            _pptActiveHotkeys = BuildPptHotkeys(Keys).Where(k => !IsPromotedChord(k.Mod, k.Vk)).ToList();
+            _pptHotkeysOn = true;
+        }
+        else if (_pptRegisteredHotkeyIds.Count == _pptActiveHotkeys.Count || NowMs < _pptHotkeyRetryAtMs)
+            return;
+        _pptHotkeyRetryAtMs = NowMs + 1000;
+        for (int i = 0; i < _pptActiveHotkeys.Count; i++)
+        {
+            int id = PptHotkeyBase + i;
+            if (_pptRegisteredHotkeyIds.Contains(id)) continue;
+            var (mod, vk, act, noRepeat) = _pptActiveHotkeys[i];
+            if (Native.RegisterHotKey(h, id, mod | (noRepeat ? Native.MOD_NOREPEAT : 0u), vk))
+                _pptRegisteredHotkeyIds.Add(id);
+            else if (first)
+                Console.WriteLine($"hotkey 放映临时键（{KeyMap.Describe(act)}，vk=0x{vk:X2}）注册失败，错误 {Marshal.GetLastWin32Error()}");
+        }
+        if (first)
+            Console.WriteLine($"放映临时全局热键：已注册 {_pptRegisteredHotkeyIds.Count}/{_pptActiveHotkeys.Count} 条");
     }
 
     /// <summary>自检用：放映临时全局键现在挂着没有（穿透期间会让给下层）。</summary>
@@ -1610,31 +1864,18 @@ public partial class InkEngine
 
     private void RegisterDesktopNavHotkeys(bool on)
     {
-        if (_desktopNavHotkeysOn == on || _windows.Count == 0) return;
+        if (_windows.Count == 0) return;
         IntPtr h = _windows[0].Hwnd;
-        if (on)
+        if (!on)
         {
-            int failed = 0;
-            for (int i = 0; i < DesktopNavHotkeysVks.Length; i++)
-            {
-                // 不加 MOD_NOREPEAT：允许长按连续挪动笔迹层。
-                if (!Native.RegisterHotKey(h, DesktopNavHotkeyBase + i, 0, DesktopNavHotkeysVks[i]))
-                {
-                    failed++;
-                    Console.WriteLine($"hotkey 桌面导航键 #{i}（vk=0x{DesktopNavHotkeysVks[i]:X2}）注册失败，"
-                                      + $"错误 {Marshal.GetLastWin32Error()}");
-                }
-            }
+            if (_desktopNavHotkeysOn) _desktopNavRegistration.Release(h);
+            _desktopNavHotkeysOn = false;
+            return;
         }
-        else
-        {
-            for (int i = 0; i < DesktopNavHotkeysVks.Length; i++)
-                Native.UnregisterHotKey(h, DesktopNavHotkeyBase + i);
-        }
-        _desktopNavHotkeysOn = on;
-        Console.WriteLine(on
-            ? "桌面批注：↑↓/PageUp/PageDown 已全局接管（挪动笔迹层；定格时注销并转发底层）"
-            : "桌面批注：↑↓/PageUp/PageDown 全局接管已注销");
+        _desktopNavHotkeysOn = true;
+        if (!_desktopNavRegistration.ShouldRetry(DesktopNavHotkeysVks.Length, NowMs)) return;
+        for (int i = 0; i < DesktopNavHotkeysVks.Length; i++)
+            _desktopNavRegistration.Register(h, DesktopNavHotkeyBase + i, 0, DesktopNavHotkeysVks[i]);
     }
 
     /// <summary>桌面批注导航键（0 = ↑ / 1 = ↓ / 2 = PageUp / 3 = PageDown）。</summary>
@@ -1736,49 +1977,34 @@ public partial class InkEngine
 
     private void RegisterFreezeHotkeys(bool on)
     {
-        if (_freezeHotkeysOn == on || _windows.Count == 0) return;
+        if (_windows.Count == 0) return;
         IntPtr h = _windows[0].Hwnd;
-        int failed = 0;
-        if (on)
+        if (!on)
         {
-            _freezeActiveHotkeys = BuildFreezeHotkeys(Keys).ToList();
-            for (int i = 0; i < _freezeActiveHotkeys.Count; i++)
-            {
-                int id = FreezeHotkeyBase + i;
-                var (mod, vk, act, noRepeat) = _freezeActiveHotkeys[i];
-                if (!Native.RegisterHotKey(h, id, mod | (noRepeat ? Native.MOD_NOREPEAT : 0u), vk))
-                {
-                    failed++;
-                    Console.WriteLine($"hotkey 定格临时键 #{i}（{KeyMap.Describe(act)}，vk=0x{vk:X2}）注册失败，"
-                                      + $"错误 {Marshal.GetLastWin32Error()}");
-                }
-            }
-        }
-        else
-        {
-            for (int i = 0; i < _freezeActiveHotkeys.Count; i++)
-                Native.UnregisterHotKey(h, FreezeHotkeyBase + i);
+            if (!_freezeHotkeysOn) return;
+            _freezeRegistration.Release(h);
             _freezeActiveHotkeys.Clear();
+            _freezeHotkeysOn = false;
+            return;
         }
-        _freezeHotkeysOn = on;
-        Console.WriteLine(on
-            ? $"定格批注：批注快捷键（{_freezeActiveHotkeys.Count} 条）已临时升级为全局热键"
-              + (failed > 0 ? $"（{failed} 个未注册上，见上）" : "")
-            : "定格临时全局热键已注销");
-    }
-
-    /// <summary>设置页改键/清空/恢复默认后同步刷新：挂着时先注销再按最新 Keys 重新注册。</summary>
-    private void RefreshFreezeHotkeysAfterKeyChange()
-    {
-        if (!_freezeHotkeysOn || _windows.Count == 0) return;
-        RegisterFreezeHotkeys(false);
-        if (FreezeHotkeysWanted) RegisterFreezeHotkeys(true);
+        if (!_freezeHotkeysOn)
+        {
+            _freezeActiveHotkeys = BuildFreezeHotkeys(Keys).Where(k => !IsPromotedChord(k.Mod, k.Vk)).ToList();
+            _freezeHotkeysOn = true;
+        }
+        if (!_freezeRegistration.ShouldRetry(_freezeActiveHotkeys.Count, NowMs)) return;
+        for (int i = 0; i < _freezeActiveHotkeys.Count; i++)
+        {
+            var key = _freezeActiveHotkeys[i];
+            _freezeRegistration.Register(h, FreezeHotkeyBase + i,
+                key.Mod | (key.NoRepeat ? Native.MOD_NOREPEAT : 0u), key.Vk);
+        }
     }
 
     /// <summary>自检用（自检模式不实际注册系统热键）：按真实表种子填充槽位，走 HandleHotkey 验证分发。</summary>
     internal void SeedFreezeHotkeysForTest()
     {
-        _freezeActiveHotkeys = BuildFreezeHotkeys(Keys).ToList();
+        _freezeActiveHotkeys = BuildFreezeHotkeys(Keys).Where(k => !IsPromotedChord(k.Mod, k.Vk)).ToList();
         _freezeHotkeysOn = true;
     }
 
@@ -1796,6 +2022,18 @@ public partial class InkEngine
     }
 
     internal void HandleHotkeyForTest(int id) => HandleHotkey(id);
+
+    internal bool DispatchPptHotkeyForTest(uint vk)
+    {
+        for (int i = 0; i < _pptActiveHotkeys.Count; i++)
+        {
+            var key = _pptActiveHotkeys[i];
+            if (key.Vk != vk || key.Mod != 0 || !_pptRegisteredHotkeyIds.Contains(PptHotkeyBase + i)) continue;
+            HandleHotkey(PptHotkeyBase + i, vk << 16);
+            return true;
+        }
+        return false;
+    }
 
     /// <summary>自检：放映临时全局键表里有没有某个动作（以及它的键）。</summary>
     internal static (uint Mod, uint Vk)? PptHotkeyEntryForTest(KeyAction a)
@@ -1817,12 +2055,7 @@ public partial class InkEngine
         var (fmod, fvk, fact, _) = _freezeActiveHotkeys[slot];
         if (fact == KeyAction.None) return;
         // 设置页正在录入快捷键：与全局热键同一套，先交给界面录入处理器。
-        if (Ui != null && Ui.HandleUiHotkey(fmod, fvk))
-        {
-            ApplyCursor();
-            _dirty = true;
-            return;
-        }
+        if (TryRecordShortcut(fmod, fvk)) return;
         RunAction(fact, fromGlobalHotkey: false);
         ApplyCursor();
         _dirty = true;
@@ -1909,6 +2142,7 @@ public partial class InkEngine
             if (_rawRegistered && ActiveStroke == null) SetRawCapture(false);
 
             NowMs = _clock.Elapsed.TotalMilliseconds;
+            MaybeFlushPendingSettings(); // 主循环独立于窗口定时器和渲染帧结算
             SyncModeHotkeys();      // 桌面导航键接管兜底同步（稳态幂等，纯字段判断）
             PumpProfileSwitch();          // 单实例 Profile 切换请求：安全时切 UI，否则暂缓/拒绝并记日志
             MaybeAutoCheckUpdate();       // 静默查更新：气泡 / 更多上的红点靠它出现
@@ -1999,6 +2233,9 @@ public partial class InkEngine
                 int fadeWait = PageBarFade.Host.WaitMs(NowMs, EffectivePageBarFadeOn, PageBarKeepSolidNow);
                 if (fadeWait > 0)
                     waitMs = waitMs > 0 ? Math.Min(waitMs, fadeWait) : fadeWait;
+                int settingsWait = SettingsGate.WaitMs(NowMs);
+                if (settingsWait > 0)
+                    waitMs = waitMs > 0 ? Math.Min(waitMs, settingsWait) : settingsWait;
                 int noiseWait = NoiseMeter.NextWaitMs(NowMs);
                 if (noiseWait > 0)
                     waitMs = waitMs > 0 ? Math.Min(waitMs, noiseWait) : noiseWait;
@@ -3250,12 +3487,10 @@ public partial class InkEngine
                 break;
 
             case Native.WM_HOTKEY:
-                HandleHotkey(wParam.ToInt32() & 0xFFFF);
+                HandleHotkey(wParam.ToInt32() & 0xFFFF, unchecked((uint)lParam.ToInt64()));
                 return IntPtr.Zero;
 
             case Native.WM_TIMER:
-                // 设置偏好：SetUiPref 排期后到点自动落盘（2026-12-16，不再只等正常退出）。
-                MaybeFlushPendingSettings();
                 // **停顿成型那颗 40ms 的定时器**（id = 2）只问一件事："笔停了多久"。
                 // 顺手做的置顶那一套（id = 1 那颗 250ms 的）在这里**不重复做**——
                 // 不分开的话它会跟着 40ms 的节奏跑，一秒凭空多 25 次置顶。
@@ -3466,65 +3701,6 @@ public partial class InkEngine
             default:
                 return IntPtr.Zero;
         }
-    }
-
-    /// <summary>
-    /// 放映（且**没开白板**）时，把**属于 PPT 的那几颗键**转给放映程序：
-    /// `Esc` / `PageUp` / `PageDown` / `←→↑↓`。
-    ///
-    /// 为什么要有这一条（2026-11-26 用户原话："ppt 中如果有覆盖层比如画笔，如果检测到
-    /// ppt 特殊键位比如 esc、pgdown、pgup、左右键就传给 ppt 层"）：
-    /// 老师用笔在屏幕上写一下，覆盖层就会成为前台（触摸/笔的激活**不走**
-    /// WM_MOUSEACTIVATE，见 Host 里的 WM_POINTERACTIVATE），这些键于是落进我们的
-    /// WndProc。以前它们在批注内都有绑定（←→ 微调、PageUp/Down 翻屏、Esc 取消选择），
-    /// 结果就是"键盘被我们吃了、放映程序一个字也没收到"——翻页笔按了没反应，
-    /// 回穿透点一下 PPT 才好（那一下是换前台）。
-    ///
-    /// 统一走 COM（<see cref="PptNextFromUi"/> 等，和放映临时全局热键同一条路），
-    /// 不依赖谁在前台，也就不会被 WPS 的窗口层级问题卡住。
-    ///
-    /// 例外（这些时候键的语义还归我们）：
-    ///   · **白板开着**：PageUp/Down、←→ 是"翻板屏"，用户明确要的；
-    ///   · **有选中**：方向键微调、Esc 取消选择（编辑批注的手感优先）；
-    ///   · **界面浮层开着**（更多 / 设置 / 色板…）：Esc 留给他们关自己；
-    ///   · 正在编辑文本框：键盘归输入法。
-    /// </summary>
-    private bool TryForwardPptKey(int vk, bool isRepeat)
-    {
-        // ⚠ **不因为穿透就让路**（2026-12-02 用户报："刚进放映翻页笔翻不动，点一下 PPT
-        // 界面才能翻"）。这条路的入参是"按键**已经落到我们窗口上**"——说明下层程序本来
-        // 就没收到，再丢掉等于谁都没收到。穿透时"键盘归下层"由**不注册**放映全局键
-        // 来实现（见 PptHotkeysWanted 的注释）；窗口还能收到键的时候转给 PPT 才不丢键。
-        // 刚进放映那一刻覆盖层往往还握着前台（尤其「工具栏只在 PPT」被强制穿透时），
-        // 正是这条救回来的。
-        if (!PptMode || BoardOn || _textBoxEditing || UiOverlayOpen) return false;
-
-        bool paging = vk is 0x21 /*PageUp*/ or 0x22 /*PageDown*/
-                         or 0x25 /*←*/ or 0x27 /*→*/ or 0x26 /*↑*/ or 0x28 /*↓*/;
-        if (!paging && vk != 0x1B /*Esc*/) return false;
-        // 有选中时：Esc 仍先留给“取消选择”（批注编辑手感）；翻页键仍转给 PPT/翻页条
-        // （2026-12-16：和临时全局热键同一口径，避免选中对象让翻页笔像失灵）。
-        if (!paging && Doc.Selected.Count > 0) return false;
-        // 按住不放：只算一下（和临时全局键的 MOD_NOREPEAT 同一个手感，别一路连翻）。
-        if (isRepeat) return true;
-
-        if (vk == 0x1B)
-        {
-            // 放映条自己的浮层（菜单 / 页号墙 / 缩放档）没有键盘入口，Esc 先关它们。
-            if (PptMenuOpen || PptPagePanelOpen || PptZoomMenuOpen)
-            {
-                PptMenuOpen = false;
-                PptPagePanelOpen = false;
-                PptZoomMenuOpen = false;
-                _dirty = true;
-                return true;
-            }
-            PptExitFromUi();
-            return true;
-        }
-        if (vk is 0x22 or 0x27 or 0x28) PptNextFromUi();
-        else PptPrevFromUi();
-        return true;
     }
 
     /// <summary>

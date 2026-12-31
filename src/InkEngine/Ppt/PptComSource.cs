@@ -201,14 +201,87 @@ internal sealed class PptComSource : IPptSource
         return PreferTie(newProgId, curProgId);
     }
 
-    /// <summary>ProgID 优先；文件 moniker 没 ProgID 时查 Application.Name 辨识宿主。</summary>
+    /// <summary>COM 返回的窗口句柄对应的真实进程优先于兼容 ProgID / Application.Name。</summary>
+    private static PptShowHost WindowOwnerHost(IntPtr obj)
+    {
+        if (!ComLate.TryGetWindowHandle(obj, out var hwnd)) return PptShowHost.None;
+        if (!Native.IsWindow(hwnd)) return PptShowHost.None;
+        Native.GetWindowThreadProcessId(hwnd, out uint pid);
+        var host = PptLaunch.HostOfProcessId(pid);
+        D($"COM HWND owner pid={pid}, host={host}");
+        return host;
+    }
+
+    internal static PptShowHost SelectAppHost(PptShowHost owner, PptShowHost name, PptShowHost progId)
+        => owner != PptShowHost.None ? owner
+            : progId == PptShowHost.Wps ? progId : name != PptShowHost.None ? name : progId;
+
     private static PptShowHost ResolveAppHost(IntPtr app, string progId)
     {
-        var h = PptLaunch.HostOfProgId(progId);
-        if (h != PptShowHost.None) return h;
-        if (app != IntPtr.Zero && ComLate.TryGetString(app, "Name", out string appName))
-            return PptLaunch.HostOfAppName(appName);
-        return PptShowHost.None;
+        if (app == IntPtr.Zero) return PptLaunch.HostOfProgId(progId);
+        var owner = WindowOwnerHost(app);
+        if (owner != PptShowHost.None) return owner;
+        var name = ComLate.TryGetString(app, "Name", out string appName)
+            ? PptLaunch.HostOfAppName(appName) : PptShowHost.None;
+        var reported = SelectAppHost(PptShowHost.None, name, PptLaunch.HostOfProgId(progId));
+        var pres = ComLate.GetObject(app, "ActivePresentation");
+        if (pres != IntPtr.Zero)
+        {
+            try
+            {
+                var show = ComLate.GetObject(pres, "SlideShowWindow");
+                if (show != IntPtr.Zero)
+                {
+                    try
+                    {
+                        owner = WindowOwnerHost(show);
+                        if (owner != PptShowHost.None) return owner;
+                        // WPS 兼容对象可能声明 Office，HWND 的 DISPATCH_PROPERTYGET 又不实现。
+                        // 先验证 COM 安装目录；再用同名真实放映窗与当前唯一宿主交叉确认。
+                        if (reported == PptShowHost.Office)
+                        {
+                            if (ComLate.TryGetString(app, "Path", out string path) && !string.IsNullOrEmpty(path)
+                                && File.Exists(Path.Combine(path, "wpp.exe"))
+                                && !File.Exists(Path.Combine(path, "POWERPNT.EXE"))) return PptShowHost.Wps;
+                            if (IsCompatibleWpsShow(pres)) return PptShowHost.Wps;
+                        }
+                    }
+                    finally { ComLate.Release(show); }
+                }
+            }
+            finally { ComLate.Release(pres); }
+        }
+        return reported;
+    }
+
+    private static bool IsCompatibleWpsShow(IntPtr pres)
+    {
+        var hwnd = PptLaunch.FindShowWindow(out _, out var host);
+        if (hwnd == IntPtr.Zero || host != PptShowHost.Wps) return false;
+        // 两个程序同时存在时不靠同名文稿猜测宿主，保留原跨宿主保护。
+        try
+        {
+            var office = Process.GetProcessesByName("POWERPNT");
+            foreach (var process in office) process.Dispose();
+            if (office.Length != 0) return false;
+        }
+        catch { return false; }
+        bool officeWindow = false;
+        Native.EnumWindows((h, _) =>
+        {
+            if (!Native.IsWindowVisible(h)) return true;
+            Native.GetWindowThreadProcessId(h, out uint pid);
+            if (PptLaunch.HostOfProcessId(pid) != PptShowHost.Office) return true;
+            officeWindow = true;
+            return false;
+        }, IntPtr.Zero);
+        if (officeWindow) return false;
+        if (!ComLate.TryGetString(pres, "Name", out string document) || string.IsNullOrWhiteSpace(document)) return false;
+        var title = new System.Text.StringBuilder(512);
+        Native.GetWindowTextW(hwnd, title, title.Capacity);
+        bool same = title.ToString().Contains(document, StringComparison.OrdinalIgnoreCase);
+        D($"WPS 兼容放映校验：document={document} title={title} same={same}");
+        return same;
     }
 
     /// <summary>屏幕上真的有一个 PowerPoint / WPS 放映窗。
@@ -584,16 +657,11 @@ internal sealed class PptComSource : IPptSource
         var showWin = PptLaunch.FindShowWindow(out _, out var activeShowHost);
         if (showWin == IntPtr.Zero) activeShowHost = PptShowHost.None;
 
-        void Consider(string id, Guid clsid, bool fromNative)
+        void Consider(string id, Guid clsid)
         {
             var disp = GetActiveObjectByClsid(clsid);
             if (disp == IntPtr.Zero) return;
-            var candHost = fromNative ? PptShowHost.Office : ResolveAppHost(disp, id);
-            if (fromNative && ComLate.TryGetString(disp, "Name", out string nativeName))
-            {
-                var nameHost = PptLaunch.HostOfAppName(nativeName);
-                if (nameHost != PptShowHost.None) candHost = nameHost;
-            }
+            var candHost = ResolveAppHost(disp, id);
             if (preferHost != PptShowHost.None && candHost != preferHost)
             {
                 ComLate.Release(disp);
@@ -614,20 +682,15 @@ internal sealed class PptComSource : IPptSource
             else ComLate.Release(disp);
         }
 
-        // 目标包含 / 偏好 Office 时先走原生 CLSID，绕开 WPS 对 ProgID 的注册表劫持。
-        if (preferHost == PptShowHost.None || preferHost == PptShowHost.Office)
-            Consider("PowerPoint.Application", PowerPointNativeClsid, true);
+        // WPS 兼容实例也可能注册微软 CLSID：取到对象后按实际窗口宿主过滤。
+        Consider("PowerPoint.Application", PowerPointNativeClsid);
         foreach (var id in ProgIds)
         {
             if (CLSIDFromProgID(id, out var clsid) != 0 || clsid == Guid.Empty) continue;
-            if (id.Equals("PowerPoint.Application", StringComparison.OrdinalIgnoreCase))
-            {
-                if (clsid != PowerPointNativeClsid) continue;   // 注册表被 WPS 劫持的条目
-                if (preferHost == PptShowHost.None || preferHost == PptShowHost.Office) continue;
-            }
+            if (id.Equals("PowerPoint.Application", StringComparison.OrdinalIgnoreCase)) continue; // 已尝试原生 CLSID。
             var host = PptLaunch.HostOfProgId(id);
             if (preferHost != PptShowHost.None && host != preferHost) continue;
-            Consider(id, clsid, false);
+            Consider(id, clsid);
         }
         progId = bestProgId;
         return best;
@@ -998,23 +1061,16 @@ internal sealed class PptComSource : IPptSource
     /// </summary>
     private bool TryAttachActiveObject(PptShowHost preferHost = PptShowHost.None)
     {
-        if (preferHost == PptShowHost.None || preferHost == PptShowHost.Office)
+        var native = GetActiveObjectByClsid(PowerPointNativeClsid);
+        if (native != IntPtr.Zero)
         {
-            var native = GetActiveObjectByClsid(PowerPointNativeClsid);
-            if (native != IntPtr.Zero)
-            {
-                if (TryAcceptActiveObject(native, "PowerPoint.Application", preferHost)) return true;
-                ComLate.Release(native);
-            }
+            if (TryAcceptActiveObject(native, "PowerPoint.Application", preferHost)) return true;
+            ComLate.Release(native);
         }
         foreach (var id in ProgIds)
         {
             if (CLSIDFromProgID(id, out var clsid) != 0 || clsid == Guid.Empty) continue;
-            if (id.Equals("PowerPoint.Application", StringComparison.OrdinalIgnoreCase))
-            {
-                if (clsid != PowerPointNativeClsid) continue;   // 注册表被 WPS 劫持的条目
-                if (preferHost == PptShowHost.None || preferHost == PptShowHost.Office) continue;
-            }
+            if (id.Equals("PowerPoint.Application", StringComparison.OrdinalIgnoreCase)) continue; // 已尝试原生 CLSID。
             var host = PptLaunch.HostOfProgId(id);
             if (preferHost != PptShowHost.None && host != preferHost) continue;
             var disp = GetActiveObjectByClsid(clsid);
@@ -1028,14 +1084,6 @@ internal sealed class PptComSource : IPptSource
     private bool TryAcceptActiveObject(IntPtr disp, string progId, PptShowHost preferHost)
     {
         var host = ResolveAppHost(disp, progId);
-        if (ComLate.TryGetString(disp, "Name", out string name))
-        {
-            var nameHost = PptLaunch.HostOfAppName(name);
-            if (nameHost != PptShowHost.None && host != PptShowHost.None && nameHost != host)
-                return false;   // ProgID 被劫持标错宿主：以 Application.Name 为准
-            if (preferHost != PptShowHost.None && nameHost != PptShowHost.None && nameHost != preferHost)
-                return false;
-        }
         if (preferHost != PptShowHost.None && host != preferHost) return false;
         var chk = ComLate.GetObject(disp, "ActivePresentation");
         if (chk == IntPtr.Zero) return false;
@@ -1332,8 +1380,8 @@ internal sealed class PptComSource : IPptSource
                 }
                 try
                 {
-                    if (ComLate.TryGetInt(ssw, "HWND", out int hwnd) && hwnd != 0
-                        && Native.GetForegroundWindow() == new IntPtr(hwnd))
+                    if (ComLate.TryGetWindowHandle(ssw, out var hwnd)
+                        && Native.GetForegroundWindow() == hwnd)
                         return 3;
                     return 2;
                 }

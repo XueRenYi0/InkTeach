@@ -1091,7 +1091,7 @@ public partial class InkEngine
     /// <summary>
     /// 界面记一条偏好。传 null 表示"回到默认"，那就把这一项**删掉**——
     /// 配置文件里只留和默认不一样的项，以后默认值改了，老配置不会把新默认顶掉。
-    /// 2026-12-16：改完排一次自动写盘（Delay 150ms；WM_TIMER 到点落盘），不再只等正常退出。
+    /// 2026-12-16：改完排一次自动写盘（Delay 150ms；主循环到点落盘），不再只等正常退出。
     /// </summary>
     internal void SetUiPref(string key, string value)
     {
@@ -1136,11 +1136,13 @@ public partial class InkEngine
         return false;
     }
 
-    /// <summary>WM_TIMER 每 250ms 叫一次：到点就把排期的设置写盘（失败会自己排 1s 后重试）。</summary>
+    /// <summary>主循环按期限保存；空闲消息泵也在期限到达时唤醒。</summary>
     internal void MaybeFlushPendingSettings()
     {
+        if (SelfCheckMode && !SettingsGate.AllowInSelfCheckForTest || _settingsRestored
+            || !Keys.Dirty && !_uiPrefsDirty) { SettingsGate.ClearDue(); return; }
+        SettingsGate.Schedule(NowMs);
         if (!SettingsGate.IsDue(NowMs)) return;
-        if (!Keys.Dirty && !_uiPrefsDirty) { SettingsGate.ClearDue(); return; }
         FlushSettings();
     }
 
@@ -1389,13 +1391,6 @@ public partial class InkEngine
         return false;
     }
 
-    private void RefreshPptHotkeysAfterKeyChange()
-    {
-        if (!_pptHotkeysOn || _windows.Count == 0) return;
-        RegisterPptHotkeys(false);
-        if (PptHotkeysWanted) RegisterPptHotkeys(true);
-    }
-
     private void PersistHotkeySettings()
     {
         if (!FlushSettings())
@@ -1413,14 +1408,25 @@ public partial class InkEngine
         if (b == null) { error = "这个动作没有可设置的键位"; return false; }
         var chord = new KeyChord(modifiers, vk);
         var old = b.Chord;
+        if (!isGlobal && IsPromoted(action) && !ValidatePromotedChord(action, chord, out error)) return false;
+        if (isGlobal && IsPromotedChord(chord.Modifiers, chord.Vk))
+        { error = "此组合已被全局生效的批注快捷键占用"; return false; }
         Func<KeyChord, bool> probe = isGlobal ? c => ProbeGlobalHotkeyChange(action, old, c) : null;
-        if (!KeyMap.ValidateHotkeyCandidate(Keys, scope, action, chord, probe, out error)) return false;
+        if (isGlobal) { RegisterPptHotkeys(false); RegisterFreezeHotkeys(false); }
+        if (!KeyMap.ValidateHotkeyCandidate(Keys, scope, action, chord, probe, out error))
+        { SyncModeHotkeys(); return false; }
 
         b.Chord = chord;
         Keys.Dirty = true;
         if (isGlobal) RemoveGlobalFailure(action);
-        else RefreshPptHotkeysAfterKeyChange();
-        RefreshFreezeHotkeysAfterKeyChange();
+        RebuildShortcutRegistrations();
+        if (!isGlobal && IsPromoted(action) && _windows.Count > 0 && !IsPromotedRegistered(action))
+        {
+            b.Chord = old;
+            RebuildShortcutRegistrations();
+            error = $"{chord} 无法注册为全局热键";
+            return false;
+        }
         HotkeyVersion++;
         PersistHotkeySettings();
         NotifyUiStateChanged();
@@ -1447,10 +1453,10 @@ public partial class InkEngine
             }
             RemoveGlobalFailure(action);
         }
+        if (!isGlobal) SetUiPref(PromotedPref(action), null);
         if (!Keys.TryClear(scope, action)) { error = "这个动作没有可清空的键位"; return false; }
         Keys.Dirty = true;
-        if (!isGlobal) RefreshPptHotkeysAfterKeyChange();
-        RefreshFreezeHotkeysAfterKeyChange();
+        RebuildShortcutRegistrations();
         HotkeyVersion++;
         PersistHotkeySettings();
         NotifyUiStateChanged();
@@ -1468,8 +1474,8 @@ public partial class InkEngine
         {
             Keys.ResetToDefault(scope, action);
             Keys.Dirty = true;
-            RefreshPptHotkeysAfterKeyChange();
-            RefreshFreezeHotkeysAfterKeyChange();
+            SetUiPref(PromotedPref(action), null);
+            RebuildShortcutRegistrations();
             HotkeyVersion++;
             PersistHotkeySettings();
             NotifyUiStateChanged();
@@ -1483,6 +1489,7 @@ public partial class InkEngine
     /// <summary>设置页「全部恢复默认」：整张表恢复出厂并重新注册全部全局热键。</summary>
     internal void ResetAllHotkeysFromUi()
     {
+        foreach (var b in Keys.For(KeyScope.Annotation)) SetUiPref(PromotedPref(b.Action), null);
         Keys.ResetAllToDefault();
         Keys.Dirty = true;
         if (_windows.Count > 0)
@@ -1494,8 +1501,7 @@ public partial class InkEngine
             _hotkeysRegistered = 0;
             Keys.GlobalFailures.Clear();
         }
-        RefreshPptHotkeysAfterKeyChange();
-        RefreshFreezeHotkeysAfterKeyChange();
+        RebuildShortcutRegistrations();
         HotkeyVersion++;
         PersistHotkeySettings();
         NotifyUiStateChanged();
@@ -1521,11 +1527,14 @@ public partial class InkEngine
             foreach (var f in Keys.GlobalFailures)
                 if (f.Contains(tag, StringComparison.Ordinal)) { failure = f; break; }
         }
+        bool promoted = !isGlobal && IsPromoted(action);
+        if (promoted && _windows.Count > 0 && !IsPromotedRegistered(action)) failure = "全局热键注册失败，正在重试";
         bool bound = b.Chord.IsValid;
         bool followImplicit = b.FollowDefaultImplicit && !bound && !b.ExplicitCleared;
         return new HotkeyView
         {
             IsGlobal = isGlobal, Action = action, IsBound = bound,
+            AnnotationGlobal = !isGlobal && IsPromoted(action),
             ChordText = bound ? b.Chord.ToString() : "",
             IsDefault = b.IsDefault,
             HasFailure = failure.Length > 0, Failure = failure,

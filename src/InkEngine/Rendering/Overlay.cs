@@ -508,15 +508,6 @@ internal sealed partial class OverlayWindow : IDisposable
     /// </summary>
     private readonly RectF[] _uiBoundsHistory = new RectF[2];
 
-    /// <summary>
-    /// 右缘滚动条那一条。**单独成一块脏区**，不并进静止图元的联合包围盒
-    /// （理由见 <c>ComputeTransientBounds</c> 末尾：并进去会把"笔迹左边"排到脏区外）。
-    /// </summary>
-    private RectF _scrollbarRect = RectF.Empty;
-
-    /// <summary>上一帧的滚动条矩形：淡出结束那一帧还要把它擦掉（它不在 `_transientHistory` 里，所以自己记一份）。</summary>
-    private RectF _scrollbarRectPrev = RectF.Empty;
-
     /// <summary>上一帧反馈群二维码开着吗——它画在脏区循环外、整屏半透明，开着的每一帧都要整屏重画。</summary>
     private bool _feedbackQrWasVisible;
 

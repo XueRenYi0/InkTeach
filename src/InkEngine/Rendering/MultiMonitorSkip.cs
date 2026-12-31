@@ -113,7 +113,7 @@ internal static class WindowSkipDecision
 
         // **最关键的防残影**：上一帧画过浮动层，或后缓冲里还躺着旧像素，这一帧哪怕别的
         // 都没变，也要再画一帧把它们擦掉。少了这一句，副屏上会留一个永远不消失的旧光标。
-        if (f.HadDynamicOverlayLastFrame) return true;
+        if (f.HadDynamicOverlayLastFrame || f.HasDynamicOverlayNow) return true;
         if (f.HasStalePixels) return true;
 
         return false;
@@ -233,7 +233,8 @@ internal static class WindowSkipScheduler
         var vis = w.VisibleCanvasRect;
         // 哪些浮层、各占哪几块，和脏区读同一张登记表（FloatingLayers）：
         // 以前这里另写一份清单，漏了小白点、页码条弹出的菜单，副屏上就停在旧画面。
-        bool globalOverlay = scene.HasGlobalOverlay || w.HasFloatingLayerInWindow(app);
+        // 已经必须画的窗口无需预扫浮层；RenderFrame 会按最新状态收集。
+        bool globalOverlay = scene.HasGlobalOverlay;
         // 界面的逻辑矩形 → 这扇窗的物理像素（和 `PrepareUi` 同一条换算：Dpi/96 × UiScale）。
         RectF uiPhys = RectF.Empty;
         if (!scene.UiLogicalRect.IsEmpty)
@@ -265,6 +266,8 @@ internal static class WindowSkipScheduler
             HasStalePixels = w.HasStaleOverlayRects || w.HasStaleUiPixels,
             HasDynamicOverlayNow = HasDynamicOverlay(w, app, scene, vis),
         };
+        if (!WindowSkipDecision.ShouldRenderWindow(in f))
+            f.HasGlobalOverlay = w.HasFloatingLayerInWindow(app);
         return f;
     }
 

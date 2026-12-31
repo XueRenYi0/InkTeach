@@ -1856,6 +1856,7 @@ public sealed partial class FullUi
     };
     private const int HotkeyGlobalCount = 7;
     private const float HotkeyRowH = 40f;
+    private const float AnnotationHotkeyRowH = 82f;
     private const float HotkeyInfoH = 26f;
     private const float HotkeyBtnSize = 28f;
     private const float HotkeyBtnGap = 6f;
@@ -1863,6 +1864,7 @@ public sealed partial class FullUi
     private const int MoreHitHotkeyClearBase = 640;
     private const int MoreHitHotkeyResetBase = 680;
     private const int MoreHitHotkeysResetAll = 720;
+    private const int MoreHitHotkeyScopeBase = 740;
 
     private int _hotkeyRecordIndex = -1;
     private string _hotkeyFeedback = "";
@@ -4417,7 +4419,7 @@ public sealed partial class FullUi
         => HotkeyCard1TopContent() + HotkeyCard1Height() + SettingsGroupGap + SettingsGroupHeadH;
 
     private float HotkeyCard2Height()
-        => SettingsCardPadY * 2f + (HotkeyRows.Length - HotkeyGlobalCount) * HotkeyRowH;
+        => SettingsCardPadY * 2f + (HotkeyRows.Length - HotkeyGlobalCount) * AnnotationHotkeyRowH;
 
     private float HotkeysSectionContentH()
         => HotkeyCard2TopContent() + HotkeyCard2Height() + SettingsContentBottomPad;
@@ -4426,14 +4428,14 @@ public sealed partial class FullUi
     {
         if (i < HotkeyGlobalCount)
             return HotkeyCard1TopContent() + SettingsCardPadY + i * HotkeyRowH;
-        return HotkeyCard2TopContent() + SettingsCardPadY + (i - HotkeyGlobalCount) * HotkeyRowH;
+        return HotkeyCard2TopContent() + SettingsCardPadY + (i - HotkeyGlobalCount) * AnnotationHotkeyRowH;
     }
 
     private RectF HotkeyRowRect(int i) => new()
     {
         MinX = SettingsContentLeft(), MinY = SettingsY(HotkeyRowContentY(i)),
         MaxX = SettingsContentLeft() + SettingsContentW(),
-        MaxY = SettingsY(HotkeyRowContentY(i)) + HotkeyRowH,
+        MaxY = SettingsY(HotkeyRowContentY(i)) + (i < HotkeyGlobalCount ? HotkeyRowH : AnnotationHotkeyRowH),
     };
 
     private RectF HotkeysResetAllRect()
@@ -4447,7 +4449,7 @@ public sealed partial class FullUi
     private void HotkeyRowRects(int i, out RectF capsule, out RectF clear, out RectF reset)
     {
         var row = HotkeyRowRect(i);
-        float cy = (row.MinY + row.MaxY) * 0.5f;
+        float cy = row.MinY + HotkeyRowH * 0.5f;
         float half = HotkeyBtnSize * 0.5f;
         reset = new RectF
         {
@@ -4468,15 +4470,34 @@ public sealed partial class FullUi
         };
     }
 
+    private RectF HotkeyScopeRect(int i)
+    {
+        if (i < HotkeyGlobalCount) return RectF.Empty;
+        var row = HotkeyRowRect(i);
+        return new RectF { MinX = row.MinX + SettingsCardPadX, MinY = row.MinY + HotkeyRowH,
+                           MaxX = row.MaxX - SettingsCardPadX, MaxY = row.MaxY - 2f };
+    }
+
+    internal bool RevealHotkeyScopeForTest(KeyAction action)
+    {
+        int i = Array.FindIndex(HotkeyRows, row => !row.IsGlobal && row.Action == action);
+        if (i < 0) return false;
+        ScrollSettingsTo(_settingsScroll + HotkeyScopeRect(i).MinY - SettingsViewportTop() - 80f);
+        var rect = HotkeyScopeRect(i);
+        return HotkeysHitAt((rect.MinX + rect.MaxX) * 0.5f, (rect.MinY + rect.MaxY) * 0.5f) == MoreHitHotkeyScopeBase + i;
+    }
+
     private static bool IsHotkeySettingsHit(int hit)
         => hit == MoreHitHotkeysResetAll
            || (hit >= MoreHitHotkeyRowBase && hit < MoreHitHotkeyRowBase + HotkeyRows.Length)
            || (hit >= MoreHitHotkeyClearBase && hit < MoreHitHotkeyClearBase + HotkeyRows.Length)
-           || (hit >= MoreHitHotkeyResetBase && hit < MoreHitHotkeyResetBase + HotkeyRows.Length);
+           || (hit >= MoreHitHotkeyResetBase && hit < MoreHitHotkeyResetBase + HotkeyRows.Length)
+           || (hit >= MoreHitHotkeyScopeBase + HotkeyGlobalCount && hit < MoreHitHotkeyScopeBase + HotkeyRows.Length);
 
     private static string HotkeyActionId(int hit)
     {
         if (hit == MoreHitHotkeysResetAll) return "settings.hotkeys.resetAll";
+        if (hit >= MoreHitHotkeyScopeBase) return $"settings.hotkeys.scope.a.{HotkeyRows[hit - MoreHitHotkeyScopeBase].Action}";
         int index = hit >= MoreHitHotkeyClearBase ? hit - (hit >= MoreHitHotkeyResetBase
             ? MoreHitHotkeyResetBase : MoreHitHotkeyClearBase) : hit - MoreHitHotkeyRowBase;
         string op = hit >= MoreHitHotkeyResetBase ? "reset" : hit >= MoreHitHotkeyClearBase ? "clear" : "record";
@@ -4494,6 +4515,7 @@ public sealed partial class FullUi
             if (capsule.Contains(x, y)) return MoreHitHotkeyRowBase + i;
             if (clear.Contains(x, y)) return MoreHitHotkeyClearBase + i;
             if (reset.Contains(x, y)) return MoreHitHotkeyResetBase + i;
+            if (i >= HotkeyGlobalCount && HotkeyScopeRect(i).Contains(x, y)) return MoreHitHotkeyScopeBase + i;
         }
         return MoreHitNone;
     }
@@ -4546,6 +4568,16 @@ public sealed partial class FullUi
             _host?.Commands.ResetAllHotkeys();
             StopHotkeyRecording(false);
             SetHotkeyFeedback("已全部恢复默认键位", false);
+            return;
+        }
+        if (hit >= MoreHitHotkeyScopeBase + HotkeyGlobalCount && hit < MoreHitHotkeyScopeBase + HotkeyRows.Length)
+        {
+            int i = hit - MoreHitHotkeyScopeBase;
+            StopHotkeyRecording(false);
+            bool enable = !HotkeyRowView(i).AnnotationGlobal;
+            string error = "";
+            bool ok = _host != null && _host.Commands.SetAnnotationGlobal(HotkeyRows[i].Action, enable, out error);
+            SetHotkeyFeedback(ok ? (enable ? "已启用全局生效" : "已恢复批注模式生效") : error, !ok);
             return;
         }
         if (hit >= MoreHitHotkeyRowBase && hit < MoreHitHotkeyRowBase + HotkeyRows.Length)
@@ -4684,7 +4716,7 @@ public sealed partial class FullUi
         _widgets.TextLeftMiddle(ctx, infoText, info, 11.5f, Brush(ctx, infoCol));
 
         DrawHotkeysGroup(ctx, 0, "全局热键（穿透与任意软件中生效）");
-        DrawHotkeysGroup(ctx, 1, "批注模式快捷键（批注中优先于底层，穿透时还给底层）");
+        DrawHotkeysGroup(ctx, 1, "批注模式快捷键（可选穿透时全局生效）");
         for (int i = 0; i < HotkeyRows.Length; i++) DrawHotkeyRow(ctx, i);
     }
 
@@ -4700,7 +4732,8 @@ public sealed partial class FullUi
             MinX = left, MinY = SettingsY(headTop),
             MaxX = left + width, MaxY = SettingsY(headTop) + SettingsGroupHeadH,
         }, title);
-        float cardH = SettingsCardPadY * 2f + count * HotkeyRowH;
+        float rowH = group == 0 ? HotkeyRowH : AnnotationHotkeyRowH;
+        float cardH = SettingsCardPadY * 2f + count * rowH;
         var card = new RectF
         {
             MinX = left, MinY = SettingsY(cardTopContent),
@@ -4709,7 +4742,7 @@ public sealed partial class FullUi
         DrawSettingsCard(ctx, card);
         for (int k = 1; k < count; k++)
             DrawSettingsRowDivider(ctx, card,
-                SettingsY(cardTopContent + SettingsCardPadY + k * HotkeyRowH));
+                SettingsY(cardTopContent + SettingsCardPadY + k * rowH));
     }
 
     private void DrawHotkeySmallButton(ID2D1DeviceContext ctx, RectF r, string glyph, bool enabled, bool hover)
@@ -4732,7 +4765,8 @@ public sealed partial class FullUi
         bool recording = _hotkeyRecordIndex == i;
         bool rowHot = _moreHover == MoreHitHotkeyRowBase + i
                       || _moreHover == MoreHitHotkeyClearBase + i
-                      || _moreHover == MoreHitHotkeyResetBase + i;
+                      || _moreHover == MoreHitHotkeyResetBase + i
+                      || _moreHover == MoreHitHotkeyScopeBase + i;
         if (rowHot)
             ctx.FillRoundedRectangle(
                 new RoundedRectangle(new Vortice.RawRectF(
@@ -4741,7 +4775,7 @@ public sealed partial class FullUi
 
         _widgets.TextLeftMiddle(ctx, rk.Label,
             new RectF { MinX = row.MinX + SettingsCardPadX, MinY = row.MinY,
-                        MaxX = cap.MinX - 10f, MaxY = row.MaxY },
+                        MaxX = cap.MinX - 10f, MaxY = row.MinY + HotkeyRowH },
             13f, Brush(ctx, InkCol));
 
         var cr = new RoundedRectangle(new Vortice.RawRectF(cap.MinX, cap.MinY, cap.MaxX, cap.MaxY), 8f, 8f);
@@ -4760,6 +4794,16 @@ public sealed partial class FullUi
 
         DrawHotkeySmallButton(ctx, clear, "✕", enabled: view.CanClear, hover: _moreHover == MoreHitHotkeyClearBase + i);
         DrawHotkeySmallButton(ctx, reset, "↺", enabled: !view.IsDefault, hover: _moreHover == MoreHitHotkeyResetBase + i);
+        if (!rk.IsGlobal)
+        {
+            var scope = HotkeyScopeRect(i);
+            var box = new RectF { MinX = scope.MinX, MinY = scope.MinY + 10f, MaxX = scope.MinX + 20f, MaxY = scope.MinY + 30f };
+            var rr = new RoundedRectangle(new Vortice.RawRectF(box.MinX, box.MinY, box.MaxX, box.MaxY), 4f, 4f);
+            ctx.DrawRoundedRectangle(rr, Brush(ctx, view.AnnotationGlobal ? Tokens.Accent : BorderCol), 1f);
+            if (view.AnnotationGlobal) _widgets.Text(ctx, "✓", box, 14f, Brush(ctx, Tokens.Accent), center: true);
+            scope.MinX = box.MaxX + 8f;
+            _widgets.TextLeftMiddle(ctx, "穿透 / 全局生效", scope, 12f, Brush(ctx, view.AnnotationGlobal ? Tokens.Accent : MutedCol));
+        }
     }
 
     // ---- 设置 → 手势与滚轮：自检钩子（2026-12-29）------------------------------

@@ -391,6 +391,10 @@ internal static class UnitTestsPpt
     [UnitTest]
     internal static void PptComSource_CrossHostArbitration_PrefersActiveShowHost()
     {
+        Check.Equal(PptShowHost.Wps, PptComSource.SelectAppHost(PptShowHost.Wps, PptShowHost.Office, PptShowHost.Office));
+        Check.Equal(PptShowHost.Office, PptComSource.SelectAppHost(PptShowHost.Office, PptShowHost.Wps, PptShowHost.Wps));
+        Check.Equal(PptShowHost.Wps, PptComSource.SelectAppHost(PptShowHost.None, PptShowHost.Wps, PptShowHost.Office));
+        Check.Equal(PptShowHost.Wps, PptComSource.SelectAppHost(PptShowHost.None, PptShowHost.Office, PptShowHost.Wps));
         Check.True(PptComSource.HostMatches(PptShowHost.Office, PptShowHost.Office));
         Check.True(PptComSource.HostMatches(PptShowHost.Wps, PptShowHost.Wps));
         Check.True(PptComSource.HostMatches(PptShowHost.None, PptShowHost.Office));

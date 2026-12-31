@@ -483,6 +483,10 @@ internal static class SettingsAudit
             ui.SettingsSetCategoryForTest(5);
             Check("快捷键页离屏绘制", RenderSettingsPng(ui, "settings-hotkeys.png"),
                   "reports/settings-hotkeys.png");
+            Check("快捷键作用域：清屏开关可滚动到达并命中", ui.RevealHotkeyScopeForTest(KeyAction.Clear), "scope=Clear");
+            Check("快捷键作用域离屏绘制", RenderSettingsPng(ui, "settings-hotkeys-scope.png"),
+                  "reports/settings-hotkeys-scope.png");
+            ui.SettingsSetCategoryForTest(5);
             bool hrStart = ui.StartHotkeyRecordingForTest(0);
             bool hrActive = ui.HotkeyRecordingActiveForTest;
             bool escConsumed = ui.HandleUiKey(0x1B /*Esc*/, false, false, false, false);

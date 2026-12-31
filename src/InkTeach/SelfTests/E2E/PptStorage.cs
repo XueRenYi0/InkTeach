@@ -547,6 +547,28 @@ internal sealed partial class App
                   _windows.All(w =>
                       (Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64() & Native.WS_EX_NOACTIVATE) != 0),
                   $"窗口数={_windows.Count}");
+            var ui = CurrentUi as InkUi.FullUi;
+            ui?.OpenMoreForTest();
+            SettleFrames(200);
+            int prev = fake.PrevCalls, next = fake.NextCalls;
+            bool local = HandleKeyDownForTest(0x22, 0);
+            bool registered = DispatchPptHotkeyForTest(0x21);
+            HandleKeyDownForTest(0x22, 0, isRepeat: true);
+            Check("更多打开：窗口与全局翻页键各只执行一次",
+                  local && registered && fake.NextCalls == next + 1 && fake.PrevCalls == prev + 1,
+                  $"local={local} registered={registered} next={fake.NextCalls-next} prev={fake.PrevCalls-prev}");
+            SetPassThroughFromUi(true);
+            SettleFrames(150);
+            next = fake.NextCalls;
+            local = HandleKeyDownForTest(0x22, 0);
+            Check("更多+穿透：覆盖层收到翻页键仍交给 PPT", local && fake.NextCalls == next + 1, $"next={fake.NextCalls-next}");
+            prev = fake.PrevCalls; next = fake.NextCalls;
+            HandleKeyDownForTest(0x22, KeyChord.ModCtrl);
+            Check("组合键不误翻 PPT", fake.NextCalls == next && fake.PrevCalls == prev, "Ctrl+PageDown");
+            ui?.CloseMoreForTest();
+            SetPassThroughFromUi(false);
+            fake.Slide = 1; fake.SlideId = 256; Step();
+
         }
 
         // ---- ①.6 悬停提示：页码格 / ◀ / ☰ / 菜单（2026-10-02，2026-11-15 加 ☰）----

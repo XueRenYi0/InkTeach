@@ -20,9 +20,14 @@ internal sealed class SettingsSaveGate
     /// <summary>排一次写盘：多次改动合并到最早的那个到期点。</summary>
     public void Schedule(double nowMs, double delayMs = 150)
     {
+        if (LastError.Length > 0 && !double.IsPositiveInfinity(DueMs)) return;
         double due = nowMs + delayMs;
         if (double.IsPositiveInfinity(DueMs) || due < DueMs) DueMs = due;
     }
+
+    /// <summary>空闲消息泵的唤醒期限。0 表示没有待保存的设置。</summary>
+    public int WaitMs(double nowMs) => double.IsPositiveInfinity(DueMs) ? 0
+        : Math.Max(1, (int)Math.Ceiling(DueMs - nowMs));
 
     public bool IsDue(double nowMs) => !double.IsPositiveInfinity(DueMs) && nowMs >= DueMs;
     public void ClearDue() => DueMs = double.PositiveInfinity;

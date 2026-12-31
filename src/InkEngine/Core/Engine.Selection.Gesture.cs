@@ -317,9 +317,10 @@ public partial class InkEngine
         var panel = FigureParamBar.PanelRect(frame.CanvasAabb, ui, FurnitureViewport, keys.Count);
         var track = FigureParamBar.TrackRect(FigureParamBar.RowRect(panel, row, ui), ui);
         float v = FigureParamBar.ValueAt(track, x, _figureParamMin, _figureParamMax);
+        var previousBounds = _figureParamStroke.PaddedBounds;
         FigureParamBar.Set(_figureParamStroke, _figureParamKey, v);
         _figureParamStroke.InvalidateMetrics();
-        MarkDocChanged(_figureParamStroke.PaddedBounds);
+        MarkDocChanged(previousBounds, _figureParamStroke.PaddedBounds);
     }
 
     private void FinishFigureParamDrag()
@@ -1804,8 +1805,9 @@ public partial class InkEngine
         float next = a + dir * range * 0.5f * dt;   // 2R / 4s = R/2 per sec
         if (next >= range) { next = range; cp.ParamAnimDir = -1; }
         else if (next <= -range) { next = -range; cp.ParamAnimDir = 1; }
+        var previousBounds = s.PaddedBounds;
         if (!s.SetCustomFuncParam(next, range)) return;
-        MarkDocChanged(s.PaddedBounds);
+        MarkDocChanged(previousBounds, s.PaddedBounds);
     }
 
     /// <summary>点 [−] / [+]：步进 ±0.1，一步撤销。</summary>

@@ -567,6 +567,8 @@ public partial class InkEngine
 
     private bool HandleKeyDownCore(int vk, uint mods, bool isRepeat)
     {
+        if (TryRecordShortcut(mods, (uint)vk)) return true;
+        if (TryRoutePptPagingKey(vk, mods, isRepeat)) return true;
         // 反馈群 / 赞赏码：Esc = 关掉（在说明页/面板之前，它是最上面那层）。
         if (!isRepeat && vk == 0x1B /*VK_ESCAPE*/ && FeedbackQrVisible)
         {
@@ -714,11 +716,8 @@ public partial class InkEngine
             return true;
         }
 
-        // **放映里属于 PPT 的那几颗键，转给放映程序**（2026-11-26 用户定：
-        // "ppt 中有覆盖层时，检测到 esc / pgdown / pgup / 左右键就传给 ppt 层"）。
-        // 老师用笔写一下，覆盖层就成了前台（触摸/笔的激活不走 WM_MOUSEACTIVATE，
-        // 见 Host 的 WM_POINTERACTIVATE 那条），这些键就会落到这里。
-        if (TryForwardPptKey(vk, isRepeat)) return true;
+        // Esc 优先由浮层处理，未消费时按放映状态转给 PPT。
+        if (TryForwardPptEscape(vk, mods, isRepeat)) return true;
 
         var hit = Keys.For(KeyScope.Annotation).FirstOrDefault(b => b.Chord.Equals(chord));
         if (hit == null) return false;

@@ -609,6 +609,8 @@ public sealed partial class FullUi
     }
 
     /// <summary>取色板色值输入框：只吃十六进制需要的键；编辑期间按键不落到画布/热键。</summary>
+    public bool KeyboardTextEditing => _hexEditing;
+
     public bool HandlePickerKey(int vk, bool ctrl)
     {
         if (_textFontMenuOpen)

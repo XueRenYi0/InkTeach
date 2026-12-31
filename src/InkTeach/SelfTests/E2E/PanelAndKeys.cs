@@ -5690,6 +5690,8 @@ internal sealed partial class App
             var (pass2, fail2) = KeyTestHotkeyPassThrough();
             pass += pass2; fail += fail2;
 
+            KeyTestPromotedScope(Check, mods3);
+
             // ⑦ 快捷键录入：临时 WH_KEYBOARD_LL 钩子生命周期（穿透态也能收键，退出必卸钩）
             var (passHook, failHook) = KeyTestHotkeyCaptureHook();
             pass += passHook; fail += failHook;
@@ -5707,6 +5709,34 @@ internal sealed partial class App
         }
         Console.WriteLine($"    快捷键设置子项：{(fail == 0 ? "PASS" : "FAIL")}（{pass} 通过 / {fail} 失败）");
         return fail;
+    }
+
+    private void KeyTestPromotedScope(Action<string, bool, string> check, uint mods3)
+    {
+        // 批注作用域可选常驻：默认清屏仍让路，选择全局后穿透中实际接 WM_HOTKEY。
+        bool bound = TrySetHotkeyFromUi(false, KeyAction.Clear, mods3, '7', out string scopeErr);
+        bool enabled = bound && SetAnnotationGlobalFromUi(KeyAction.Clear, true, out scopeErr);
+        var scopePrefs = new Dictionary<string, string>();
+        InkSettings.LoadUiPrefs(scopePrefs);
+        check("清屏作用域：全局注册并持久化", enabled && IsPromotedRegistered(KeyAction.Clear)
+            && scopePrefs.TryGetValue("hotkey.global.Clear", out var pref) && pref == "1", scopeErr);
+        SetPassThroughFromUi(true);
+        var scopeStroke = new Stroke { Tool = Tool.Pen, Color = InkPalette.PenBand[1].Color, Width = 6f };
+        scopeStroke.AddPoint(300, 300, 0.5f, 0);
+        scopeStroke.AddPoint(360, 330, 0.5f, 1);
+        Doc.AddStroke(scopeStroke);
+        var scopeKeys = new[] { KeyInput(0x11, false), KeyInput(0x12, false), KeyInput(0x10, false),
+                                KeyInput('7', false), KeyInput('7', true), KeyInput(0x10, true),
+                                KeyInput(0x12, true), KeyInput(0x11, true) };
+        Native.SendInput((uint)scopeKeys.Length, scopeKeys, Marshal.SizeOf<Native.INPUT_KBD>());
+        SettleFrames(200);
+        check("清屏作用域：穿透真键盘清空且保持穿透", enabled && PassThrough && Doc.Strokes.Count == 0,
+            $"pass={PassThrough} count={Doc.Strokes.Count}");
+        bool disabled = SetAnnotationGlobalFromUi(KeyAction.Clear, false, out scopeErr);
+        check("清屏作用域：关闭后注销常驻键", disabled && !IsPromotedRegistered(KeyAction.Clear), scopeErr);
+        SetPassThroughFromUi(false);
+        ResetHotkeyFromUi(false, KeyAction.Clear, out _);
+
     }
 
     /// <summary>自检子段：穿透态下收到全局热键 ToolPen/ToolEraser/ToggleBoard/ToolCapture 的唤醒行为。</summary>

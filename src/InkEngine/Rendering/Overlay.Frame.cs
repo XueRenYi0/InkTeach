@@ -100,7 +100,7 @@ internal sealed partial class OverlayWindow
 
     /// <summary>这扇窗这一刻画不画滚动条（多屏跳帧判据要读；和 <c>TryScrollBar</c> 同口径）。</summary>
     internal bool HasScrollBarForSkip(InkEngine app)
-        => app.ScrollBarVisible && TryScrollBar(app, out _);
+        => !ScrollBarDirtyBounds(app).IsEmpty;
 
     /// <summary>
     /// **本帧跳过了渲染**时把文档增量吸收进分块缓存（多屏按窗跳帧，2026-11-25）。
@@ -528,31 +528,7 @@ internal sealed partial class OverlayWindow
             _fullFramesLeft = 2;
         _feedbackQrWasVisible = app.FeedbackQrVisible;
 
-        // 滚动条画在右边缘，而且要淡出，所以画的那些帧必须算进脏区，
-        // 否则它消失之后会在屏幕上留一条擦不掉的线。
-        //
-        // ⚠ **两条纪律**：
-        //   ① 它是**单独一块**，不能并进静止图元的联合包围盒——它整屏高，
-        //      只要当前有一笔在屏幕左半边，联合包围盒就会变成"从笔迹到屏幕右缘"，
-        //      把"笔迹左边"整块排除在脏区外。2026-10-04 用户报的"滚完轮一按就闪/错位、
-        //      只在左侧"就是它兜出来的（配合相机变化只重画一帧）。分开之后互不拖累。
-        //   ② **只在它真的会画出来的时候才占脏区**（悬停/拖动/淡出窗口内）。不画就不占，
-        //      这样"这一帧什么都要不重画"时 `_frameDirty` 才是真的空、才能走整屏兜底
-        //      （对齐 Windows Terminal：没有失效就不 BeginPaint）。
-        //      淡出结束那一帧旧位置还要多擦一次，所以 UpdateFrameDirty 里会连上一帧的矩形一起加。
-        bool sbShown = TryScrollBar(app, out _)
-                       && (app.ScrollBarHover || app.ScrollBarDragging
-                           || (app.NowMs - app.ScrollBarActiveAtMs) / 1000.0 <= 3.5);
-        // 脏区一律窗口坐标（滚动条几何本身是屏幕坐标，这里只要"窗口右缘那一条"）。
-        _scrollbarRect = sbShown
-            ? new RectF
-              {
-                  MinX = Width - 30f * app.DpiScale,
-                  MinY = 0,
-                  MaxX = Width,
-                  MaxY = Height,
-              }
-            : RectF.Empty;
+
     }
 
     /// <summary>
@@ -633,12 +609,6 @@ internal sealed partial class OverlayWindow
         AddClipped(_frameDirty, _transientNow.Items);
         for (int i = 0; i < Math.Clamp(TransientHistoryFrames, 0, 2); i++)
             AddClipped(_frameDirty, _transientHistory[i].Items);
-
-        // 右缘滚动条那一条：**单独加**（理由见 ComputeTransientBounds 末尾；它整屏高）。
-        // 上一帧那一份也要加：它可能是"淡出结束、这一帧不再画"的第一帧，少加一帧就留下一条残影。
-        if (!_scrollbarRect.IsEmpty) AddClipped(_frameDirty, _scrollbarRect);
-        if (!_scrollbarRectPrev.IsEmpty) AddClipped(_frameDirty, _scrollbarRectPrev);
-        _scrollbarRectPrev = _scrollbarRect;
 
         // 界面每帧都会重新贴到后缓冲上，所以它那块区域每帧都得算进上屏的脏区，
         // 否则双缓冲一交换，界面就会闪一下或干脆不见了。

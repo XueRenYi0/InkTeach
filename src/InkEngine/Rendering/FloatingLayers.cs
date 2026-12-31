@@ -41,7 +41,7 @@ internal readonly record struct FloatingLayer(
 ///     不要在浮层状态里另存“上一帧矩形”——那份状态多个窗口共用，双屏时会互相覆盖；
 ///   · 每样东西各报一块，不并成大盒子：左上角一个框 + 右下角一条，并起来就等于整屏。
 ///
-/// 右缘滚动条不在表里：它整屏高、只在淡出窗口内占脏区，见 <c>ComputeTransientBounds</c>。
+/// 滚动条也单独登记一块，由每窗的双缓冲历史统一清理。
 /// </summary>
 internal static class FloatingLayers
 {
@@ -61,6 +61,7 @@ internal static class FloatingLayers
         new("libraryghost", LibraryGhost),
         new("ppt", PageBar),
         new("pageedge", PageEdges),
+        new("scrollbar", ScrollBar),
         new("replay", Replay),
         new("timer", TimerCard),
         new("roll", RollCard),
@@ -99,6 +100,9 @@ internal static class FloatingLayers
         r.Add(w.ScreenRectToWindow(screenRect)
             .Inflate(4f + app.FloatingTheme.ShadowReachLogical * w.Dpi / 96f));
     }
+
+    private static void ScrollBar(InkEngine app, OverlayWindow w, FloatingRects r)
+        => r.Add(w.ScrollBarDirtyBounds(app));
 
     // ---- 书写与指针 ------------------------------------------------------
 

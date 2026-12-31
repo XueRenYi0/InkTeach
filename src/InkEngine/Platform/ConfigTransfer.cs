@@ -350,11 +350,14 @@ public partial class InkEngine
 
         SyncEnginePrefsAfterImport();
         if (hotkeysChanged) ReRegisterHotkeysAfterConfig();
+        else RebuildShortcutRegistrations();
         try { Ui?.ReloadFromConfig(); }
         catch (Exception ex) { Console.WriteLine("[配置导入] 刷新界面失败：" + ex.Message); }
         _dirty = true;
         NotifyUiStateChanged();
-        message = "配置已导入并生效（快捷键、工具栏布局与偏好已更新）";
+        message = SettingsGate.LastError.Length == 0
+            ? "配置已导入并生效（快捷键、工具栏布局与偏好已更新）"
+            : "配置已在当前会话生效，保存失败，稍后自动重试：" + SettingsGate.LastError;
         return true;
     }
 
@@ -411,9 +414,8 @@ public partial class InkEngine
         }
 
         _uiPrefsDirty = true;
-        InkSettings.Save(Keys, UiPrefs, UpdateFeed.Url);
-        _uiPrefsDirty = false;
-        SettingsGate.ClearDue();
+        SettingsGate.Schedule(NowMs);
+        FlushSettings();
     }
 
     private static bool ApplyImportedProfile(ConfigBundle bundle, out string error)
@@ -464,18 +466,8 @@ public partial class InkEngine
         if (_windows.Count == 0) return;
         IntPtr h = _windows[0].Hwnd;
         for (int i = 1; i <= _hotkeyActions.Count; i++) Native.UnregisterHotKey(h, i);
-        if (_pptHotkeysOn)
-        {
-            for (int i = 0; i < _pptActiveHotkeys.Count; i++) Native.UnregisterHotKey(h, PptHotkeyBase + i);
-            _pptActiveHotkeys.Clear();
-            _pptHotkeysOn = false;
-        }
-        if (_freezeHotkeysOn)
-        {
-            for (int i = 0; i < _freezeActiveHotkeys.Count; i++) Native.UnregisterHotKey(h, FreezeHotkeyBase + i);
-            _freezeActiveHotkeys.Clear();
-            _freezeHotkeysOn = false;
-        }
+        RegisterPptHotkeys(false);
+        RegisterFreezeHotkeys(false);
         _hotkeysRegistered = 0;
         RegisterHotkeys();
         SyncModeHotkeys();

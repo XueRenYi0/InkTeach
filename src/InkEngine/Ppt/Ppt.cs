@@ -751,13 +751,17 @@ public partial class InkEngine
     /// <summary>工具栏收手时，若批注层仍握着前台，把翻页笔的键盘入口还给放映窗。</summary>
     private void RestorePptForegroundAfterUiInput()
     {
-        if (SelfCheckMode || !PptMode || BoardOn || UiOverlayOpen || _textBoxEditing
+        if (SelfCheckMode || !PptMode || BoardOn || UiOverlayOpen || PptKeyboardEditing
             || CaptureActive || ColorPickActive || LibraryPlacementMode || UiCapturing || _drawing || _touch.Any)
             return;
 
         var foreground = Native.GetForegroundWindow();
         // 老师已经切到别的应用时不抢前台；只恢复工具栏自己占住或系统暂时丢掉的焦点。
-        if (foreground != IntPtr.Zero && !IsOwnWindow(foreground)) return;
+        if (foreground != IntPtr.Zero && !IsOwnWindow(foreground))
+        {
+            Native.GetWindowThreadProcessId(foreground, out uint foregroundPid);
+            if (foregroundPid != (uint)Environment.ProcessId) return;
+        }
         var show = PptLaunch.FindShowWindow(out uint pid);
         if (show != IntPtr.Zero && show != foreground && PptLaunch.IsPptShowProcess(pid))
             PptLaunch.TrySetForeground(show);

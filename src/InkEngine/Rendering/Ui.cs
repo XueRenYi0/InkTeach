@@ -184,6 +184,9 @@ public interface IOverlayUi
     /// </summary>
     bool HandlePickerKey(int vk, bool ctrl) => false;
 
+    /// <summary>当前界面有正在输入文字的控件，翻页键应留给编辑。</summary>
+    bool KeyboardTextEditing => false;
+
     /// <summary>
     /// 设置页「快捷键」正在录入时，已注册的全局热键会以 WM_HOTKEY 到达（没有 WM_KEYDOWN）：
     /// 交给界面按候选组合处理。返回 true = 已消费，引擎不触发原动作。默认 false。
@@ -1109,6 +1112,7 @@ public interface IEngineCommands
     bool TrySetHotkey(bool isGlobal, KeyAction action, uint modifiers, uint vk, out string error);
     /// <summary>「设置 → 快捷键」清空一项（显式未绑定，落盘 "None"）。</summary>
     bool ClearHotkey(bool isGlobal, KeyAction action, out string error);
+    bool SetAnnotationGlobal(KeyAction action, bool enabled, out string error);
     /// <summary>「设置 → 快捷键」恢复某项默认（全局键走真实占用探测）。</summary>
     bool ResetHotkey(bool isGlobal, KeyAction action, out string error);
     /// <summary>「设置 → 快捷键」全部恢复默认。</summary>
@@ -1616,6 +1620,7 @@ public static class ShapeSpec
 public readonly struct HotkeyView
 {
     public bool IsGlobal { get; init; }
+    public bool AnnotationGlobal { get; init; }
     public KeyAction Action { get; init; }
     public bool IsBound { get; init; }
     public string ChordText { get; init; }

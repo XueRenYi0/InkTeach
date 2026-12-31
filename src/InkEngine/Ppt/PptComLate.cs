@@ -218,6 +218,35 @@ internal static unsafe class ComLate
         }
     }
 
+    /// <summary>窗口句柄是指针大小的整数，兼容 Office/WPS 返回的有符号和无符号 VARIANT。</summary>
+    internal static bool TryGetWindowHandle(IntPtr obj, out IntPtr hwnd)
+    {
+        hwnd = IntPtr.Zero;
+        if (obj == IntPtr.Zero || GetId(obj, "HWND", out int id) != 0) return false;
+        int hr = Invoke(obj, id, DISPATCH_PROPERTYGET, IntPtr.Zero, 0, out var v);
+        if (hr == unchecked((int)0x80020003))
+            hr = Invoke(obj, id, DISPATCH_METHOD | DISPATCH_PROPERTYGET, IntPtr.Zero, 0, out v);
+        if (hr != 0) { D($"HWND Invoke hr=0x{hr:X8}"); return false; }
+        try
+        {
+            long raw;
+            switch (v.vt)
+            {
+                case VT_I4: case VT_INT: raw = v.lVal; break;
+                case VT_UI4: case 23 /*VT_UINT*/: raw = (uint)v.lVal; break;
+                case VT_I8: case 21 /*VT_UI8*/: raw = v.llVal; break;
+                case VT_BSTR:
+                    if (v.ptr == IntPtr.Zero || !long.TryParse(Marshal.PtrToStringUni(v.ptr), out raw)) return false;
+                    break;
+                default: D($"HWND variant type={v.vt}"); return false;
+            }
+            hwnd = new IntPtr(raw);
+            D($"HWND vt={v.vt} value=0x{raw:X}");
+            return hwnd != IntPtr.Zero;
+        }
+        finally { Clear(ref v); }
+    }
+
     /// <summary>读一个字符串属性（BSTR）；拿不到返回 false。</summary>
     public static bool TryGetString(IntPtr obj, string name, out string value)
     {

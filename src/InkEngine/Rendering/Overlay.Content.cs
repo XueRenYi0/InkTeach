@@ -714,18 +714,8 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawScrollBar(InkEngine app)
     {
-        if (!app.ScrollBarVisible) return;               // 2026-10-09 起停用（见 Engine.ScrollBarEnabled）
-        if (!TryScrollBar(app, out var sb)) return;      // 画布只有一屏：没有滚动条
-
-        // 悬停/拖动中：不淡出，而且加粗——"这根线能拖"靠它自己说，
-        // 不靠换光标（手型按规范只能表示链接，四向箭头会被读成缩放）。
-        bool hot = app.ScrollBarHover || app.ScrollBarDragging;
+        if (!TryVisibleScrollBar(app, out var sb, out bool hot, out float alpha)) return;
         float dpi = Dpi / 96f;
-        double idle = (app.NowMs - app.ScrollBarActiveAtMs) / 1000.0;
-        float alpha = hot ? 1f
-                    : idle <= 3.0 ? 1f
-                    : MathF.Max(0f, 1f - (float)((idle - 3.0) / 0.4));
-        if (alpha <= 0.01f) return;
 
         float w = (hot ? 9f : 4f) * dpi;
         float x0 = sb.AxisX - w * 0.5f;
@@ -741,6 +731,23 @@ internal sealed partial class OverlayWindow
         _ctx.FillRoundedRectangle(
             new RoundedRectangle(new Vortice.RawRectF(x0, sb.ThumbTop, x0 + w, sb.ThumbTop + sb.ThumbLen), r, r),
             _scratch);
+    }
+
+    private bool TryVisibleScrollBar(InkEngine app, out ScrollBarLayout sb, out bool hot, out float alpha)
+    {
+        sb = default;
+        hot = app.ScrollBarHover || app.ScrollBarDragging;
+        double idle = (app.NowMs - app.ScrollBarActiveAtMs) / 1000.0;
+        alpha = hot || idle <= 3.0 ? 1f : MathF.Max(0f, 1f - (float)((idle - 3.0) / 0.4));
+        return app.ScrollBarVisible && alpha > 0.01f && TryScrollBar(app, out sb);
+    }
+
+    internal RectF ScrollBarDirtyBounds(InkEngine app)
+    {
+        if (!TryVisibleScrollBar(app, out var sb, out bool hot, out _)) return RectF.Empty;
+        float half = (hot ? 9f : 4f) * Dpi / 192f + 2f;
+        return ScreenRectToWindow(new RectF { MinX = sb.AxisX - half, MaxX = sb.AxisX + half,
+                           MinY = sb.Top - 2f, MaxY = sb.Bottom + 2f });
     }
 
     /// <summary>

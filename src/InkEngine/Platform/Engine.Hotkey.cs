@@ -19,51 +19,6 @@ public partial class InkEngine
     //  Hotkeys
     // =====================================================================
 
-    private void HandleHotkey(int id)
-    {
-        // 聚焦放大：Esc 只在聚焦期间注册成全局键 → 退出聚焦，而不是把放映结束掉。
-        if (id == FocusHotkeyId)
-        {
-            ExitFocus("Esc");
-            ApplyCursor();
-            _dirty = true;
-            return;
-        }
-        // 桌面批注导航键（121–124）：↑ ↓ PageUp PageDown 挪动笔迹层 / 微调选中。
-        if (id >= DesktopNavHotkeyBase && id < DesktopNavHotkeyBase + DesktopNavHotkeysVks.Length)
-        {
-            if (!DesktopNavHotkeysWantedNow) return;      // 状态切换后的滞后消息兜底忽略
-            HandleDesktopNavHotkey(id - DesktopNavHotkeyBase);
-            _dirty = true;
-            return;
-        }
-        // 定格临时全局键（141 起）：走与普通批注快捷键同一条命令入口。
-        if (id >= FreezeHotkeyBase && id < FreezeHotkeyBase + _freezeActiveHotkeys.Count)
-        {
-            HandleFreezeHotkey(id - FreezeHotkeyBase);
-            return;
-        }
-        // id 是"注册顺序"，动作由键位表决定（见 RegisterHotkeys）。
-        var action = ActionForHotkeyId(id);
-        if (action == KeyAction.None) return;
-        // 设置页正在录入快捷键：当前已注册的全局热键会以 WM_HOTKEY 到达（不是 WM_KEYDOWN），
-        // 先交给界面录入处理器当候选组合，不能直接触发原动作。
-        if (Ui != null)
-        {
-            var gb = Keys.Find(KeyScope.Global, action);
-            if (gb != null && gb.Chord.IsValid && Ui.HandleUiHotkey(gb.Chord.Modifiers, gb.Chord.Vk))
-            {
-                ApplyCursor();
-                _dirty = true;
-                return;
-            }
-        }
-        RunAction(action, fromGlobalHotkey: true);
-        // 换工具/换模式之后指针形状立刻要跟着变。
-        ApplyCursor();
-        _dirty = true;
-    }
-
     private bool _radialPaletteEnabled = true;
 
     /// <summary>
@@ -682,6 +637,9 @@ public partial class InkEngine
     protected virtual void Shutdown()
     {
         UninstallHotkeyCaptureHook();
+        FlushSettings();  // 先保存，再释放插件和窗口；退出末尾仍兜底写一次。
+        if (_windows.Count > 0)
+            foreach (int id in _promotedRegistered) Native.UnregisterHotKey(_windows[0].Hwnd, id);
         DocCam.Dispose(); NoiseMeter.Dispose();
         PluginHost.Shared.SetUiWakeup(null);
         PluginHost.Shared.SetHostCallbacks(null, null, null, null);

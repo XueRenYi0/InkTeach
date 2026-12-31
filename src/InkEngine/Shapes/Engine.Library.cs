@@ -491,6 +491,7 @@ public partial class InkEngine
             LibraryDropCategory = null;
             LibraryDropBefore = null;
         }
+        else RestorePptForegroundAfterUiInput();
         _dirty = true;
     }
 

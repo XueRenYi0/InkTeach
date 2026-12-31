@@ -634,6 +634,8 @@ internal static class UnitTestsCore
         Check.True(g.OnFailed(1150, "磁盘已满"), "首次失败应提示");
         Check.True(g.FailureCount == 1 && g.LastError == "磁盘已满" && g.IsDue(2150),
             "失败应保留 1s 后重试并记原因");
+        g.Schedule(1200);
+        Check.True(g.WaitMs(1200) == 950 && !g.IsDue(2149), "失败后的编辑不应打破重试退避");
         Check.True(!g.OnFailed(1650, "磁盘已满"), "5 秒内同一错误不重复弹 toast");
         g.OnSaved();
         Check.True(g.SaveCount == 1 && g.LastError == "" && double.IsPositiveInfinity(g.DueMs),
