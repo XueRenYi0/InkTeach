@@ -1,6 +1,6 @@
 # 目录树（自动生成，勿手改）
 
-> 生成：2026-12-31 ／ 脚本：`tools/gen-tree-map.ps1`
+> 生成：2026-12-30 ／ 脚本：`tools/gen-tree-map.ps1`
 > 用途：目录 = 功能域、文件名 = 功能块；先看树定位目录，再看行数决定读哪一段。
 > 语义导航（“某个需求该看哪 1–2 个文件”）看 `docs/module-map.md`；段落行号看 `docs/section-map.md`。
 
@@ -8,7 +8,7 @@
     **InkEngine/Ai/**
       - `AiApiSettings.cs` 37 行
       - `AiApiUi.cs` 189 行
-      - `AiCard.cs` 2,661 行 — AI 题卡：题干/答案/图形/交互。
+      - `AiCard.cs` 2,652 行 — AI 题卡：题干/答案/图形/交互。
       - `AiHttpClient.cs` 321 行 — 统一 AI HTTP 客户端底座：手写 OpenAI 兼容请求体、自动关思考、超时重试、内容与 JSON 抽取。
       - `AiPlotClient.cs` 294 行
       - `AiPlotMapper.cs` 542 行 — AI 作图原生映射器：把 PlotSpec 直接转换为 v11.3 原生数学对象（CustomFunc / 圆锥曲线 / Solid2 / …
@@ -20,8 +20,9 @@
       - `OcrText.cs` 148 行
 
     **InkEngine/Classroom/**
-      - `Classroom.cs` 2,313 行 — 计时/点名窗：状态、名单、窗口交互。
+      - `Classroom.cs` 1,476 行 — 计时卡：几何、状态、指针；引擎侧的课堂接线也在这里。
       - `ClassroomDraw.cs` 721 行 — 课堂窗绘制：卡片/按钮/名牌/环/分段表。
+      - `ClassroomTools.cs` 141 行 — 课堂工具的总成：计时卡 + 点名卡，两张卡共用的穿透开关、接输入小窗和对引擎的接口。
       - `NoiseAudioCapture.cs` 520 行 — 课堂实时分贝仪音频采集器：纯内存零落盘，WASAPI 共享模式主后端 + winmm 兜底，一阶 150Hz 高通 + 50ms RMS 能…
       - `NoiseClassProfileDialog.cs` 273 行 — 班级与大考原生轻量 Win32 模态设置对话框：班级名 / 大考倒计时开关 / 考试名称与四个一键预设 / 日期实时校验预览 / 破境小约定…
       - `NoiseCultivation.cs` 587 行 — V5 九境长线修仙成长：九境表、灵气换算、只进不退学年档案、考前冲刺与 9 成就勋章、5 秒二次防误触封存、一键恢复续修与 NativeAO…
@@ -31,21 +32,22 @@
       - `NoiseMeterLayout.cs` 553 行 — 课堂实时分贝仪纯几何排版与命中：统一尺寸徽章、352u 双档弹层（极简分贝无页签纯监测+纯励志壁纸 / 自习修仙完整 3 页签与三花五气二选…
       - `NoiseMeterLogic.cs` 789 行 — 课堂实时分贝仪纯逻辑状态机（V5）：三区滞回、5s 漏桶蓄能、一键校准、宽容改错分级能量、晚自习作息循环、末段冲刺、战报采样与结算文案
       - `NoiseMeterRender.cs` 586 行 — 课堂自习系统 Direct2D 徽章渲染器：宝石级呼吸灯珠徽章、宝石光晕卡片、微型三花/五气，并将弹层渲染委托给 NoisePopoverR…
-      - `NoiseMeterSession.cs` 786 行 — 课堂实时分贝仪会话控制器：生命周期、偏好持久化、主循环调度、三接输入小窗、徽章/弹层/壁纸底栏指针交互（组合逻辑/渲染/特效/壁纸）。
+      - `NoiseMeterSession.cs` 777 行 — 课堂实时分贝仪会话控制器：生命周期、偏好持久化、主循环调度、三接输入小窗、徽章/弹层/壁纸底栏指针交互（组合逻辑/渲染/特效/壁纸）。
       - `NoiseMeterWallpaper.cs` 779 行 — 自习修仙纯矢量 GPU 壁纸：28 条高中励志语录、4 套离屏位图缓存背景、动态大时钟/名言前景与 4 钮穿透底栏
       - `NoisePopoverRender.cs` 594 行 — 课堂自习系统 352u 高清晰分组卡片弹层 Direct2D 渲染器：分段页签栏、分组卡片、状态点开关胶囊、一体化步进条、× 仅收起与底栏退…
       - `NoiseSoundSynth.cs` 641 行 — 自习修仙 2.0 电影级 44.1kHz 立体声物理建模音效合成器与 winmm 异步播放：Karplus-Strong 古筝刮奏、气旋扫频…
       - `NoiseStudyExtras.cs` 476 行 — 自习修仙 V5 纯逻辑扩展：9 枚高中成就勋章目录、智能考前冲刺加速、全程分贝心电图采样器与本节静修战报（零 Win32/D2D 依赖）
       - `NoiseWallpaperVfx.cs` 590 行 — 自习修仙 V5 壁纸动态伴生特效（四主题星象/流萤/灵尘/极光）、顶部状态集群胶囊、破境约定、课间 90 点分贝心电图战报卡与穿透态关闭键接…
+      - `RollCall.cs` 718 行 — 点名卡：几何、名单、不重复池、滚动动画、指针。
 
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 221 行
       - `BoardHistory.cs` 189 行
-      - `Engine.cs` 3,459 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 4,214 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.cs` 3,471 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.Host.cs` 4,220 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 796 行 — 选择手势 / 统一上下文面板交互（开关、下拉、更多溢出、立体面板动作与撤销）。
-      - `Engine.Selection.Gesture.cs` 1,911 行 — 框选/套索/拖动/对齐吸附/美化入口。
+      - `Engine.Selection.Gesture.cs` 1,904 行 — 框选/套索/拖动/对齐吸附/美化入口。
       - `Engine.Selection.Vertex.cs` 2,304 行 — 图形端点编辑：起手/拖动/吸附/读数/提交。
       - `Engine.SelectionBar.Actions.cs` 371 行 — 操作条按钮动作分发（RunBarAction / RunBarButton）。
       - `Engine.SelectionBar.cs` 776 行 — 选中操作条的状态与动作：颜色/粗细/线型/锁定/层级/取色器/菜单。
@@ -53,8 +55,9 @@
       - `InkFile.cs` 605 行 — .inkb 的保存 / 打开：异步读盘与解析（按代作废）、打开前备份与轮转、界面命令接线。
       - `InkHistory.cs` 132 行
       - `InkSerializer.cs` 1,204 行 — .inkb 序列化：笔画/图像/块格式。
-      - `Model.EditActions.cs` 1,643 行 — 撤销/重做动作（Add/Remove/Erase/Transform/SetProp 等）。
-      - `Model.InkDocument.cs` 2,183 行 — 文档/页/槽/撤销栈/空间索引。
+      - `IOverlayHost.cs` 18 行 — 从引擎里拆出去的功能（回放、课堂卡片）共同要借的几样东西。
+      - `Model.EditActions.cs` 1,630 行 — 撤销/重做动作（Add/Remove/Erase/Transform/SetProp 等）。
+      - `Model.InkDocument.cs` 2,200 行 — 文档/页/槽/撤销栈/空间索引。
       - `Model.LaserTrail.cs` 185 行 — 激光笔轨迹（淡出、采样）。
       - `Model.Stroke.Axis2.cs` 306 行 — 独立平面坐标系 2.0 与智能数轴的模型辅助：字段复用映射、刻度/格距/区间几何、规范读数文案。
       - `Model.Stroke.cs` 1,255 行 — Stroke 核心：点、颜色、粗细、变换、几何入口（含 InkPiece 嵌套类）。
@@ -67,6 +70,7 @@
       - `Model.Stroke.UnitCircle.cs` 385 行 — 高中「单位圆（三角函数线）」：终边角 / 特殊角吸附与根式读数、正弦线 / 余弦线 / 正切线解析几何、持久开关映射与辅助外接。
       - `Model.Types.cs` 995 行 — Tool / StrokeKind / CurveAxis / RectF / InkPoint 等基础类型。
       - `NoteSourceIdentity.cs` 320 行 — 笔记缓存的源文件身份：路径相同但文件被换掉时，拒绝继承旧笔记。
+      - `NoteStore.cs` 216 行 — 笔记仓库：PPT 批注和文档批注共用的落盘规则（目录、认源文件、归档、读写删、没读进来的保护）。
       - `ProfileSwitch.cs` 77 行 — 单实例 Profile 交接协议（WM_COPYDATA magic/负载校验）与运行时切换安全门（纯逻辑）。
       - `Recovery.cs` 184 行
       - `Selection.cs` 4,439 行 — 选择框、手柄、变换矩阵、紧框与命中。
@@ -82,7 +86,7 @@
     **InkEngine/Doc/**
       - `BoardPanBounds.cs` 30 行 — 白板/文档拖页的纯数学夹紧判据：位移阈值、横向解锁倍率、惯性停轴判定。
       - `DocImageSource.cs` 292 行
-      - `DocImport.cs` 1,004 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
+      - `DocImport.cs` 1,006 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
       - `DocImport.Pan.cs` 797 行 — 文档「手掌」拖页 + 双指捏合缩放 / 放大后平移 / 触控板捏合缩放（文档相机）。
       - `DocMemory.cs` 86 行
       - `DocPages.cs` 690 行 — 文档页底层：页配方、惰性生成、视口窗口回收；缩放只记相机倍率（页位图恒 1×）。
@@ -91,7 +95,7 @@
       - `DocResume.cs` 342 行 — 文档「上次看到第 N 页」恢复提示：读写位置、卡片命中、继续/从头、落盘节流。
       - `DocResumeLayout.cs` 97 行 — 文档恢复提示卡的几何：卡片 / 两行字 / 两个按钮的矩形（画与命中同一份）。
       - `DocResumeStore.cs` 134 行 — 文档「上次看到第几页」的落盘：一文档一目录一小文本文件（跨会话恢复用）。
-      - `DocStore.cs` 352 行
+      - `DocStore.cs` 258 行
       - `Pdfium.cs` 563 行
 
     **InkEngine/DocCam/**
@@ -126,8 +130,8 @@
       - `DwellAssist.cs` 137 行
       - `Engine.Capture.cs` 772 行 — 截图状态、确认/取消、手柄与读数 + 定格（钉住笔迹）状态。
       - `Engine.Clipboard.cs` 550 行
-      - `Engine.Input.cs` 2,629 行 — 指针输入、停顿成型、动态橡皮。
-      - `Engine.TouchGestures.cs` 1,224 行 — 触摸手势：单指/双指/三指/长按/惯性。
+      - `Engine.Input.cs` 2,599 行 — 指针输入、停顿成型、动态橡皮。
+      - `Engine.TouchGestures.cs` 1,221 行 — 触摸手势：单指/双指/三指/长按/惯性。
       - `GoogleInkSlidingWindow.cs` 670 行 — Google Ink 滑动窗口输入。
       - `InkModel.cs` 285 行
       - `InkModelProbe.cs` 278 行
@@ -150,14 +154,14 @@
       - `WpfInkFit.cs` 599 行
 
     **InkEngine/Platform/**
-      - `AssistiveDot.cs` 307 行 — 常驻半透明悬浮呼出圆点（小白点）几何、停靠吸附、8 扇区配置持有与穿透输入小窗管理。
+      - `AssistiveDot.cs` 306 行 — 常驻半透明悬浮呼出圆点（小白点）几何、停靠吸附、8 扇区配置持有与穿透输入小窗管理。
       - `AutoStart.cs` 196 行
       - `Backup.cs` 455 行
-      - `ConfigTransfer.cs` 487 行 — 轻量配置的导出与导入（.inkconfig.json）：工具栏 Profile、快捷键、外观/书写/呼出盘偏好，不含板书、课件批注、名单与 …
+      - `ConfigTransfer.cs` 485 行 — 轻量配置的导出与导入（.inkconfig.json）：工具栏 Profile、快捷键、外观/书写/呼出盘偏好，不含板书、课件批注、名单与 …
       - `DesktopShortcuts.cs` 245 行 — NativeAOT 零反射创建/移除桌面快捷方式（主程序 / 白板 / 视频展台，纯 COM IShellLinkW + IPersistF…
       - `DiagLog.cs` 1,295 行 — 运行日志、设备卡、日志上传同意。
-      - `Engine.Hotkey.cs` 796 行 — 热键处理：WM_HOTKEY → 动作。
-      - `Engine.Keyboard.cs` 769 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
+      - `Engine.Hotkey.cs` 786 行 — 热键处理：WM_HOTKEY → 动作。
+      - `Engine.Keyboard.cs` 766 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 800 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
       - `Engine.Update.cs` 1,859 行 — 自动更新：检查/下载/换壳。
       - `EraserTelemetry.cs` 329 行
@@ -197,8 +201,8 @@
       - `BarLayout.cs` 634 行 — 界面浮动条中性布局契约（纯数据）与锚点几何求解（不依赖 InkUi/Tokens）。
       - `PageBarFade.cs` 77 行 — 翻页/缩放条待机半透明的纯状态机（42% 待机、淡入 120ms、淡出 240ms、悬停停留 1.2s、点击停留 2.0s）。
       - `PageEdge.cs` 159 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
-      - `PageEdgeBar.cs` 349 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
-      - `Ppt.cs` 3,545 行 — PPT 批注：放映联动、按页落盘、翻页。
+      - `PageEdgeBar.cs` 343 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
+      - `Ppt.cs` 3,395 行 — PPT 批注：放映联动、按页落盘、翻页。
       - `PptBar.cs` 661 行 — 合并翻页与缩放条几何（横/竖排热区、菜单/页号/缩放浮层定位）。
       - `PptComLate.cs` 383 行
       - `PptComSource.cs` 1,369 行 — PPT 放映联动：真实 COM 源（ROT / GetActiveObject / ViewType + 放映窗交叉验证）。
@@ -214,28 +218,29 @@
       - `Cursors.cs` 505 行
       - `Engine.Cursor.cs` 880 行 — 光标形状与滚动条交互。
       - `Engine.UiBridge.cs` 1,536 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
+      - `FloatingLayers.cs` 632 行 — 浮动图元登记表：画在内容层之上、不进分块缓存的每样东西，这一帧占窗口里哪几块。
       - `FuncAnalysisRenderer.cs` 356 行 — M4 自定义函数教学装饰层（Direct2D 独立渲染器，非 partial）：导函数 y=f'(x) 虚线叠加 / 零点极值点标注 / 水…
       - `GlyphFill.cs` 280 行
       - `Icons.Conic.cs` 11 行 — 统一上下文面板自绘图标里需要"面填充"的那几枚（24×24 路径数据，交给 SvgPath 解析；线描的走 ConicGlyphs 直接用 …
       - `Icons.Paths.cs` 142 行
       - `Icons.Radial.cs` 42 行 — 呼出盘自定义动作补充图标路径（图形/截屏/重做/白板/鼠标/文本/定格/上下翻）。
       - `LegacyOverlayLayer.cs` 74 行
-      - `MultiMonitorSkip.cs` 457 行 — 多屏按窗跳帧：这一帧某扇覆盖窗口要不要 RenderFrame+Present 的纯判定、帧级事实收集、每窗一帧记忆。
+      - `MultiMonitorSkip.cs` 397 行 — 多屏按窗跳帧：这一帧某扇覆盖窗口要不要 RenderFrame+Present 的纯判定、帧级事实收集、每窗一帧记忆。
       - `Overlay.Axis2.cs` 563 行 — 独立平面坐标系 2.0 / 智能数轴 / 空间直角坐标系的刻度、标签与坐标面装饰渲染（Direct2D 原生，无反射）。
       - `Overlay.Capture.cs` 884 行 — 截图取景框绘制：遮罩/准线/读数/手柄。
       - `Overlay.Content.cs` 786 行 — 内容层合成：分块光栅、相机变换、缩放合成、滚动条。
-      - `Overlay.cs` 1,515 行 — 覆盖层主文件：窗口/初始化/生命周期。
-      - `Overlay.Frame.cs` 2,702 行 — 覆盖层帧渲染：内容/界面/装饰合成。
+      - `Overlay.cs` 1,444 行 — 覆盖层主文件：窗口/初始化/生命周期。
+      - `Overlay.Frame.cs` 2,009 行 — 覆盖层帧渲染：内容/界面/装饰合成。
       - `Overlay.NormalDist.cs` 236 行 — 概率统计「正态分布曲线」装饰层（Direct2D 原生）：3σ 三层递进阴影与轴下三层水平跨度指示线（68.3% / 95.4% / 99.…
       - `Overlay.PlaneGeom2.cs` 333 行 — 平面几何 2.0 辅助装饰层（Direct2D 原生）：三角形高线 / 中线与重心 / 角平分线 / 外接圆 / 内切圆 / 边角标注；圆 …
       - `Overlay.PptBar.BoardBg.cs` 115 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
       - `Overlay.PptBar.cs` 799 行 — PPT 条/回放条/滚动条绘制。
       - `Overlay.Radial.cs` 800 行 — 呼出盘绘制。
-      - `Overlay.Readout.cs` 1,995 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
+      - `Overlay.Readout.cs` 1,998 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
       - `Overlay.SelectionBar.cs` 2,355 行 — 选中操作条/色板/字体/图层/菜单的绘制。
       - `Overlay.Solid2.cs` 499 行 — 立体几何辅助装饰层（Direct2D 原生）：高线 / 底面中心对角线 / 外接球 / 体对角线 / 面对角线 / 棱中点 / 轴截面 / …
       - `Overlay.Toast.cs` 370 行
-      - `Overlay.Ui.cs` 2,341 行 — 界面层合成与界面位图上传。
+      - `Overlay.Ui.cs` 2,340 行 — 界面层合成与界面位图上传。
       - `Overlay.UnitCircle.cs` 222 行 — 高中「单位圆（三角函数线）」装饰层（Direct2D 原生）：坐标轴箭头、角度小弧与标注、白边高对比动点 P、正弦线 MP / 余弦线 OM…
       - `Overlay.VertexLabels.cs` 32 行 — 一键顶点字母装饰层（Direct2D 原生）：按 VertexLabels 纯几何生成字母，SolidLabelAtCanvas 轻白底加粗…
       - `OverlayCoords.cs` 65 行 — 覆盖窗口的坐标换算（画布 ↔ 窗口 ↔ 屏幕）与窗口裁剪：纯数学、无状态，OverlayWindow 与单测共用。
@@ -249,14 +254,15 @@
       - `WindowOpacityFx.cs` 96 行 — 窗口整体透明度的 DirectComposition 合成期状态（每个覆盖窗口一份）。
 
     **InkEngine/Replay/**
-      - `Replay.cs` 563 行
+      - `Replay.cs` 299 行
+      - `ReplaySession.cs` 276 行 — 回放会话：时间轴推进、影子文档、控制条输入。自己持有状态，只通过 IReplayHost 用引擎。
 
     **InkEngine/Shapes/**
       - `CollectionFingerprint.cs` 99 行
       - `ConicAuxGeometry.cs` 798 行 — 三件圆锥曲线试点的辅助几何（局部坐标系/准线/开关换向的纯数学），供渲染、熔墨、包围盒、面板共用。
       - `ConicDemo.cs` 299 行 — 三件圆锥曲线试点的“定义演示”纯数学与运行时辅助（状态推进/动点/读数/第二行几何）。
       - `ConicFocalChord.cs` 333 行 — 圆锥曲线（焦点椭圆 / 双曲线 / 抛物线）「焦点弦 / 中点弦」纯解析几何：过焦点作倾角 θ 的直线、求两交点 A/B 与中点 M、倾角吸…
-      - `ConicPanelState.cs` 220 行 — 三件圆锥曲线统一上下文面板的运行时状态（下拉/悬停/缓存/脏区记忆，不存档、不进撤销）。
+      - `ConicPanelState.cs` 212 行 — 三件圆锥曲线统一上下文面板的运行时状态（下拉/悬停/缓存/脏区记忆，不存档、不进撤销）。
       - `CustomFuncExprDialog.cs` 376 行 — 自定义函数「编辑公式」原生轻量 Win32 模态对话框（单行输入 + 实时语法校验 + 5 个高三导数母图一键填充）。
       - `ElemFuncAnalysis.cs` 608 行 — M4 高三导数教学可视化纯数学核心：有效函数/导数求值、导函数采样（按 Stroke 引用 + Revision 惰性缓存）、零点/极值点自…
       - `ElemFuncAnalysis.Scan.cs` 358 行 — M4 水平穿线 y=m 求解 / 拖动手柄 / 吸附映射 / 读数格式化，以及临界点标签格式化与 Liang-Barsky 裁剪几何工具。
@@ -286,7 +292,7 @@
       - `FavoriteTransfer.cs` 149 行
       - `FigureParamBar.cs` 126 行
       - `FigureRenderer.cs` 188 行
-      - `FuncExprEditorState.cs` 556 行 — 自定义函数一体化公式编辑器纯状态与编辑逻辑（零 UI / Win32 依赖）：选区/光标编辑、实时校验预览、4 组母图模板、最近使用历史（手…
+      - `FuncExprEditorState.cs` 555 行 — 自定义函数一体化公式编辑器纯状态与编辑逻辑（零 UI / Win32 依赖）：选区/光标编辑、实时校验预览、4 组母图模板、最近使用历史（手…
       - `LibraryLayout.cs` 554 行
       - `MathTemplates.cs` 266 行 — 收藏库一键导入「初高中数学常用模板」：6 组课堂高价值原生 Stroke 组合，写入「数学模板」分类（自动指纹去重、不覆盖用户收藏）。
       - `PlotExpression.cs` 273 行
@@ -323,8 +329,8 @@
       - `LatexCompat.cs` 387 行
       - `MathRenderer.cs` 15 行 — 数学公式渲染入口：直接委派纯 Direct2D 矢量公式引擎 D2dMathEngine（已彻底移除 SkiaSharp / CSharpM…
       - `TextBoxBackground.cs` 82 行
-      - `TextBoxEditing.cs` 2,682 行 — 普通文本框插入/编辑/结束/富文本只读卡。
-      - `TextBoxSelection.cs` 474 行
+      - `TextBoxEditing.cs` 2,648 行 — 普通文本框插入/编辑/结束/富文本只读卡。
+      - `TextBoxSelection.cs` 462 行
       - `TextInputService.cs` 568 行
       - `TextStyles.cs` 438 行
       - `WindowlessTextControl.cs` 1,098 行 — 无窗口 RichEdit（ITextServices）宿主。
@@ -345,7 +351,7 @@
       - `App.Dev.PageShow.cs` 862 行 — 界面出图 / 状态探针：--panelshow 离屏截图、--pageshow 画布截图。
       - `App.Dev.Render.cs` 484 行
       - `App.Dev.Sheets.cs` 387 行
-      - `App.Dev.Showcase.cs` 563 行
+      - `App.Dev.Showcase.cs` 559 行
       - `App.Dev.Smooth.cs` 765 行 — 平滑/运动模型展示工具（开发期）。
       - `App.Dev.TextShow.cs` 467 行
       - `AppIconUi.cs` 199 行
@@ -417,7 +423,7 @@
         - `NoiseMeterTest.cs` 784 行 — 课堂自习系统 L2 E2E 自检（--noisetest：入口/穿透小窗/声学能量/三名自选/交互持久化/讲题免检/自习壁纸/作息课间/境界…
         - `NoiseStudyV5Test.cs` 370 行 — 自习修仙 V5 L2 验收（班级与大考弹窗 AutoConfirm 链路 / 课间战报卡显隐与 × 关闭 / 9 成就条与 Tab3 布局无…
         - `NoteIsolation.cs` 406 行 — 笔记隔离专项 E2E：PDF / 白板 / PPT / 展台互不串槽（--notetest）。
-        - `OverlayAudit.cs` 218 行
+        - `OverlayAudit.cs` 222 行
         - `PageAudit.cs` 153 行
         - `PanelAndKeys.cs` 6,587 行 — 产品界面/键位/穿透 E2E。
         - `PdfExportTest.cs` 794 行 — PDF 批注导出专项 E2E：矢量页 + 墨迹层 + 内嵌可回编笔记（--pdftest）。
@@ -443,7 +449,7 @@
         - `ShapeAudit.cs` 561 行
         - `ShapeConicVerify.cs` 755 行 — 2026-12-23 第二轮实机复测：圆锥曲线拖动回归（双曲线 a/b 手柄配套、椭圆演示拖 P 本体可见）+ 逐帧录屏验证。
         - `ShapeConicVerify.HighSchool.cs` 323 行 — 2026-12-23 第五轮：抛物线 M 控开口 / 常驻 P、双曲线焦点 c / 渐近线 θ 与辅助线配套的 E2E。
-        - `ShapeContextPanel.cs` 3,113 行 — 统一上下文面板专项 E2E（三件圆锥曲线试点 / 轴与数轴 / 全系立体几何与三棱锥高考构型 / 空间坐标系：开关、下拉、撤销、锁回退、几何…
+        - `ShapeContextPanel.cs` 3,116 行 — 统一上下文面板专项 E2E（三件圆锥曲线试点 / 轴与数轴 / 全系立体几何与三棱锥高考构型 / 空间坐标系：开关、下拉、撤销、锁回退、几何…
         - `ShapeElemFuncVerify.Batch2.cs` 643 行 — 初等函数第二批（一次函数 / 二次函数 / 对勾函数 / 区间最值标尺 / 三角函数统一面板）专项 E2E 回归（--elemfunctes…
         - `ShapeElemFuncVerify.Batch3.cs` 187 行 — 初等函数第三批（描点作图演示 / 指数对数四线对比 / 三角函数多周期与轴延展 / 曲线页 14 卡小样）离屏出图（--elemfuncsh…
         - `ShapeElemFuncVerify.cs` 800 行 — 初等函数第一批（反比例/指数/对数/幂函数）阶段 3：专项 E2E 回归（--elemfunctest）与离屏出图（--elemfuncsh…
@@ -465,7 +471,7 @@
         - `TimerDocTest.cs` 263 行 — 计时器 / 点名 × 文档 E2E（PDF 不被穿透吞掉 / 关文档补穿透）。
         - `ToastTest.cs` 43 行
         - `Topmost.cs` 92 行 — 白板 / PDF 窗口置顶层级自检 --topmosttest：默认开、关 = 普通窗口层、弹框借还焦点不残留置顶、桌面批注不受这个开关影响…
-        - `Touch.cs` 2,740 行 — 触摸手势 E2E。
+        - `Touch.cs` 2,745 行 — 触摸手势 E2E。
         - `UiDragGhost.cs` 221 行
         - `Zoom.cs` 792 行 — 文档缩放 E2E（阶段 2：渲染核心 + 引擎缩放 API）。
         - `ZoomSelection.cs` 301 行 — 文档缩放 E2E（选中家具：手柄 / 操作条 / 面板 / 旋转柄在缩放下的屏幕恒定性）。
@@ -478,7 +484,7 @@
         - `DocCamDiag.cs` 140 行 — 摄像头后端兼容性诊断（--doccamdiag）：对比 MF 与系统能看到哪些设备，定位"拿不到摄像头"。
         - `DocCamPerf.cs` 73 行 — 视频展台性能基准（--doccamperf）：量化每帧各环节耗时，用于优化前后对比。
         - `DocCamProbe.cs` 62 行 — 视频展台实机探针（--doccamprobe）：验证采集路径与相机属性探测没被改坏。
-        - `UnitTestRunner.cs` 786 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
+        - `UnitTestRunner.cs` 785 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
         - `UnitTests.AiCore.cs` 369 行 — AI 独立模块底座单测：AiHttpClient 请求体/关思考/JSON 抽取、AiRegistry 与记忆状态持久化、选中条 Class…
         - `UnitTests.Algo.cs` 161 行 — L1 纯逻辑测试：空闲瘦身状态机（IdleMemoryTrimmer）。
         - `UnitTests.AreaEraserAudit.cs` 268 行 — 面积擦全量 StrokeKind 审计辅助：保护 / 熔墨 / 轮廓断点 / 扇形精确采样。
@@ -487,6 +493,7 @@
         - `UnitTests.BarLayout.cs` 251 行 — 浮动条中性布局契约（锚点/items 映射/旧默认等价/缓存）L1 纯逻辑单测。
         - `UnitTests.Camera.cs` 414 行
         - `UnitTests.CaptureHotkeys.cs` 170 行 — L1 单测：截图贴当前白板页避让布局 + 全局热键默认/清空/落盘 + 两层冲突检测。
+        - `UnitTests.Classroom.cs` 130 行 — L1 纯逻辑测试：课堂工具（计时卡 / 点名卡 / 自动穿透），不建窗口，用假的 IClassroomHost。
         - `UnitTests.ConfigTransfer.cs` 204 行 — 轻量配置导出/导入（.inkconfig.json）与历史清理默认 1 年的单元测试。
         - `UnitTests.ConicProperties.cs` 685 行 — 圆锥曲线试点（焦点椭圆 / 双曲线 / 抛物线）阶段 3 扩展回归：默认焦点隐藏、函数隐藏坐标系四向裁剪手柄拖动与撤销。
         - `UnitTests.ConicProperties.FuncClip.cs` 137 行 — 圆锥曲线试点阶段 3 扩展回归（拆分）：全部函数隐藏坐标系四向裁剪手柄、拖动局部裁剪与一步撤销。
@@ -511,10 +518,10 @@
         - `UnitTests.Overlay.cs` 202 行
         - `UnitTests.PageZoomBar.cs` 402 行 — 阶段 3A：合并翻页+缩放条纯几何、8 档位置、拆分独立缩放条、PPT 聚焦阶梯与对侧精简条契约单测。
         - `UnitTests.PenFine.cs` 100 行 — 画笔不透明度 / 笔槽 5-6 字段兼容 / 属性卡精调区几何的 L1 纯逻辑单测。
-        - `UnitTests.Perf.cs` 557 行 — L1 纯逻辑测试：多屏跳帧判定 / 高压保险丝 / 三段式点抽稀 / 熔墨精确折线 / 顶点圆心吸附 + Shift 正比例。
+        - `UnitTests.Perf.cs` 656 行 — L1 纯逻辑测试：多屏跳帧判定 / 高压保险丝 / 三段式点抽稀 / 熔墨精确折线 / 顶点圆心吸附 + Shift 正比例。
         - `UnitTests.PlaneGeom2.cs` 503 行 — P2 阶段 1 平面几何 2.0 纯逻辑回归：三角形规整 / 三心四线两圆 / 直角判定、圆切线垂直性 / 垂径定理 / 圆周角定理、手柄位…
         - `UnitTests.Plugins.cs` 664 行 — L1 纯逻辑测试：插件 JSON 源生成、双目录优先级、离线包导入与 Zip-Slip 防护、命名管道 IPC、闲置休眠判定。
-        - `UnitTests.Ppt.cs` 440 行
+        - `UnitTests.Ppt.cs` 462 行
         - `UnitTests.R12.cs` 203 行 — R12 单元测试：笔锋追赶段 / 空闲内存回收节奏 / 展台相册压实 / 翻页条待机淡出。
         - `UnitTests.RadialDot.cs` 192 行 — 阶段 4-1 呼出盘目录 / 小白点纯逻辑单测。
         - `UnitTests.RelationSnap.cs` 357 行 — L1 纯逻辑测试：几何关系吸附 2.0（垂直 / 相切 / 平行 / 共线 / 优先级）。
