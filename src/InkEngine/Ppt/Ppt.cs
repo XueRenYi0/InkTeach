@@ -775,7 +775,7 @@ public partial class InkEngine
     private void PptExitGraceTick()
     {
         var s = _pptWatcher != null ? _pptWatcher.Snapshot() : _pptSource?.Poll() ?? default;
-        if (s.Showing && s.Total > 0)
+        if (s.Usable)
         {
             _pptExitGraceUntilMs = 0;
             Console.WriteLine("[PPT] 读数恢复（自愈成功），继续放映");
@@ -824,8 +824,33 @@ public partial class InkEngine
 
         var s = _pptWatcher != null ? _pptWatcher.Snapshot() : _pptSource.Poll();
         if (s.SameAs(_pptSeen)) return;
+        bool tellUnknown = s.UnknownForLong && !_pptSeen.UnknownForLong;
         _pptSeen = s;
         ApplyPptState(s);
+        if (tellUnknown && PptPageUnknown) ShowToast(PageUnknownText, 6000);
+    }
+
+    /// <summary>放映窗认出来了、页码却读不到（见 <see cref="PptBlindDeck"/>）：条照用，页码画"–"。</summary>
+    internal bool PptPageUnknown => PptMode && PptBlindDeck.IsBlindKey(_pptKey);
+
+    /// <summary>这份演示文稿的批注能不能落盘：没有真实身份的临时课件一律不写、不读、不删。</summary>
+    private bool PptKeyOnDisk => _pptKey.Length > 0 && !PptBlindDeck.IsBlindKey(_pptKey);
+
+    private const string PageUnknownText = "读不到这份课件的页码：可以翻页和批注，但这次的批注不会自动保存";
+
+    /// <summary>读到真实页码后，把"页码未知"那几秒写在当前页上的字带过来（那一页原有的批注保留）。</summary>
+    private void CarryBlindInk(byte[] ink, int key)
+    {
+        if (ink == null) return;
+        try
+        {
+            var add = InkSerializer.LoadStrokes(ink, out int maxId);
+            var all = new List<Stroke>(Doc.StrokesOf(key) ?? new List<Stroke>());
+            if (all.Count > 0) foreach (var s in add) s.Id = 0;      // 重新编号，别和原有的撞上
+            all.AddRange(add);
+            Doc.LoadPageContent(key, all, maxId);
+        }
+        catch (Exception ex) { Console.WriteLine("[PPT] 临时课件上的批注没带过来：" + ex.Message); }
     }
 
     /// <summary>
@@ -848,12 +873,21 @@ public partial class InkEngine
     {
         ExitFocus("换演示文稿");
         if (_textBoxEditing) EndTextBoxEditFromUi(true);
+        if (!BoardOn) FinishGestureBeforePageSwitch();   // 正写到一半的那笔归旧稿，别丢也别带到新稿
+        byte[] blindInk = null;
+        if (!string.IsNullOrEmpty(s.BlindKey) && string.Equals(s.BlindKey, _pptKey, StringComparison.Ordinal))
+        {
+            // 同一场放映，只是刚读到真实页码：先前写的字属于屏幕上这一页。
+            var ink = Doc.StrokesOf(BoardOn ? _boardReturnKey : Doc.PageKey);
+            if (ink?.Count > 0) blindInk = InkSerializer.SaveStrokes(ink);
+        }
         SaveAllPptPages();              // 只写旧稿自己的 PPT 页；PDF/白板/展台不归它
         _pptKey = s.Key ?? "";
         PptSlide = s.Slide;
         PptTotal = s.Total;
-        bool identityChanged = PptStore.Prepare(_pptKey, s.FullName);
+        bool identityChanged = PptKeyOnDisk && PptStore.Prepare(_pptKey, s.FullName);
         PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页；其它页翻到再读
+        CarryBlindInk(blindInk, PageKeyOf(s));
         if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
         if (BoardOn) _boardReturnKey = PageKeyOf(s);
         else GotoPage(PageKeyOf(s));
@@ -884,8 +918,9 @@ public partial class InkEngine
 
     private void ApplyPptState(in PptSnapshot s)
     {
-        if (s.Showing && s.Total > 0)
+        if (s.Usable)
         {
+            _pptExitGraceUntilMs = 0;        // 读到了就不用再等（换了一家放映也算）
             if (!PptMode)
             {
                 EnterPptMode(s);
@@ -982,7 +1017,7 @@ public partial class InkEngine
         // 开关：每次进放映读一次（默认开）——"关"时下面的读盘 / 写盘全跳过。
         NotesAutoSaveOn = GetUiPref(NotesAutoSavePref) != "0";
         PptClearConfirm = false;
-        bool identityChanged = PptStore.Prepare(_pptKey, s.FullName);
+        bool identityChanged = PptKeyOnDisk && PptStore.Prepare(_pptKey, s.FullName);
         PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页（懒加载，见方法注释）
         if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
         // 位置：进放映时读一次（老师上次拖到哪儿，这次还在那儿——用户 2026-09-26 要的）。
@@ -1124,7 +1159,7 @@ public partial class InkEngine
     /// <summary>读一页（同一页只读一次；没有文件也记住，避免反复 IO）。</summary>
     private void LoadPptPage(int key)
     {
-        if (_pptKey.Length == 0 || !InkDocument.IsPptPageKey(key)) return;
+        if (!PptKeyOnDisk || !InkDocument.IsPptPageKey(key)) return;
         if (_pptLoadedPages.Contains(key)) return;
         if (!NotesAutoSaveOn)
         {
@@ -1166,7 +1201,7 @@ public partial class InkEngine
         // **只允许 PPT 页槽**：0 / 白板 / 展台 / PDF 文档页都不归演示文稿管。
         // 尤其是 `MaybeAutoSave` 的 PPT 分支在“白板盖在 PPT 上”时当前页是
         // BoardPageKey——少了这一句就会把白板笔迹写成 PPT 页文件。
-        if (!InkDocument.IsPptPageKey(key) || _pptKey.Length == 0) return;
+        if (!InkDocument.IsPptPageKey(key) || !PptKeyOnDisk) return;
         if (!NotesAutoSaveOn) return;              // 关着就一个字都不写（"不碰盘"的语义在这里兑现）
         var strokes = Doc.StrokesOf(key);
         if (strokes == null) return;
@@ -1201,7 +1236,7 @@ public partial class InkEngine
         // 换稿、退放映或退出软件都先完成当前 PPT 页上的草稿，再保存旧 Key。
         // 白板 / 文档上的草稿与 PPT 无关，不在这里提前结束。
         if (PolylineActive && InkDocument.IsPptPageKey(Doc.PageKey)) PolylineFinish();
-        if (_pptKey.Length == 0) return;
+        if (!PptKeyOnDisk) return;
         int saved = 0;
         foreach (int key in Doc.PageKeys())
         {
@@ -2715,7 +2750,11 @@ public partial class InkEngine
             _pptPressed = false;
             _pptZoomPressed = false;
             var zone = BarZoneAt(x, y);
-            if (!zoomPressed && zone == PptBarZone.Page)
+            if (!zoomPressed && zone == PptBarZone.Page && !BoardOn && PptPageUnknown)
+            {
+                ShowToast(PageUnknownText, 4000);      // 不知道有几页，格子无从画起
+            }
+            else if (!zoomPressed && zone == PptBarZone.Page)
             {
                 PptPagePanelOpen = true;
                 PptMenuOpen = false;               // 三层浮层不并存
@@ -3320,11 +3359,11 @@ public partial class InkEngine
         if (_pptKey.Length == 0) return;
         // 懒加载后内存里可能只有当前页：**清空前先把所有页读回来**，
         // 否则 `ClearAllSlides` 只能撤销已加载的那几页，盘上其它页被删就救不回来。
-        foreach (int key in PptStore.ListPageKeys(_pptKey)) LoadPptPage(key);
+        if (PptKeyOnDisk) foreach (int key in PptStore.ListPageKeys(_pptKey)) LoadPptPage(key);
         // 2026-10-14：改成**一步撤销**的跨页清空（见 ClearSlidesAction）——
         // 用户定的口径是"清除全部墨迹在哪儿点都得能撤销"。
         var (pages, strokes) = Doc.ClearAllSlides();
-        PptStore.DeleteAll(_pptKey);
+        if (PptKeyOnDisk) PptStore.DeleteAll(_pptKey);
         Doc.InvalidateAll();
         _dirty = true;
         Console.WriteLine(pages == 0

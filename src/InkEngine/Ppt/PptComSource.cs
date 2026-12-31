@@ -34,6 +34,11 @@ internal sealed class PptComSource : IPptSource
     private long _nextPresRecoverMs;          // 下一次允许"ActivePresentation 读空 → 重扫 ROT"的时刻
     private long _nextRotRescanMs;            // 下一次允许"不在放映 → 看别家是否在放映"的时刻
     private long _nextFallbackRebindMs;        // 第④条兜底自愈重连节流（每 1.5 秒最多一次）
+    private long _nextCrossRebindMs;           // 下一次允许"换一家重绑"的时刻（放映中每 80ms 一轮，不能轮轮重扫）
+    private PptShowHost _appHost;              // _app 的宿主 + 这个结论用到什么时候；换连接就清（见 InvalidateCaches）
+    private long _appHostUntilMs;
+    private bool _viewUnreadable;              // 上一轮走的是第④条兜底：文稿读得到、放映到第几页读不到
+    private readonly PptBlindDeck _blind = new();
     private int _lastShowingSlide;            // 上次读到的放映页号（COM 读空时兜底用；换稿/退放映必须清零）
 
     // ---- 命令回执（2026-12-16）：每次命令尝试/兜底/最终失败都留痕，不再静默 ----
@@ -93,25 +98,41 @@ internal sealed class PptComSource : IPptSource
 
     public PptSnapshot Poll()
     {
-        ComLate.EnsureCom();
-        if (_app != IntPtr.Zero)
+        var showWin = PptLaunch.FindShowWindow(out _, out var showHost);
+        var read = PollApp(showWin, showHost);
+        string title = "";
+        if (showWin != IntPtr.Zero && !(read.Showing && read.Total > 0))
         {
-            // 当前连接是旧宿主，而屏幕上的真实放映窗属于另一家：先重绑，
-            // 避免 ActivePresentation 读空时也卡死在旧宿主。
-            var showWin = PptLaunch.FindShowWindow(out _, out var showHost);
-            if (showWin != IntPtr.Zero
-                && IsCrossHostConflict(ResolveAppHost(_app, _appProgId), showHost))
+            var sb = new System.Text.StringBuilder(256);
+            Native.GetWindowTextW(showWin, sb, sb.Capacity);
+            title = sb.ToString();
+        }
+        return _blind.Resolve(read, showWin, showHost, title, Environment.TickCount64);
+    }
+
+    private PptSnapshot PollApp(IntPtr showWin, PptShowHost showHost)
+    {
+        ComLate.EnsureCom();
+        if (_app != IntPtr.Zero && showWin != IntPtr.Zero && IsCrossHostConflict(CurrentAppHost(), showHost))
+        {
+            // 当前连接是旧宿主，而屏幕上的真实放映窗属于另一家：先重绑，绝不拿旧宿主的
+            // 页码 / Key 交差。没连上就先交白卷（default），由 PptBlindDeck 顶着。
+            long t = Environment.TickCount64;
+            if (t < _nextCrossRebindMs) return default;
+            _nextCrossRebindMs = t + 1000;
+            D($"Poll: 跨宿主冲突，先重绑到 {showHost}");
+            if (!SwitchToHost(showHost))
             {
-                D($"Poll: 跨宿主冲突，先重绑到 {showHost}");
-                SwitchToHost(showHost);
+                _nextProcessProbeMs = t + 1000;   // 旧连接已放掉：下一轮别马上又全扫一遍
+                return default;
             }
         }
         if (_app == IntPtr.Zero)
         {
-            // 频率纪律和原版一样：全机进程枚举 2 秒最多一次。
+            // 频率纪律和原版一样：全机进程枚举 2 秒最多一次；屏幕上已经有放映窗时 1 秒一次。
             long now = Environment.TickCount64;
             if (now < _nextProcessProbeMs) return default;
-            _nextProcessProbeMs = now + 2000;
+            _nextProcessProbeMs = now + (showWin != IntPtr.Zero ? 1000 : 2000);
             if (!AnyProcessRunning()) return default;
         }
 
@@ -201,56 +222,52 @@ internal sealed class PptComSource : IPptSource
         return PreferTie(newProgId, curProgId);
     }
 
-    /// <summary>COM 返回的窗口句柄对应的真实进程优先于兼容 ProgID / Application.Name。</summary>
-    private static PptShowHost WindowOwnerHost(IntPtr obj)
-    {
-        if (!ComLate.TryGetWindowHandle(obj, out var hwnd)) return PptShowHost.None;
-        if (!Native.IsWindow(hwnd)) return PptShowHost.None;
-        Native.GetWindowThreadProcessId(hwnd, out uint pid);
-        var host = PptLaunch.HostOfProcessId(pid);
-        D($"COM HWND owner pid={pid}, host={host}");
-        return host;
-    }
-
     internal static PptShowHost SelectAppHost(PptShowHost owner, PptShowHost name, PptShowHost progId)
         => owner != PptShowHost.None ? owner
             : progId == PptShowHost.Wps ? progId : name != PptShowHost.None ? name : progId;
 
-    private static PptShowHost ResolveAppHost(IntPtr app, string progId)
+    /// <summary>当前连接的宿主。有硬证据就记住：放映中每 80ms 一轮，不必轮轮跨进程去问。</summary>
+    private PptShowHost CurrentAppHost()
+    {
+        if (_app == IntPtr.Zero) return PptShowHost.None;
+        long now = Environment.TickCount64;
+        if (now < _appHostUntilMs) return _appHost;
+        _appHost = PptHostProbe.Certain(_app);
+        if (_appHost != PptShowHost.None) { _appHostUntilMs = long.MaxValue; return _appHost; }
+        _appHost = ResolveAppHost(_app, _appProgId);      // 只有名字这类软证据：过一秒再核一次
+        _appHostUntilMs = now + 1000;
+        return _appHost;
+    }
+
+    /// <summary>
+    /// 这个 Application 是哪家的。先看硬证据（窗口 / 代理 / 安装目录，见 <see cref="PptHostProbe"/>），
+    /// 都没有才看名字。**不能以"读得到 SlideShowWindow"为前提**：WPS 12 恰恰读不到它，
+    /// 以前安装目录那条证据放在那个前提里面，等于对 WPS 12 从来没生效过。
+    /// </summary>
+    internal static PptShowHost ResolveAppHost(IntPtr app, string progId)
     {
         if (app == IntPtr.Zero) return PptLaunch.HostOfProgId(progId);
-        var owner = WindowOwnerHost(app);
-        if (owner != PptShowHost.None) return owner;
+        var certain = PptHostProbe.Certain(app);
+        if (certain != PptShowHost.None) return certain;
         var name = ComLate.TryGetString(app, "Name", out string appName)
             ? PptLaunch.HostOfAppName(appName) : PptShowHost.None;
         var reported = SelectAppHost(PptShowHost.None, name, PptLaunch.HostOfProgId(progId));
+        if (reported == PptShowHost.Wps) return reported;
         var pres = ComLate.GetObject(app, "ActivePresentation");
-        if (pres != IntPtr.Zero)
+        if (pres == IntPtr.Zero) return reported;
+        try
         {
-            try
+            var show = ComLate.GetObject(pres, "SlideShowWindow");
+            if (show != IntPtr.Zero)
             {
-                var show = ComLate.GetObject(pres, "SlideShowWindow");
-                if (show != IntPtr.Zero)
-                {
-                    try
-                    {
-                        owner = WindowOwnerHost(show);
-                        if (owner != PptShowHost.None) return owner;
-                        // WPS 兼容对象可能声明 Office，HWND 的 DISPATCH_PROPERTYGET 又不实现。
-                        // 先验证 COM 安装目录；再用同名真实放映窗与当前唯一宿主交叉确认。
-                        if (reported == PptShowHost.Office)
-                        {
-                            if (ComLate.TryGetString(app, "Path", out string path) && !string.IsNullOrEmpty(path)
-                                && File.Exists(Path.Combine(path, "wpp.exe"))
-                                && !File.Exists(Path.Combine(path, "POWERPNT.EXE"))) return PptShowHost.Wps;
-                            if (IsCompatibleWpsShow(pres)) return PptShowHost.Wps;
-                        }
-                    }
-                    finally { ComLate.Release(show); }
-                }
+                var owner = PptHostProbe.WindowOwnerHost(show);
+                ComLate.Release(show);
+                if (owner != PptShowHost.None) return owner;
             }
-            finally { ComLate.Release(pres); }
+            // WPS 兼容对象可能声明 Office、又什么证据都不给：用同名真实放映窗与当前唯一宿主交叉确认。
+            if (reported == PptShowHost.Office && IsCompatibleWpsShow(pres)) return PptShowHost.Wps;
         }
+        finally { ComLate.Release(pres); }
         return reported;
     }
 
@@ -346,44 +363,19 @@ internal sealed class PptComSource : IPptSource
         return lastShowingSlide > 0 ? Math.Min(lastShowingSlide, total) : 1;
     }
 
-    /// <summary>跨宿主：重绑到 showHost 并读出真实新快照；新宿主 COM 未就绪返回 false。</summary>
-    private bool TryRebindCrossHost(PptShowHost showHost, out PptSnapshot snapshot)
-    {
-        snapshot = default;
-        if (!SwitchToHost(showHost) || _app == IntPtr.Zero) return false;
-        var newApp = _app;
-        var newHost = ResolveAppHost(newApp, _appProgId);
-        if (!HostMatches(newHost, showHost)) return false;
-        var newPres = ComLate.GetObject(newApp, "ActivePresentation");
-        if (newPres == IntPtr.Zero) return false;
-        try
-        {
-            EnsureMeta(newPres, out int newTotal);
-            string newKey = MakeKey(_metaName, _metaFull);
-            return TryReadExplicitViews(newApp, newPres, newTotal, newKey, newHost, out snapshot);
-        }
-        finally { ComLate.Release(newPres); }
-    }
-
     /// <summary>读一份文稿的当前状态（身份/页数走 1 秒缓存，页号按位置缓存）。</summary>
     private PptSnapshot ReadSnapshot(IntPtr app, IntPtr pres)
     {
         var showWin = PptLaunch.FindShowWindow(out uint showPid, out var showHost);
-        var curHost = ResolveAppHost(app, _appProgId);
+        var curHost = CurrentAppHost();
 
         // 多宿主混开：旧连接是 WPS、屏幕上的真实放映窗却是 PowerPoint（或反过来）。
-        // 绝不返回后台旧宿主的旧页码 / 旧 Key，先重绑到真实放映的那一家。
+        // 绝不返回后台旧宿主的旧页码 / 旧 Key。重绑在 PollApp 开头做；走到这里说明
+        // 放映窗是这一轮中间才换的，交白卷等下一轮。
         if (showWin != IntPtr.Zero && IsCrossHostConflict(curHost, showHost))
         {
             _lastShowingSlide = 0;
-            D($"跨宿主冲突：COM={curHost} 放映窗={showHost}，尝试重绑");
-            if (TryRebindCrossHost(showHost, out var rebound)) return rebound;
-            D("新宿主 COM 暂未就绪：返回兜底放映快照，不沿用旧宿主页码/Key");
-            return new PptSnapshot
-            {
-                Connected = true, Showing = true, ShowStateKnown = true,
-                Slide = 1, Total = 0, Key = "", FullName = "",
-            };
+            return default;
         }
 
         EnsureMeta(pres, out int total);
@@ -402,8 +394,12 @@ internal sealed class PptComSource : IPptSource
             {
                 _nextFallbackRebindMs = now + 1500;
                 D("第④条兜底：强制重绑 COM 连接");
+                int keptSlide = _lastShowingSlide;
                 if (ForceReacquireForCommand(showHost))
                 {
+                    // 重绑会清页号；还是同一份课件就接着用（EnsureMeta 认出换了课件会再清）。
+                    // 以前这里清成 0，兜底页号随即跳回第 1 页，批注也跟着换到第 1 页。
+                    _lastShowingSlide = keptSlide;
                     var newApp = _app;
                     var newHost = ResolveAppHost(newApp, _appProgId);
                     if (HostMatches(newHost, showHost))
@@ -437,6 +433,7 @@ internal sealed class PptComSource : IPptSource
                     }
                 }
             }
+            _viewUnreadable = true;
             int slide = FallbackSlide(_lastShowingSlide, total);
             D($"读不到放映窗，但屏幕上有放映窗（pid={showPid}）→ 按放映处理（第 {slide}/{total} 页）");
             return new PptSnapshot
@@ -472,6 +469,7 @@ internal sealed class PptComSource : IPptSource
         //    WPS 退出放映后那个集合里还会留着旧窗口，用它会让翻页条永远不退
         //    （2026-12-11 用户实测）。
         var viewState = ReadShowView(app, out var av, out int aslide, out int asid);
+        if (viewState != ShowViewState.Unknown) _viewUnreadable = false;
         if (viewState == ShowViewState.Showing)
         {
             try
@@ -531,7 +529,7 @@ internal sealed class PptComSource : IPptSource
             slideId = ReadSlideId(pres, view, slide);
             ComLate.Release(view);
         }
-        if (slide > 0) _lastShowingSlide = slide;
+        if (slide > 0) { _lastShowingSlide = slide; _viewUnreadable = false; }
         return new PptSnapshot
         {
             Connected = true, Showing = true, ShowStateKnown = true,
@@ -573,7 +571,8 @@ internal sealed class PptComSource : IPptSource
         if (identityChanged)
         {
             // 换了一份课件（或首读）：上一份的放映页号绝不能串到新课件。
-            _lastShowingSlide = 0;
+            // 名字和路径都没变、只是对象指针换了（重连一次就会这样）不算换课件。
+            if (name.Length == 0 || name != _metaName || full != _metaFull) _lastShowingSlide = 0;
             _idPres = IntPtr.Zero;
             _idUntilMs = 0;
         }
@@ -746,10 +745,25 @@ internal sealed class PptComSource : IPptSource
         _metaPres = IntPtr.Zero; _metaUntilMs = 0;
         _idPres = IntPtr.Zero; _idUntilMs = 0;
         _lastShowingSlide = 0;
+        _appHost = PptShowHost.None;
+        _appHostUntilMs = 0;
     }
 
-    public bool Next() => InvokeView("Next");
-    public bool Prev() => InvokeView("Previous");
+    public bool Next() => Step("Next", +1);
+    public bool Prev() => Step("Previous", -1);
+
+    private bool Step(string what, int step)
+    {
+        int from = _lastShowingSlide;
+        bool ok = InvokeView(what);          // 里面可能重绑，会清页号
+        if (!ok) return false;
+        _blind.Moved(step);
+        // 第几页读不到、只能靠按键翻页时，自己把页号跟上：不跟的话页码不动，
+        // 上一页的批注就一直留在新画面上。读数一恢复就以真实页号为准。
+        if (_viewUnreadable) _lastShowingSlide = FallbackSlide(Math.Max(1, Math.Max(1, from) + step), _metaTotal);
+        return true;
+    }
+
     public bool ExitShow() => InvokeView("Exit");
 
     /// <summary>跳到第 n 页（进度条松手时用）。越界由 PowerPoint 自己抛，我们吞掉。</summary>
@@ -777,7 +791,7 @@ internal sealed class PptComSource : IPptSource
             if (_app == IntPtr.Zero || slide < 1) return false;
             var showWin = PptLaunch.FindShowWindow(out _, out var showHost);
             if (showWin != IntPtr.Zero
-                && IsCrossHostConflict(ResolveAppHost(_app, _appProgId), showHost))
+                && IsCrossHostConflict(CurrentAppHost(), showHost))
             {
                 D("GotoSlide: 跨宿主冲突，先重绑再发命令");
                 return false;
@@ -886,7 +900,7 @@ internal sealed class PptComSource : IPptSource
         hr = 0; detail = "";
         if (_app == IntPtr.Zero) { detail = "app 空"; return InvokeOutcome.NoTarget; }
         var showWin = PptLaunch.FindShowWindow(out _, out var showHost);
-        var curHost = ResolveAppHost(_app, _appProgId);
+        var curHost = CurrentAppHost();
         if (showWin != IntPtr.Zero && IsCrossHostConflict(curHost, showHost))
         {
             detail = $"跨宿主冲突 COM={curHost} 放映窗={showHost}";
@@ -987,6 +1001,7 @@ internal sealed class PptComSource : IPptSource
         }
         if (preferHost == PptShowHost.Office)
         {
+            if (TryAttachFromShowProcess()) return true;
             if (TryAttachByClsid(PowerPointNativeClsid, "PowerPoint.Application", PptShowHost.Office))
                 return true;
             return TryAttach("PowerPoint.Application", PptShowHost.Office);
@@ -1003,6 +1018,18 @@ internal sealed class PptComSource : IPptSource
                 return true;
             if (TryAttach("PowerPoint.Application", PptShowHost.Office)) return true;
         }
+        return false;
+    }
+
+    /// <summary>不经过登记表，直接向正在放映的 PowerPoint 进程的窗口要对象（见 PptHostProbe）。</summary>
+    private bool TryAttachFromShowProcess()
+    {
+        if (PptLaunch.FindShowWindow(out uint pid, out var host) == IntPtr.Zero
+            || host != PptShowHost.Office) return false;
+        var app = PptHostProbe.AppFromProcessWindows(pid);
+        if (app == IntPtr.Zero) return false;
+        if (TryAcceptActiveObject(app, "PowerPoint.Application", PptShowHost.Office)) return true;
+        ComLate.Release(app);
         return false;
     }
 
@@ -1139,24 +1166,14 @@ internal sealed class PptComSource : IPptSource
         return FinishAttach(a, progId, expectHost);
     }
 
-    /// <summary>校验实例宿主（ProgID + Application.Name 双确认）后再读取 ActivePresentation。</summary>
+    /// <summary>
+    /// 校验实例宿主后再读取 ActivePresentation。**不拿 Application.Name 一票否决**：
+    /// WPS 的 KWPP 对象也可能自称 "Microsoft PowerPoint"，以前这样会把正确的 WPS 连接扔掉；
+    /// 名字该占多少分量由 <see cref="ResolveAppHost"/> 统一定。
+    /// </summary>
     private bool FinishAttach(IntPtr a, string progId, PptShowHost expectHost)
     {
         var host = ResolveAppHost(a, progId);
-        if (ComLate.TryGetString(a, "Name", out string name))
-        {
-            var nameHost = PptLaunch.HostOfAppName(name);
-            if (nameHost != PptShowHost.None && host != PptShowHost.None && nameHost != host)
-            {
-                ComLate.Release(a);
-                return false;
-            }
-            if (expectHost != PptShowHost.None && nameHost != PptShowHost.None && nameHost != expectHost)
-            {
-                ComLate.Release(a);
-                return false;
-            }
-        }
         if (expectHost != PptShowHost.None && host != expectHost)
         {
             ComLate.Release(a);

@@ -51,12 +51,28 @@ internal readonly struct PptSnapshot
     public string Key { get; init; }
     /// <summary>演示文稿的完整路径；`PptStore.Prepare` 用“同路径换文件”检测。空 = 读不到。</summary>
     public string FullName { get; init; }
+    /// <summary>屏幕上在放映、但读不到页码（见 <see cref="PptBlindDeck"/>）：Total 恒为 0。</summary>
+    public bool PageUnknown { get; init; }
+    /// <summary>页码已经有一阵子读不到了（只用来提示一次）。</summary>
+    public bool UnknownForLong { get; init; }
+    /// <summary>读到页码之前，这同一场放映用过的临时键；空 = 没有。引擎据此把那几秒写的字带过来。</summary>
+    public string BlindKey { get; init; }
+
+    /// <summary>这份快照够不够格当"正在放映"（真实页码，或明确标了页码未知）。</summary>
+    public bool Usable => Showing && (Total > 0 || PageUnknown);
+
+    public PptSnapshot WithBlindKey(string key) => new()
+    {
+        Connected = Connected, Showing = Showing, ShowStateKnown = ShowStateKnown, Slide = Slide, Total = Total,
+        SlideId = SlideId, Key = Key, FullName = FullName, PageUnknown = PageUnknown,
+        UnknownForLong = UnknownForLong, BlindKey = key,
+    };
 
     /// <summary>两个快照在"对我们的状态机有意义"的维度上相等吗。</summary>
     public bool SameAs(in PptSnapshot o) =>
         Connected == o.Connected && Showing == o.Showing && ShowStateKnown == o.ShowStateKnown &&
         Slide == o.Slide && Total == o.Total && SlideId == o.SlideId && Key == o.Key &&
-        FullName == o.FullName;
+        FullName == o.FullName && PageUnknown == o.PageUnknown && UnknownForLong == o.UnknownForLong;
 }
 
 /// <summary>
@@ -252,6 +268,9 @@ internal sealed class PptFakeSource : IPptSource
     public int SlideId = 256;
     public string Key = "假演示文稿";
     public string FullName = "";
+    /// <summary>自检用：放映窗在、页码读不到（见 <see cref="PptBlindDeck"/>）。</summary>
+    public bool PageUnknown;
+    public string BlindKey = "";
 
     /// <summary>自检用：翻页/跳页命令真的被调到了几次（证明按钮那条路通了）。</summary>
     public int NextCalls, PrevCalls, ExitCalls, GotoCalls;
@@ -263,7 +282,7 @@ internal sealed class PptFakeSource : IPptSource
     public PptSnapshot Poll() => new()
     {
         Connected = Connected, Showing = Showing, Slide = Slide, Total = Total,
-        SlideId = SlideId, Key = Key, FullName = FullName,
+        SlideId = SlideId, Key = Key, FullName = FullName, PageUnknown = PageUnknown, BlindKey = BlindKey,
     };
 
     public bool Next() { NextCalls++; if (Slide < Total) { Slide++; SlideId += 1; } return true; }

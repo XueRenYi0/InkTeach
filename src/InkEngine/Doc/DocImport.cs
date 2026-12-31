@@ -118,6 +118,10 @@ public partial class InkEngine
                            : !PptMode && !DocView.IsOpen && BarLayout.PreviewActive ? 12
                            : PptTotal;
 
+    /// <summary>条上写的当前页 / 总页数（各处画页码都用它）。放映中读不到页码时是"–"，绝不写旧数字。</summary>
+    internal (string Now, string Total) BarPageText => !BoardOn && PptPageUnknown
+        ? ("–", "–") : (BarPageNow.ToString(), BarTotal.ToString());
+
     /// <summary>翻上/下一页（箭头）。白板 = 白板自己的屏页；文档 = 跳页顶。</summary>
     internal void BarPrev()
     {

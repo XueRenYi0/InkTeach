@@ -956,7 +956,7 @@ public partial class InkEngine
             {
                 Doc.Clear();
                 // 0 号页是桌面批注，不属于演示文稿，不删盘。
-                if (key != 0 && _pptKey.Length > 0) PptStore.DeletePage(_pptKey, key);
+                if (key != 0 && PptKeyOnDisk) PptStore.DeletePage(_pptKey, key);
             }
         }
         else if (DocView.IsOpen)

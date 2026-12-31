@@ -1653,8 +1653,8 @@ internal sealed partial class OverlayWindow
                 {
                     // 中格 = 只读读数："当前 / 总数"。两侧（上/下）能点，它不能——
                     // 所以刻意**不给悬停底色**（见 PageEdgePress 的 cell == 1 分支）。
-                    string cur = app.BarPageNow.ToString();
-                    string rest = $"/{app.BarTotal}";
+                    var (cur, total0) = app.BarPageText;
+                    string rest = $"/{total0}";
                     float px = MathF.Max(9f, MathF.Round(12f * dpi));
                     var pfmt = PageEdgePageFormat(px);
                     float wCur = MeasureTextWidth(cur, pfmt);

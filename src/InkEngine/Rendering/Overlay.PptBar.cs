@@ -153,8 +153,8 @@ internal sealed partial class OverlayWindow
         if (!vert)
         {
             var pfmt = PptPageFormat(dpi);
-            string pCur = app.BarPageNow.ToString();
-            string pRest = $" / {app.BarTotal}";
+            var (pCur, pTotal) = app.BarPageText;
+            string pRest = $" / {pTotal}";
             float pWCur = MeasureTextWidth(pCur, pfmt);
             float pWRest = MeasureTextWidth(pRest, pfmt);
             float pX0 = (mid.MinX + mid.MaxX) * 0.5f - (pWCur + pWRest) * 0.5f;
@@ -166,7 +166,7 @@ internal sealed partial class OverlayWindow
         else
         {
             _scratch.Color = theme.Text;
-            _ctx.DrawText($"{app.BarPageNow}/{app.BarTotal}", ReadoutFormatSmall(dpi),
+            _ctx.DrawText($"{app.BarPageText.Now}/{app.BarPageText.Total}", ReadoutFormatSmall(dpi),
                           new Rect(mid.MinX, mid.MinY, mid.MaxX - mid.MinX, mid.MaxY - mid.MinY), _scratch);
         }
 
