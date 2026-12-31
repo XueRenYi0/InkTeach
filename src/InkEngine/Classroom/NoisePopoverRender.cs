@@ -337,13 +337,6 @@ internal sealed class NoisePopoverRender : IDisposable
         DrawOutlineButton(ctx, rects.ResetExceedCount,
             Loc.T("超标 {0} 次 · 清零", session.Logic.ExceedCount), theme, u, dark, 11f, raw: true);
         DrawOutlineButton(ctx, rects.ResetDefaults, "恢复默认", theme, u, dark, 11f);
-        if (rects.MinimalMode && !rects.Card2.IsEmpty)
-        {
-            DrawSectionCard(ctx, rects.Card2, "励志自习壁纸", theme, u, dark);
-            DrawTogglePill(ctx, rects.ToggleWallpaper, "自习壁纸", cfg.WallpaperOn, theme, u, dark, 11.5f);
-            DrawOutlineButton(ctx, rects.WallpaperThemeCycle,
-                NoiseMeterWallpaper.ThemeName(NoiseMeterWallpaper.EffectiveTheme(cfg)) + " ▾", theme, u, dark, 11.5f, raw: true);
-        }
 
         if (rects.ShowSystemMicAction)
         {
@@ -395,9 +388,8 @@ internal sealed class NoisePopoverRender : IDisposable
         DrawPreviewInfo(ctx, logic, theme, rects.PreviewInfo, u, dark);
 
         DrawSectionCard(ctx, rects.Card2, null, theme, u, dark);
-        DrawTogglePill(ctx, rects.ToggleWallpaper, "自习壁纸", cfg.WallpaperOn, theme, u, dark, 11.5f);
         DrawOutlineButton(ctx, rects.WallpaperThemeCycle,
-            NoiseMeterWallpaper.ThemeName(cfg.WallpaperTheme) + " ▾", theme, u, dark, 11.5f, raw: true);
+            "壁纸主题：" + NoiseMeterWallpaper.ThemeName(cfg.WallpaperTheme) + " ▾", theme, u, dark, 11.5f, raw: true);
         DrawOutlineButton(ctx, rects.ResetEnergy, "重置本节", theme, u, dark, 11f);
         DrawTogglePill(ctx, rects.ToggleFinaleSound, "特效音", cfg.FinaleSoundOn, theme, u, dark, 11f);
         bool preview = logic.FinaleActive && logic.FinaleIsPreview;

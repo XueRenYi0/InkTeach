@@ -157,8 +157,14 @@ internal static class NoiseMeterTest
         Check("拖拽移位", b1.MinX < b0.MinX - 100f && b1.MinY > b0.MinY + 20f, $"x {b0.MinX:F0}->{b1.MinX:F0} y {b0.MinY:F0}->{b1.MinY:F0}");
         var grip = NoiseMeterLayout.ResizeGripRect(b1, app.UiUnit);
         float gx = (grip.MinX + grip.MaxX) * 0.5f, gy = (grip.MinY + grip.MaxY) * 0.5f, scale0 = s.Logic.Config.UserScale;
-        s.PointerDown(app, gx, gy); s.PointerMove(app, gx - 40f, gy + 10f); s.PointerUp(app, gx - 40f, gy + 10f);
-        Check("角标缩放（右下热区拖拽）", MathF.Abs(s.Logic.Config.UserScale - scale0) > 0.05f, $"scale {scale0:F2}->{s.Logic.Config.UserScale:F2}");
+        s.PointerDown(app, gx, gy); s.PointerMove(app, gx + 40f, gy + 20f); s.PointerUp(app, gx + 40f, gy + 20f);
+        float scale1 = s.Logic.Config.UserScale;
+        Check("角标缩放：右下拖拽放大", scale1 > scale0 + 0.05f, $"scale {scale0:F2}->{scale1:F2}");
+        var b2 = s.BadgeRectNow(app);
+        var grip2 = NoiseMeterLayout.ResizeGripRect(b2, app.UiUnit);
+        float gx2 = (grip2.MinX + grip2.MaxX) * 0.5f, gy2 = (grip2.MinY + grip2.MaxY) * 0.5f;
+        s.PointerDown(app, gx2, gy2); s.PointerMove(app, gx2 - 30f, gy2 - 15f); s.PointerUp(app, gx2 - 30f, gy2 - 15f);
+        Check("角标缩放：左上拖拽缩小", s.Logic.Config.UserScale < scale1 - 0.05f, $"scale {scale1:F2}->{s.Logic.Config.UserScale:F2}");
         if (s.PopoverOpen) s.DismissPopover(app);
         ClickBadge(app);
         Check("点徽章展开弹层（极简默认一屏）", s.PopoverOpen && s.ActiveTab == NoisePopoverTab.Monitor, $"open={s.PopoverOpen} tab={s.ActiveTab}");
@@ -322,8 +328,8 @@ internal static class NoiseMeterTest
         Check("自动免检 20s 到期后恢复声学触红", l.InAlert && l.ExceedCount == 1 && l.Zone == NoiseZone.Alert,
             $"alert={l.InAlert} count={l.ExceedCount} remain={l.AutoLectureRemainSec:F1}");
         l.ResetAllToDefaults(); s.SetPopoverForTest(true, NoisePopoverTab.Effects); s.InjectSimulatedDbForTest(39f);
-        ClickZone(app, NoiseHitZone.ToggleWallpaper);
-        Check("页签 2「自习壁纸」一键开启且主屏可见", l.Config.WallpaperOn && s.WallpaperVisibleNow(app));
+        ClickFullscreenBtn(app);
+        Check("徽章 ⛶ 一键进入全屏壁纸且主屏可见", l.Config.WallpaperOn && s.WallpaperVisibleNow(app) && !s.PopoverOpen);
         s.DismissPopover(app); app.SettleFrames(120);
         Check("壁纸离屏位图缓存已准备", s.WallpaperCachedForTest);
         ClickDock(app, 1);
@@ -336,14 +342,18 @@ internal static class NoiseMeterTest
         Check("底栏「换一句」立即切下一条名言", s.WallpaperQuoteIndexForTest == (q0 + 1) % 7);
         ClickDock(app, 0); Check("底栏「讲题免检」一键切换", l.ManualLectureOn);
         ClickDock(app, 0); Check("底栏讲题免检再点关闭", !l.ManualLectureOn);
-        ClickDock(app, 3); Check("底栏「退出壁纸」一键取消并释放缓存", !l.Config.WallpaperOn && !s.WallpaperVisibleNow(app) && !s.WallpaperCachedForTest);
-        s.SetPopoverForTest(true, NoisePopoverTab.Effects); ClickZone(app, NoiseHitZone.ToggleWallpaper); s.DismissPopover(app); app.SettleFrames(100);
-        Check("再次开启壁纸", l.Config.WallpaperOn && s.WallpaperVisibleNow(app));
+        ClickDock(app, 3); Check("底栏「退出全屏」一键取消并释放缓存", !l.Config.WallpaperOn && !s.WallpaperVisibleNow(app) && !s.WallpaperCachedForTest);
+        ClickFullscreenBtn(app); app.SettleFrames(100);
+        Check("再次点击徽章 ⛶ 进入全屏壁纸", l.Config.WallpaperOn && s.WallpaperVisibleNow(app));
+        ClickFullscreenBtn(app);
+        Check("全屏态再次点击徽章 ⛶ 缩回角落徽章", !l.Config.WallpaperOn && !s.WallpaperVisibleNow(app) && !s.WallpaperCachedForTest);
+        ClickFullscreenBtn(app); app.SettleFrames(100);
+        Check("重新进入全屏壁纸（供 Esc 测试）", l.Config.WallpaperOn && s.WallpaperVisibleNow(app));
         Native.PostMessage(app._windows[0].Hwnd, (uint)Native.WM_KEYDOWN, new IntPtr(0x1B), IntPtr.Zero);
         Native.PostMessage(app._windows[0].Hwnd, (uint)Native.WM_KEYUP, new IntPtr(0x1B), IntPtr.Zero);
         app.SettleFrames(150);
-        Check("Esc 一键退出壁纸并释放缓存", !l.Config.WallpaperOn && !s.WallpaperVisibleNow(app) && !s.WallpaperCachedForTest);
-        s.SetPopoverForTest(true, NoisePopoverTab.Effects); ClickZone(app, NoiseHitZone.ToggleWallpaper); s.DismissPopover(app);
+        Check("Esc 一键退出全屏并释放缓存", !l.Config.WallpaperOn && !s.WallpaperVisibleNow(app) && !s.WallpaperCachedForTest);
+        ClickFullscreenBtn(app);
         app.Host.Commands.SetBoard(true); app.SettleFrames(180);
         Check("切白板自动礼让隐藏壁纸并释放缓存", !s.WallpaperVisibleNow(app) && !s.WallpaperCachedForTest && !s.DockInputShownForTest,
             $"vis={s.WallpaperVisibleNow(app)} cache={s.WallpaperCachedForTest} dockWin={s.DockInputShownForTest}");
@@ -433,6 +443,8 @@ internal static class NoiseMeterTest
     }
     private static void ClickBadge(App app)
     { var s = app.NoiseMeter; var b = s.BadgeRectNow(app); float x = (b.MinX + b.MaxX) * 0.5f, y = (b.MinY + b.MaxY) * 0.5f; s.PointerDown(app, x, y); s.PointerUp(app, x, y); }
+    private static void ClickFullscreenBtn(App app)
+    { var s = app.NoiseMeter; var r = NoiseMeterLayout.FullscreenButtonRect(s.BadgeRectNow(app), app.UiUnit); float x = (r.MinX + r.MaxX) * 0.5f, y = (r.MinY + r.MaxY) * 0.5f; s.PointerDown(app, x, y); s.PointerUp(app, x, y); }
     private static NoisePopoverRects PopRects(App app)
     { var s = app.NoiseMeter; var screen = new RectF { MinX = app._virtualX, MinY = app._virtualY, MaxX = app._virtualX + app._virtualW, MaxY = app._virtualY + app._virtualH };
       return NoiseMeterLayout.BuildPopover(screen, s.BadgeRectNow(app), app.UiUnit, s.ActiveTab, s.Logic.Config.ScheduleMode, s.ShowSystemMicActionNow, s.Logic.Config.IsMinimalMode); }

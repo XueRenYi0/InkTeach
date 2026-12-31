@@ -79,6 +79,16 @@ public partial class InkEngine
         if (ColorPickActive) return CursorKind.Default;
         // 已拿起收藏、指针在画布上：给箭头（不是画笔），配合虚影表示“这一下是落下”。
         if (LibraryGhostVisibleNow) return CursorKind.Default;
+        if (NoiseMeter.Open)
+        {
+            if (NoiseMeter.IsResizing) return CursorKind.ResizeNWSE;
+            if (NoiseMeter.IsDragging) return CursorKind.Move;
+            if (!_drawing)
+            {
+                float nsx = CanvasToScreenX(PointerX), nsy = CanvasToScreenY(PointerY);
+                if (NoiseMeter.IsOverResizeGrip(this, nsx, nsy)) return CursorKind.ResizeNWSE;
+            }
+        }
         // 指针停在**界面块**上（接输入小窗 / 图库面板这类自绘界面）：给箭头。
         // 界面上的按钮不该顶着一个笔尖圈/橡皮圈——那一圈是"落点反馈"，
         // 只对画布有意义。
@@ -173,7 +183,8 @@ public partial class InkEngine
         // 画布坐标 → 屏幕坐标走相机（阶段 1 = `y + ViewOffsetY`、x 不变）。
         float sx = CanvasToScreenX(PointerX), sy = CanvasToScreenY(PointerY);
         return PptBarContains(sx, sy) || PageEdgeContains(sx, sy) || Timer.Contains(sx, sy)
-            || Roll.Contains(sx, sy) || (Tool == Tool.Marquee && TextBoxContains(sx, sy));
+            || Roll.Contains(sx, sy) || (Tool == Tool.Marquee && TextBoxContains(sx, sy))
+            || NoiseMeter.Contains(this, sx, sy);
     }
 
     /// <summary>

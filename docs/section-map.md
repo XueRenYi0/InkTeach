@@ -91,7 +91,18 @@
 | 15 | `internal sealed class NoiseMeterConfig` |
 | 144 | `internal sealed class NoiseMeterLogic` |
 
-## src/InkEngine/Classroom/NoiseMeterSession.cs（777 行）
+## src/InkEngine/Classroom/NoiseMeterRender.cs（661 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 14 | `internal sealed class NoiseMeterRender : IDisposable` |
+
+| 行 | 段落 |
+| --- | --- |
+| 137 | 渲染入口 |
+| 159 | 角落分贝徽章 |
+
+## src/InkEngine/Classroom/NoiseMeterSession.cs（788 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1113,7 +1124,7 @@
 | 837 | 平面几何 2.0：三角形 / 圆图标（线段与圆弧自绘，不依赖字体） |
 | 1115 | P2 阶段 2：单位圆 / 正态分布辅助图标（纯线段 / 圆自绘，无字体依赖） |
 
-## src/InkEngine/Rendering/Engine.Cursor.cs（880 行）
+## src/InkEngine/Rendering/Engine.Cursor.cs（891 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1123,8 +1134,8 @@
 | 行 | 段落 |
 | --- | --- |
 | 18 | 指针形状（光标） |
-| 542 | 滚动条（拖动 + 悬停） |
-| 593 | 整屏翻页（"一屏 = 一页"） |
+| 553 | 滚动条（拖动 + 悬停） |
+| 604 | 整屏翻页（"一屏 = 一页"） |
 
 ## src/InkEngine/Rendering/Engine.UiBridge.cs（1,536 行）
 
@@ -1877,7 +1888,7 @@
 | 974 | 下一笔 B：默认从 A 的左上斜穿到右下；左侧场景在 A 左边再竖写一条 |
 | 1078 | 滚动阶段（--left）：内容垫够两屏 → 滚 5 格，按"S 像素整体平移"逐行对； |
 
-## src/InkTeach/SelfTests/E2E/NoiseMeterTest.cs（784 行）
+## src/InkTeach/SelfTests/E2E/NoiseMeterTest.cs（796 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1886,7 +1897,7 @@
 | 行 | 段落 |
 | --- | --- |
 | 27 | --noisetest |
-| 473 | --noiseshow |
+| 485 | --noiseshow |
 
 ## src/InkTeach/SelfTests/E2E/PanelAndKeys.cs（6,587 行）
 
@@ -2518,7 +2529,7 @@
 | --- | --- |
 | 11 | `internal static class UnitTestsNoiseCultivation` |
 
-## src/InkTeach/SelfTests/Unit/UnitTests.NoiseMeter.cs（798 行）
+## src/InkTeach/SelfTests/Unit/UnitTests.NoiseMeter.cs（799 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2832,4 +2843,4 @@
 
 ---
 
-共 148 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`
+共 149 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`

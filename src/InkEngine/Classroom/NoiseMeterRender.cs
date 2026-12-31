@@ -147,7 +147,7 @@ internal sealed class NoiseMeterRender : IDisposable
         float u = MathF.Max(engine.UiUnit, 0.01f);
         bool dark = RelLum(theme.Panel) < 0.35f;
         if (clipScreen.Intersects(badge.Inflate(28f * u)))
-            DrawBadge(ctx, session, theme, badge, u, dark);
+            DrawBadge(ctx, session, theme, badge, u, dark, session.WallpaperVisibleNow(engine));
         if (session.PopoverOpen)
         {
             var rects = NoiseMeterLayout.BuildPopover(screen, badge, u, session.ActiveTab,
@@ -160,7 +160,7 @@ internal sealed class NoiseMeterRender : IDisposable
     //  角落分贝徽章
     // =====================================================================
     private void DrawBadge(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
-        in RectF badge, float u, bool dark)
+        in RectF badge, float u, bool dark, bool fullscreen)
     {
         var logic = session.Logic;
         float alert = LectureState(session) ? 0f : Math.Clamp(logic.AlertAnim, 0f, 1f);
@@ -168,6 +168,7 @@ internal sealed class NoiseMeterRender : IDisposable
         DrawBadgeCard(ctx, session, theme, badge, u, dark, alert);
         DrawBadgeTop(ctx, session, theme, badge, u, dark, alert);
         DrawBadgeBottom(ctx, session, theme, badge, u, dark, alert);
+        DrawFullscreenButton(ctx, badge, u, dark, alert, fullscreen);
         if (session.ShowResizeGrip) DrawResizeGrip(ctx, badge, u, alert);
     }
     private static bool BreakState(NoiseMeterSession session)
@@ -291,11 +292,38 @@ internal sealed class NoiseMeterRender : IDisposable
         float numPx = MathF.Max(16f, h * (energyStyle ? 0.42f : 0.46f));
         float dbPx = MathF.Max(9f, h * 0.16f);
         string db = logic.DisplayDb.ToString(CultureInfo.InvariantCulture);
-        float numW = Measure(db, numPx, true), unitW = Measure("dB", dbPx, true);
         float gap = MathF.Max(1.5f * u, numPx * 0.05f);
-        float total = numW + gap + unitW;
         float centerX = badge.MinX + w * 0.435f;
-        float leftX = centerX - total * 0.5f;
+        float rightEdge = NoiseMeterLayout.FullscreenButtonRect(badge, u).MinX - 4f * u;
+        float timerLeft = BadgeTimerLeft(session, u, h, breakState, rightEdge);
+        float beadR = MathF.Max(2.8f * h / 78f, h * 0.065f);
+        float leftLimit = badge.MinX + h * 0.255f + beadR + 3f * u, rightLimit = timerLeft - 4f * u;
+        float numW = Measure(db, numPx, true), unitW = Measure("dB", dbPx, true);
+        float total = numW + gap + unitW, avail = MathF.Max(8f * u, rightLimit - leftLimit);
+        bool showUnit = !lecture && !breakState;
+        if (!showUnit)
+        {
+            numPx = MathF.Max(10f, numPx * MathF.Min(1f, avail / MathF.Max(1f, numW)) * 0.98f);
+            numW = Measure(db, numPx, true); total = numW;
+        }
+        else if (total > avail)
+        {
+            if (avail / MathF.Max(1f, numW) < 0.82f)
+            {
+                showUnit = false;
+                numPx = MathF.Max(10f, numPx * MathF.Min(1f, avail / MathF.Max(1f, numW)) * 0.98f);
+                numW = Measure(db, numPx, true); total = numW;
+            }
+            else
+            {
+                float fit = MathF.Min(1f, avail / total) * 0.98f;
+                numPx = MathF.Max(10f, numPx * fit); dbPx = MathF.Max(8f, dbPx * fit);
+                gap = MathF.Max(1.2f * u, numPx * 0.05f);
+                numW = Measure(db, numPx, true); unitW = Measure("dB", dbPx, true);
+                total = numW + gap + unitW;
+            }
+        }
+        float leftX = Math.Clamp(centerX - total * 0.5f, leftLimit, MathF.Max(leftLimit, rightLimit - total));
         float numTop = badge.MinY + 5f * u;
         float numBottom = badge.MinY + (energyStyle ? h * 0.66f : h * 0.82f);
         var numberRect = new RectF
@@ -303,12 +331,15 @@ internal sealed class NoiseMeterRender : IDisposable
             MinX = leftX - 4f * u, MinY = numTop, MaxX = leftX + numW + 0.5f, MaxY = numBottom,
         };
         TextRaw(ctx, db, numberRect, numPx, textCol, true, TextAlignment.Trailing);
-        var unitRect = new RectF
+        if (showUnit)
         {
-            MinX = leftX + numW + gap, MinY = numBottom - dbPx * 1.55f,
-            MaxX = leftX + numW + gap + unitW + 8f * u, MaxY = numBottom - 2f * u,
-        };
-        TextRaw(ctx, "dB", unitRect, dbPx, WithAlpha(textCol, 0.9f), true, TextAlignment.Leading);
+            var unitRect = new RectF
+            {
+                MinX = leftX + numW + gap, MinY = numBottom - dbPx * 1.55f,
+                MaxX = leftX + numW + gap + unitW + 8f * u, MaxY = numBottom - 2f * u,
+            };
+            TextRaw(ctx, "dB", unitRect, dbPx, WithAlpha(textCol, 0.9f), true, TextAlignment.Leading);
+        }
         DrawBadgeTimer(ctx, session, theme, badge, u, h, dark, alert, breakState);
     }
     private void DrawProblemTop(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
@@ -355,19 +386,40 @@ internal sealed class NoiseMeterRender : IDisposable
             WithAlpha(White, 0.14f + 0.26f * breath));
         FillEllipse(ctx, new Vector2(c.X - r * 0.34f, c.Y - r * 0.34f), r * 0.30f, r * 0.30f, WithAlpha(White, 0.94f));
     }
+    private float BadgeTimerLeft(NoiseMeterSession session, float u, float h, bool breakState, float rightEdge)
+    {
+        var logic = session.Logic;
+        if (LectureState(session))
+        {
+            string ltxt = logic.ManualLectureOn ? Loc.Tr("讲题免检")
+                : Loc.T("讲题 {0}s", Math.Max(0, (int)MathF.Ceiling(logic.AutoLectureRemainSec)));
+            float lpx = MathF.Max(8.5f, h * 0.135f);
+            return rightEdge - Measure(ltxt, lpx, true) - 12f * u;
+        }
+        float rpx = MathF.Max(8.5f, h * (breakState ? 0.125f : 0.145f));
+        string text = logic.Config.EffectStyle == NoiseEffectStyle.None
+            ? NoisePowerPolicy.FormatElapsed(logic.MinimalElapsedSec)
+            : breakState
+                ? Loc.T("课间 {0}", FormatTime(logic.ActiveRemainingSeconds))
+                : FormatTime(logic.RemainingSeconds);
+        float tw = Measure(text, rpx, breakState);
+        return breakState ? rightEdge - tw - 14f * u : rightEdge - tw;
+    }
     private void DrawBadgeTimer(ID2D1DeviceContext ctx, NoiseMeterSession session, UiTheme theme,
         in RectF badge, float u, float h, bool dark, float alert, bool breakState)
     {
         var logic = session.Logic;
-        float pad = MathF.Max(8f * u, h * 0.10f);
+        var fsBtn = NoiseMeterLayout.FullscreenButtonRect(badge, u);
+        float rightEdge = fsBtn.MinX - 4f * u;
+        float fsCenterY = (fsBtn.MinY + fsBtn.MaxY) * 0.5f;
         float rpx = MathF.Max(8.5f, h * (breakState ? 0.125f : 0.145f));
         if (LectureState(session))
         {
             string ltxt = logic.ManualLectureOn ? Loc.Tr("讲题免检")
                 : Loc.T("讲题 {0}s", Math.Max(0, (int)MathF.Ceiling(logic.AutoLectureRemainSec)));
             float lpx = MathF.Max(8.5f, h * 0.135f), ltw = Measure(ltxt, lpx, true);
-            float lright = badge.MaxX - pad, ltop = badge.MinY + 4.5f * u, capH = lpx * 1.6f;
-            var cap = new RectF { MinX = lright - ltw - 9f * u, MinY = ltop, MaxX = lright + 3f * u, MaxY = ltop + capH };
+            float capH = lpx * 1.6f, ltop = fsCenterY - capH * 0.5f;
+            var cap = new RectF { MinX = rightEdge - ltw - 12f * u, MinY = ltop, MaxX = rightEdge, MaxY = ltop + capH };
             FillRound(ctx, cap, capH * 0.5f, WithAlpha(LectureGlow, dark ? 0.24f : 0.16f));
             StrokeRound(ctx, cap, capH * 0.5f, WithAlpha(LectureGlow, 0.62f), MathF.Max(1f, u));
             var lr = new RectF { MinX = cap.MinX + 3f * u, MinY = cap.MinY, MaxX = cap.MaxX - 3f * u, MaxY = cap.MaxY };
@@ -380,21 +432,20 @@ internal sealed class NoiseMeterRender : IDisposable
                 ? Loc.T("课间 {0}", FormatTime(logic.ActiveRemainingSeconds))
                 : FormatTime(logic.RemainingSeconds);
         float tw = Measure(text, rpx, breakState);
-        float right = badge.MaxX - pad;
-        float top = badge.MinY + 4.5f * u;
         if (breakState)
         {
-            float capH = rpx * 1.6f;
-            var cap = new RectF { MinX = right - tw - 11f * u, MinY = top, MaxX = right + 3f * u, MaxY = top + capH };
+            float capH = rpx * 1.6f, ctop = fsCenterY - capH * 0.5f;
+            var cap = new RectF { MinX = rightEdge - tw - 14f * u, MinY = ctop, MaxX = rightEdge, MaxY = ctop + capH };
             FillRound(ctx, cap, capH * 0.5f, WithAlpha(BreakGlow, dark ? 0.22f : 0.18f));
             StrokeRound(ctx, cap, capH * 0.5f, WithAlpha(BreakGlow, 0.52f), MathF.Max(1f, u));
             var tr = new RectF { MinX = cap.MinX + 4f * u, MinY = cap.MinY, MaxX = cap.MaxX - 4f * u, MaxY = cap.MaxY };
             TextRaw(ctx, text, tr, rpx, dark ? BreakDark : BreakLight, true, TextAlignment.Center);
             return;
         }
+        float remH = rpx * 1.6f, top = fsCenterY - remH * 0.5f;
         var rem = new RectF
         {
-            MinX = right - tw - 4f * u, MinY = top, MaxX = right, MaxY = top + rpx * 1.6f,
+            MinX = rightEdge - tw - 4f * u, MinY = top, MaxX = rightEdge, MaxY = top + remH,
         };
         TextRaw(ctx, text, rem, rpx, WithAlpha(Lerp(theme.TextMuted, White, alert), 0.92f),
             false, TextAlignment.Trailing);
@@ -559,6 +610,30 @@ internal sealed class NoiseMeterRender : IDisposable
                 float rr = r * (1.25f + (1f - pulse) * 1.5f);
                 StrokeEllipse(ctx, c, rr, rr, WithAlpha(Lerp(col, White, 0.3f), pulse * 0.65f), MathF.Max(1f, 1.3f * u));
             }
+        }
+    }
+    private void DrawFullscreenButton(ID2D1DeviceContext ctx, in RectF badge, float u, bool dark, float alert, bool fullscreen)
+    {
+        RectF r = NoiseMeterLayout.FullscreenButtonRect(badge, u);
+        if (r.IsEmpty) return;
+        bool alertOn = alert > 0.5f;
+        Color4 ink = alertOn ? WithAlpha(White, 0.84f)
+            : dark ? WithAlpha(White, 0.56f) : new Color4(0.25f, 0.29f, 0.35f, 0.56f);
+        Color4 bg = alertOn ? WithAlpha(White, 0.14f)
+            : dark ? WithAlpha(White, 0.08f) : new Color4(0.25f, 0.29f, 0.35f, 0.06f);
+        FillRound(ctx, r, 6f * u, bg);
+        float cx = (r.MinX + r.MaxX) * 0.5f, cy = (r.MinY + r.MaxY) * 0.5f;
+        float s = MathF.Min(r.MaxX - r.MinX, r.MaxY - r.MinY);
+        float d = s * 0.25f, len = d * 0.56f, th = MathF.Max(1.15f, 1.35f * u);
+        _brush.Color = ink;
+        for (int i = 0; i < 4; i++)
+        {
+            float sx = (i & 1) == 0 ? -1f : 1f, sy = (i & 2) == 0 ? -1f : 1f;
+            float off = fullscreen ? d - len : d;
+            float dir = fullscreen ? 1f : -1f;
+            var v = new Vector2(cx + sx * off, cy + sy * off);
+            ctx.DrawLine(v, new Vector2(v.X + sx * dir * len, v.Y), _brush, th);
+            ctx.DrawLine(v, new Vector2(v.X, v.Y + sy * dir * len), _brush, th);
         }
     }
     private void DrawResizeGrip(ID2D1DeviceContext ctx, in RectF badge, float u, float alert)

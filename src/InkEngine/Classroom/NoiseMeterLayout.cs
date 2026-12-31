@@ -9,7 +9,7 @@ internal enum NoisePopoverTab { Monitor = 0, Effects = 1, Realm = 2 }
 
 internal enum NoiseHitZone
 {
-    None = 0, BadgeBody, ResizeGrip, ModeMinimal, ModeXianxia, PopLecture, PopPause, PopClose, PopExit, TabMonitor, TabEffects,
+    None = 0, BadgeBody, ResizeGrip, FullscreenBtn, ModeMinimal, ModeXianxia, PopLecture, PopPause, PopClose, PopExit, TabMonitor, TabEffects,
     PresetSelfStudy, PresetExam, PresetDiscussion,
     YellowMinus, YellowPlus, RedMinus, RedPlus, HoldMinus, HoldPlus,
     MicCycle, CalibrateBtn, ToggleScreenFlash, ToggleAutoLecture, ToggleSound,
@@ -105,7 +105,6 @@ internal readonly struct NoisePopoverRects
         bool m = MinimalMode || Tab == NoisePopoverTab.Monitor;
         bool e = !MinimalMode && Tab == NoisePopoverTab.Effects;
         bool r = !MinimalMode && Tab == NoisePopoverTab.Realm;
-        bool wp = MinimalMode || e;
         bool daily = SchedMode == NoiseScheduleMode.DailySchedule;
         switch (zone)
         {
@@ -155,8 +154,8 @@ internal readonly struct NoisePopoverRects
             case NoiseHitZone.DurPlus: return e ? DurPlus : RectF.Empty;
             case NoiseHitZone.ResetEnergy: return e ? ResetEnergy : RectF.Empty;
             case NoiseHitZone.PreviewFinale: return e ? PreviewFinale : RectF.Empty;
-            case NoiseHitZone.ToggleWallpaper: return wp ? ToggleWallpaper : RectF.Empty;
-            case NoiseHitZone.WallpaperThemeCycle: return wp ? WallpaperThemeCycle : RectF.Empty;
+            case NoiseHitZone.ToggleWallpaper: return RectF.Empty;
+            case NoiseHitZone.WallpaperThemeCycle: return e ? WallpaperThemeCycle : RectF.Empty;
             case NoiseHitZone.ToggleFinaleSound: return e ? ToggleFinaleSound : RectF.Empty;
             case NoiseHitZone.CycleYear: return r ? CycleYear : RectF.Empty;
             case NoiseHitZone.CycleSemester: return r ? CycleSemester : RectF.Empty;
@@ -172,7 +171,7 @@ internal readonly struct NoisePopoverRects
 
 internal static class NoiseMeterLayout
 {
-    private const float BaseBadgeW = 156f, BaseBadgeH = 78f;
+    internal const float BaseBadgeW = 156f, BaseBadgeH = 78f;
     private const float MaxLogicalWidth = 380f, AlertGrow = 0.55f;
     private const float ScreenMargin = 8f, DefaultMargin = 20f;
     private const float GripSize = 28f;
@@ -192,9 +191,8 @@ internal static class NoiseMeterLayout
     // 监测核心卡：Card0（噪音警戒标准 145）+ 8 + Card1（麦克风与提醒 141）
     private const float MonitorCard0H = CardPad + SecTitleH + SecTitleGap + 3f * RowH32 + 2f * RowGap + CardPad; // 145
     private const float MonitorCard1H = CardPad + SecTitleH + SecTitleGap + RowH32 + RowGap + RowH + RowGap + RowH + CardPad; // 141
-    private const float MinimalWpCardH = CardPad + SecTitleH + SecTitleGap + RowH32 + CardPad; // 69（极简纯励志壁纸）
-    private const float MinimalHeightNoSystem = PopTopMinimal + MonitorCard0H + CardGap + MonitorCard1H + CardGap + MinimalWpCardH + FooterBlock; // 479
-    private const float MinimalHeightWithSystem = MinimalHeightNoSystem + CardGap + ActionH; // 521
+    private const float MinimalHeightNoSystem = PopTopMinimal + MonitorCard0H + CardGap + MonitorCard1H + FooterBlock; // 402
+    private const float MinimalHeightWithSystem = MinimalHeightNoSystem + CardGap + ActionH; // 444
     private const float MonitorHeightNoSystem = PopTopXianxia + MonitorCard0H + CardGap + MonitorCard1H + FooterBlock; // 444
     private const float MonitorHeightWithSystem = MonitorHeightNoSystem + CardGap + ActionH; // 486
 
@@ -216,7 +214,7 @@ internal static class NoiseMeterLayout
         NoiseHitZone.YellowMinus, NoiseHitZone.YellowPlus, NoiseHitZone.RedMinus, NoiseHitZone.RedPlus, NoiseHitZone.HoldMinus, NoiseHitZone.HoldPlus,
         NoiseHitZone.MicCycle, NoiseHitZone.CalibrateBtn, NoiseHitZone.ToggleScreenFlash, NoiseHitZone.ToggleAutoLecture, NoiseHitZone.ToggleSound,
         NoiseHitZone.ResetExceedCount, NoiseHitZone.ResetDefaults,
-        NoiseHitZone.ToggleWallpaper, NoiseHitZone.WallpaperThemeCycle, NoiseHitZone.OpenSystemMic,
+        NoiseHitZone.OpenSystemMic,
     };
 
     private static readonly NoiseHitZone[] MonitorZones =
@@ -239,7 +237,7 @@ internal static class NoiseMeterLayout
         NoiseHitZone.BreakMinus, NoiseHitZone.BreakPlus,
         NoiseHitZone.DurPreset0, NoiseHitZone.DurPreset1, NoiseHitZone.DurPreset2, NoiseHitZone.DurPreset3,
         NoiseHitZone.DurMinus, NoiseHitZone.DurPlus, NoiseHitZone.ResetEnergy, NoiseHitZone.PreviewFinale,
-        NoiseHitZone.ToggleWallpaper, NoiseHitZone.WallpaperThemeCycle, NoiseHitZone.ToggleFinaleSound,
+        NoiseHitZone.WallpaperThemeCycle, NoiseHitZone.ToggleFinaleSound,
     };
 
     private static readonly NoiseHitZone[] RealmZones =
@@ -293,12 +291,35 @@ internal static class NoiseMeterLayout
             MaxX = Math.Clamp(left, minX, maxX) + w, MaxY = Math.Clamp(top, minY, maxY) + h };
     }
 
+    /// <summary>
+    /// 右下角拉伸手柄的 1:1 跟手缩放计算：向右/向下为放大、向左/向上为缩小，
+    /// 取横纵归一化位移中幅度更大的一轴（斜向 2:1 拖拽两轴一致，贴右/下边只拉单轴也能 1:1 跟手）。
+    /// </summary>
+    internal static float ComputeResizeScale(float startScale, float dx, float dy, float uiUnit)
+    {
+        float u = MathF.Max(uiUnit, 0.01f);
+        float dsx = dx / (BaseBadgeW * u);
+        float dsy = dy / (BaseBadgeH * u);
+        float delta = MathF.Abs(dsx) >= MathF.Abs(dsy) ? dsx : dsy;
+        return startScale + delta;
+    }
+
     public static RectF ResizeGripRect(in RectF badge, float uiUnit)
     {
         float g = GripSize * MathF.Max(uiUnit, 0.01f);
         float w = MathF.Min(g, MathF.Max(0f, badge.MaxX - badge.MinX));
         float h = MathF.Min(g, MathF.Max(0f, badge.MaxY - badge.MinY));
         return new RectF { MinX = badge.MaxX - w, MinY = badge.MaxY - h, MaxX = badge.MaxX, MaxY = badge.MaxY };
+    }
+
+    public static RectF FullscreenButtonRect(in RectF badge, float uiUnit)
+    {
+        float u = MathF.Max(uiUnit, 0.01f);
+        float bw = MathF.Max(0f, badge.MaxX - badge.MinX), bh = MathF.Max(0f, badge.MaxY - badge.MinY);
+        float s = MathF.Min(24f * u, MathF.Min(bw, bh) * 0.44f);
+        float pad = 3f * u;
+        float right = badge.MaxX - pad, top = badge.MinY + pad;
+        return new RectF { MinX = right - s, MinY = top, MaxX = right, MaxY = top + s };
     }
 
     public static RectF PopoverRect(in RectF screen, in RectF badge, float uiUnit, NoisePopoverTab tab,
@@ -403,17 +424,7 @@ internal static class NoiseMeterLayout
         RectF resetE = Make(cx, cy, halfW, rh30), resetD = Make(cx + halfW + sep, cy, halfW, rh30);
 
         RectF card2 = RectF.Empty, toggleWp = RectF.Empty, wpTheme = RectF.Empty;
-        float afterCardsY = card1.MaxY;
-        if (minimalMode)
-        {
-            y = card1.MaxY + CardGap * u;
-            card2 = Make(x0, y, innerW, MinimalWpCardH * u);
-            cy = y + pad + (SecTitleH + SecTitleGap) * u;
-            toggleWp = Make(cx, cy, usable2 * 0.46f, rh32);
-            wpTheme = Make(toggleWp.MaxX + sep, cy, usable2 * 0.54f, rh32);
-            afterCardsY = card2.MaxY;
-        }
-        RectF openSys = showSystemMicAction ? Make(x0, afterCardsY + CardGap * u, innerW, ActionH * u) : RectF.Empty;
+        RectF openSys = showSystemMicAction ? Make(x0, card1.MaxY + CardGap * u, innerW, ActionH * u) : RectF.Empty;
         return new NoisePopoverRects
         {
             MinimalMode = minimalMode, Tab = NoisePopoverTab.Monitor, SchedMode = schedMode, ShowSystemMicAction = showSystemMicAction, Popover = pop,
@@ -470,9 +481,8 @@ internal static class NoiseMeterLayout
         y = card1.MaxY + CardGap * u;
         RectF card2 = Make(x0, y, innerW, EffectsCard2H * u);
         cy = y + pad;
-        float wpGap = 6f * u, wpUsable = cw - wpGap;
-        RectF toggleWp = Make(cx, cy, wpUsable * 0.46f, rh32);
-        RectF wpTheme = Make(toggleWp.MaxX + wpGap, cy, wpUsable * 0.54f, rh32);
+        RectF toggleWp = RectF.Empty;
+        RectF wpTheme = Make(cx, cy, cw, rh32);
         cy += rh32 + gap;
         float actGap = 5f * u, actUsable = cw - 2f * actGap;
         RectF resetE = Make(cx, cy, actUsable * 0.27f, ActionH * u);
@@ -537,6 +547,7 @@ internal static class NoiseMeterLayout
     public static NoiseHitZone HitTestBadge(in RectF badge, float uiUnit, float x, float y)
     {
         if (!badge.Contains(x, y)) return NoiseHitZone.None;
+        if (FullscreenButtonRect(badge, uiUnit).Contains(x, y)) return NoiseHitZone.FullscreenBtn;
         return ResizeGripRect(badge, uiUnit).Contains(x, y) ? NoiseHitZone.ResizeGrip : NoiseHitZone.BadgeBody;
     }
 

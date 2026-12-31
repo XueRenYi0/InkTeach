@@ -138,7 +138,7 @@ internal sealed class NoiseMeterWallpaper : IDisposable
         return -1;
     }
     private static string DockLabel(int index) => index switch
-    { 0 => Loc.Tr("讲题免检"), 1 => Loc.Tr("换壁纸"), 2 => Loc.Tr("换一句"), _ => Loc.Tr("退出壁纸") };
+    { 0 => Loc.Tr("讲题免检"), 1 => Loc.Tr("换壁纸"), 2 => Loc.Tr("换一句"), _ => Loc.Tr("退出全屏") };
     // ------------------------------------------------------------------
     //  离屏背景位图缓存（必须在 BeginDraw 之前调用）
     // ------------------------------------------------------------------

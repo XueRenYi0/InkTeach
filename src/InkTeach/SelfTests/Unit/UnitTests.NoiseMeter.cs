@@ -382,6 +382,8 @@ internal static class UnitTestsNoiseMeter
                 VerifyCornerExpansion(screen, u, userScale, true);
             }
         }
+        foreach (float u in new[] { 1f, 1.3f })
+        { Check.Near(2f, NoiseMeterLayout.ComputeResizeScale(1f, 156f * u, 78f * u, u), 0.001f); Check.Near(1.5f, NoiseMeterLayout.ComputeResizeScale(1f, 78f * u, 0f, u), 0.001f); Check.Near(1.5f, NoiseMeterLayout.ComputeResizeScale(1f, 0f, 39f * u, u), 0.001f); Check.Near(0.75f, NoiseMeterLayout.ComputeResizeScale(1f, -39f * u, -19.5f * u, u), 0.001f); float prev = 1f; for (int i = 1; i <= 5; i++) { float s1 = NoiseMeterLayout.ComputeResizeScale(1f, i * 15.6f * u, 0f, u), s2 = NoiseMeterLayout.ComputeResizeScale(1f, 0f, i * 7.8f * u, u); Check.True(s1 > prev && s2 > prev && MathF.Abs(s1 - s2) < 0.001f, $"缩放单调 1:1 失败 i={i}: s1={s1} s2={s2}"); prev = s1; } }
         foreach (float u in scales)
         {
             RectF badge = NoiseMeterLayout.BadgeRect(screen, u, float.NaN, float.NaN, 1.0f, 0f, true);
@@ -391,6 +393,9 @@ internal static class UnitTestsNoiseMeter
             Check.Equal(NoiseHitZone.BadgeBody, NoiseMeterLayout.HitTestBadge(badge, u, badge.MinX + 4f, badge.MinY + 4f));
             Check.Equal(NoiseHitZone.ResizeGrip, NoiseMeterLayout.HitTestBadge(badge, u, (grip.MinX + grip.MaxX) * 0.5f, (grip.MinY + grip.MaxY) * 0.5f));
             Check.Equal(NoiseHitZone.None, NoiseMeterLayout.HitTestBadge(badge, u, badge.MaxX + 4f, badge.MaxY + 4f));
+            foreach (float userScale in new[] { 0.75f, 1.0f, 2.2f })
+            { RectF badgeFs = NoiseMeterLayout.BadgeRect(screen, u, float.NaN, float.NaN, userScale, 0f, true), fs = NoiseMeterLayout.FullscreenButtonRect(badgeFs, u), gripFs = NoiseMeterLayout.ResizeGripRect(badgeFs, u);
+              Check.True(!fs.IsEmpty && fs.MinX >= badgeFs.MinX - 0.01f && fs.MaxX <= badgeFs.MaxX + 0.01f && fs.MinY >= badgeFs.MinY - 0.01f && fs.MaxY <= badgeFs.MaxY + 0.01f && !Overlaps(fs, gripFs), $"全屏按钮在徽章内且与缩放手柄零重叠 (u={u}, scale={userScale})"); Check.Equal(NoiseHitZone.FullscreenBtn, NoiseMeterLayout.HitTestBadge(badgeFs, u, (fs.MinX + fs.MaxX) * 0.5f, (fs.MinY + fs.MaxY) * 0.5f)); }
             foreach (NoisePopoverTab tab in new[] { NoisePopoverTab.Monitor, NoisePopoverTab.Effects })
                 foreach (NoiseScheduleMode sched in new[] { NoiseScheduleMode.ManualCycle, NoiseScheduleMode.DailySchedule })
                     foreach (bool showSys in new[] { false, true })
@@ -504,17 +509,13 @@ internal static class UnitTestsNoiseMeter
         else
         {
             RectF wp = rects.RectFor(NoiseHitZone.ToggleWallpaper), th = rects.RectFor(NoiseHitZone.WallpaperThemeCycle);
-            float usable = (rects.Card2.MaxX - rects.Card2.MinX - 16f * u) - 6f * u;
-            Check.True(!wp.IsEmpty && !th.IsEmpty && MathF.Abs(th.MinX - wp.MaxX - 6f * u) < 0.05f
-                && MathF.Abs((wp.MaxX - wp.MinX) / usable - 0.46f) < 0.02f
-                && MathF.Abs((th.MaxX - th.MinX) / usable - 0.54f) < 0.02f, "页签 2 壁纸行 46%+54% 双钮 6u 间距");
+            Check.True(wp.IsEmpty && !th.IsEmpty && MathF.Abs(th.MinX - (rects.Card2.MinX + 8f * u)) < 0.05f && MathF.Abs(th.MaxX - (rects.Card2.MaxX - 8f * u)) < 0.05f && MathF.Abs((th.MaxY - th.MinY) - 32f * u) < 0.05f, "页签 2 壁纸主题整行按钮（无独立开关）");
         }
         NoiseHitZone inactive = tab == NoisePopoverTab.Monitor ? NoiseHitZone.EffectThreeFlowers : NoiseHitZone.CalibrateBtn;
         Check.True(rects.RectFor(inactive).IsEmpty, "非当前页签控件矩形应为空");
         var minRects = NoiseMeterLayout.BuildPopover(screen, badge, u, NoisePopoverTab.Monitor, schedMode, showSys, minimalMode: true);
-        Check.True(minRects.TabMonitor.IsEmpty && minRects.RectFor(NoiseHitZone.TabEffects).IsEmpty && minRects.RectFor(NoiseHitZone.TabRealm).IsEmpty
-            && !minRects.ToggleWallpaper.IsEmpty && !minRects.WallpaperThemeCycle.IsEmpty && !Overlaps(minRects.ToggleWallpaper, minRects.WallpaperThemeCycle),
-            "极简模式应隐藏三页签并保留励志壁纸双钮");
+        Check.True(minRects.TabMonitor.IsEmpty && minRects.RectFor(NoiseHitZone.TabEffects).IsEmpty && minRects.RectFor(NoiseHitZone.TabRealm).IsEmpty && minRects.ToggleWallpaper.IsEmpty && minRects.WallpaperThemeCycle.IsEmpty && minRects.Card2.IsEmpty && minRects.RectFor(NoiseHitZone.ToggleWallpaper).IsEmpty && minRects.RectFor(NoiseHitZone.WallpaperThemeCycle).IsEmpty && (showSys || MathF.Abs((minRects.Popover.MaxY - minRects.Popover.MinY) - 402f * u) < 1f),
+            "极简模式隐藏三页签且无单独壁纸卡片/开关（高 402u）");
         if (tab == NoisePopoverTab.Effects)
         {
             NoiseHitZone modeInactive = schedMode == NoiseScheduleMode.DailySchedule

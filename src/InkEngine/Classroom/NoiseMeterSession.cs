@@ -30,7 +30,7 @@ internal sealed class NoiseMeterSession : IDisposable
     private float _anchorX = float.NaN, _anchorY = float.NaN;
     private float _pressX, _pressY, _lastX, _lastY;
     private bool _pressing, _dragging, _resizing, _hoverBadge;
-    private float _resizeStartScale = 1f, _resizeSignX = 1f, _resizeSignY = 1f;
+    private float _resizeStartScale = 1f;
     private int _deviceIndex = -1;
     private IntPtr _badgeInputHwnd, _popoverInputHwnd;
     private bool _badgeInputShown, _popoverInputShown;
@@ -44,6 +44,10 @@ internal sealed class NoiseMeterSession : IDisposable
         ?? (_capture.ActiveDeviceName is { Length: > 0 } s ? s : "系统默认麦克风");
     internal bool HasFullScreenEffect => _open && ((Logic.InAlert && Logic.Config.ScreenFlashOn) || Logic.FinaleActive);
     internal bool HasSimulatedSample => _simDb.HasValue;
+    internal bool IsResizing => _resizing;
+    internal bool IsDragging => _dragging;
+    internal bool IsOverResizeGrip(InkEngine engine, float x, float y)
+        => _open && (_resizing || NoiseMeterLayout.HitTestBadge(BadgeRectNow(engine), engine.UiUnit, x, y) == NoiseHitZone.ResizeGrip);
     internal bool ShowResizeGrip => _hoverBadge || _popoverOpen || _resizing || _pressing;
     internal bool ShowSystemMicActionNow => !_simDb.HasValue
         && EffectiveCaptureStatus is NoiseCaptureStatus.AccessDenied or NoiseCaptureStatus.NoDevice;
@@ -487,14 +491,13 @@ internal sealed class NoiseMeterSession : IDisposable
             if (_popoverOpen) DismissPopover(engine);
             return false;
         }
+        if (badgeHit == NoiseHitZone.FullscreenBtn) { ToggleFullscreenWallpaper(engine); return true; }
         _pressX = x; _pressY = y; _lastX = x; _lastY = y;
         if (badgeHit == NoiseHitZone.ResizeGrip)
         {
+            if (float.IsNaN(_anchorX) || float.IsNaN(_anchorY)) { _anchorX = badge.MinX; _anchorY = badge.MinY; }
             _resizing = true; _pressing = false; _dragging = false;
             _resizeStartScale = Logic.Config.UserScale;
-            float scx = (screen.MinX + screen.MaxX) * 0.5f, scy = (screen.MinY + screen.MaxY) * 0.5f;
-            _resizeSignX = (badge.MinX + badge.MaxX) * 0.5f >= scx ? -1f : 1f;
-            _resizeSignY = (badge.MinY + badge.MaxY) * 0.5f >= scy ? -1f : 1f;
             return true;
         }
         _pressing = true; _dragging = false;
@@ -506,8 +509,7 @@ internal sealed class NoiseMeterSession : IDisposable
         if (!_open) return false;
         if (_resizing)
         {
-            float delta = (x - _pressX) * _resizeSignX + (y - _pressY) * _resizeSignY;
-            Logic.Config.SetUserScale(_resizeStartScale + delta / (180f * MathF.Max(engine.UiUnit, 0.01f)));
+            Logic.Config.SetUserScale(NoiseMeterLayout.ComputeResizeScale(_resizeStartScale, x - _pressX, y - _pressY, engine.UiUnit));
             engine._dirty = true;
             return true;
         }
@@ -540,6 +542,8 @@ internal sealed class NoiseMeterSession : IDisposable
         if (_resizing)
         {
             _resizing = false;
+            var finalBadge = BadgeRectNow(engine);
+            _anchorX = finalBadge.MinX; _anchorY = finalBadge.MinY;
             SavePrefs(engine);
             engine._dirty = true;
             return true;
@@ -571,10 +575,18 @@ internal sealed class NoiseMeterSession : IDisposable
     {
         if (!WallpaperVisibleNow(engine)) return false;
         Logic.Config.WallpaperOn = false;
-        _wallpaper.ReleaseCache();
-        _wallpaper.HideDockInputWindow();
-        if (engine != null) engine._dirty = true;
+        _wallpaper.ReleaseCache(); _wallpaper.HideDockInputWindow();
+        if (engine != null) { SavePrefs(engine); SyncInputWindows(engine); engine._dirty = true; }
         return true;
+    }
+    internal void ToggleFullscreenWallpaper(InkEngine engine)
+    {
+        if (engine == null) return;
+        if (Logic.Config.WallpaperOn)
+        { DismissWallpaper(engine); SavePrefs(engine); SyncInputWindows(engine); return; }
+        if (engine.BoardOn || engine.DocView.IsOpen || engine.DocCam.Active || engine.PptMode)
+        { engine.ShowToast(Loc.Tr("白板或课件模式下不支持全屏壁纸，切回桌面即可全屏"), 2200); return; }
+        _popoverOpen = false; Logic.Config.WallpaperOn = true; SavePrefs(engine); SyncInputWindows(engine); engine._dirty = true;
     }
     internal void PrepareWallpaper(ID2D1DeviceContext ctx, InkEngine engine, int width, int height)
         => _wallpaper.PrepareCache(ctx, engine, Logic, width, height, IsEcoActiveNow(engine));
@@ -662,8 +674,7 @@ internal sealed class NoiseMeterSession : IDisposable
                 if (Logic.FinaleActive && Logic.FinaleIsPreview) { Logic.StopFinale(); NoiseSoundSynth.Stop(); }
                 else { Logic.TriggerPreviewFinale(); NoiseSoundSynth.PlayFinaleNow(Logic, ref _lastFinaleSeq, engine.SelfCheckMode); }
                 break;
-            case NoiseHitZone.ToggleWallpaper:
-                Logic.Config.WallpaperOn = !Logic.Config.WallpaperOn; if (!Logic.Config.WallpaperOn) _wallpaper.ReleaseCache(); SavePrefs(engine); break;
+            case NoiseHitZone.ToggleWallpaper: ToggleFullscreenWallpaper(engine); return;
             case NoiseHitZone.WallpaperThemeCycle: CycleWallpaperTheme(engine); break;
             case NoiseHitZone.CycleYear: Logic.Cultivation.SetCycle(NoiseRealmCycle.AcademicYear); break;
             case NoiseHitZone.CycleSemester: Logic.Cultivation.SetCycle(NoiseRealmCycle.Semester); break;

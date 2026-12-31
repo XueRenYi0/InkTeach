@@ -124,22 +124,19 @@ internal static class NoiseStudyV5Test
         l.Config.SetXianxiaMode(); l.ResetAllToDefaults();
         s.SetPopoverForTest(true, NoisePopoverTab.Effects); app.SettleFrames(20);
         var er = PopRects(app);
-        bool wpRowOk = !er.ToggleWallpaper.IsEmpty && !er.WallpaperThemeCycle.IsEmpty
-            && !Intersects(er.ToggleWallpaper, er.WallpaperThemeCycle)
-            && Inside(er.Popover, er.ToggleWallpaper) && Inside(er.Popover, er.WallpaperThemeCycle)
+        bool wpRowOk = er.ToggleWallpaper.IsEmpty && !er.WallpaperThemeCycle.IsEmpty
+            && Inside(er.Popover, er.WallpaperThemeCycle)
             && !er.PopExit.IsEmpty && Inside(er.Popover, er.PopExit) && !Intersects(er.FooterText, er.PopExit);
-        // 极简模式隐藏三页签且壁纸主题自动跳过丹青修仙
+        // 极简模式隐藏三页签且无单独壁纸卡片/开关
         ClickZone(app, NoiseHitZone.ModeMinimal);
         var mr = PopRects(app);
-        l.Config.WallpaperTheme = NoiseWallpaperTheme.PoetryInk;
-        ClickZone(app, NoiseHitZone.WallpaperThemeCycle);
         bool minPureOk = l.Config.IsMinimalMode && mr.TabMonitor.IsEmpty && mr.TabEffects.IsEmpty
-            && !mr.ToggleWallpaper.IsEmpty && l.Config.WallpaperTheme == NoiseWallpaperTheme.MinimalAurora;
+            && mr.ToggleWallpaper.IsEmpty && mr.WallpaperThemeCycle.IsEmpty && mr.Card2.IsEmpty;
         // 顶栏 × 仅收起弹层，徽章仍在运行
         ClickZone(app, NoiseHitZone.PopClose);
         bool collapsedOnly = !s.PopoverOpen && s.Open;
-        // 低配全自动后台降帧（无手动按钮，由系统压力自动激活）
-        l.Config.WallpaperOn = true;
+        // 低配全自动后台降帧（无手动按钮，由系统压力自动激活；顺带验证极简档 ⛶ 进入全屏）
+        ClickFullscreenBtn(app);
         bool wpVisible = s.WallpaperVisibleNow(app);
         double t0 = 1000000000.0;
         s.ForceEcoForTest = true;
@@ -171,6 +168,12 @@ internal static class NoiseStudyV5Test
     {
         var s = app.NoiseMeter; var r = PopRects(app).RectFor(zone);
         if (r.IsEmpty) return;
+        float x = (r.MinX + r.MaxX) * 0.5f, y = (r.MinY + r.MaxY) * 0.5f;
+        s.PointerDown(app, x, y); s.PointerUp(app, x, y);
+    }
+    private static void ClickFullscreenBtn(App app)
+    {
+        var s = app.NoiseMeter; var r = NoiseMeterLayout.FullscreenButtonRect(s.BadgeRectNow(app), app.UiUnit);
         float x = (r.MinX + r.MaxX) * 0.5f, y = (r.MinY + r.MaxY) * 0.5f;
         s.PointerDown(app, x, y); s.PointerUp(app, x, y);
     }
