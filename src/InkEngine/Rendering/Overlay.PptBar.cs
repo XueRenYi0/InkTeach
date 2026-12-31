@@ -114,7 +114,7 @@ internal sealed partial class OverlayWindow
                 MaskTransform = Matrix3x2.Identity,
                 LayerOptions = LayerOptions1.None,
             }, null);
-        DrawPanelCard(app, bar, radius);
+        DrawPanelCard(app, bar, radius, opacity: app.WindowOpacity);
 
         // **拖动中**：整条描边变强调色（"它现在拿在你手里"）。
         if (app.PptBarDragging)
@@ -159,15 +159,15 @@ internal sealed partial class OverlayWindow
             float pWRest = MeasureTextWidth(pRest, pfmt);
             float pX0 = (mid.MinX + mid.MaxX) * 0.5f - (pWCur + pWRest) * 0.5f;
             _scratch.Color = theme.Text;
-            _ctx.DrawText(pCur, pfmt, new Rect(pX0, mid.MinY, pWCur, mid.MaxY - mid.MinY), _scratch);
+            BarText(app, pCur, pfmt, new Rect(pX0, mid.MinY, pWCur, mid.MaxY - mid.MinY));
             _scratch.Color = theme.TextMuted;
-            _ctx.DrawText(pRest, pfmt, new Rect(pX0 + pWCur, mid.MinY, pWRest, mid.MaxY - mid.MinY), _scratch);
+            BarText(app, pRest, pfmt, new Rect(pX0 + pWCur, mid.MinY, pWRest, mid.MaxY - mid.MinY));
         }
         else
         {
             _scratch.Color = theme.Text;
-            _ctx.DrawText($"{app.BarPageText.Now}/{app.BarPageText.Total}", ReadoutFormatSmall(dpi),
-                          new Rect(mid.MinX, mid.MinY, mid.MaxX - mid.MinX, mid.MaxY - mid.MinY), _scratch);
+            BarText(app, $"{app.BarPageText.Now}/{app.BarPageText.Total}", ReadoutFormatSmall(dpi),
+                          new Rect(mid.MinX, mid.MinY, mid.MaxX - mid.MinX, mid.MaxY - mid.MinY));
         }
 
         // 缩放组（PPT / PDF 共用，白板隐藏）。
@@ -201,7 +201,7 @@ internal sealed partial class OverlayWindow
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
         _scratch.Color = new Color4(theme.PanelBorder.R, theme.PanelBorder.G,
-                                    theme.PanelBorder.B, 0.7f * alpha);
+                                    theme.PanelBorder.B, 0.7f * alpha * app.WindowOpacity);
         if (!vertical)
             _ctx.DrawLine(new Vector2(pos, bar.MinY + 10f * dpi),
                           new Vector2(pos, bar.MaxY - 10f * dpi), _scratch, 1f * dpi);
@@ -234,9 +234,9 @@ internal sealed partial class OverlayWindow
         float cx = (box.MinX + box.MaxX) * 0.5f, cy = (box.MinY + box.MaxY) * 0.5f;
         float half = 7f * dpi;
         float lw = 1.6f * dpi;
-        _ctx.DrawLine(new Vector2(cx - half, cy), new Vector2(cx + half, cy), _scratch, lw);
+        BarLine(app, new Vector2(cx - half, cy), new Vector2(cx + half, cy), lw);
         if (plus)
-            _ctx.DrawLine(new Vector2(cx, cy - half), new Vector2(cx, cy + half), _scratch, lw);
+            BarLine(app, new Vector2(cx, cy - half), new Vector2(cx, cy + half), lw);
     }
 
     /// <summary>百分比格：横排 `100% ▾`、竖排紧凑 `100%`；悬停 / 浮层开着有底。</summary>
@@ -260,26 +260,24 @@ internal sealed partial class OverlayWindow
         if (vertical)
         {
             _scratch.Color = MulAlpha(open ? theme.ActiveText : (hot ? theme.Text : theme.TextMuted), alpha);
-            _ctx.DrawText(text, ReadoutFormatSmall(dpi),
-                          new Rect(box.MinX, box.MinY, box.MaxX - box.MinX, box.MaxY - box.MinY),
-                          _scratch);
+            BarText(app, text, ReadoutFormatSmall(dpi),
+                          new Rect(box.MinX, box.MinY, box.MaxX - box.MinX, box.MaxY - box.MinY));
             return;
         }
 
         float caretW = 12f * dpi;
         var fmt = PptPageFormat(dpi);
         _scratch.Color = MulAlpha(open ? theme.ActiveText : (hot ? theme.Text : theme.TextMuted), alpha);
-        _ctx.DrawText(text, fmt,
+        BarText(app, text, fmt,
                       new Rect(box.MinX, box.MinY, MathF.Max(1f, box.MaxX - box.MinX - caretW),
-                               box.MaxY - box.MinY),
-                      _scratch);
+                               box.MaxY - box.MinY));
 
         // ▾（两笔向下的小尖）：提示"这里点得开一张表"
         float cx = box.MaxX - 7f * dpi, cy = (box.MinY + box.MaxY) * 0.5f;
         float w = 3.4f * dpi, h = 2f * dpi, lw = 1.4f * dpi;
         _scratch.Color = MulAlpha(hot || open ? theme.Text : theme.TextMuted, alpha);
-        _ctx.DrawLine(new Vector2(cx - w, cy - h), new Vector2(cx, cy + h), _scratch, lw);
-        _ctx.DrawLine(new Vector2(cx, cy + h), new Vector2(cx + w, cy - h), _scratch, lw);
+        BarLine(app, new Vector2(cx - w, cy - h), new Vector2(cx, cy + h), lw);
+        BarLine(app, new Vector2(cx, cy + h), new Vector2(cx + w, cy - h), lw);
     }
 
     /// <summary>缩放档位浮层（点百分比弹出来）：档位来自 app.BarZoom*，当前档右侧画对勾。</summary>
@@ -362,7 +360,7 @@ internal sealed partial class OverlayWindow
         for (int i = -1; i <= 1; i++)
         {
             float y = cy + i * step;
-            _ctx.DrawLine(new Vector2(cx - half, y), new Vector2(cx + half, y), _scratch, lw);
+            BarLine(app, new Vector2(cx - half, y), new Vector2(cx + half, y), lw);
         }
     }
 
@@ -675,8 +673,8 @@ internal sealed partial class OverlayWindow
             float wingY = up ? cy + rise : cy - rise;
             _scratch.Color = MulAlpha(hot ? theme.Text : theme.TextMuted, alpha);
             float lwV = 1.6f * dpi;
-            _ctx.DrawLine(new Vector2(cx - half, wingY), new Vector2(cx, tipY), _scratch, lwV);
-            _ctx.DrawLine(new Vector2(cx, tipY), new Vector2(cx + half, wingY), _scratch, lwV);
+            BarLine(app, new Vector2(cx - half, wingY), new Vector2(cx, tipY), lwV);
+            BarLine(app, new Vector2(cx, tipY), new Vector2(cx + half, wingY), lwV);
             return;
         }
 
@@ -686,8 +684,8 @@ internal sealed partial class OverlayWindow
         float tipX = cx - wing;
         _scratch.Color = MulAlpha(hot ? theme.Text : theme.TextMuted, alpha);
         float lw = 1.5f * dpi;
-        _ctx.DrawLine(new Vector2(cx + wing, cy - h), new Vector2(tipX, cy), _scratch, lw);
-        _ctx.DrawLine(new Vector2(tipX, cy), new Vector2(cx + wing, cy + h), _scratch, lw);
+        BarLine(app, new Vector2(cx + wing, cy - h), new Vector2(tipX, cy), lw);
+        BarLine(app, new Vector2(tipX, cy), new Vector2(cx + wing, cy + h), lw);
     }
 
     /// <summary>

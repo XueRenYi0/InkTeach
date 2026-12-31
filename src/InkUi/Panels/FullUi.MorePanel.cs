@@ -401,9 +401,7 @@ public sealed partial class FullUi
     private float BarFrameOpacity => _host != null ? Math.Clamp(_host.State.WindowOpacity, 0f, 1f) : 1f;
 
     /// <summary>低透明度下图标/文字的对比度光晕强度（默认 100% 外框时为 0，零额外绘制）。</summary>
-    private float HaloStrength => BarFrameOpacity < 0.99f
-        ? Math.Clamp((1f - BarFrameOpacity) / 0.6f, 0f, 1f)
-        : 0f;
+    private float HaloStrength => WindowOpacityPresets.HaloStrength(BarFrameOpacity);
 
     /// <summary>浅色主题用白色光晕，深色主题用深色阴影（Windows 桌面图标样式）。</summary>
     private Color4 HaloColor(float strength) => _dark

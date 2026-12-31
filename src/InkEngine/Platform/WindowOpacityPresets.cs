@@ -1,7 +1,8 @@
 namespace InkEngine;
 
 /// <summary>
-/// **悬浮批注栏外框透明度**档表（用户 2026-11-25："加一个透明度设置"）。
+/// **悬浮工具条外框透明度**档表（用户 2026-11-25："加一个透明度设置"）。
+/// 2026-12-31 群反馈起，批注栏、翻页条、缩放条（含对侧精简条）共用这一档，不分别调。
 ///
 /// **档位表只在这一份**（引擎、界面、自检都读它）——本仓的老规矩：
 /// 同一份名单写两处必漏一处。
@@ -18,6 +19,10 @@ public static class WindowOpacityPresets
 {
     /// <summary>七档：不透明 / 85% / 70% / 55% / 40% / 20% / 0%（0% = 纯悬浮无框透明）。</summary>
     public static readonly float[] Tiers = { 1f, 0.85f, 0.70f, 0.55f, 0.40f, 0.20f, 0f };
+
+    /// <summary>外框淡了以后，图标与文字光晕的强度（0 = 不画；外框 ≤40% 时满强度）。界面和引擎的条共用。</summary>
+    public static float HaloStrength(float opacity)
+        => opacity < 0.99f ? System.Math.Clamp((1f - opacity) / 0.6f, 0f, 1f) : 0f;
 
     /// <summary>吸附到最近档（配置里手改过的怪值 / 旧版残留值不会产生"不存在"的档）。</summary>
     public static float Snap(float v)

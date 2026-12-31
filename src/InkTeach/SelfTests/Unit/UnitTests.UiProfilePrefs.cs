@@ -334,5 +334,12 @@ internal static class UnitTestsUiProfilePrefs
         Check.Near(0.20f, WindowOpacityPresets.Snap(0.19f));
         Check.Near(0f, WindowOpacityPresets.Snap(0.05f));
         Check.Equal("0", WindowOpacityPresets.StoreValue(0f));
+
+        // 光晕：默认档不画（零额外绘制），外框越淡越强，三条栏共用这一份
+        Check.Near(0f, WindowOpacityPresets.HaloStrength(1f));
+        Check.True(WindowOpacityPresets.HaloStrength(0.85f) > 0f
+                   && WindowOpacityPresets.HaloStrength(0.85f) < WindowOpacityPresets.HaloStrength(0.55f));
+        Check.Near(1f, WindowOpacityPresets.HaloStrength(0.40f));
+        Check.Near(1f, WindowOpacityPresets.HaloStrength(0f));
     }
 }

@@ -1634,7 +1634,7 @@ internal sealed partial class OverlayWindow
                 var box = new Vortice.RawRectF(cell.MinX, cell.MinY, cell.MaxX, cell.MaxY);
 
                 var panel = theme.Panel;
-                _scratch.Color = new Color4(panel.R, panel.G, panel.B, panel.A * alpha);
+                _scratch.Color = new Color4(panel.R, panel.G, panel.B, panel.A * alpha * app.WindowOpacity);
                 _ctx.FillRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch);
 
                 if (hot)
@@ -1646,7 +1646,7 @@ internal sealed partial class OverlayWindow
                 }
 
                 var border = theme.PanelBorder;
-                _scratch.Color = new Color4(border.R, border.G, border.B, border.A * alpha);
+                _scratch.Color = new Color4(border.R, border.G, border.B, border.A * alpha * app.WindowOpacity);
                 _ctx.DrawRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch, 1f * dpi);
 
                 if (isPage)
@@ -1665,10 +1665,10 @@ internal sealed partial class OverlayWindow
 
                     var text = theme.Text;
                     _scratch.Color = new Color4(text.R, text.G, text.B, text.A * alpha);
-                    _ctx.DrawText(cur, pfmt, new Rect(x0, cell.MinY, wCur, h), _scratch);
+                    BarText(app, cur, pfmt, new Rect(x0, cell.MinY, wCur, h));
                     var muted = theme.TextMuted;
                     _scratch.Color = new Color4(muted.R, muted.G, muted.B, muted.A * alpha);
-                    _ctx.DrawText(rest, pfmt, new Rect(x0 + wCur, cell.MinY, wRest, h), _scratch);
+                    BarText(app, rest, pfmt, new Rect(x0 + wCur, cell.MinY, wRest, h));
                 }
                 else
                 {
@@ -1687,12 +1687,54 @@ internal sealed partial class OverlayWindow
                     float inkAlpha = (disabled ? ink.A * 0.38f : ink.A) * alpha;
                     _scratch.Color = new Color4(ink.R, ink.G, ink.B, inkAlpha);
                     float lw = 1.5f * dpi;
-                    _ctx.DrawLine(new Vector2(cx - half, wingY), new Vector2(cx, tipY), _scratch, lw);
-                    _ctx.DrawLine(new Vector2(cx, tipY), new Vector2(cx + half, wingY), _scratch, lw);
+                    BarLine(app, new Vector2(cx - half, wingY), new Vector2(cx, tipY), lw);
+                    BarLine(app, new Vector2(cx, tipY), new Vector2(cx + half, wingY), lw);
                 }
             }
             if (fadeLayer) _ctx.PopLayer();
         }
+    }
+
+    // ---- 透明度：批注栏、翻页条、缩放条、对侧精简条共用一档（设置 → 外观与常规）--------
+    //
+    // 口径和批注栏一致：只淡化外框（底 / 投影 / 描边 / 分隔线），图标和数字保持清晰；
+    // 外框淡了以后给它们垫一圈底色光晕，深色、浅色课件上都看得清。
+
+    /// <summary>条上的线条图标。颜色用 `_scratch` 当前的颜色。</summary>
+    private void BarLine(InkEngine app, Vector2 a, Vector2 b, float width)
+    {
+        float k = WindowOpacityPresets.HaloStrength(app.WindowOpacity);
+        if (k > 0.01f)
+        {
+            var ink = _scratch.Color;
+            _scratch.Color = BarHalo(app, k * ink.A);
+            _ctx.DrawLine(a, b, _scratch, width + 2.4f * app.UiUnit);
+            _scratch.Color = ink;
+        }
+        _ctx.DrawLine(a, b, _scratch, width);
+    }
+
+    /// <summary>条上的数字 / 文字。颜色用 `_scratch` 当前的颜色。</summary>
+    private void BarText(InkEngine app, string text, IDWriteTextFormat fmt, Rect box)
+    {
+        float k = WindowOpacityPresets.HaloStrength(app.WindowOpacity);
+        if (k > 0.01f)
+        {
+            var ink = _scratch.Color;
+            _scratch.Color = BarHalo(app, k * ink.A);
+            float d = 0.9f * app.UiUnit;
+            for (int i = 0; i < 4; i++)
+                _ctx.DrawText(text, fmt, new Rect(box.X + ((i & 1) == 0 ? -d : d), box.Y + (i < 2 ? -d : d),
+                    box.Width, box.Height), _scratch);
+            _scratch.Color = ink;
+        }
+        _ctx.DrawText(text, fmt, box, _scratch);
+    }
+
+    private static Color4 BarHalo(InkEngine app, float strength)
+    {
+        var p = app.FloatingTheme.Panel;
+        return new Color4(p.R, p.G, p.B, 0.85f * strength);
     }
 
     /// <summary>拆分对称模式下的独立缩放条：横排 [−][%][+] / 竖排上到下 [+][%][−]；可拖动与悬停。</summary>
@@ -1719,7 +1761,7 @@ internal sealed partial class OverlayWindow
                 MaskTransform = Matrix3x2.Identity,
                 LayerOptions = LayerOptions1.None,
             }, null);
-        DrawPanelCard(app, bar, radius);
+        DrawPanelCard(app, bar, radius, opacity: app.WindowOpacity);
         if (app.DocZoomBarDragging)
         {
             _scratch.Color = theme.ActiveBg;
