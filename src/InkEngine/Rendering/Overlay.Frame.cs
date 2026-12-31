@@ -343,7 +343,7 @@ internal sealed partial class OverlayWindow
         // 底部那两条 PPT 控件（放映时才画）。**必须画在"不带相机"的变换之下**：
         // 它们的矩形是**屏幕坐标**（贴屏幕底边、只跟屏幕走），画在上面的画布变换里
         // 会被相机整体平移——相机一滚，条就跟着跑偏（和 HUD、滚动条同一批，同一理由）。
-        if (app.PageBarVisible
+        if (app.AnyPageBarVisible
             && (app.PptMenuOpen || app.PptPagePanelOpen || app.PptZoomMenuOpen || app.DocZoomBar
                 || (!app.BoardOn && app.PptMode && app.PptHintVisible)
                 || OverlapsClip(app.PptBarRect(), 28f * app.UiUnit)))

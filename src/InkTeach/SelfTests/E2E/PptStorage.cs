@@ -2482,12 +2482,19 @@ internal sealed partial class App
             PageBarEnabled = false;
             Step();
             SettleFrames(120);
-            Check("PageBarEnabled=false：隐藏条不再生成接输入小窗",
+            Check("只关翻页条：缩放条自己的接输入小窗还在",
+                  !PptInputWindowShown && PptZoomInputWindowShown,
+                  $"翻页窗={PptInputWindowShown} 缩放窗={PptZoomInputWindowShown}");
+            ZoomBarEnabled = false;
+            Step();
+            SettleFrames(120);
+            Check("两个开关都关：隐藏条不再生成接输入小窗",
                   !PptInputWindowShown && !PptZoomInputWindowShown,
                   $"翻页窗={PptInputWindowShown} 缩放窗={PptZoomInputWindowShown}");
 
             // 收尾恢复
             PageBarEnabled = true;
+            ZoomBarEnabled = true;
             PageBarPosition = PageZoomBarPosition.BottomLeft;
             ResetPptBarPosForTest();
             ResetDocZoomBarPosForTest();

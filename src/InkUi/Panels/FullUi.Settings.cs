@@ -2835,7 +2835,8 @@ public sealed partial class FullUi
     private const int MoreHitToolbarLabels = 364;     // 显示文字开关
     private const int MoreHitToolbarSecondary = 365;  // 二级栏开关
     private const int MoreHitToolbarLayoutPreset = 366; // 366..370 5 套一键布局方案
-    private const int MoreHitToolbarPageBarToggle = 372; // 翻页与缩放条总开关
+    private const int MoreHitToolbarPageBarToggle = 372; // 翻页条开关
+    private const int MoreHitToolbarZoomBarToggle = 373; // 缩放条开关
     private const int MoreHitToolbarPageBarPos = 380; // 380..388 翻页与缩放条 9 档位置
     private const int MoreHitToolbarRadialLabels = 389; // 呼出盘显示文字开关
     private const int MoreHitToolbarAssistiveDot = 390; // 小白点开关
@@ -2882,7 +2883,7 @@ public sealed partial class FullUi
     private static bool IsToolbarSettingsHit(int hit)
         => (hit >= MoreHitToolbarDir && hit <= MoreHitToolbarSecondary)
            || (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
-           || hit == MoreHitToolbarPageBarToggle
+           || hit is MoreHitToolbarPageBarToggle or MoreHitToolbarZoomBarToggle
            || (hit >= MoreHitToolbarPageBarPos && hit < MoreHitToolbarPageBarPos + 9)
            || hit == MoreHitToolbarRadialLabels
            || hit == MoreHitToolbarAssistiveDot
@@ -2901,6 +2902,7 @@ public sealed partial class FullUi
         MoreHitToolbarLabels => "settings.toolbar.showLabels",
         MoreHitToolbarSecondary => "settings.toolbar.secondary",
         MoreHitToolbarPageBarToggle => "settings.toolbar.pageBarToggle",
+        MoreHitToolbarZoomBarToggle => "settings.toolbar.zoomBarToggle",
         MoreHitToolbarRadialLabels => "settings.toolbar.radialLabels",
         MoreHitToolbarAssistiveDot => "settings.toolbar.assistiveDot",
         MoreHitToolbarRadialMaster => "settings.toolbar.radialPalette",
@@ -3057,11 +3059,11 @@ public sealed partial class FullUi
     }
 
     private int CoursewarePageBarSignature(float left, float width, float top,
-        int pageBarPosIndex, bool pageBarEnabled)
+        int pageBarPosIndex, bool pageBarEnabled, bool zoomBarEnabled)
     {
         unchecked
         {
-            int h = 29;
+            int h = zoomBarEnabled ? 29 : 37;
             h = h * 31 + left.GetHashCode();
             h = h * 31 + width.GetHashCode();
             h = h * 31 + top.GetHashCode();
@@ -3135,10 +3137,11 @@ public sealed partial class FullUi
         int pageBarPosIndex = _host != null
             ? CoursewarePageBarLayout.IndexOf(_host.State.PageBarPosition) : 0;
         bool pageBarEnabled = _host == null || _host.State.PageBarEnabled;
-        int key = CoursewarePageBarSignature(left, width, top, pageBarPosIndex, pageBarEnabled);
+        bool zoomBarEnabled = _host == null || _host.State.ZoomBarEnabled;
+        int key = CoursewarePageBarSignature(left, width, top, pageBarPosIndex, pageBarEnabled, zoomBarEnabled);
         var state = _toolbarUi;
         if (state.CourseValid && state.CourseGeom != null && state.CourseKey == key) return state.CourseGeom;
-        state.CourseGeom = CoursewarePageBarLayout.Compute(left, width, top, pageBarPosIndex, pageBarEnabled);
+        state.CourseGeom = CoursewarePageBarLayout.Compute(left, width, top, pageBarPosIndex, pageBarEnabled, zoomBarEnabled);
         state.CourseKey = key;
         state.CourseValid = true;
         return state.CourseGeom;
@@ -3412,7 +3415,8 @@ public sealed partial class FullUi
             case MoreHitToolbarPos + 1: ActivateToolbarPosition(1); break;
             case MoreHitToolbarLabels: ActivateToolbarLabels(); break;
             case MoreHitToolbarSecondary: ActivateToolbarSecondary(); break;
-            case MoreHitToolbarPageBarToggle: ActivateToolbarPageBarToggle(); break;
+            case MoreHitToolbarPageBarToggle: ActivateToolbarBarToggle(zoom: false); break;
+            case MoreHitToolbarZoomBarToggle: ActivateToolbarBarToggle(zoom: true); break;
             case MoreHitToolbarRadialLabels: ActivateToolbarRadialLabels(); break;
             case MoreHitToolbarAssistiveDot: ActivateToolbarAssistiveDot(); break;
             case MoreHitToolbarRadialMaster: ActivateToolbarRadialMaster(); break;
@@ -3445,14 +3449,13 @@ public sealed partial class FullUi
         WriteToolbarShowLabels(spec.ShowLabels);
         WriteToolbarSecondaryEnabled(spec.SecondaryEnabled);
 
-        _host?.Commands.SetPageBarEnabled(spec.PageBarEnabled);
+        // 一键方案里翻页条和缩放条仍是一套：老师单独关掉的缩放条，换方案时跟着方案走。
+        SetBarSwitches(spec.PageBarEnabled, spec.PageBarEnabled);
         _host?.Commands.SetPageBarPreview(spec.PageBarEnabled);
         _host?.Commands.SetPageBarPosition(spec.PageBarPos);
         _host?.Commands.SetAssistiveDot(spec.AssistiveDot);
 
         var p = EnsureToolbarProfileSnapshot();
-        if (spec.PageBarEnabled) p.Preferences.Remove(UiProfilePreferences.KeyPageBarEnabled);
-        else p.Preferences[UiProfilePreferences.KeyPageBarEnabled] = "0";
         if (spec.PageBarPos == PageZoomBarPosition.BottomLeft) p.Preferences.Remove(UiProfilePreferences.KeyPageBarPos);
         else p.Preferences[UiProfilePreferences.KeyPageBarPos] = UiBarLayout.PageBarPositionKey(spec.PageBarPos);
         if (spec.AssistiveDot) p.Preferences[UiProfilePreferences.KeyAssistiveDot] = "1";
@@ -3463,15 +3466,27 @@ public sealed partial class FullUi
         SyncRadialPreview();
     }
 
-    private void ActivateToolbarPageBarToggle()
+    /// <summary>翻页条 / 缩放条开关：各管各的，另一条保持原样。</summary>
+    private void ActivateToolbarBarToggle(bool zoom)
     {
-        bool next = !(_host?.State.PageBarEnabled ?? true);
-        _host?.Commands.SetPageBarEnabled(next);
-        _host?.Commands.SetPageBarPreview(next);
-        var p = EnsureToolbarProfileSnapshot();
-        if (next) p.Preferences.Remove(UiProfilePreferences.KeyPageBarEnabled);
-        else p.Preferences[UiProfilePreferences.KeyPageBarEnabled] = "0";
+        bool pageOn = _host?.State.PageBarEnabled ?? true, zoomOn = _host?.State.ZoomBarEnabled ?? true;
+        if (zoom) zoomOn = !zoomOn; else pageOn = !pageOn;
+        SetBarSwitches(pageOn, zoomOn);
+        _host?.Commands.SetPageBarPreview(pageOn || zoomOn);
         CommitToolbarSettingsChange();
+    }
+
+    /// <summary>两个开关一起写：缩放条的键存的是"和翻页条不一样时才写"，不能只写一个。</summary>
+    private void SetBarSwitches(bool pageOn, bool zoomOn)
+    {
+        _host?.Commands.SetPageBarEnabled(pageOn);
+        _host?.Commands.SetZoomBarEnabled(zoomOn);
+        var p = EnsureToolbarProfileSnapshot();
+        if (pageOn) p.Preferences.Remove(UiProfilePreferences.KeyPageBarEnabled);
+        else p.Preferences[UiProfilePreferences.KeyPageBarEnabled] = "0";
+        var zoom = UiProfilePreferences.StoreZoomBar(pageOn, zoomOn);
+        if (zoom == null) p.Preferences.Remove(UiProfilePreferences.KeyZoomBarEnabled);
+        else p.Preferences[UiProfilePreferences.KeyZoomBarEnabled] = zoom;
     }
 
     private void ActivateToolbarRadialLabels()
@@ -3555,12 +3570,9 @@ public sealed partial class FullUi
 
     private void ActivateToolbarPageBarPos(int index)
     {
-        if (_host != null && !_host.State.PageBarEnabled)
-        {
-            _host.Commands.SetPageBarEnabled(true);
-            var pOn = EnsureToolbarProfileSnapshot();
-            pOn.Preferences.Remove(UiProfilePreferences.KeyPageBarEnabled);
-        }
+        // 两条都关着时点位置 = 想让它们出来；只留了缩放条的不替老师打开翻页条。
+        if (_host != null && !_host.State.PageBarEnabled && !_host.State.ZoomBarEnabled)
+            SetBarSwitches(true, true);
         var pos = CoursewarePageBarLayout.PositionAt(index);
         _host?.Commands.SetPageBarPreview(true);
         _host?.Commands.SetPageBarPosition(pos);
@@ -3627,6 +3639,7 @@ public sealed partial class FullUi
             var cg = EnsureCoursewarePageBarGeometry();
             if (!cg.ToggleSwitch.IsEmpty && cg.ToggleSwitch.Contains(x, y)) return MoreHitToolbarPageBarToggle;
             if (!cg.ToggleRow.IsEmpty && cg.ToggleRow.Contains(x, y)) return MoreHitToolbarPageBarToggle;
+            if (!cg.ZoomRow.IsEmpty && cg.ZoomRow.Contains(x, y)) return MoreHitToolbarZoomBarToggle;
             for (int i = 0; i < cg.Buttons.Length; i++)
                 if (!cg.Buttons[i].IsEmpty && cg.Buttons[i].Contains(x, y))
                     return MoreHitToolbarPageBarPos + i;
@@ -3952,19 +3965,12 @@ public sealed partial class FullUi
     {
         var g = EnsureCoursewarePageBarGeometry();
         DrawToolbarSoftCard(ctx, RectFromUi(g.Card));
-        var row = RectFromUi(g.ToggleRow);
-        if (!row.IsEmpty && _moreHover == MoreHitToolbarPageBarToggle)
-            ctx.FillRoundedRectangle(
-                new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
-                Brush(ctx, HoverCol));
-        var title = RectFromUi(g.Title);
-        _widgets.TextLeftMiddle(ctx, "显示翻页与缩放条", title, 12.5f, Brush(ctx, InkCol));
-        var sub = RectFromUi(g.SubTitle);
-        if (!sub.IsEmpty)
-            _widgets.TextLeftMiddle(ctx, "PPT / PDF / 白板", sub, 11f, Brush(ctx, MutedCol));
-        DrawSwitch(ctx, RectFromUi(g.ToggleSwitch), g.PageBarEnabled);
+        DrawBarSwitchRow(ctx, g.ToggleRow, g.Title, g.SubTitle, g.ToggleSwitch, "显示翻页条",
+            g.PageBarEnabled, _moreHover == MoreHitToolbarPageBarToggle);
+        DrawBarSwitchRow(ctx, g.ZoomRow, g.ZoomTitle, g.ZoomSubTitle, g.ZoomSwitch, "显示缩放条",
+            g.ZoomBarEnabled, _moreHover == MoreHitToolbarZoomBarToggle);
 
-        bool enabled = g.PageBarEnabled;
+        bool enabled = g.PageBarEnabled || g.ZoomBarEnabled;
         for (int i = 0; i < CoursewarePageBarLayout.Labels.Length && i < g.Buttons.Length; i++)
         {
             var b = RectFromUi(g.Buttons[i]);
@@ -3981,6 +3987,21 @@ public sealed partial class FullUi
                 : enabled ? InkCol : new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.82f);
             _widgets.Text(ctx, CoursewarePageBarLayout.Labels[i], b, 12f, Brush(ctx, ink));
         }
+    }
+
+    private void DrawBarSwitchRow(ID2D1DeviceContext ctx, in UiRect rowUi, in UiRect titleUi, in UiRect subUi,
+        in UiRect switchUi, string text, bool on, bool hover)
+    {
+        var row = RectFromUi(rowUi);
+        if (!row.IsEmpty && hover)
+            ctx.FillRoundedRectangle(
+                new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
+                Brush(ctx, HoverCol));
+        _widgets.TextLeftMiddle(ctx, text, RectFromUi(titleUi), 12.5f, Brush(ctx, InkCol));
+        var sub = RectFromUi(subUi);
+        if (!sub.IsEmpty)
+            _widgets.TextLeftMiddle(ctx, "PPT / PDF / 白板", sub, 11f, Brush(ctx, MutedCol));
+        DrawSwitch(ctx, RectFromUi(switchUi), on);
     }
 
     private void DrawQuickRadialSettingsSection(ID2D1DeviceContext ctx)
@@ -4385,6 +4406,8 @@ public sealed partial class FullUi
         => RectFromUi(EnsureCoursewarePageBarGeometry().Card);
     internal RectF ToolbarPageBarToggleRectForTest
         => RectFromUi(EnsureCoursewarePageBarGeometry().ToggleSwitch);
+    internal RectF ToolbarZoomBarToggleRectForTest
+        => RectFromUi(EnsureCoursewarePageBarGeometry().ZoomSwitch);
     internal bool ToolbarPageBarEnabledForTest => EnsureCoursewarePageBarGeometry().PageBarEnabled;
     internal int ToolbarPageBarPosIndexForTest => EnsureCoursewarePageBarGeometry().PosIndex;
     internal RectF ToolbarLayoutPresetRectForTest(int i)

@@ -89,9 +89,14 @@ public partial class InkEngine
     ///   · PPT 模式：穿透时条**保留**（它管的是下层放映的东西，还有用 ✓，有接输入小窗撑着）。
     /// 白板现在有自己的页数，**不再**因为盖住文档就把条收掉。
     /// </summary>
-    internal bool PageBarVisible => BarLayout.PageBarEnabled
-        && ((PageBarActive && (PptMode || !PassThrough))
-            || (BarLayout.PreviewActive && UiOverlayOpen));
+    internal bool PageBarVisible => BarLayout.PageBarEnabled && PageBarContext;
+
+    /// <summary>这会儿轮不轮得到翻页条 / 缩放条出场（不看各自的开关）。</summary>
+    internal bool PageBarContext => (PageBarActive && (PptMode || !PassThrough))
+        || (BarLayout.PreviewActive && UiOverlayOpen);
+
+    /// <summary>翻页条、缩放条至少有一条在屏幕上（两个开关各管各的，命中 / 脏区 / 淡出都看它）。</summary>
+    internal bool AnyPageBarVisible => PageBarVisible || DocZoomBar;
 
     /// <summary>条上的"第几页"（1 起）。白板 = 白板自己的屏页；文档 = 视口中心所在页。</summary>
     internal int BarPageNow

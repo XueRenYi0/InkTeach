@@ -739,8 +739,10 @@ public interface IEngineCommands
     void SetCanvasTopmost(bool on);
     /// <summary>翻页/缩放条待机半透明开关（默认开；立即生效并落盘 pageBarIdleFade）。</summary>
     void SetPageBarIdleFade(bool on);
-    /// <summary>翻页与缩放条总开关（设置 → 课件与白板 / 工具栏预设；立即生效并落盘）。</summary>
+    /// <summary>翻页条开关（设置 → 课件与白板 / 工具栏预设；立即生效并落盘）。</summary>
     void SetPageBarEnabled(bool on);
+    /// <summary>缩放条开关（设置 → 课件与白板；立即生效并落盘）。</summary>
+    void SetZoomBarEnabled(bool on);
     /// <summary>合并翻页+缩放条 9 档位置（设置 → 工具栏；立即生效并落盘）。</summary>
     void SetPageBarPosition(PageZoomBarPosition pos);
     /// <summary>悬浮呼出圆点（小白点）开关（设置 → 工具栏）。</summary>
@@ -1912,8 +1914,10 @@ public readonly struct UiState
     public bool CanvasTopmostOn { get; init; }
     /// <summary>翻页/缩放条待机半透明开关（默认开：未操作自动 42%，移入或点击立刻变实）。</summary>
     public bool PageBarIdleFadeOn { get; init; }
-    /// <summary>翻页与缩放条总开关（设置 → 课件与白板 / 工具栏预设用）。</summary>
+    /// <summary>翻页条开关（设置 → 课件与白板 / 工具栏预设用）。</summary>
     public bool PageBarEnabled { get; init; }
+    /// <summary>缩放条开关（设置 → 课件与白板用）。</summary>
+    public bool ZoomBarEnabled { get; init; }
     /// <summary>合并翻页+缩放条当前 9 档位置（设置 → 工具栏高亮用）。</summary>
     public PageZoomBarPosition PageBarPosition { get; init; }
     /// <summary>悬浮呼出圆点（小白点）开关状态（设置 → 工具栏）。</summary>

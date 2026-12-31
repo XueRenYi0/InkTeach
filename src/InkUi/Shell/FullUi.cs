@@ -1030,6 +1030,9 @@ public sealed partial class FullUi : IOverlayUi
     {
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarEnabled, "pageBarEnabled"))
             _host?.Commands.SetPageBarEnabled(ui.PageBarEnabled);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyZoomBarEnabled, "zoomBarEnabled")
+            || ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarEnabled, "pageBarEnabled"))
+            _host?.Commands.SetZoomBarEnabled(ui.ZoomBarEnabled);
         if (!_host.UiScaleFromArg
             && ShouldPushEngineUiPref(UiProfilePreferences.KeyUiScale, "uiscale"))
             _host.Commands.SetUiScale(ui.UiScale);
@@ -1801,7 +1804,7 @@ public sealed partial class FullUi : IOverlayUi
             Taper = st.TaperOn,
             Predict2 = st.PredictTailOn,
             PageEdge = st.PageEdgeOn,
-            PageBarEnabled = st.PageBarEnabled,
+            PageBarEnabled = st.PageBarEnabled, ZoomBarEnabled = st.ZoomBarEnabled,
             PageBarPos = st.PageBarPosition == PageZoomBarPosition.BottomLeft ? null : UiBarLayout.PageBarPositionKey(st.PageBarPosition),
             UiScale = ReadPersistedUiScalePref(),
             WindowOpacity = st.WindowOpacity,

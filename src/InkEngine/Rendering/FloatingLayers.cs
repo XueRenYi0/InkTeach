@@ -294,7 +294,7 @@ internal static class FloatingLayers
     /// <summary>底部页码条，含它上面的页号面板、菜单和白板背景浮层（几何统一在 PptChromeBounds）。</summary>
     private static void PageBar(InkEngine app, OverlayWindow w, FloatingRects r)
     {
-        if (app.PageBarVisible) AddScreenCard(app, w, r, app.PptChromeBounds());
+        if (app.AnyPageBarVisible) AddScreenCard(app, w, r, app.PptChromeBounds());
     }
 
     /// <summary>左右边缘翻页条。**左右分开报**：合成一块会变成横跨整屏的带子。</summary>

@@ -309,6 +309,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void SetCanvasTopmost(bool on) => _engine.SetCanvasTopmostFromUi(on);
     public void SetPageBarIdleFade(bool on) => _engine.SetPageBarIdleFadeFromUi(on);
     public void SetPageBarEnabled(bool on) => _engine.PageBarEnabled = on;
+    public void SetZoomBarEnabled(bool on) => _engine.ZoomBarEnabled = on;
     public void SetPageBarPosition(PageZoomBarPosition pos) => _engine.PageBarPosition = pos;
     public void SetAssistiveDot(bool on) => _engine.AssistiveDotOn = on;
     public void SetRadialPaletteEnabled(bool on) => _engine.RadialPaletteEnabled = on;

@@ -93,7 +93,7 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawPptBar(InkEngine app)
     {
-        if (!app.PageBarVisible) return;     // PPT 放映 / 文档共用；文档+穿透时收走（S2 全让开）
+        if (!app.PageBarVisible) { DrawDocZoomBar(app); return; }     // 只留了缩放条；文档+穿透时两条都收走
         float dpi = app.UiUnit;
         var theme = app.FloatingTheme;
         bool hasZoom = app.PageBarHasInlineZoom;

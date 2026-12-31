@@ -302,6 +302,37 @@ internal static class PptBar
         return ClampZoomBarTopLeft(Math.Clamp(zx, minX, Math.Max(minX, maxX)), y, screen, dpi);
     }
 
+    /// <summary>
+    /// <paramref name="box"/> 压到 <paramref name="fixedBox"/> 时，往挪得最少的那一边让开（留 8 的缝）；
+    /// 四边都让不开就原地不动。没压到原样返回。
+    /// </summary>
+    public static RectF KeepClear(in RectF box, in RectF fixedBox, in RectF screen, float dpi)
+    {
+        bool overlap = !box.IsEmpty && !fixedBox.IsEmpty
+                    && box.MinX < fixedBox.MaxX && fixedBox.MinX < box.MaxX
+                    && box.MinY < fixedBox.MaxY && fixedBox.MinY < box.MaxY;
+        if (!overlap) return box;
+        float gap = MenuGapW * dpi, m = EdgeMargin * dpi;
+        float w = box.MaxX - box.MinX, h = box.MaxY - box.MinY;
+        Span<Vector2> spots =
+        [
+            new(fixedBox.MinX - gap - w, box.MinY), new(fixedBox.MaxX + gap, box.MinY),
+            new(box.MinX, fixedBox.MinY - gap - h), new(box.MinX, fixedBox.MaxY + gap),
+        ];
+        var best = box;
+        float least = float.MaxValue;
+        foreach (var s in spots)
+        {
+            if (s.X < screen.MinX + m - 0.5f || s.X + w > screen.MaxX - m + 0.5f
+                || s.Y < screen.MinY + m - 0.5f || s.Y + h > screen.MaxY - m + 0.5f) continue;
+            float move = MathF.Abs(s.X - box.MinX) + MathF.Abs(s.Y - box.MinY);
+            if (move >= least) continue;
+            least = move;
+            best = new RectF { MinX = s.X, MinY = s.Y, MaxX = s.X + w, MaxY = s.Y + h };
+        }
+        return best;
+    }
+
     /// <summary>− 格（横排最左 40；竖排最下 1/3 高 36）。</summary>
     public static RectF ZoomOutCell(in RectF bar, float dpi, bool vertical = false)
     {

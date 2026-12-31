@@ -475,11 +475,12 @@ internal sealed partial class App
     private void ShapeElemFuncStageDShow(string dir)
     {
         Directory.CreateDirectory(dir);
-        bool pageBar0 = BarLayout.PageBarEnabled;
-        BarLayout.PageBarEnabled = false;
+        bool pageBar0 = BarLayout.PageBarEnabled, zoomBar0 = BarLayout.ZoomBarEnabled;
+        BarLayout.PageBarEnabled = BarLayout.ZoomBarEnabled = false;
         ShapeElemFuncStageDWaveShots(dir);
         ShapeElemFuncStageDPowerCurveShots(dir);
         BarLayout.PageBarEnabled = pageBar0;
+        BarLayout.ZoomBarEnabled = zoomBar0;
     }
 
     private void ShapeElemFuncStageDWaveShots(string dir)

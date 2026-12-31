@@ -287,6 +287,8 @@
     "界面配置编辑器…": "Editor de perfiles de interfaz…",
     "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Abrir el editor independiente de perfiles de interfaz para editar la barra principal / barra secundaria / menú radial y las preferencias; los cambios se guardan en la carpeta profiles de la aplicación"
 ,
+    "显示翻页条": "Mostrar barra de páginas",
+    "显示缩放条": "Mostrar barra de zoom",
     "翻页条待机半透明": "Barra de páginas translúcida en reposo",
     "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Las barras de página y zoom se vuelven translúcidas al estar inactivas para no tapar el texto inferior; al pasar el cursor o hacer clic vuelven a ser opacas al instante y el primer clic cambia de página"
   }

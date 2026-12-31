@@ -1385,15 +1385,15 @@ public partial class InkEngine
     internal bool PptZoomMenuOpen { get; private set; }
 
     /// <summary>合并条是否带缩放组（PPT 放映 / PDF 文档 / 白板三者统一）。</summary>
-    internal bool BarHasZoom => BarLayout.PreviewActive
-        || BoardOn || DocView.IsOpen || (PptMode && !DocCam.Active);
+    internal bool BarHasZoom => BarLayout.ZoomBarEnabled && (BarLayout.PreviewActive
+        || BoardOn || DocView.IsOpen || (PptMode && !DocCam.Active));
 
     /// <summary>拆分对称模式（底角对称 / 主栏两侧 / 主栏上方）：翻页条与缩放条各自独立。</summary>
     internal bool BarSplitMode => BarLayout.PageBarPosition is PageZoomBarPosition.BottomCorners
         or PageZoomBarPosition.FollowMainBar or PageZoomBarPosition.FollowAbove;
 
-    /// <summary>主条内是否嵌缩放组（拆分模式下不嵌）。</summary>
-    internal bool PageBarHasInlineZoom => BarHasZoom && !BarSplitMode;
+    /// <summary>主条内是否嵌缩放组（拆分模式下不嵌；翻页条关着时缩放自成一条）。</summary>
+    internal bool PageBarHasInlineZoom => BarHasZoom && !BarSplitMode && BarLayout.PageBarEnabled;
 
     /// <summary>PPT 放映态（非白板/文档/展台）走聚焦统一缩放。</summary>
     internal bool PptZoomMode => !BoardOn && PptMode && !DocView.IsOpen && !DocCam.Active;
@@ -1404,12 +1404,11 @@ public partial class InkEngine
     /// <summary>PPT 翻页条上不再单独画放大镜（聚焦完全由统一缩放组控制）。</summary>
     internal bool PptFocusBar => false;
 
-    /// <summary>拆分模式下显示独立缩放条（PPT 聚焦缩放 / PDF 缩放均适用；白板无缩放）。</summary>
-    internal bool DocZoomBar => PageBarVisible && BarHasZoom && BarSplitMode;
+    /// <summary>缩放条单独成一条：拆分模式，或者翻页条关着、只留了缩放条。</summary>
+    internal bool DocZoomBar => PageBarContext && BarHasZoom && (BarSplitMode || !BarLayout.PageBarEnabled);
 
-    /// <summary>拆分模式下独立缩放条是否竖排（跟随主栏方向）。</summary>
-    internal bool DocZoomBarVertical => (BarLayout.PageBarPosition is PageZoomBarPosition.FollowMainBar
-        or PageZoomBarPosition.FollowAbove) && MainBarIsVerticalForBarLayout();
+    /// <summary>独立缩放条是否竖排：和翻页条同一个方向。</summary>
+    internal bool DocZoomBarVertical => PptBarVertical;
 
     /// <summary>主栏方向安全判断（全屏模态时回退横条 -> false）。</summary>
     private bool MainBarIsVerticalForBarLayout()
@@ -1424,8 +1423,9 @@ public partial class InkEngine
 
     private const string PageBarPosPref = "pageBarPos";
     private const string PageBarEnabledPref = "pageBarEnabled";
+    private const string ZoomBarEnabledPref = "zoomBarEnabled";
 
-    /// <summary>翻页与缩放条总开关（设置 → 课件与白板 / 工具栏预设）：关 = 合并条、拆分条、对侧边缘条全部隐藏。</summary>
+    /// <summary>翻页条开关（设置 → 课件与白板 / 工具栏预设）：关 = 翻页条和对侧边缘条隐藏，缩放条看自己的开关。</summary>
     internal bool PageBarEnabled
     {
         get => BarLayout.PageBarEnabled;
@@ -1438,10 +1438,33 @@ public partial class InkEngine
                 ClosePptMenuForTest();
                 _pageEdge.HideInputWindows();
             }
-            SetUiPref(PageBarEnabledPref, value ? null : "0");
+            SaveBarSwitchPrefs();
             _dirty = true;
             NotifyUiStateChanged();
         }
+    }
+
+    /// <summary>缩放条开关：关 = 合并条去掉缩放组、独立缩放条隐藏。</summary>
+    internal bool ZoomBarEnabled
+    {
+        get => BarLayout.ZoomBarEnabled;
+        set
+        {
+            if (BarLayout.ZoomBarEnabled == value) return;
+            BarLayout.ZoomBarEnabled = value;
+            if (!value) CloseDocZoomBarUi();
+            SaveBarSwitchPrefs();
+            _dirty = true;
+            NotifyUiStateChanged();
+        }
+    }
+
+    /// <summary>缩放条的键不写 = 和翻页条一样。老版本只有一个开关，关着的人升级后不该多出一条缩放条。</summary>
+    private void SaveBarSwitchPrefs()
+    {
+        SetUiPref(PageBarEnabledPref, BarLayout.PageBarEnabled ? null : "0");
+        SetUiPref(ZoomBarEnabledPref, BarLayout.ZoomBarEnabled == BarLayout.PageBarEnabled ? null
+            : BarLayout.ZoomBarEnabled ? "1" : "0");
     }
 
     internal bool PageBarPreviewActive => BarLayout.PreviewActive;
@@ -1480,6 +1503,8 @@ public partial class InkEngine
     internal void LoadPageBarPositionPref()
     {
         BarLayout.PageBarEnabled = GetUiPref(PageBarEnabledPref) != "0";
+        var zoom = GetUiPref(ZoomBarEnabledPref);
+        BarLayout.ZoomBarEnabled = zoom == null ? BarLayout.PageBarEnabled : zoom != "0";
         var raw = GetUiPref(PageBarPosPref);
         if (raw == null) return;
         if (!UiBarLayout.TryParsePageBarPosition(raw, out var pos)) return;
@@ -1975,7 +2000,7 @@ public partial class InkEngine
                 float cy = (anchor.MinY + anchor.MaxY - ph * dpi) * 0.5f;
                 float pageX = anchor.MinX - gap - pw * dpi;
                 float zoomX = anchor.MaxX + gap;
-                if (pageX >= screen.MinX + m
+                if ((pageX >= screen.MinX + m || !BarLayout.PageBarEnabled)
                     && (!BarHasZoom || zoomX + zw * dpi <= screen.MaxX - m))
                 {
                     pageTL = new Vector2(pageX, cy);
@@ -1988,7 +2013,7 @@ public partial class InkEngine
             float cx = (anchor.MinX + anchor.MaxX - pw * dpi) * 0.5f;
             float pageY = anchor.MinY - gap - ph * dpi;
             float zoomY = anchor.MaxY + gap;
-            if (pageY >= screen.MinY + m && (!BarHasZoom || zoomY + zh * dpi <= screen.MaxY - m))
+            if ((pageY >= screen.MinY + m || !BarLayout.PageBarEnabled) && (!BarHasZoom || zoomY + zh * dpi <= screen.MaxY - m))
             {
                 pageTL = new Vector2(cx, pageY);
                 zoomTL = new Vector2(cx, zoomY);
@@ -2019,6 +2044,7 @@ public partial class InkEngine
         var anchor = MainBarWithSecondaryPhysical();
         if (anchor.IsEmpty || UiLooksFullscreen(anchor, screen)) return;
 
+        if (!BarLayout.PageBarEnabled) { pw = ph = 0f; gap = 0f; }   // 只剩缩放条：不给翻页条留空位
         bool hasZoom = BarHasZoom;
         if (!vert)
         {
@@ -2162,7 +2188,14 @@ public partial class InkEngine
         bool vertical = DocZoomBarVertical;
         if (!BarLayout.DocZoomBarPinned || float.IsNaN(_docZoomBar.X) || float.IsNaN(_docZoomBar.Y))
         {
-            ResolveSplitBarsTopLeft(screen, dpi, out _, out var zoomTL);
+            Vector2 zoomTL;
+            if (BarSplitMode) ResolveSplitBarsTopLeft(screen, dpi, out _, out zoomTL);
+            else
+            {
+                // 翻页条关着、只留缩放条：放在合并条原来的位置。
+                var (zw, zh) = PptBar.ZoomBarSize(vertical);
+                zoomTL = ResolveMergedBarTopLeft(BarLayout.PageBarPosition, ActivePageBarSpec(), screen, dpi, zw, zh);
+            }
             var zp = PptBar.ClampZoomBarTopLeft(zoomTL.X, zoomTL.Y, screen, dpi, vertical);
             _docZoomBar.X = zp.X; _docZoomBar.Y = zp.Y;
         }
@@ -2171,7 +2204,17 @@ public partial class InkEngine
             var zp = PptBar.ClampZoomBarTopLeft(_docZoomBar.X, _docZoomBar.Y, screen, dpi, vertical);
             _docZoomBar.X = zp.X; _docZoomBar.Y = zp.Y;
         }
-        return PptBar.ZoomBarRectAt(_docZoomBar.X, _docZoomBar.Y, dpi, vertical);
+        var rect = PptBar.ZoomBarRectAt(_docZoomBar.X, _docZoomBar.Y, dpi, vertical);
+        // 翻页条会跟着主栏挪、也能被拖走，压到缩放条上时缩放条让开（正拿在手里拖的时候不抢）。
+        // 只改这一次画在哪，不动老师拖好的位置：翻页条挪开就自己回去。
+        if (PageBarVisible && !_docZoomBar.Dragging && !PptBarDragging)
+            rect = PptBar.KeepClear(rect, PptBarRect(), screen, dpi);
+        else if (!PageBarVisible && !BarLayout.DocZoomBarPinned && !_docZoomBar.Dragging)
+        {
+            var main = MainBarRectPhysical();
+            if (!UiLooksFullscreen(main, screen)) rect = PptBar.KeepClear(rect, main, screen, dpi);
+        }
+        return rect;
     }
 
     /// <summary>缩放条正在被拖动（绘制据此把整条描边变强调色）。</summary>
@@ -2185,8 +2228,8 @@ public partial class InkEngine
     internal RectF PptChromeBounds()
     {
         var cur = RectF.Empty;
-        if (!PageBarVisible) return cur;
-        cur = PptBarRect();
+        if (!AnyPageBarVisible) return cur;
+        if (PageBarVisible) cur = PptBarRect();
         if (DocZoomBar) cur.Add(DocZoomBarRect());
         if (PptPagePanelOpen) { PptPanelRect(out var pp); cur.Add(pp.MinX, pp.MinY); cur.Add(pp.MaxX, pp.MaxY); }
         if ((!BoardOn && PptMode && PptHintVisible) || PptMenuOpen)
@@ -2399,8 +2442,8 @@ public partial class InkEngine
     /// "看得见的一块"和"点得到的一块"必须是同一个）。PPT 放映 / 白板 / 文档共用这一条。</summary>
     internal bool PptBarContains(float x, float y)
     {
-        if (!PageBarVisible) return false;
-        if (PptBarRect().Contains(x, y)) return true;
+        if (!AnyPageBarVisible) return false;
+        if (PageBarVisible && PptBarRect().Contains(x, y)) return true;
         if (DocZoomBar && DocZoomBarRect().Contains(x, y)) return true;
         if (PptMenuOpen) { PptMenuRect(out var menu); if (menu.Contains(x, y)) return true; }
         if (PptMenuOpen && PptBoardBgOpen) { PptBoardBgRect(out var bg); if (bg.Contains(x, y)) return true; }
@@ -2411,7 +2454,8 @@ public partial class InkEngine
 
     /// <summary>合并条的命中判据。引擎里所有 <see cref="PptBar.MergedZoneAt"/> 都从这里走。</summary>
     private PptBarZone BarZoneAt(float x, float y)
-        => PptBar.MergedZoneAt(PptBarRect(), x, y, UiUnit, PageBarHasInlineZoom, PptBarVertical);
+        => PageBarVisible
+            ? PptBar.MergedZoneAt(PptBarRect(), x, y, UiUnit, PageBarHasInlineZoom, PptBarVertical) : PptBarZone.None;
 
     /// <summary>缩放条的命中判据（未显示独立缩放条时一律 None）。</summary>
     private PptBarZone ZoomBarZoneAt(float x, float y)
@@ -2428,12 +2472,12 @@ public partial class InkEngine
     /// </summary>
     internal bool PptBarPointerDown(float x, float y)
     {
-        if (!PageBarVisible) return false;
+        if (!AnyPageBarVisible) return false;
         if (PptBarContains(x, y)) PageBarFade.Host.NotifyInteraction(NowMs, fromTap: true);
         if (UiOverlayOpen && PageBarPreviewActive)
         {
             var previewBar = PptBarRect();
-            if (previewBar.Contains(x, y))
+            if (PageBarVisible && previewBar.Contains(x, y))
             {
                 _pptPressX = x; _pptPressY = y;
                 _pptPressed = true;
@@ -2517,6 +2561,7 @@ public partial class InkEngine
     /// <summary>合并条七格；分隔带不是热区，但必须吃掉（漏下去就变成画布上的一笔）。</summary>
     private bool DocBarPress(float x, float y)
     {
+        if (!PageBarVisible) return false;
         var bar = PptBarRect();
         var zone = BarZoneAt(x, y);
         if (zone == PptBarZone.None) return bar.Contains(x, y);
@@ -2573,7 +2618,7 @@ public partial class InkEngine
     /// <summary>移动：返回 true = 这一下归它（拖动中 / 悬停在条上）。</summary>
     internal bool PptBarPointerMove(float x, float y)
     {
-        if (!PageBarVisible) return false;
+        if (!AnyPageBarVisible) return false;
 
         // ---- 按下之后移动够了 = **直接拖动**（不用先长按——用户 2026-09-26 定的
         // "点中页码那一块直接拖动就能走"）。这正是"点击 vs 拖动"的
@@ -2696,7 +2741,7 @@ public partial class InkEngine
             }
         }
 
-        if (!PageBarVisible) return;
+        if (!AnyPageBarVisible) return;
         if (PptBarContains(x, y) || PptBarDragging || _docZoomBar.Dragging)
             PageBarFade.Host.NotifyInteraction(NowMs, fromTap: true);
         if (_docZoomBar.Dragging)
@@ -2807,8 +2852,8 @@ public partial class InkEngine
         // 放在 `!PageBarVisible` 早退**之前**：退出放映也要能看到"该收了"。
         SyncPptInputWindow();
 
-        if (!PageBarVisible || !BarHasZoom) CloseDocZoomBarUi();
-        if (!PageBarVisible) return;
+        if (!AnyPageBarVisible || !BarHasZoom) CloseDocZoomBarUi();
+        if (!AnyPageBarVisible) return;
 
         // 引导到点就擦掉（它只显示那么一两秒）
         if (_pptHintUntilMs > 0 && NowMs >= _pptHintUntilMs) { _pptHintUntilMs = 0; _dirty = true; }
@@ -2843,7 +2888,13 @@ public partial class InkEngine
     /// </summary>
     private void SyncPptInputWindow()
     {
-        if (!PptMode || !PassThrough || !PageBarVisible) { HidePptInputWindow(); return; }
+        if (!PptMode || !PassThrough || !AnyPageBarVisible) { HidePptInputWindow(); return; }
+        if (!PageBarVisible)
+        {
+            HidePptInputWindow();          // 只留了缩放条：翻页条那块小窗不铺
+            SyncPptZoomInputWindow();
+            return;
+        }
 
         EnsurePptInputWindow();
         if (_pptInputHwnd != IntPtr.Zero)

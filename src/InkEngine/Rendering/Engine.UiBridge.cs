@@ -218,7 +218,7 @@ public partial class InkEngine
         Board = BoardOn, BoardColor = BoardColor,
         BoardPattern = BoardPattern, BoardPatternStep = BoardPatternStepLogical,
         BoardOpacity = BoardOpacity, WindowOpacity = WindowOpacity,
-        PageEdgeOn = _pageEdge.Enabled, PageBarEnabled = PageBarEnabled, PageBarPosition = PageBarPosition,
+        PageEdgeOn = _pageEdge.Enabled, PageBarEnabled = PageBarEnabled, ZoomBarEnabled = ZoomBarEnabled, PageBarPosition = PageBarPosition,
         AssistiveDotOn = AssistiveDot.Enabled, RadialSectorsRaw = AssistiveDot.SectorsRaw,
         RadialPaletteOn = RadialPaletteEnabled,
         RadialLabelsOn = AssistiveDot.ShowRadialLabels,

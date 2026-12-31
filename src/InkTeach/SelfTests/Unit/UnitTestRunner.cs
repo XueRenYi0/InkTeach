@@ -415,6 +415,8 @@ internal static class UnitTestRunner
             UnitTestsPageZoomBar.PageZoomBar_PptZoomLadder_StepUpAndBackTo100),
         (nameof(UnitTestsPageZoomBar.PageZoomBar_BottomCenterPlacementAndMainBarAvoidance),
             UnitTestsPageZoomBar.PageZoomBar_BottomCenterPlacementAndMainBarAvoidance),
+        (nameof(UnitTestsPageZoomBar.PageZoomBar_TwoSwitches_WorkSeparately), UnitTestsPageZoomBar.PageZoomBar_TwoSwitches_WorkSeparately),
+        (nameof(UnitTestsPageZoomBar.PageZoomBar_ZoomKeepsClearOfPageBar), UnitTestsPageZoomBar.PageZoomBar_ZoomKeepsClearOfPageBar),
         (nameof(UnitTestsPageZoomBar.PageZoomBar_MasterSwitchHidesAllBars),
             UnitTestsPageZoomBar.PageZoomBar_MasterSwitchHidesAllBars),
         (nameof(UnitTestsUiLayoutS1.UiProfile_VerticalBarSizeAndOverflow),

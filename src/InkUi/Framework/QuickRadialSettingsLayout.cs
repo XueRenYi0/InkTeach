@@ -148,17 +148,18 @@ internal static class QuickRadialSettingsLayout
     }
 }
 
-/// <summary>「课件与白板」顶部「翻页与缩放条」总开关 + 3×3 九宫格位置卡几何。</summary>
+/// <summary>「课件与白板」顶部：翻页条、缩放条两个开关 + 3×3 九宫格位置卡几何。</summary>
 internal sealed class CoursewarePageBarGeometry
 {
     public UiRect Card, Title, SubTitle, ToggleRow, ToggleSwitch;
+    public UiRect ZoomTitle, ZoomSubTitle, ZoomRow, ZoomSwitch;
     public readonly UiRect[] Buttons = new UiRect[9];
     public int PosIndex;
-    public bool PageBarEnabled = true;
+    public bool PageBarEnabled = true, ZoomBarEnabled = true;
     public float ContentHeight;
 }
 
-/// <summary>翻页/缩放条总开关 + 9 档位置卡的纯几何（3×3 九宫格含底中档）。</summary>
+/// <summary>翻页条 / 缩放条开关 + 9 档位置卡的纯几何（3×3 九宫格含底中档）。</summary>
 internal static class CoursewarePageBarLayout
 {
     public const float CardPadX = 12f;
@@ -199,19 +200,19 @@ internal static class CoursewarePageBarLayout
         => Positions[Math.Clamp(idx, 0, Positions.Length - 1)];
 
     public static CoursewarePageBarGeometry Compute(float left, float width, float top,
-        int pageBarPosIndex, bool pageBarEnabled = true)
+        int pageBarPosIndex, bool pageBarEnabled = true, bool zoomBarEnabled = true)
     {
         var g = new CoursewarePageBarGeometry
         {
             PosIndex = Math.Clamp(pageBarPosIndex, 0, Labels.Length - 1),
-            PageBarEnabled = pageBarEnabled,
+            PageBarEnabled = pageBarEnabled, ZoomBarEnabled = zoomBarEnabled,
         };
         float innerLeft = left + CardPadX;
         float innerW = MathF.Max(1f, width - CardPadX * 2f);
         int cols = Columns(width);
         int rows = Math.Max(1, (Labels.Length + cols - 1) / cols);
         float buttonsH = rows * ButtonH + (rows - 1) * ButtonGap;
-        float cardH = CardPadY * 2f + ToggleRowH + ToggleGap + buttonsH;
+        float cardH = CardPadY * 2f + ToggleRowH * 2f + ToggleGap + buttonsH;
         g.Card = UiRect.FromXYWH(left, top, width, cardH);
 
         float titleY = top + CardPadY;
@@ -223,7 +224,14 @@ internal static class CoursewarePageBarLayout
         float subW = MathF.Max(1f, innerW - titleW - SwitchW - 8f);
         g.SubTitle = UiRect.FromXYWH(innerLeft + titleW, titleY, subW, ToggleRowH);
 
-        float bodyTop = titleY + ToggleRowH + ToggleGap;
+        float zoomY = titleY + ToggleRowH;
+        g.ZoomRow = UiRect.FromXYWH(innerLeft, zoomY, innerW, ToggleRowH);
+        g.ZoomSwitch = UiRect.FromXYWH(innerLeft + innerW - SwitchW,
+            zoomY + (ToggleRowH - SwitchH) * 0.5f, SwitchW, SwitchH);
+        g.ZoomTitle = UiRect.FromXYWH(innerLeft, zoomY, titleW, ToggleRowH);
+        g.ZoomSubTitle = UiRect.FromXYWH(innerLeft + titleW, zoomY, subW, ToggleRowH);
+
+        float bodyTop = zoomY + ToggleRowH + ToggleGap;
         float btnW = MathF.Max(1f, (innerW - (cols - 1) * ButtonGap) / cols);
         for (int i = 0; i < Labels.Length && i < g.Buttons.Length; i++)
         {

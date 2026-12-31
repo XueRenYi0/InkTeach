@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using InkEngine;
+using InkUi;
 using Vortice.Mathematics;
 
 namespace InkTeach;
@@ -321,6 +322,71 @@ internal static class UnitTestsPageZoomBar
         var pEmpty = InkEngine.InkEngine.BottomCenterMergedTopLeft(screen, RectF.Empty, 1f, mw, mh, m);
         Check.Near(expectedCx, pEmpty.X, 0.05f);
         Check.Near(expectedBottom, pEmpty.Y, 0.05f);
+    }
+
+    /// <summary>2026-12-31 群反馈：翻页条和缩放条绑在一个开关上，老师只想留翻页。</summary>
+    [UnitTest]
+    internal static void PageZoomBar_TwoSwitches_WorkSeparately()
+    {
+        var e = new InkEngine.InkEngine();
+        e.SetPptModeForTest(true);
+        foreach (var pos in Enum.GetValues<PageZoomBarPosition>())
+        {
+            e.PageBarPosition = pos;
+            e.PageBarEnabled = true;
+            e.ZoomBarEnabled = true;
+            Check.True(e.PageBarVisible && (e.PageBarHasInlineZoom ^ e.DocZoomBar), $"{pos}：默认两条都在，缩放只出现一处");
+            float both = Height(e.PptBarRect()) + Width(e.PptBarRect());
+
+            e.ZoomBarEnabled = false;
+            Check.True(e.PageBarVisible && !e.PageBarHasInlineZoom && !e.DocZoomBar, $"{pos}：只关缩放，翻页条还在");
+            if (!e.BarSplitMode)
+                Check.True(Height(e.PptBarRect()) + Width(e.PptBarRect()) < both, $"{pos}：合并条应跟着变短");
+
+            e.PageBarEnabled = false;
+            Check.True(!e.AnyPageBarVisible && !e.PageEdgeVisible, $"{pos}：都关 = 全没有");
+            e.ZoomBarEnabled = true;
+            Check.True(!e.PageBarVisible && e.DocZoomBar && e.AnyPageBarVisible, $"{pos}：只留缩放条");
+            var z = e.DocZoomBarRect();
+            Check.True(e.PptBarContains((z.MinX + z.MaxX) / 2, (z.MinY + z.MaxY) / 2), $"{pos}：看得见的缩放条要点得到");
+            var hidden = e.PptBarRect();
+            if (!hidden.Intersects(z))
+                Check.True(!e.PptBarContains((hidden.MinX + hidden.MaxX) / 2, (hidden.MinY + hidden.MaxY) / 2),
+                    $"{pos}：关掉的翻页条不许在原地吃点击");
+        }
+
+        // 老配置只有一个开关：关着的人升级后不该多出一条缩放条
+        var old = UiProfilePreferences.ReadLegacy(k => k == "pageBarEnabled" ? "0" : null);
+        Check.True(!old.PageBarEnabled && !old.ZoomBarEnabled);
+        var prefs = new Dictionary<string, string>();
+        foreach (var (page, zoom) in new[] { (true, true), (true, false), (false, true), (false, false) })
+        {
+            UiProfilePreferences.WriteToDictionary(prefs, new UiPreferenceValues { PageBarEnabled = page, ZoomBarEnabled = zoom });
+            var back = UiProfilePreferences.Resolve(new UiProfile { Preferences = prefs }, _ => null, true);
+            Check.True(back.PageBarEnabled == page && back.ZoomBarEnabled == zoom, $"存取往返 {page}/{zoom}");
+        }
+
+        var card = CoursewarePageBarLayout.Compute(0f, 336f, 0f, 0, true, false);
+        Check.True(card.PageBarEnabled && !card.ZoomBarEnabled);
+        Check.True(card.ZoomRow.MinY >= card.ToggleRow.MaxY - 0.01f && card.ZoomRow.MaxY < card.Buttons[0].MinY,
+            "两行开关上下排开，九宫格在它们下面");
+
+        static float Width(RectF r) => r.MaxX - r.MinX;
+        static float Height(RectF r) => r.MaxY - r.MinY;
+    }
+
+    [UnitTest]
+    internal static void PageZoomBar_ZoomKeepsClearOfPageBar()
+    {
+        var screen = new RectF { MinX = 0f, MinY = 0f, MaxX = 1920f, MaxY = 1080f };
+        var page = new RectF { MinX = 1500f, MinY = 1000f, MaxX = 1740f, MaxY = 1060f };
+        var zoom = new RectF { MinX = 1700f, MinY = 1000f, MaxX = 1850f, MaxY = 1060f };
+        var r = PptBar.KeepClear(zoom, page, screen, 1f);
+        Check.True(!r.Intersects(page), "压到翻页条要让开");
+        Check.True(r.MinX >= 0f && r.MaxX <= 1920f && r.MinY >= 0f && r.MaxY <= 1080f, "让开后还在屏幕里");
+        Check.Near(150f, r.MaxX - r.MinX, 0.01f);
+        var far = new RectF { MinX = 100f, MinY = 1000f, MaxX = 250f, MaxY = 1060f };
+        Check.Near(100f, PptBar.KeepClear(far, page, screen, 1f).MinX, 0.001f);
     }
 
     [UnitTest]

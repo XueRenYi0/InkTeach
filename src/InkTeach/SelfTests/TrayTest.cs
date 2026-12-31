@@ -317,7 +317,7 @@ internal static class TrayTest
         }
 
         public IEngineCommands Commands { get; } = DispatchProxy.Create<IEngineCommands, NoopCommands>();
-        public UiState State { get; set; } = new() { WindowOpacity = 1f, PageBarEnabled = true };
+        public UiState State { get; set; } = new() { WindowOpacity = 1f, PageBarEnabled = true, ZoomBarEnabled = true };
         public RectF Screen => _screen;
         public RectF WorkArea => _work;
         public float DpiScale => 1f;

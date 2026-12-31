@@ -25,6 +25,7 @@ internal sealed class UiPreferenceValues
     public bool Predict2;
     public bool PageEdge = true;
     public bool PageBarEnabled = true;
+    public bool ZoomBarEnabled = true;
     public string PageBarPos = "bottomLeft";
     public float UiScale = 1f;
     public float WindowOpacity = 1f;
@@ -66,6 +67,8 @@ internal static class UiProfilePreferences
     public const string KeyPredict2 = "ui.predict2";
     public const string KeyPageEdge = "ui.pageEdge";
     public const string KeyPageBarEnabled = "ui.pageBarEnabled";
+    /// <summary>缺省 = 和翻页条一样（老配置只有一个开关）；不一样时才写 "1" / "0"。</summary>
+    public const string KeyZoomBarEnabled = "ui.zoomBarEnabled";
     public const string KeyPageBarPos = "ui.pageBarPos";
     public const string KeyUiScale = "ui.uiscale";
     public const string KeyWindowOpacity = "ui.windowOpacity";
@@ -125,6 +128,7 @@ internal static class UiProfilePreferences
             Predict2 = predict2 == "1",
             PageEdge = pageEdge != "0",
             PageBarEnabled = getLegacy("pageBarEnabled") != "0",
+            ZoomBarEnabled = (getLegacy("zoomBarEnabled") ?? getLegacy("pageBarEnabled")) != "0",
             PageBarPos = NormalizePageBarPos(getLegacy("pageBarPos")),
             UiScale = ParseUiScale(getLegacy("uiscale")),
             WindowOpacity = ParseWindowOpacity(getLegacy("windowOpacity")),
@@ -182,7 +186,8 @@ internal static class UiProfilePreferences
         if (prefs.TryGetValue(KeyTaper, out v)) values.Taper = v != "0";
         if (prefs.TryGetValue(KeyPredict2, out v)) values.Predict2 = v == "1";
         if (prefs.TryGetValue(KeyPageEdge, out v)) values.PageEdge = v != "0";
-        if (prefs.TryGetValue(KeyPageBarEnabled, out v)) values.PageBarEnabled = v != "0";
+        if (prefs.TryGetValue(KeyPageBarEnabled, out v)) values.PageBarEnabled = values.ZoomBarEnabled = v != "0";
+        if (prefs.TryGetValue(KeyZoomBarEnabled, out v)) values.ZoomBarEnabled = v != "0";
         if (prefs.TryGetValue(KeyPageBarPos, out v)) values.PageBarPos = NormalizePageBarPos(v);
         if (prefs.TryGetValue(KeyUiScale, out v)) values.UiScale = ParseUiScale(v);
         if (prefs.TryGetValue(KeyWindowOpacity, out v)) values.WindowOpacity = ParseWindowOpacity(v);
@@ -228,6 +233,7 @@ internal static class UiProfilePreferences
         SetOrRemove(prefs, KeyPredict2, values.Predict2 ? "1" : null);
         SetOrRemove(prefs, KeyPageEdge, values.PageEdge ? null : "0");
         SetOrRemove(prefs, KeyPageBarEnabled, values.PageBarEnabled ? null : "0");
+        SetOrRemove(prefs, KeyZoomBarEnabled, StoreZoomBar(values.PageBarEnabled, values.ZoomBarEnabled));
         SetOrRemove(prefs, KeyPageBarPos, NormalizePageBarPos(values.PageBarPos));
         SetOrRemove(prefs, KeyUiScale, UiScalePresets.StoreValue(values.UiScale));
         SetOrRemove(prefs, KeyWindowOpacity, WindowOpacityPresets.StoreValue(values.WindowOpacity));
@@ -262,6 +268,7 @@ internal static class UiProfilePreferences
         setPref("predict2", values.Predict2 ? "1" : null);
         setPref("pageEdge", values.PageEdge ? null : "0");
         setPref("pageBarEnabled", values.PageBarEnabled ? null : "0");
+        setPref("zoomBarEnabled", StoreZoomBar(values.PageBarEnabled, values.ZoomBarEnabled));
         setPref("pageBarPos", NormalizePageBarPos(values.PageBarPos));
         setPref("uiscale", UiScalePresets.StoreValue(values.UiScale));
         setPref("windowOpacity", WindowOpacityPresets.StoreValue(values.WindowOpacity));
@@ -305,6 +312,10 @@ internal static class UiProfilePreferences
 
     private static string NormalizeBarOnlyPpt(string raw)
         => raw == "1" || raw == "stow" ? raw : null;
+
+    /// <summary>缩放条开关的存法：和翻页条一样就不写。</summary>
+    public static string StoreZoomBar(bool pageBarOn, bool zoomBarOn)
+        => zoomBarOn == pageBarOn ? null : zoomBarOn ? "1" : "0";
 
     private static string NormalizePageBarPos(string raw)
         => UiBarLayout.TryParsePageBarPosition(raw, out var pos) && pos != PageZoomBarPosition.BottomLeft

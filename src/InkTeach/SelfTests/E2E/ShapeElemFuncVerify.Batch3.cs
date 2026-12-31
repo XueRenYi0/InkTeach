@@ -10,8 +10,8 @@ internal sealed partial class App
     private void ShapeElemFuncBatch3Show(string dir)
     {
         Directory.CreateDirectory(dir);
-        bool pageBar0 = BarLayout.PageBarEnabled;
-        BarLayout.PageBarEnabled = false;
+        bool pageBar0 = BarLayout.PageBarEnabled, zoomBar0 = BarLayout.ZoomBarEnabled;
+        BarLayout.PageBarEnabled = BarLayout.ZoomBarEnabled = false;
         float cx = _virtualX + 760f, cy = _virtualY + 520f;
         var ink = new Color4(0.12f, 0.15f, 0.22f, 1f);
         Stroke ExpPlot() => ElemShotStroke(Tool.Exponential, StrokeKind.Exponential, cx, cy, 320f, 520f, ink);
@@ -53,6 +53,7 @@ internal sealed partial class App
         });
         ElemShotCurveIcons(dir);
         BarLayout.PageBarEnabled = pageBar0;
+        BarLayout.ZoomBarEnabled = zoomBar0;
     }
 
     /// <summary>「曲线」分类 14 张卡小样：真实 ShapePreview.Create + 面板卡片圆角框，7 列 × 2 行。</summary>

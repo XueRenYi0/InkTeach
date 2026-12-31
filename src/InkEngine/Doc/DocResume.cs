@@ -192,9 +192,9 @@ public partial class InkEngine
         }
 
         // 页码条在屏幕底边；万一卡片被界面压下来撞到它，就停在条上方。
-        if (PageBarVisible)
+        if (AnyPageBarVisible)
         {
-            var bar = PptBarRect();
+            var bar = PageBarVisible ? PptBarRect() : DocZoomBarRect();
             if (r.Card.Intersects(bar))
             {
                 float dy = (bar.MinY - 12f * unit) - r.Card.MaxY;

@@ -629,7 +629,7 @@ internal static class SettingsAudit
         {
             WindowOpacity = 1f, AiPluginInstalled = true,
             PressureOn = true, TaperOn = true, DwellShapeOn = true,
-            PageBarEnabled = true,
+            PageBarEnabled = true, ZoomBarEnabled = true,
             PressureMin = 0.22f, PressureMax = 2.00f, PressureGamma = 1.00f,
             // 和产品默认一致（2026-12-20）：白板 / PDF 置顶、呼出盘总开关、触控手势都是默认开。
             CanvasTopmostOn = true, RadialPaletteOn = true, TouchGesturesOn = true,

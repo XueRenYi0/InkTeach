@@ -287,6 +287,8 @@
     "界面配置编辑器…": "Oberflächenprofil-Editor…",
     "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Eigenständigen Oberflächenprofil-Editor öffnen, um Hauptleiste / Sekundärleiste / Radialmenü und Einstellungen zu bearbeiten; Änderungen werden im profiles-Ordner der App gespeichert"
 ,
+    "显示翻页条": "Seitenleiste anzeigen",
+    "显示缩放条": "Zoomleiste anzeigen",
     "翻页条待机半透明": "Seitenleisten im Leerlauf halbtransparent",
     "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Seiten- und Zoogleisten werden bei Inaktivität halbtransparent, damit Text darunter lesbar bleibt; Hover oder Klick macht sie sofort deckend, der erste Klick blättert"
   }

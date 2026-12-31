@@ -3427,7 +3427,7 @@ public partial class InkEngine
                 BringOverlayToTopOfNormalLayer();
                 // 兜底：部分红外一体机首触把翻页条上的按下升级成鼠标左键发到主覆盖层；
                 // 若同一按 150ms 内已有 WM_POINTERDOWN、或处于穿透态（条走接输入小窗），跳过防重入双翻。
-                if (!PassThrough && PageBarVisible && NowMs - _lastOverlayPointerDownMs >= 150)
+                if (!PassThrough && AnyPageBarVisible && NowMs - _lastOverlayPointerDownMs >= 150)
                 {
                     ClientLParamToScreen(hWnd, lParam, out float lx, out float ly);
                     if (PptBarContains(lx, ly) && PptBarPointerDown(lx, ly))
@@ -3848,7 +3848,7 @@ public partial class InkEngine
 
     /// <summary>待机半透明这一刻是否真的生效（条可见且在允许的模式下）。</summary>
     internal bool EffectivePageBarFadeOn => PageBarIdleFadeOn
-        && (PageBarVisible || PageEdgeVisible)
+        && (AnyPageBarVisible || PageEdgeVisible)
         && (!SelfCheckMode || PageBarIdleFadeAllowInTest);
 
     /// <summary>渲染层统一读的翻页/缩放条组透明度（1 = 实心；42% = 待机）。</summary>

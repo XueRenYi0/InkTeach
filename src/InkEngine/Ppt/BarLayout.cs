@@ -411,6 +411,8 @@ internal sealed class BarLayoutRuntime
     public PageZoomBarPosition PageBarPosition = PageZoomBarPosition.BottomLeft;
     public bool PageBarPositionExplicit;
     public bool PageBarEnabled = true;
+    /// <summary>缩放条自己的开关（2026-12-31：原来和翻页条绑在一起，老师只想留翻页）。</summary>
+    public bool ZoomBarEnabled = true;
     public bool PreviewActive;
 
     /// <summary>合并条方向：中左/中右/对称固定竖排；跟随主栏/主栏上方看主栏方向；其余横排。</summary>

@@ -784,7 +784,7 @@ internal static class ProfileTest
         public UiState State { get; set; } = new()
         {
             WindowOpacity = 1f, PressureOn = true, TaperOn = true,
-            DwellShapeOn = true, PageEdgeOn = true, PageBarEnabled = true,
+            DwellShapeOn = true, PageEdgeOn = true, PageBarEnabled = true, ZoomBarEnabled = true,
             // 和产品的默认值保持一致（2026-12-20）：置顶、呼出盘总开关都是默认开。
             CanvasTopmostOn = true, RadialPaletteOn = true,
         };
@@ -827,6 +827,7 @@ internal static class ProfileTest
                 case "SetPredict": State = st with { PredictTailOn = (bool)args[0] }; break;
                 case "SetPageEdge": State = st with { PageEdgeOn = (bool)args[0] }; break;
                 case "SetPageBarEnabled": State = st with { PageBarEnabled = (bool)args[0] }; break;
+                case "SetZoomBarEnabled": State = st with { ZoomBarEnabled = (bool)args[0] }; break;
                 case "SetWindowOpacity":
                     State = st with { WindowOpacity = WindowOpacityPresets.Snap((float)args[0]) }; break;
                 case "SetUiScale": _uiScale = UiScalePresets.Snap((float)args[0]); break;
