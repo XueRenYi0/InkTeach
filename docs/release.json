@@ -1,55 +1,55 @@
 {
-    "version":  "11.4.3",
+    "version":  "11.4.4",
     "date":  "2026-12-31",
     "setup":  {
-                  "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.3/InkTeach-Setup-11.4.3.exe",
-                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.3/InkTeach-Setup-11.4.3.exe",
+                  "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.4/InkTeach-Setup-11.4.4.exe",
+                  "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.4/InkTeach-Setup-11.4.4.exe",
                   "mb":  10.5
               },
     "zip":  {
-                "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.3/InkTeach-11.4.3-win-x64.zip",
-                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.3/InkTeach-11.4.3-win-x64.zip",
+                "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.4/InkTeach-11.4.4-win-x64.zip",
+                "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.4/InkTeach-11.4.4-win-x64.zip",
                 "mb":  11.6
             },
     "highlights":  [
                        {
-                           "title":  "导出 PDF：页边批注可回编",
-                           "body":  "修复页外圈画 / 批注导出后干净底页尺寸不一致、重开提示“底页尺寸不对”且无法继续编辑的问题；回编后批注位置与橡皮命中都准确。"
+                           "title":  "定格改为「钉住笔迹」",
+                           "body":  "点定格 / Ctrl+Q 不再抓屏冻结画面，而是锁住画布与笔迹位置：鼠标、笔照常在上层写画，键盘焦点让给底层文件，PPT / WPS 翻页与 Excel 直接打字原生生效；打开白板、文档、放映、回放或穿透时自动解锁，当前工具保持不变。"
                        },
                        {
-                           "title":  "回编后再导出：墨迹不偏移",
-                           "body":  "带页外墨迹的 PDF 重新打开、继续批注后再次导出，墨迹不再整体平移一个白边宽度；再次扩展会保留已有白边。"
+                           "title":  "桌面翻页键挪动笔迹层",
+                           "body":  "桌面批注下 ↑ ↓ PageUp PageDown 全局接管，无需覆盖层抢焦点即可上下挪动画布（有选中对象时改为微调位置），按住可连续挪动；进入定格、打字、白板、穿透、放映、文档、展台、回放或整页界面时自动让路。"
                        },
                        {
-                           "title":  "兼容旧版回编",
-                           "body":  "没有页外墨迹的普通导出继续使用旧格式，10.6.x 可正常回编；有扩展时旧版自动按只读主 PDF 打开，压平墨迹仍完整可见。"
+                           "title":  "滚动与翻页直接交给底层窗口",
+                           "body":  "定格期间画布视野、缩放与滚动条全部锁死，滚轮和方向键 / 翻页键原样转发给指针下方或 Z 序下方的底层窗口及子控件，底层文件可正常滚动翻页；不再因为点穿透、滚轮或翻页而意外退出定格。"
                        }
                    ],
     "latest":  {
-                   "version":  "11.4.4",
+                   "version":  "11.4.5",
                    "date":  "2026-12-31",
                    "setup":  {
-                                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.4/InkTeach-Setup-11.4.4.exe",
-                                 "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.4/InkTeach-Setup-11.4.4.exe",
+                                 "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.5/InkTeach-Setup-11.4.5.exe",
+                                 "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.5/InkTeach-Setup-11.4.5.exe",
                                  "mb":  10.5
                              },
                    "zip":  {
-                               "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.4/InkTeach-11.4.4-win-x64.zip",
-                               "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.4/InkTeach-11.4.4-win-x64.zip",
-                               "mb":  11.6
+                               "gh":  "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.5/InkTeach-11.4.5-win-x64.zip",
+                               "cn":  "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.5/InkTeach-11.4.5-win-x64.zip",
+                               "mb":  11.7
                            },
                    "highlights":  [
                                       {
-                                          "title":  "定格改为「钉住笔迹」",
-                                          "body":  "点定格 / Ctrl+Q 不再抓屏冻结画面，而是锁住画布与笔迹位置：鼠标、笔照常在上层写画，键盘焦点让给底层文件，PPT / WPS 翻页与 Excel 直接打字原生生效；打开白板、文档、放映、回放或穿透时自动解锁，当前工具保持不变。"
+                                          "title":  "导出 PDF：页边批注可回编",
+                                          "body":  "修复页外圈画 / 批注导出后干净底页尺寸不一致、重开提示“底页尺寸不对”且无法继续编辑的问题；回编后批注位置与橡皮命中都准确。"
                                       },
                                       {
-                                          "title":  "桌面翻页键挪动笔迹层",
-                                          "body":  "桌面批注下 ↑ ↓ PageUp PageDown 全局接管，无需覆盖层抢焦点即可上下挪动画布（有选中对象时改为微调位置），按住可连续挪动；进入定格、打字、白板、穿透、放映、文档、展台、回放或整页界面时自动让路。"
+                                          "title":  "回编后再导出：墨迹不偏移",
+                                          "body":  "带页外墨迹的 PDF 重新打开、继续批注后再次导出，墨迹不再整体平移一个白边宽度；再次扩展会保留已有白边。"
                                       },
                                       {
-                                          "title":  "滚动与翻页直接交给底层窗口",
-                                          "body":  "定格期间画布视野、缩放与滚动条全部锁死，滚轮和方向键 / 翻页键原样转发给指针下方或 Z 序下方的底层窗口及子控件，底层文件可正常滚动翻页；不再因为点穿透、滚轮或翻页而意外退出定格。"
+                                          "title":  "兼容旧版回编",
+                                          "body":  "没有页外墨迹的普通导出继续使用旧格式，10.6.x 可正常回编；有扩展时旧版自动按只读主 PDF 打开，压平墨迹仍完整可见。"
                                       }
                                   ]
                }
