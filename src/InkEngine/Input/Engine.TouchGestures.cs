@@ -156,10 +156,48 @@ public partial class InkEngine
     /// 新滚轮 / 手势键缺省按 TouchGesturePrefs 默认值缓存（Profile 挂载后再推一次）。</summary>
     internal void LoadTouchPrefs()
     {
+        if (!SelfCheckMode) _touch.Life.StillDown = PointerStillDown;    // 自检喂的是假触点，系统不认识
         ApplyTouchGestureConfig(TouchGesturePrefs.ResolveLegacy(
             GetUiPref(TouchGesturePrefs.LegacyModeKey),
             GetUiPref(TouchGesturePrefs.LegacyPalmLevelKey)), notify: false);
     }
+
+    /// <summary>收到一条指针消息：记下这根手指还活着（每条指针消息都从 ReadPointer 过，记在那里不会漏）。</summary>
+    private void NotePointerSeen(uint id, bool inContact) => _touch.Life.Note(id, inContact, NowMs);
+
+    /// <summary>
+    /// 把**抬手消息丢了**的指针销账（每次按下前调一次，见 <see cref="PointerLiveness"/>）。
+    /// 画布触点走正常抬手那条路：写到一半的字照样进文档，擦除照样是一步撤销。
+    /// 界面 / 浮层的按下只作废，不触发按钮。
+    /// </summary>
+    private void DropLostPointers(uint newId)
+    {
+        while (_touch.TryFindLost(NowMs, newId, out uint lost))
+        {
+            Console.WriteLine($"[touch] 触点 {lost} 的抬手消息丢了，按已抬起收尾");
+            bool owned = lost == _activePointer;
+            CanvasPointerUp(lost);
+            if (_touch.Contains(lost)) _touch.Up(lost);
+            if (!_touch.Any && owned) { _drawing = false; _touchMode = TouchMode.None; }
+        }
+
+        bool LostOther(uint id) => id != newId && _touch.Life.Lost(id, NowMs);
+        if (_uiPointers.Any(LostOther)) CancelUiPointerCapture();
+        if (_pageEdge.Capturing && LostOther(_pageEdge.CaptureId)) _pageEdge.Release();
+        if (AssistiveDot.Held && LostOther(AssistiveDot.PressId)) AssistiveDot.CancelGesture();
+        if (OverlayLayers.CaptureLayer != null && LostOther(OverlayLayers.CapturePointerId))
+        {
+            OverlayLayers.ClearCapture();
+            Timer.Capturing = false;
+            Roll.Capturing = false;
+            _pptCapturing = false;
+            CancelPptPress();
+        }
+    }
+
+    /// <summary>系统还认为这根指针按在屏上吗（指针已经不存在时查询失败）。</summary>
+    private static bool PointerStillDown(uint id)
+        => Native.GetPointerInfo(id, out var pi) && (pi.pointerFlags & Native.POINTER_FLAG_INCONTACT) != 0;
 
     /// <summary>
     /// 应用当前 Profile 的手势 / 滚轮偏好（FullUi 加载 / 切换 Profile / 设置行改值时调）。

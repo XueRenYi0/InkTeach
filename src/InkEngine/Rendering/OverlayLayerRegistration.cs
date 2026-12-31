@@ -140,7 +140,7 @@ public partial class InkEngine
             visible: () => PageEdgeVisible,
             bounds: () => PageEdgeGroupRect(left: true),
             hit: PageEdgeContains,
-            down: (x, y, id, type) => PageEdgePress(x, y),
+            down: (x, y, id, type) => PageEdgePress(x, y, id),
             move: (x, y, id) => PageEdgePointerMove(x, y),
             up: (x, y, id) =>
             {
@@ -157,7 +157,7 @@ public partial class InkEngine
             visible: () => AssistiveDotVisible,
             bounds: () => AssistiveDotVisible ? AssistiveDot.DotRect(ScreenRectPhysical(), UiUnit) : RectF.Empty,
             hit: (x, y) => AssistiveDotVisible && AssistiveDot.Contains(x, y, ScreenRectPhysical(), UiUnit),
-            down: (x, y, id, type) => AssistiveDotPress(x, y),
+            down: (x, y, id, type) => AssistiveDotPress(x, y, id),
             move: (x, y, id) => AssistiveDotPointerMove(x, y),
             up: (x, y, id) => AssistiveDotRelease(x, y),
             wantsCapture: false,

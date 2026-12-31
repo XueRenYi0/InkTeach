@@ -44,6 +44,12 @@ internal sealed class PageEdgeBar : IDisposable
     /// <summary>这一次按下归翻页条（松手要由它收尾、放开捕获）。</summary>
     internal bool Capturing;
 
+    /// <summary>按下条的是哪根指针。多指触屏上别的手指先抬，不能替它收尾。</summary>
+    internal uint CaptureId;
+
+    /// <summary>条正被这根指针按着。</summary>
+    internal bool Owns(uint id) => Capturing && CaptureId == id;
+
     /// <summary>指针落在哪一格（100＋格号 = 左，200＋格号 = 右；-1 = 没落）。</summary>
     internal int HoverCell = -1;
 
@@ -123,9 +129,10 @@ internal sealed class PageEdgeBar : IDisposable
     }
 
     /// <summary>按下：这一下归条（记成"按着"，显形立即开始）。</summary>
-    internal void Press(float x, float y, in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi)
+    internal void Press(float x, float y, in Vector2 leftOrigin, in Vector2 rightOrigin, float dpi, uint id = 0)
     {
         Capturing = true;
+        CaptureId = id;
         _lastX = x; _lastY = y; _lastValid = true;
         UpdateHover(leftOrigin, rightOrigin, dpi);
     }

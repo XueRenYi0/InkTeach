@@ -29,22 +29,41 @@ public partial class InkEngine
     internal void MarkOverlayPointerDownForTest() => _lastOverlayPointerDownMs = NowMs;
 
     /// <summary>这一下按下归某个浮层（不是写字）：捕获指针，后面的移动和抬手都送到它。</summary>
-    private void TakeLayerPress(IntPtr hWnd)
+    private void TakeLayerPress(IntPtr hWnd, uint id)
     {
-        _drawing = false;
-        Native.SetCapture(hWnd);
+        // 画布上另一根手指还在写 / 擦：捕获和落笔状态是它的，不抢（界面按下那条路也是这样）。
+        if (!CanvasBusyWithOther(id))
+        {
+            _drawing = false;
+            Native.SetCapture(hWnd);
+        }
         _dirty = true;
         ApplyCursor();
     }
 
     /// <summary>浮层的这一下按完了：**必须放开捕获**，否则整台机器的鼠标都还挂在我们窗口上。</summary>
-    private void EndLayerPress()
+    private void EndLayerPress(uint id)
     {
-        Native.ReleaseCapture();
-        _drawing = false;
+        if (!CanvasBusyWithOther(id))
+        {
+            Native.ReleaseCapture();
+            _drawing = false;
+        }
         _dirty = true;
         ApplyCursor();
     }
+
+    /// <summary>除了 <paramref name="id"/>，画布上还有别的指针正在写 / 擦 / 做手势吗。</summary>
+    private bool CanvasBusyWithOther(uint id)
+        => (_drawing && id != _activePointer) || _touch.AnyOther(id);
+
+    /// <summary>
+    /// 有浮层正被按着（翻页条 / 边缘翻页条 / 小白点 / 卡片……）。截图取景不算：它的松手要走自己那条路。
+    /// </summary>
+    private bool LayerPressHeld
+        => _pageEdge.Capturing || AssistiveDot.Held || _pptCapturing || _aiCardCapturing
+           || Timer.Capturing || Roll.Capturing || _libraryDrag != 0 || DocResumePressed != 0
+           || OverlayLayers.CaptureLayer is { } layer && layer.Id != "capture";
 
     private void OnPointerDown(IntPtr hWnd, IntPtr wParam)
     {
@@ -63,6 +82,7 @@ public partial class InkEngine
         if (!ReadPointer(id, out float sx, out float sy, out float pressure, out bool inverted, out uint ptype)) return;
         LastPointerType = ptype;
         TouchDiagFeed(id, ptype, down: true);
+        DropLostPointers(id);            // 抬手消息丢过的手指先销账，不然这一下会被当成“第二根手指”
 
         // 手掌擦误触保护（2026-12-08）：记下笔的接触/离开时刻，供 TryPalmEraseDown 判断
         // "是不是刚写完字、手掌才压下来"。两条都要记，缺一条都会误擦。
@@ -269,16 +289,16 @@ public partial class InkEngine
         // 设置页打开期间：悬浮圆球与翻页/缩放条预览控件仍允许直接拖动体验位置（界面遮罩不吞它们）。
         if (UiOverlayOpen)
         {
-            if (AssistiveDotPress(screenX, screenY))
+            if (AssistiveDotPress(screenX, screenY, id))
             {
-                TakeLayerPress(hWnd);
+                TakeLayerPress(hWnd, id);
                 return;
             }
             if (PageBarPreviewActive
                 && OverlayLayers.PointerDown(screenX, screenY, id, ptype, 500, 500))
             {
                 _pptCapturing = true;
-                TakeLayerPress(hWnd);
+                TakeLayerPress(hWnd, id);
                 return;
             }
         }
@@ -354,7 +374,7 @@ public partial class InkEngine
         if (Tool == Tool.Marquee && !inverted && TextBoxPointerDown(screenX, screenY))
         {
             _aiCardCapturing = true;
-            TakeLayerPress(hWnd);
+            TakeLayerPress(hWnd, id);
             return;
         }
 
@@ -363,7 +383,7 @@ public partial class InkEngine
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 600, 600))
         {
             Timer.Capturing = true;   // 旧拖动判据；捕获生命周期仍归管理器
-            TakeLayerPress(hWnd);
+            TakeLayerPress(hWnd, id);
             return;
         }
 
@@ -371,14 +391,14 @@ public partial class InkEngine
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 590, 590))
         {
             Roll.Capturing = true;    // 旧拖动判据；捕获生命周期仍归管理器
-            TakeLayerPress(hWnd);
+            TakeLayerPress(hWnd, id);
             return;
         }
 
         // 课堂实时分贝仪（引擎侧浮层，优先级 595）：点弹层/拖徽章/拖缩放角。
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 595, 595))
         {
-            TakeLayerPress(hWnd);
+            TakeLayerPress(hWnd, id);
             return;
         }
 
@@ -389,14 +409,14 @@ public partial class InkEngine
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 500, 500))
         {
             _pptCapturing = true;      // 旧输入窗/拖动判据；捕获生命周期仍归管理器
-            TakeLayerPress(hWnd);
+            TakeLayerPress(hWnd, id);
             return;
         }
 
         // 常驻小白点（呼出盘入口）：点 = 弹盘、拖 = 移动停靠。排在翻页条之前。
-        if (AssistiveDotPress(screenX, screenY))
+        if (AssistiveDotPress(screenX, screenY, id))
         {
-            TakeLayerPress(hWnd);
+            TakeLayerPress(hWnd, id);
             return;
         }
 
@@ -404,9 +424,9 @@ public partial class InkEngine
         // **必须在穿透之前**：PET 模式下老师照样得能左右翻页（穿透时有接输入小窗撑着）。
         // 顺序放在 PPT 条之后：两条在屏幕上的位置完全不搭边（底部 vs 左右中部），
         // 前后只影响"哪条先问"，都不重叠。
-        if (PageEdgePress(screenX, screenY))
+        if (PageEdgePress(screenX, screenY, id))
         {
-            TakeLayerPress(hWnd);
+            TakeLayerPress(hWnd, id);
             return;
         }
 
@@ -1579,7 +1599,7 @@ public partial class InkEngine
         // 设置页打开期间：预览控件（小白点 / 翻页缩放条）的拖动排在界面遮罩之前。
         if (UiOverlayOpen)
         {
-            if (AssistiveDot.Pressed || AssistiveDot.Dragging)
+            if (AssistiveDot.Owns(id))
             {
                 if (AssistiveDotPointerMove(screenX, screenY))
                 {
@@ -1681,7 +1701,7 @@ public partial class InkEngine
         }
 
         // 常驻小白点：悬停高亮 / 拖动移动（排在翻页条之前，同按下顺序）。
-        if (!_drawing && AssistiveDotPointerMove(screenX, screenY))
+        if (!_drawing && (!AssistiveDot.Held || AssistiveDot.Owns(id)) && AssistiveDotPointerMove(screenX, screenY))
         {
             ApplyCursor();
             _dirty = true;
@@ -1855,7 +1875,9 @@ public partial class InkEngine
 
         // 多指擦会话（三指 / 手掌）收尾：任何一根触点抬起都走同一套表；
         // 只有最后一根抬起才结束会话、放捕获、恢复工具条显示。
-        if (_touchMode == TouchMode.Erase)
+        // 只认表里的触点：擦着的时候去按翻页键的那根手指不在表里，它的抬手归翻页条收
+        // （以前被这里吃掉，翻页条就一直以为还按着）。
+        if (_touchMode == TouchMode.Erase && _touch.Contains(id))
         {
             TouchUpDispatch(id);
             if (!_touch.Any)
@@ -1870,7 +1892,7 @@ public partial class InkEngine
 
         if (DocCam.Active && DocCam.OnPointerUp(this, id, 0))
         {
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
@@ -1892,6 +1914,15 @@ public partial class InkEngine
             ApplyCursor();
             return;
         }
+        // 抬起的是画布上的手指，而浮层正被**另一根**手指按着：直接走画布收尾。
+        // 下面那一串浮层分支多数不认指针 id，轮到它们就会把这次抬手当成自己的吃掉——
+        // 触点表里从此留下一根“幽灵手指”，后面每一下都被当成多指手势，屏幕再也写不了、点不动。
+        if (_touch.Contains(id) && LayerPressHeld)
+        {
+            CanvasPointerUp(id);
+            return;
+        }
+
         // 恢复提示卡按着按钮抬手：还在同一颗按钮上就执行「继续 / 从头」。
         if (DocResumePressed != 0)
         {
@@ -1899,7 +1930,7 @@ public partial class InkEngine
                 DocResumePointerUp(crx, cry);
             else
                 DocResumePointerUp(float.NaN, float.NaN);
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
         if ((_libraryTouchScrollArmed || _libraryTouchScrolling)
@@ -1921,7 +1952,7 @@ public partial class InkEngine
                 ScreenToCanvas(ref lx, ref ly);
             }
             OverlayLayers.PointerUp(lx, ly, id);
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
@@ -1936,7 +1967,7 @@ public partial class InkEngine
         if (_libraryDrag != 0)
         {
             LibraryPanelDragEnd();
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
         if (ScrollBarDragging)
@@ -1946,7 +1977,7 @@ public partial class InkEngine
             // 再拖滚动条全被那张表吃掉（直到重启）。滚动条同日已停用，这句留着防复活。
             if (_activePointerType == Native.PT_TOUCH) _touch.Up(id);
             EndScrollBarDrag();
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
@@ -1954,7 +1985,7 @@ public partial class InkEngine
         if (_aiCardCapturing)
         {
             TextBoxPointerUp();
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
@@ -1971,7 +2002,7 @@ public partial class InkEngine
             Timer.Capturing = false;
             Roll.Capturing = false;
             _pptCapturing = false;
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
@@ -1982,7 +2013,7 @@ public partial class InkEngine
             if (ReadPointer(id, out float tx, out float ty, out _, out _, out _))
                 Timer.PointerUp(tx, ty);
             Timer.Capturing = false;
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
@@ -1992,7 +2023,7 @@ public partial class InkEngine
             if (ReadPointer(id, out float rx2, out float ry2, out _, out _, out _))
                 Roll.PointerUp(rx2, ry2);
             Roll.Capturing = false;
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
@@ -2005,26 +2036,26 @@ public partial class InkEngine
         {
             _pptCapturing = false;
             PptBarPointerUp(bx, by);
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
         // 常驻小白点：按下归过它就由它收尾（未拖动 = 弹盘；拖动 = 吸附停靠并落盘）。
-        if (AssistiveDot.Pressed || AssistiveDot.Dragging)
+        if (AssistiveDot.Owns(id))
         {
             if (ReadPointer(id, out float adx, out float ady, out _, out _, out _))
                 AssistiveDotRelease(adx, ady);
             else
                 AssistiveDotRelease(CanvasToScreenX(PointerX), CanvasToScreenY(PointerY));
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
-        // 边缘翻页条（默认关）：按下归过它就由它收尾（翻页在按下那一刻已经走了）。
-        if (_pageEdge.Capturing)
+        // 边缘翻页条：按下归过它的**那根**指针由它收尾（翻页在按下那一刻已经走了）。
+        if (_pageEdge.Owns(id))
         {
             _pageEdge.Release();
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
@@ -2036,10 +2067,16 @@ public partial class InkEngine
                 OverlayLayers.PointerUp(rx0, ry0, id);
             else
                 OverlayLayers.PointerUp(0, 0, id);
-            EndLayerPress();
+            EndLayerPress(id);
             return;
         }
 
+        CanvasPointerUp(id);
+    }
+
+    /// <summary>抬手归画布时的收尾：触摸手势 → 文档手掌 → 普通一笔。</summary>
+    private void CanvasPointerUp(uint id)
+    {
         // 触摸手势收尾（8.4.0）：和界面 / 滚动条那两块同一个形状——自己收尾、自己放捕获。
         // **不能等 `id != _activePointer` 那道闸**：双指手势里第二根手指的抬手本来会被它挡掉。
         if (TouchUpDispatch(id))

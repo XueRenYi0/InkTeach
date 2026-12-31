@@ -233,6 +233,28 @@ internal sealed class TouchGestures
 
     public int Count => _c.Count;
     public bool Any => _c.Count > 0;
+    /// <summary>除了 <paramref name="id"/> 还有别的触点吗。</summary>
+    public bool AnyOther(uint id)
+    {
+        foreach (var k in _c) if (k.Id != id) return true;
+        return false;
+    }
+
+    /// <summary>指针是否还活着（销“抬手消息丢了”的账用）。</summary>
+    public readonly PointerLiveness Life = new();
+    /// <summary>找一根抬手消息丢了的触点；没有返回 false。</summary>
+    public bool TryFindLost(double nowMs, uint exceptId, out uint lostId)
+    {
+        lostId = 0;
+        foreach (var k in _c)
+        {
+            if (k.Id == exceptId || !Life.Lost(k.Id, nowMs)) continue;
+            lostId = k.Id;
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>这个触点还在表里吗？（"幽灵 up"——合成注入补发 / 系统丢 up 后补发——
     /// 靠它和"最后一次真抬手"区分开，见 Engine.TouchUpDispatch 的 Erase 分支。）</summary>
     public bool Contains(uint id)

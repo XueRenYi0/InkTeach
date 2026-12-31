@@ -1902,6 +1902,7 @@ public partial class InkEngine
                              out bool inverted, out uint pointerType)
     {        x = y = 0; pressure = 0.5f; inverted = false; pointerType = 0;
         if (!Native.GetPointerInfo(id, out var pi)) return false;
+        NotePointerSeen(id, (pi.pointerFlags & Native.POINTER_FLAG_INCONTACT) != 0);
         _lastInputPerfQpc = pi.PerformanceCount;
         _lastInputMsgQpc = Qpc.Now;
         if (LatencyRecording && _prevInputMsgQpc != 0)

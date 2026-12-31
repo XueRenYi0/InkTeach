@@ -641,7 +641,7 @@ public partial class InkEngine
     ///   · 中格（页码）：只显形，不翻页（它是"第几页"的读数，点了也不该跳）。
     /// 点在两格之间的缝里也算它的（吃掉这一下，别落墨 / 别漏给下层）。
     /// </summary>
-    internal bool PageEdgePress(float x, float y)
+    internal bool PageEdgePress(float x, float y, uint id = 0)
     {
         if (!PageEdgeVisible) return false;
         var (left, right) = PageEdgeOrigins(PageEdgeScreenRect());
@@ -650,7 +650,7 @@ public partial class InkEngine
         else if (PageEdgeSideHit(x, y, right, false)) side = 1;
         if (side == 0) return false;
 
-        _pageEdge.Press(x, y, left, right, UiUnit);
+        _pageEdge.Press(x, y, left, right, UiUnit, id);
         PageBarFade.Host.NotifyInteraction(NowMs, fromTap: true);
         int cell = PageEdge.CellAt(x, y, side < 0 ? left : right, UiUnit);
         if (cell == 0) { if (BarPageNow > 1) BarPrev(); } else if (cell == 2) BarNext();
@@ -721,6 +721,7 @@ public partial class InkEngine
         {
             case Native.WM_NCHITTEST: _cntNcHitTest++; _cntNcHitClient++; return new IntPtr(Native.HTCLIENT);
             case Native.WM_MOUSEACTIVATE: return new IntPtr(Native.MA_NOACTIVATE);
+            case Native.WM_POINTERACTIVATE: return new IntPtr(Native.PA_NOACTIVATE);   // 笔 / 手指走这条：不答会抢 PPT 前台
             case Native.WM_SETCURSOR: ApplyCursor(force: true); return new IntPtr(1);
             case Native.WM_ERASEBKGND: return new IntPtr(1);
             case Native.WM_PAINT:
@@ -733,7 +734,8 @@ public partial class InkEngine
                     return IntPtr.Zero;
                 StampInput(); _cntDown++; LastPointerType = ptype;
                 SetPointerCanvas(sx, sy);
-                if (PageEdgePress(sx, sy))
+                DropLostPointers(id);
+                if (PageEdgePress(sx, sy, id))
                 {
                     _drawing = false;
                     Native.SetCapture(hWnd);       // 拖动要持续收到消息（会滑出小窗）
@@ -762,6 +764,7 @@ public partial class InkEngine
                     StampInput(); _cntUp++;
                     SetPointerCanvas(sx, sy);
                 }
+                if (_pageEdge.Capturing && !_pageEdge.Owns(id)) return IntPtr.Zero;   // 别的手指还按着条
                 _pageEdge.Release();
                 // 必须无条件放开（按下那一刻 SetCapture 过）：不然整机鼠标挂在小窗上。
                 Native.ReleaseCapture();

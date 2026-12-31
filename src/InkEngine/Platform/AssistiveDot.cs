@@ -31,6 +31,10 @@ internal sealed class AssistiveDotBar : IDisposable
     internal bool Hovering;
     internal bool Pressed;
     internal bool Dragging;
+    /// <summary>按下小白点的是哪根指针（多指触屏：别的手指的移动 / 抬起不归它）。</summary>
+    internal uint PressId;
+    internal bool Held => Pressed || Dragging;
+    internal bool Owns(uint id) => Held && PressId == id;
     internal float PressX, PressY;
     internal float DragCenterX, DragCenterY;
 
@@ -51,13 +55,14 @@ internal sealed class AssistiveDotBar : IDisposable
            && !app.LibraryPlacementMode && !app.FeedbackQrVisible && !app.Replay.Active;
 
     /// <summary>按下小白点：命中才吃；记下起始位置与圆心。</summary>
-    internal bool PointerDown(InkEngine app, float sx, float sy)
+    internal bool PointerDown(InkEngine app, float sx, float sy, uint id = 0)
     {
         if (!IsVisible(app)) return false;
         var screen = app.AssistiveDotScreenRect();
         float dpi = app.UiUnit;
         if (!Contains(sx, sy, screen, dpi)) return false;
         Pressed = true;
+        PressId = id;
         Dragging = false;
         Hovering = true;
         PressX = sx;

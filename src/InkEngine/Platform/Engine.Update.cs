@@ -1609,6 +1609,7 @@ public partial class InkEngine
                 StampInput(); _cntDown++;
                 LastPointerType = ptype;
                 _uiHover = true;
+                DropLostPointers(id);
 
                 if (UiPointerDown(sx, sy, pressure, ptype == Native.PT_PEN, inverted,
                                   ptype == Native.PT_TOUCH, id))
@@ -1616,7 +1617,7 @@ public partial class InkEngine
                     // 界面也要捕获：在按钮上滑开、拖出面板，都要继续收到消息。
                     if (!_drawing && !_touch.Any) Native.SetCapture(hWnd);
                 }
-                else if (UiOverlayOpen && (AssistiveDotPress(sx, sy)
+                else if (UiOverlayOpen && (AssistiveDotPress(sx, sy, id)
                     || (PageBarPreviewActive && PptBarPointerDown(sx, sy))))
                 {
                     if (!AssistiveDot.Pressed) _pptCapturing = true;
@@ -1646,7 +1647,7 @@ public partial class InkEngine
                 StampInput(); _cntMove++;
                 LastPointerType = ptype;
                 _uiHover = true;
-                if (AssistiveDot.Pressed || AssistiveDot.Dragging) AssistiveDotPointerMove(sx, sy);
+                if (AssistiveDot.Owns(id)) AssistiveDotPointerMove(sx, sy);
                 else if (_pptCapturing) PptBarPointerMove(sx, sy);
                 else UiPointerMove(sx, sy, pressure, ptype == Native.PT_PEN, inverted,
                                     ptype == Native.PT_TOUCH, id);
@@ -1673,7 +1674,7 @@ public partial class InkEngine
                                 out bool inverted, out ptype))
                 {
                     StampInput(); _cntUp++;
-                    if (AssistiveDot.Pressed || AssistiveDot.Dragging)
+                    if (AssistiveDot.Owns(id))
                     {
                         AssistiveDotRelease(sx, sy);
                         Native.ReleaseCapture();

@@ -2984,7 +2984,7 @@ public partial class InkEngine
                 StampInput(); _cntDown++;
                 LastPointerType = ptype;
                 _lastPptPointerDownMs = NowMs;
-                SetPointerCanvas(sx, sy);
+                SetPointerCanvas(sx, sy); DropLostPointers(id);
                 if (PptBarPointerDown(sx, sy))
                 {
                     _drawing = false;
@@ -3038,7 +3038,7 @@ public partial class InkEngine
             // 捕获被别人抢走（窗口被藏、被顶掉）：状态跟着放掉，别留下"一直按着"。
             case Native.WM_POINTERCAPTURECHANGED:
                 _cntCaptureLost++;
-                _pptCapturing = false;
+                _pptCapturing = false; CancelPptPress();
                 _dirty = true;
                 return IntPtr.Zero;
 

@@ -3591,9 +3591,9 @@ public partial class InkEngine
     /// <summary>让出置顶的到期时刻（0 = 没在让）。</summary>
     private double _topmostYieldUntilMs;
 
-    internal bool AssistiveDotPress(float screenX, float screenY)
+    internal bool AssistiveDotPress(float screenX, float screenY, uint id = 0)
     {
-        if (!AssistiveDot.PointerDown(this, screenX, screenY)) return false;
+        if (!AssistiveDot.PointerDown(this, screenX, screenY, id)) return false;
         _dirty = true;
         ApplyCursor();
         return true;
@@ -3651,7 +3651,7 @@ public partial class InkEngine
                 {
                     if (RadialClickForTest(PointerX, PointerY)) _drawing = false;
                 }
-                else if (AssistiveDotPress(sx, sy))
+                else if (AssistiveDotPress(sx, sy, id))
                 {
                     _drawing = false;
                     Native.SetCapture(hWnd);
@@ -3668,7 +3668,7 @@ public partial class InkEngine
                 StampInput(); _cntMove++; LastPointerType = ptype;
                 SetPointerCanvas(sx, sy);
                 if (RadialPaletteActive && _radialSticky) RadialMoveForTest(PointerX, PointerY);
-                else AssistiveDotPointerMove(sx, sy);
+                else if (!AssistiveDot.Held || AssistiveDot.Owns(id)) AssistiveDotPointerMove(sx, sy);
                 _dirty = true; ApplyCursor();
                 return IntPtr.Zero;
             }
@@ -3680,6 +3680,7 @@ public partial class InkEngine
                 if (hasPointer) { StampInput(); _cntUp++; SetPointerCanvas(sx, sy); }
                 if (!(RadialPaletteActive && _radialSticky))
                 {
+                    if (AssistiveDot.Held && !AssistiveDot.Owns(id)) return IntPtr.Zero;   // 别的手指还按着小白点
                     if (hasPointer) AssistiveDotRelease(sx, sy);
                     else AssistiveDotRelease(CanvasToScreenX(PointerX), CanvasToScreenY(PointerY));
                 }
