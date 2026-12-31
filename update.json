@@ -1,13 +1,13 @@
 ﻿{
-  "version": "11.4.1",
-  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.1/InkTeach-11.4.1-win-x64.zip",
-  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.1/InkTeach-11.4.1-win-x64.zip",
-  "sha256": "039510bd2e44db061267ae7a0bbeadac85aa91f7e4c9816fe5551602cf6c618e",
-  "notes": "修复 WPS 与 PowerPoint 切换放映卡翻页与批注残留：同时或交替使用 WPS 与 PowerPoint 放映时自动校准当前放映宿主与页码，避免页码停留在旧课件进度导致翻页失效或换页残留批注。；批注栏外框透明度与防误拖升级：原「整体透明度」改为仅调节「批注栏外框透明度」（新增 `20%` 与 `0%` 无框…",
+  "version": "11.4.2",
+  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.2/InkTeach-11.4.2-win-x64.zip",
+  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.2/InkTeach-11.4.2-win-x64.zip",
+  "sha256": "05958999436e5a096d499b979d824daefca50e335cbda0a6c05d76a5c7203fd8",
+  "notes": "未闭合多边形容错升级：正方形与三角形收口缺口自动补全，支持单边覆盖率放宽至 45%，同时严格守住 V 形 / U 形折线防误触；正方形自动规整：接近 1:1 的矩形自动吸附成标准正方形（正放与斜放均支持），长方形不误吸；三角形自动规整：手绘三角形支持等边、等腰直角、直角、等腰与底边拉平自动规整，一般斜三角形不强行掰正",
   "minVersion": "",
-  "stableVersion": "11.4.0",
-  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.0/InkTeach-11.4.0-win-x64.zip",
-  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.0/InkTeach-11.4.0-win-x64.zip",
-  "stableSha256": "5563be8d503146d67695cb1e0fe831a7b99152b6867878df4b681cb4f2e1733b",
-  "stableNotes": ""
+  "stableVersion": "11.4.1",
+  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.1/InkTeach-11.4.1-win-x64.zip",
+  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.1/InkTeach-11.4.1-win-x64.zip",
+  "stableSha256": "039510bd2e44db061267ae7a0bbeadac85aa91f7e4c9816fe5551602cf6c618e",
+  "stableNotes": "修复 WPS 与 PowerPoint 切换放映卡翻页与批注残留：同时或交替使用 WPS 与 PowerPoint 放映时自动校准当前放映宿主与页码，避免页码停留在旧课件进度导致翻页失效或换页残留批注。；批注栏外框透明度与防误拖升级：原「整体透明度」改为仅调节「批注栏外框透明度」（新增 `20%` 与 `0%` 无框…"
 }
