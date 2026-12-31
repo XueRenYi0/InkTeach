@@ -1,13 +1,13 @@
 ﻿{
-  "version": "11.4.3",
-  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.3/InkTeach-11.4.3-win-x64.zip",
-  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.3/InkTeach-11.4.3-win-x64.zip",
-  "sha256": "fe2734eafafe34c44e77d772305e8a645018ec190c78a7f0b639096a93f174cd",
-  "notes": "面积擦图形保护全量补齐：修复矩形与折线在默认面积擦下未被保护的问题，现在全部 43 种图形（含矩形、椭圆、直线等）与折线在默认面积擦下均一致受保护（整条删除请用整笔橡皮，局部擦断可按住 `Alt` 临时熔墨/切片）。；交互矢量图防误熔：面积擦无论是否按 `Alt` 均不再触碰 AI 交互矢量图（与图片、题卡保持一致）…",
+  "version": "11.4.4",
+  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.4/InkTeach-11.4.4-win-x64.zip",
+  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.4/InkTeach-11.4.4-win-x64.zip",
+  "sha256": "00902b92476c828194596e9bf1971f2309ae613ca78f07f42da511f3cfcaca31",
+  "notes": "放映快捷键立即生效：修复桌面批注直接进入 PPT 放映时部分放映快捷键未挂上的问题，模式切换统一先摘旧键再挂新键。；翻页不串笔与函数滑块实时重画：修复书写/擦除中途翻页把半截笔迹或撤销记录带到新页的问题，以及拖动含参函数滑块或播放参数动画时曲线延迟刷新的问题。；底层解耦与多屏稳定性提升：统一浮动图元脏区与多屏跳帧登记…",
   "minVersion": "",
-  "stableVersion": "11.4.2",
-  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.2/InkTeach-11.4.2-win-x64.zip",
-  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.2/InkTeach-11.4.2-win-x64.zip",
-  "stableSha256": "05958999436e5a096d499b979d824daefca50e335cbda0a6c05d76a5c7203fd8",
-  "stableNotes": "未闭合多边形容错升级：正方形与三角形收口缺口自动补全，支持单边覆盖率放宽至 45%，同时严格守住 V 形 / U 形折线防误触；正方形自动规整：接近 1:1 的矩形自动吸附成标准正方形（正放与斜放均支持），长方形不误吸；三角形自动规整：手绘三角形支持等边、等腰直角、直角、等腰与底边拉平自动规整，一般斜三角形不强行掰正"
+  "stableVersion": "11.4.3",
+  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.3/InkTeach-11.4.3-win-x64.zip",
+  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.3/InkTeach-11.4.3-win-x64.zip",
+  "stableSha256": "fe2734eafafe34c44e77d772305e8a645018ec190c78a7f0b639096a93f174cd",
+  "stableNotes": "面积擦图形保护全量补齐：修复矩形与折线在默认面积擦下未被保护的问题，现在全部 43 种图形（含矩形、椭圆、直线等）与折线在默认面积擦下均一致受保护（整条删除请用整笔橡皮，局部擦断可按住 `Alt` 临时熔墨/切片）。；交互矢量图防误熔：面积擦无论是否按 `Alt` 均不再触碰 AI 交互矢量图（与图片、题卡保持一致）…"
 }
