@@ -257,7 +257,8 @@ internal static class ProfileLayoutChecks
             "native.initial", $"{ui.ProfileIdForTest}/{ui.MainBarVerticalForTest}/{ui.VisibleCountForTest}");
 
         // 竖条：bottomCenter 自动联动到 midRight(16, 0)，实时生效并落盘
-        ClickToolbarRectVisible(ui, () => ui.ToolbarDirectionRectForTest(1));
+        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Main, BarPart.Vertical));
         ok(store.TryLoad("layout-native", out var saved, out err), "native.vertical.load", err);
         ok(ui.MainBarVerticalForTest && !ui.HasAnchorForTest
            && saved.Surfaces["mainBar"].Template == "bar.vertical"
@@ -269,7 +270,7 @@ internal static class ProfileLayoutChecks
             $"{ui.MainBarVerticalForTest}/{saved?.Surfaces["mainBar"].Placement?.Anchor}/{saved?.Surfaces["mainBar"].Placement?.OffsetX}");
 
         // 横条：midRight 自动联动回 bottomCenter(0, 0)
-        ClickToolbarRectVisible(ui, () => ui.ToolbarDirectionRectForTest(0));
+        ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Main, BarPart.Horizontal));
         ok(store.TryLoad("layout-native", out saved, out err), "native.horizontal.load", err);
         ok(!ui.MainBarVerticalForTest
            && saved.Surfaces["mainBar"].Template == "bar.horizontal"
@@ -279,6 +280,7 @@ internal static class ProfileLayoutChecks
             "native.horizontal.bottomCenter-persist",
             $"{ui.MainBarVerticalForTest}/{saved?.Surfaces["mainBar"].Placement?.Anchor}");
 
+        ui.SettingsSetCategoryForTest(0);
         // 显示文字：主栏/二级栏同时改，屏幕主栏立即切图文/纯图标并落盘
         bool labelsBefore = ui.MainBarShowLabelsForTest;
         ClickToolbarRectVisible(ui, () => ui.ToolbarLabelsSwitchRectForTest);
@@ -315,7 +317,7 @@ internal static class ProfileLayoutChecks
            && ui2.SecondaryItemCountForTest > 0
            && Array.IndexOf(ui2.SecondaryItemsForTest, UiActionIds.ToolPen) < 0
            && reopened.Surfaces["mainBar"].Items.Contains(UiActionIds.ToolPen)
-           && persistedPageBar == "midLeft" && persistedRadial.Contains("tool.laser"),
+           && persistedPageBar == "bottomCenter" && persistedRadial.Contains("tool.laser"),
             "native.restart.persisted",
             $"{ui2.ProfileIdForTest}/{ui2.SecondaryItemCountForTest}/{persistedPageBar}/{persistedRadial}");
     }
@@ -360,17 +362,18 @@ internal static class ProfileLayoutChecks
     private static void RunNativePageBarAndRadialChecks(FullUi ui, ProfileTest.ProfileTestHost host,
         UiProfileStore store, Action<bool, string, string> ok)
     {
-        // 单分类分页：课件与白板（分类 1）顶部的 9 档翻页/缩放条位置：点选即实时预览并落 Profile
-        ui.SettingsSetCategoryForTest(1);
-        ClickToolbarRectVisible(ui, () => ui.ToolbarPageBarPosRectForTest(3)); // 左中
-        store.TryLoad("layout-native", out var saved, out var err);
-        bool pageBarSaved = saved.Preferences.TryGetValue(UiProfilePreferences.KeyPageBarPos, out var pp) && pp == "midLeft";
-        string pbCall = host.CallArgs.TryGetValue("SetPageBarPosition", out var pb) ? pb : "";
+        // 「四个条」：放大条单独关掉 → 只关它、写进 Profile；再点开回默认（不写项）
+        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
         string pvCall = host.CallArgs.TryGetValue("SetPageBarPreview", out var pv) ? pv : "";
-        ok(ui.ToolbarPageBarPosIndexForTest == 3 && pageBarSaved
-           && pbCall == "MidLeft" && pvCall == "True",
-            "native.pageBarPos.persist-and-preview",
-            $"idx={ui.ToolbarPageBarPosIndexForTest}/pref={pp}/{pbCall}/{pvCall}");
+        ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Zoom, BarPart.Switch));
+        store.TryLoad("layout-native", out var saved, out var err);
+        bool zoomOff = saved.Preferences.TryGetValue(UiProfilePreferences.KeyZoomBarEnabled, out var zp) && zp == "0";
+        ok(zoomOff && !host.State.ZoomBarEnabled && host.State.PageBarEnabled && pvCall == "True",
+            "native.zoomBar.off-persist-and-preview", $"pref={zp}/zoom={host.State.ZoomBarEnabled}/page={host.State.PageBarEnabled}/{pvCall}");
+        ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Zoom, BarPart.Switch));
+        store.TryLoad("layout-native", out saved, out err);
+        ok(host.State.ZoomBarEnabled && !saved.Preferences.ContainsKey(UiProfilePreferences.KeyZoomBarEnabled),
+            "native.zoomBar.on-clears-key", $"zoom={host.State.ZoomBarEnabled}");
 
         // 双区 8 扇区替换：快捷呼出（分类 4）先选上区槽位，再点下区功能池一键放入并写 Profile
         ui.SettingsSetCategoryForTest(4);
@@ -395,30 +398,23 @@ internal static class ProfileLayoutChecks
         ok(resetCleared && host.CallArgs.TryGetValue("ResetRadialSectors", out _),
             "native.radial.reset-default", $"cleared={resetCleared}");
 
-        // 位置偏好改回默认，保留其它设置不变（切回课件与白板）
-        ui.SettingsSetCategoryForTest(1);
-        ClickToolbarRectVisible(ui, () => ui.ToolbarPageBarPosRectForTest(0));
-        store.TryLoad("layout-native", out saved, out err);
-        bool backDefault = !saved.Preferences.ContainsKey(UiProfilePreferences.KeyPageBarPos);
-        ok(backDefault, "native.pageBarPos.default-clears-key", $"cleared={backDefault}");
-
-        // 通用工具栏默认位置联动（工具栏，分类 0）：水平 底部→顶部→底部
+        // 一键布局方案：翻页条位置写 Profile；批注栏「恢复默认」回底部正中、横放
         ui.SettingsSetCategoryForTest(0);
-        ClickToolbarRectVisible(ui, () => ui.ToolbarPositionRectForTest(1)); // 顶部
+        ClickToolbarRectVisible(ui, () => ui.ToolbarLayoutPresetRectForTest(2));       // 侧栏授课：竖条靠右、翻页条底中
         store.TryLoad("layout-native", out saved, out err);
-        bool topOk = saved.Surfaces["mainBar"].Placement?.Anchor == "topCenter"
-                     && MathF.Abs(saved.Surfaces["mainBar"].Placement.OffsetY) < 0.01f;
-        ClickToolbarRectVisible(ui, () => ui.ToolbarPositionRectForTest(0)); // 底部
+        bool side = saved.Surfaces["mainBar"].Placement?.Anchor == "midRight"
+                    && saved.Preferences.TryGetValue(UiProfilePreferences.KeyPageBarPos, out var pp) && pp == "bottomCenter";
+        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Main, BarPart.Reset));
         store.TryLoad("layout-native", out saved, out err);
-        bool bottomOk = saved.Surfaces["mainBar"].Placement?.Anchor == "bottomCenter"
-                        && MathF.Abs(saved.Surfaces["mainBar"].Placement.OffsetX) < 0.01f
-                        && MathF.Abs(saved.Surfaces["mainBar"].Placement.OffsetY) < 0.01f;
-        ok(topOk && bottomOk, "native.position.link-top-bottom",
-            $"{topOk}/{bottomOk}/{saved.Surfaces["mainBar"].Placement?.Anchor}");
+        var place = saved.Surfaces["mainBar"].Placement;
+        ok(side && !ui.MainBarVerticalForTest && place?.Anchor == "bottomCenter"
+           && MathF.Abs(place.OffsetX) < 0.01f && MathF.Abs(place.OffsetY) < 0.01f,
+            "native.main.preset-then-reset", $"{side}/{ui.MainBarVerticalForTest}/{place?.Anchor}");
 
-        // 再设为左中、扇区替换，供重启复建校验偏好保持（跨两分类分别切页）
-        ui.SettingsSetCategoryForTest(1);
-        ClickToolbarRectVisible(ui, () => ui.ToolbarPageBarPosRectForTest(3));
+        ui.SettingsSetCategoryForTest(0);
+        ClickToolbarRectVisible(ui, () => ui.ToolbarSecondarySwitchRectForTest);       // 方案把二级栏关了，开回来给下面复建用
+        // 扇区替换，连同上面的翻页条位置一起供重启复建校验偏好保持
         ui.SettingsSetCategoryForTest(4);
         ClickToolbarRectVisible(ui, () => ui.ToolbarRadialSectorRectForTest(2));
         ClickToolbarRectVisible(ui, () => ui.ToolbarRadialPoolRectForTest(laserIndex));

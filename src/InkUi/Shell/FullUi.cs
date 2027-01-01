@@ -586,7 +586,7 @@ public sealed partial class FullUi : IOverlayUi
 
     /// <summary>设置子页里的行（启动器的底栏不在这张表里）。外观 / 书写 / 墨迹三列并排；
     /// `AutoStart` 排在表尾，但由 <see cref="MoreRowRect"/> 画在外观列最后一格。</summary>
-    private enum Row { DarkTheme, AutoHide, UiSize, Language, Pressure, PressureCurve, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, WindowOpacity, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost, WheelPpt, WheelBoard, WheelDesktop, TwoFingerVerticalAnno, TwoFingerVerticalBoard, TwoFingerHorizontal, TwoFingerRadial, ThreeFingerAction, LongPressSelect, TwoFingerPinch, FourFingerAction, PalmErase }
+    private enum Row { DarkTheme, AutoHide, UiSize, Language, Pressure, PressureCurve, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost, WheelPpt, WheelBoard, WheelDesktop, TwoFingerVerticalAnno, TwoFingerVerticalBoard, TwoFingerHorizontal, TwoFingerRadial, ThreeFingerAction, LongPressSelect, TwoFingerPinch, FourFingerAction, PalmErase }
 
     /// <summary>
     /// 行表：**绘制 / 命中 / 执行 / 自检都读这一份**（本仓"同一份名单写两处必漏一处"的老毛病）。
@@ -602,15 +602,10 @@ public sealed partial class FullUi : IOverlayUi
         // ⚠ 提示的**范围仍是收窄的**：只给图标-only / 带快捷键 / 隐藏手势，别的
         //（色带、文字段、点一下就见结果的）都不配——判据见《调研-悬停提示-Tooltip.md》10.8。
         // 界面缩放（2026-10-10 用户拍板"做 A：档位式全局缩放"）：五档 0.8/0.9/1/1.15/1.3，
-        // 点一下换一档、到顶回头。**缩的是界面自己**（工具带 / 色带 / 抽屉 / 设置页 / 图库面板）；
+        // 点一下换一档、到顶回头。2027-01-01 起四个条各有各的大小，这一档只管「更多」菜单和弹出面板；
         // 笔宽、画布内容这些"纸上的尺"不跟着动。
-        (Row.UiSize, "界面大小", false, false, "工具带和面板的大小；点一下换一档（0.8～1.3，五档）"),
-        // 批注栏外框透明度（2026-11-25 加；2026-12-30 改为只调外框）：七档循环、到顶回头。
-        // 只淡化悬浮批注栏卡片外框（底/投影/描边/凹槽），笔迹、图标与文字保持 100% 不透明；
-        // 低透明度下界面给图标与文字加自适应对比度光晕。命中与书写不受影响。
-        // 落盘在引擎（"windowOpacity"，默认档不写项），界面只负责点。
-        // 2026-12-31 群反馈：翻页条、缩放条跟着同一档走（引擎画，见 Overlay.Readout.cs 的 BarLine / BarText）。
-        (Row.WindowOpacity, "工具条外框透明度", false, false, "批注栏、翻页条、缩放条一起变；只淡化外框，笔迹、图标与文字保持清晰"),
+        (Row.UiSize, "界面大小", false, false, "只管「更多」菜单和弹出的小面板；四个条各自的大小在「四个条」里调"),
+        // 透明度（2026-11-25 加、2026-12-31 三条共用）2027-01-01 拆成四个条各一份，挪到「四个条」那一页。
         // 左右边缘翻页条（2026-12-16 起**默认开**）：PPT 放映 / 白板时在屏幕左右中部
         // 各出一条三格小控件（上翻 / 页码 / 下翻）。始终可见，透明度和工具栏一致。
         // 2026-12-17 P3-B2：入口并入「设置 → 工具栏」统一 6 档位置，不再在「常规」保留旧开关行。

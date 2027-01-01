@@ -828,6 +828,8 @@ internal static class ProfileTest
                 case "SetPageEdge": State = st with { PageEdgeOn = (bool)args[0] }; break;
                 case "SetPageBarEnabled": State = st with { PageBarEnabled = (bool)args[0] }; break;
                 case "SetZoomBarEnabled": State = st with { ZoomBarEnabled = (bool)args[0] }; break;
+                case "SetBarOn" when (BarKind)args[0] == BarKind.Page: State = st with { PageBarEnabled = (bool)args[2] }; break;
+                case "SetBarOn" when (BarKind)args[0] == BarKind.Zoom: State = st with { ZoomBarEnabled = (bool)args[2] }; break;
                 case "SetWindowOpacity":
                     State = st with { WindowOpacity = WindowOpacityPresets.Snap((float)args[0]) }; break;
                 case "SetUiScale": _uiScale = UiScalePresets.Snap((float)args[0]); break;

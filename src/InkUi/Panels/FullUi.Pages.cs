@@ -181,9 +181,7 @@ public sealed partial class FullUi
                         SettingsToolbarGroups);
                     break;
                 case SettingsCategory.Courseware:
-                    Ui.DrawCoursewarePageBarSection(ctx);
-                    Ui.DrawSettingsRowGroups(ctx, Ui.SettingsCoursewareGroupsTopContent(),
-                        SettingsCoursewareGroups);
+                    Ui.DrawSettingsRowGroups(ctx, MoreGroupHeadH, SettingsCoursewareGroups);
                     break;
                 case SettingsCategory.Writing:
                     Ui.DrawSettingsRowGroups(ctx, MoreGroupHeadH, SettingsWritingGroups);
@@ -202,6 +200,9 @@ public sealed partial class FullUi
                     break;
                 case SettingsCategory.Backup:
                     Ui.DrawSettingsRowGroups(ctx, MoreGroupHeadH, SettingsBackupGroups);
+                    break;
+                case SettingsCategory.Bars:
+                    Ui.DrawBarsSection(ctx);
                     break;
             }
 

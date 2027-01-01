@@ -67,9 +67,7 @@ internal sealed class ToolbarSettingsGeometry
     public int ActiveLayoutPreset = -1;
     public readonly UiRect[] Profiles = new UiRect[3];
     public UiRect ControlCard;
-    public readonly UiRect[] ControlRows = new UiRect[4];
-    public readonly UiRect[] ControlSegTracks = new UiRect[2];
-    public readonly UiRect[] ControlSegButtons = new UiRect[4];
+    public readonly UiRect[] ControlRows = new UiRect[2];
     public readonly UiRect[] ControlSwitches = new UiRect[2];
     public UiRect Hint;
     public readonly UiRect[] Cards = new UiRect[3];
@@ -82,7 +80,6 @@ internal sealed class ToolbarSettingsGeometry
     public bool Vertical;
     public bool ShowLabels;
     public bool SecondaryEnabled;
-    public string PositionAnchor = "bottomCenter";
 }
 
 /// <summary>原生设置工具栏页的纯布局与位置联动规则（无 D2D / 无窗口依赖）。</summary>
@@ -99,8 +96,6 @@ internal static class ToolbarSettingsLayout
     public const float ControlCardPadX = 12f;
     public const float ControlCardPadY = 6f;
     public const float ControlSectionGap = 8f;
-    public const float SegH = 32f;
-    public const float SegInset = 3f;
     public const float SwitchW = 44f;
     public const float SwitchH = 26f;
     public const float HintH = 20f;
@@ -114,10 +109,6 @@ internal static class ToolbarSettingsLayout
     public const float ChipGap = 8f;
     public const float EmptyBodyH = 22f;
     public const float BottomPad = 8f;
-
-    public static readonly string[] DirectionLabels = { "横条", "竖条" };
-    public static readonly string[] HorizontalPositionLabels = { "底部", "顶部" };
-    public static readonly string[] VerticalPositionLabels = { "左侧", "右侧" };
 
     public static readonly LayoutPresetSpec[] LayoutPresets =
     {
@@ -283,7 +274,7 @@ internal static class ToolbarSettingsLayout
     public static float CardHeight(int count, int columns)
         => CardChromeH + CardBodyHeight(count, columns);
 
-    public static float ControlCardHeight => ControlCardPadY * 2f + ControlRowH * 4f;
+    public static float ControlCardHeight => ControlCardPadY * 2f + ControlRowH * 2f;
 
     /// <summary>工具栏段合计高度（控制卡 + 提示 + 2/3 张分组卡 + 底距；不含组头，用于测试与滚动）。</summary>
     public static float EstimatedSectionHeight(ToolbarGroupPlan groups, float width, bool secondaryEnabled)
@@ -308,7 +299,6 @@ internal static class ToolbarSettingsLayout
         {
             Groups = groups,
             Vertical = vertical,
-            PositionAnchor = string.IsNullOrEmpty(anchor) ? "bottomCenter" : anchor,
             ShowLabels = showLabels,
             SecondaryEnabled = secondaryEnabled,
             ActiveLayoutPreset = MatchLayoutPreset(vertical, anchor, showLabels, secondaryEnabled,
@@ -342,29 +332,12 @@ internal static class ToolbarSettingsLayout
         g.ControlCard = UiRect.FromXYWH(left, cardTop, width, ControlCardHeight);
         float innerLeft = left + ControlCardPadX;
         float innerW = MathF.Max(1f, width - ControlCardPadX * 2f);
-        float ctrlW = MathF.Min(204f, MathF.Max(148f, innerW * 0.44f));
-        float ctrlX = innerLeft + innerW - ctrlW;
-        for (int r = 0; r < 4; r++)
+        for (int r = 0; r < g.ControlRows.Length; r++)
         {
             float rowY = cardTop + ControlCardPadY + r * ControlRowH;
             g.ControlRows[r] = UiRect.FromXYWH(innerLeft, rowY, innerW, ControlRowH);
-            if (r < 2)
-            {
-                var track = UiRect.FromXYWH(ctrlX, rowY + (ControlRowH - SegH) * 0.5f, ctrlW, SegH);
-                g.ControlSegTracks[r] = track;
-                float innerX = track.MinX + SegInset;
-                float segInnerW = MathF.Max(1f, track.Width - SegInset * 2f);
-                float btnW = MathF.Max(1f, (segInnerW - 2f) * 0.5f);
-                float btnY = track.MinY + SegInset;
-                float btnH = MathF.Max(1f, SegH - SegInset * 2f);
-                g.ControlSegButtons[r * 2] = UiRect.FromXYWH(innerX, btnY, btnW, btnH);
-                g.ControlSegButtons[r * 2 + 1] = UiRect.FromXYWH(innerX + btnW + 2f, btnY, btnW, btnH);
-            }
-            else
-            {
-                g.ControlSwitches[r - 2] = UiRect.FromXYWH(innerLeft + innerW - SwitchW,
-                    rowY + (ControlRowH - SwitchH) * 0.5f, SwitchW, SwitchH);
-            }
+            g.ControlSwitches[r] = UiRect.FromXYWH(innerLeft + innerW - SwitchW,
+                rowY + (ControlRowH - SwitchH) * 0.5f, SwitchW, SwitchH);
         }
         y = cardTop + ControlCardHeight + ControlSectionGap;
         g.Hint = UiRect.FromXYWH(left, y, width, HintH);
@@ -441,12 +414,6 @@ internal static class ToolbarSettingsLayout
         int idx = option == 1 ? 1 : 0;
         if (vertical) return idx == 1 ? "midRight" : "midLeft";
         return idx == 1 ? "topCenter" : "bottomCenter";
-    }
-
-    public static int PositionOption(bool vertical, string anchor)
-    {
-        if (vertical) return anchor == "midRight" ? 1 : 0;
-        return IsTopAnchor(anchor) ? 1 : 0;
     }
 
     /// <summary>拖动落点编码：-2 = 主栏卡片末尾、-3 = 二级栏卡片末尾、-4 = 未显示卡片末尾；-1 = 无效。</summary>

@@ -32,7 +32,7 @@ internal static class SettingsPaginationAudit
               + $"ai={ui.SettingsRowCategoryForTest(Math.Max(aiApiIdx, 0))}");
 
         var navVp = ui.SettingsViewportRectForTest;
-        Check("左侧 8 分类一屏全显（nav 底部不超过面板内容区）",
+        Check("左侧 9 分类一屏全显（nav 底部不超过面板内容区）",
               ui.SettingsNavBottomForTest <= ui.SettingsViewportBottomForTest + 0.5f,
               $"navBottom={ui.SettingsNavBottomForTest:F0} viewportBottom={ui.SettingsViewportBottomForTest:F0} "
               + $"h={navVp.MaxY - navVp.MinY:F0}");
@@ -51,7 +51,7 @@ internal static class SettingsPaginationAudit
                 switchDetail += $"{c}:active={ui.SettingsActiveCategoryForTest}/scroll={ui.SettingsScrollValueForTest:F1} ";
             }
         }
-        Check("8 分类切换分页且切后 _settingsScroll == 0", switchBad == 0, switchDetail);
+        Check("9 分类切换分页且切后 _settingsScroll == 0", switchBad == 0, switchDetail);
 
         int shortBad = 0;
         string shortDetail = "";

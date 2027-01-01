@@ -2125,7 +2125,7 @@ public sealed partial class FullUi
         => SettingsScrollMax() > 0.5f;
 
     internal float SettingsNavBottomForTest
-        => SettingsNavItemRect(SettingsCatNames.Length - 1).MaxY;
+        => SettingsNavItemRect((int)SettingsNavOrder[^1]).MaxY;
 
     internal float SettingsViewportBottomForTest => SettingsViewportBottom();
 

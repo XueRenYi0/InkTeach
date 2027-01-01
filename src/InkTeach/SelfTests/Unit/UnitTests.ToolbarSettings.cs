@@ -173,10 +173,6 @@ internal static class UnitTestsToolbarSettings
         Check.Equal("topCenter", ToolbarSettingsLayout.PositionAnchor(false, 1));
         Check.Equal("midLeft", ToolbarSettingsLayout.PositionAnchor(true, 0));
         Check.Equal("midRight", ToolbarSettingsLayout.PositionAnchor(true, 1));
-        Check.Equal(0, ToolbarSettingsLayout.PositionOption(false, "bottomCenter"));
-        Check.Equal(1, ToolbarSettingsLayout.PositionOption(false, "topCenter"));
-        Check.Equal(0, ToolbarSettingsLayout.PositionOption(true, "midLeft"));
-        Check.Equal(1, ToolbarSettingsLayout.PositionOption(true, "midRight"));
 
         // 切换横/竖条时 NormalizePlacement 自动归一化并保留其它 placement 字段
         var bottom = new UiPlacement
@@ -227,7 +223,7 @@ internal static class UnitTestsToolbarSettings
         Check.Equal(4, ToolbarSettingsLayout.ChipColumns(336f));
         Check.True(!single.ControlCard.IsEmpty, "控制项应装进统一圆角控制卡");
         Check.Near(ToolbarSettingsLayout.ControlCardHeight, single.ControlCard.Height, 0.01f);
-        for (int r = 0; r < 4; r++)
+        for (int r = 0; r < single.ControlRows.Length; r++)
         {
             Check.True(!single.ControlRows[r].IsEmpty, $"控制行 {r} 不应为空");
             Check.Near(ToolbarSettingsLayout.ControlRowH, single.ControlRows[r].Height, 0.01f);
@@ -257,7 +253,6 @@ internal static class UnitTestsToolbarSettings
             var leaf = new List<UiRect>();
             for (int i = 0; i < geometry.LayoutPresets.Length; i++) leaf.Add(geometry.LayoutPresets[i]);
             for (int i = 0; i < 3; i++) leaf.Add(geometry.Profiles[i]);
-            for (int i = 0; i < 4; i++) leaf.Add(geometry.ControlSegButtons[i]);
             for (int i = 0; i < 2; i++) leaf.Add(geometry.ControlSwitches[i]);
             leaf.Add(geometry.Hint);
             for (int i = 0; i < geometry.HasChip.Length; i++)
@@ -362,63 +357,6 @@ internal static class UnitTestsToolbarSettings
                    && narrow.SectorIds[2] == "tool.laser");
         Check.Near(narrow.PoolButtons[0].MinY, narrow.PoolButtons[3].MinY, 0.01f);
         Check.True(narrow.PoolButtons[4].MinY > narrow.PoolButtons[0].MinY, "窄宽功能池应排 4 列");
-
-        Check.Equal(9, CoursewarePageBarLayout.Labels.Length);
-        Check.Equal(9, CoursewarePageBarLayout.Positions.Length);
-        Check.Equal(3, CoursewarePageBarLayout.Columns(480f));
-        Check.Equal(3, CoursewarePageBarLayout.Columns(336f));
-        Check.Equal(PageZoomBarPosition.BottomCenter, CoursewarePageBarLayout.PositionAt(1));
-        Check.Equal(PageZoomBarPosition.BottomCorners, CoursewarePageBarLayout.PositionAt(6));
-        Check.Equal(PageZoomBarPosition.Symmetric, CoursewarePageBarLayout.PositionAt(4));
-        Check.Equal(PageZoomBarPosition.FollowMainBar, CoursewarePageBarLayout.PositionAt(7));
-        Check.Equal(PageZoomBarPosition.FollowAbove, CoursewarePageBarLayout.PositionAt(8));
-        Check.Equal(1, CoursewarePageBarLayout.IndexOf(PageZoomBarPosition.BottomCenter));
-        Check.Equal(3, CoursewarePageBarLayout.IndexOf(PageZoomBarPosition.MidLeft));
-        Check.Equal(6, CoursewarePageBarLayout.IndexOf(PageZoomBarPosition.BottomCorners));
-        Check.Equal(4, CoursewarePageBarLayout.IndexOf(PageZoomBarPosition.Symmetric));
-        Check.Equal(7, CoursewarePageBarLayout.IndexOf(PageZoomBarPosition.FollowMainBar));
-        Check.Equal(8, CoursewarePageBarLayout.IndexOf(PageZoomBarPosition.FollowAbove));
-        Check.Equal(0, CoursewarePageBarLayout.IndexOf((PageZoomBarPosition)999));
-        var c1 = CoursewarePageBarLayout.Compute(0f, 480f, 0f, pageBarPosIndex: 2);
-        Check.True(!c1.Card.IsEmpty && c1.PosIndex == 2 && c1.Buttons.Length == 9 && c1.PageBarEnabled);
-        Check.Near(CoursewarePageBarLayout.ButtonH, c1.Buttons[0].Height, 0.01f);
-        Check.Near(c1.Card.Height + CoursewarePageBarLayout.RowsGap, c1.ContentHeight, 0.01f);
-        Check.True(!c1.ToggleRow.IsEmpty && !c1.ToggleSwitch.IsEmpty && !c1.Title.IsEmpty && !c1.SubTitle.IsEmpty,
-            "翻页条卡应含总开关行/开关与九宫格");
-        Check.Near(CoursewarePageBarLayout.ToggleRowH, c1.ToggleRow.Height, 0.01f);
-        Check.Near(CoursewarePageBarLayout.SwitchW, c1.ToggleSwitch.Width, 0.01f);
-        Check.Near(CoursewarePageBarLayout.SwitchH, c1.ToggleSwitch.Height, 0.01f);
-        Check.True(c1.ToggleRow.MaxY <= c1.Buttons[0].MinY - CoursewarePageBarLayout.ToggleGap + 0.01f,
-            "九宫格应位于总开关行下方且留间距");
-        var cOff = CoursewarePageBarLayout.Compute(0f, 480f, 0f, pageBarPosIndex: 1, pageBarEnabled: false);
-        Check.True(!cOff.PageBarEnabled && cOff.PosIndex == 1 && cOff.Buttons.Length == 9);
-        foreach (float width in new[] { 480f, 336f })
-        {
-            var c = CoursewarePageBarLayout.Compute(0f, width, 0f, pageBarPosIndex: 3);
-            Check.True(c.PosIndex == 3 && c.Buttons.Length == 9);
-            for (int r = 0; r < 3; r++)
-                for (int col = 1; col < 3; col++)
-                    Check.Near(c.Buttons[r * 3].MinY, c.Buttons[r * 3 + col].MinY, 0.01f);
-            for (int r = 1; r < 3; r++)
-                Check.True(c.Buttons[r * 3].MinY > c.Buttons[(r - 1) * 3].MinY, "9 档位置按钮应恒排 3×3 三排");
-            Check.Near(c.Buttons[0].MinY, c.Buttons[2].MinY, 0.01f);
-            Check.True(c.Buttons[1].MinX > c.Buttons[0].MinX && c.Buttons[2].MinX > c.Buttons[1].MinX,
-                "底中档应位于左下与右下之间");
-            for (int i = 0; i < c.Buttons.Length; i++)
-            {
-                var b = c.Buttons[i];
-                Check.True(!b.IsEmpty && b.MinX >= c.Card.MinX - 0.01f && b.MaxX <= c.Card.MaxX + 0.01f
-                           && b.MinY >= c.Card.MinY - 0.01f && b.MaxY <= c.Card.MaxY + 0.01f,
-                    $"位置按钮应落在卡内：{b}");
-                for (int j = i + 1; j < c.Buttons.Length; j++)
-                {
-                    var o = c.Buttons[j];
-                    bool overlap = b.MinX < o.MaxX - 0.01f && b.MaxX > o.MinX + 0.01f
-                                   && b.MinY < o.MaxY - 0.01f && b.MaxY > o.MinY + 0.01f;
-                    Check.True(!overlap, $"位置按钮 {i} 与 {j} 不应重叠");
-                }
-            }
-        }
     }
 
     [UnitTest]

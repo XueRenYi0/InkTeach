@@ -856,8 +856,8 @@ public sealed partial class FullUi
     private void BuildSettingsFocusTargets()
     {
         var targets = new List<FocusTarget>(SettingsCatNames.Length + Rows.Length);
-        for (int c = 0; c < SettingsCatNames.Length; c++)
-            targets.Add(new FocusTarget(SettingsNavActionId(c), SettingsNavItemRect(c), true));
+        foreach (var cat in SettingsNavOrder)
+            targets.Add(new FocusTarget(SettingsNavActionId((int)cat), SettingsNavItemRect((int)cat), true));
         for (int i = 0; i < Rows.Length; i++)
         {
             var rect = MoreRowRect(i);
@@ -1402,7 +1402,6 @@ public sealed partial class FullUi
         Row.DarkTheme => "settings.general.darkTheme",
         Row.AutoHide => "settings.general.autoHide",
         Row.UiSize => "settings.general.uiSize",
-        Row.WindowOpacity => "settings.general.windowOpacity",
         Row.PageEdge => "settings.general.pageEdge",
         Row.BarOnlyPpt => "settings.general.barOnlyPpt",
         Row.CanvasTopmost => "settings.courseware.canvasTopmost",
@@ -1442,7 +1441,7 @@ public sealed partial class FullUi
 
     private static UiActionKind RowActionKind(Row kind) => kind switch
     {
-        Row.UiSize or Row.WindowOpacity or Row.BarOnlyPpt or Row.HistoryDays or Row.Language => UiActionKind.Choice,
+        Row.UiSize or Row.BarOnlyPpt or Row.HistoryDays or Row.Language => UiActionKind.Choice,
         Row.AiApi or Row.PressureCurve => UiActionKind.Navigate,
         Row.WheelPpt or Row.WheelBoard or Row.WheelDesktop or Row.TouchMode
             or Row.TwoFingerVerticalAnno or Row.TwoFingerVerticalBoard or Row.TwoFingerHorizontal
@@ -1715,14 +1714,6 @@ public sealed partial class FullUi
                 return true;
             }
 
-            // 窗口整体透明度（2026-11-25）：五档循环（100→85→70→55→40→100）。
-            // **引擎立刻生效**（合成期属性，下一帧刷到根视觉上）；落盘也由引擎做
-            //（"windowOpacity"，默认档不写项），界面这边不重复存。
-            case Row.WindowOpacity:
-                _host.Commands.SetWindowOpacity(WindowOpacityPresets.Next(_host.State.WindowOpacity));
-                SavePrefs();
-                return true;
-
             // 边缘翻页条（2026-11-25，默认开）：引擎是权威（它落 `pageEdge`、管输入小窗），
             // 界面 UI 偏好同步写 active Profile（P4a ui.pageEdge）；开了立刻能看见。
             case Row.PageEdge:
@@ -1807,6 +1798,7 @@ public sealed partial class FullUi
         Hotkeys = 5,        // 快捷键
         General = 6,        // 外观与常规（含 AI 服务入口）
         Backup = 7,         // 数据与隐私
+        Bars = 8,           // 四个条（左栏排第二，见 SettingsNavOrder；编号排最后，别的分类编号不动）
     }
 
     private readonly struct SettingsRowGroupSpec
@@ -1827,7 +1819,6 @@ public sealed partial class FullUi
     private const float SettingsCardPadX = 12f;
     private const float SettingsCardPadY = 4f;
     private const float SettingsContentBottomPad = 8f;
-    private const float SettingsCoursewareGroupExtraGap = 8f;
 
     // ---- 设置 → 快捷键（可视化改键）-----------------------------------------
     private static readonly (bool IsGlobal, KeyAction Action, string Label)[] HotkeyRows =
@@ -1926,7 +1917,15 @@ public sealed partial class FullUi
     internal static float SettingsBodyHeightOverrideForTest = 0f;
 
     private static readonly string[] SettingsCatNames =
-        { "工具栏", "课件与白板", "书写", "手势与滚轮", "快捷呼出", "快捷键", "外观与常规", "数据与隐私" };
+        { "工具栏", "课件与白板", "书写", "手势与滚轮", "快捷呼出", "快捷键", "外观与常规", "数据与隐私", "四个条" };
+
+    /// <summary>左栏从上到下的次序：四个条紧跟着工具栏。</summary>
+    private static readonly SettingsCategory[] SettingsNavOrder =
+    {
+        SettingsCategory.Toolbar, SettingsCategory.Bars, SettingsCategory.Courseware, SettingsCategory.Writing,
+        SettingsCategory.GesturesWheel, SettingsCategory.QuickRadial, SettingsCategory.Hotkeys,
+        SettingsCategory.General, SettingsCategory.Backup,
+    };
 
     private static readonly Row[] SettingsToolbarRows =
         { Row.AutoHide, Row.BarOnlyPpt };
@@ -1941,7 +1940,7 @@ public sealed partial class FullUi
           Row.TwoFingerVerticalBoard, Row.TwoFingerHorizontal, Row.TwoFingerRadial,
           Row.ThreeFingerAction, Row.FourFingerAction, Row.PalmErase };
     private static readonly Row[] SettingsGeneralRows =
-        { Row.DarkTheme, Row.UiSize, Row.WindowOpacity, Row.Language,
+        { Row.DarkTheme, Row.UiSize, Row.Language,
           Row.AutoStart, Row.FileOpenWith, Row.DesktopShortcuts, Row.AiApi };
     private static readonly Row[] SettingsBackupRows =
         { Row.ExportConfig, Row.ImportConfig, Row.BackupAll, Row.RestoreAll, Row.Privacy };
@@ -1954,7 +1953,7 @@ public sealed partial class FullUi
         { new("笔迹与压感", Row.Pressure, Row.PressureCurve, Row.Taper, Row.Predict, Row.ClearOnArrow) };
     private static readonly SettingsRowGroupSpec[] SettingsGeneralGroups =
     {
-        new("外观", Row.DarkTheme, Row.UiSize, Row.WindowOpacity, Row.Language),
+        new("外观", Row.DarkTheme, Row.UiSize, Row.Language),
         new("系统与扩展", Row.AutoStart, Row.FileOpenWith, Row.DesktopShortcuts, Row.AiApi),
     };
     private static readonly SettingsRowGroupSpec[] SettingsBackupGroups =
@@ -2396,10 +2395,6 @@ public sealed partial class FullUi
     private float SettingsToolbarGroupsTopContent()
         => MoreGroupHeadH + EnsureToolbarSettingsGeometry().ContentHeight;
 
-    private float SettingsCoursewareGroupsTopContent()
-        => MoreGroupHeadH + EnsureCoursewarePageBarGeometry().ContentHeight
-           + SettingsCoursewareGroupExtraGap;
-
     private static int SettingsRowCategory(Row kind)
     {
         for (int c = 0; c < SettingsCatNames.Length; c++)
@@ -2438,7 +2433,7 @@ public sealed partial class FullUi
             MoreGroupHeadH + EnsureToolbarSettingsGeometry().ContentHeight
             + SettingsGroupsHeight(SettingsToolbarGroups),
         SettingsCategory.Courseware =>
-            SettingsCoursewareGroupsTopContent() + SettingsGroupsHeight(SettingsCoursewareGroups),
+            MoreGroupHeadH + SettingsGroupsHeight(SettingsCoursewareGroups),
         SettingsCategory.Writing =>
             MoreGroupHeadH + SettingsGroupsHeight(SettingsWritingGroups),
         SettingsCategory.GesturesWheel =>
@@ -2450,6 +2445,7 @@ public sealed partial class FullUi
             MoreGroupHeadH + SettingsGroupsHeight(SettingsGeneralGroups),
         SettingsCategory.Backup =>
             MoreGroupHeadH + SettingsGroupsHeight(SettingsBackupGroups),
+        SettingsCategory.Bars => MoreGroupHeadH + EnsureBarsGeometry().ContentHeight,
         _ => 0f,
     };
 
@@ -2497,20 +2493,14 @@ public sealed partial class FullUi
         SyncRadialPreview();
     }
 
-    /// <summary>设置页只在翻页位置卡片进入当前可见视口时显示翻页/缩放条实时预览；离开或关面板立刻收起。</summary>
+    /// <summary>设置页只在「四个条」这一页开着时让条出来给老师摆；离开或关面板立刻收起。</summary>
     private void SyncPageBarPreview()
     {
         _host?.Commands.SetPageBarPreview(_moreOpen && _morePage == MorePage.Settings && BarsSectionShown());
     }
 
-    /// <summary>摆条的那一段卡片这会儿看得见（离开就不再预览，也不再能拖）。</summary>
-    private bool BarsSectionShown()
-    {
-        if (_settingsCat != SettingsCategory.Courseware) return false;
-        var card = RectFromUi(EnsureCoursewarePageBarGeometry().Card);
-        return card.MaxY > SettingsViewportTop() + 8f
-               && card.MinY < SettingsViewportBottom() - 8f;
-    }
+    /// <summary>正停在「四个条」这一页（离开就不再预览，也不再能拖）。</summary>
+    private bool BarsSectionShown() => _settingsCat == SettingsCategory.Bars;
 
     /// <summary>设置页「快捷呼出」分类显示实时呼出盘预览；离开或关面板立刻收起。</summary>
     private void SyncRadialPreview()
@@ -2764,7 +2754,8 @@ public sealed partial class FullUi
     private RectF SettingsNavItemRect(int i)
     {
         float x = SettingsNavLeft();
-        float y = SettingsContentTop() + SettingsNavTop + i * (SettingsNavItemH + SettingsNavGap);
+        int slot = Array.IndexOf(SettingsNavOrder, (SettingsCategory)i);
+        float y = SettingsContentTop() + SettingsNavTop + slot * (SettingsNavItemH + SettingsNavGap);
         return new RectF { MinX = x, MinY = y, MaxX = x + SettingsNavW, MaxY = y + SettingsNavItemH };
     }
 
@@ -2838,17 +2829,14 @@ public sealed partial class FullUi
     // 所有写操作只在点击设置控件时发生，不进 SnapshotState / RenderFrame 每帧路径。
     private static readonly string[] ToolbarControlTitles =
     {
-        "主栏方向", "默认位置", "显示文字", "二级栏（收起不常用工具）",
+        "显示文字", "二级栏（收起不常用工具）",
     };
     private static readonly int[] ToolbarLowFreqCells = { 4, 5, 7, 8, 9, 10, 11, 13, 15, 16 };
-    private const int MoreHitToolbarDir = 360;        // 360 横条 / 361 竖条
-    private const int MoreHitToolbarPos = 362;        // 362 位置0 / 363 位置1
     private const int MoreHitToolbarLabels = 364;     // 显示文字开关
     private const int MoreHitToolbarSecondary = 365;  // 二级栏开关
     private const int MoreHitToolbarLayoutPreset = 366; // 366..370 5 套一键布局方案
-    private const int MoreHitToolbarPageBarToggle = 372; // 翻页条开关
-    private const int MoreHitToolbarZoomBarToggle = 373; // 缩放条开关
-    private const int MoreHitToolbarPageBarPos = 380; // 380..388 翻页与缩放条 9 档位置
+    private const int MoreHitBars = 530;              // 530..565「四个条」：条 × 9 + 控件（BarPart）
+    private const int MoreHitBarsEnd = MoreHitBars + 4 * BarsSettingsLayout.CodesPerBar;
     private const int MoreHitToolbarRadialLabels = 389; // 呼出盘显示文字开关
     private const int MoreHitToolbarAssistiveDot = 390; // 小白点开关
     private const int MoreHitToolbarRadialReset = 391;  // 呼出盘 8 扇区恢复默认
@@ -2866,9 +2854,7 @@ public sealed partial class FullUi
         public bool QuickValid;
         public int QuickKey;
         public QuickRadialSettingsGeometry QuickGeom;
-        public bool CourseValid;
-        public int CourseKey;
-        public CoursewarePageBarGeometry CourseGeom;
+        public BarsSettingsGeometry BarsGeom;
         public bool GestureValid;
         public int GestureKey;
         public GestureWheelGeometry GestureGeom;
@@ -2881,9 +2867,7 @@ public sealed partial class FullUi
             QuickGeom = null;
             QuickValid = false;
             QuickKey = 0;
-            CourseGeom = null;
-            CourseValid = false;
-            CourseKey = 0;
+            BarsGeom = null;
             GestureGeom = null;
             GestureValid = false;
             GestureKey = 0;
@@ -2892,10 +2876,9 @@ public sealed partial class FullUi
     private readonly ToolbarSettingsUiState _toolbarUi = new();
 
     private static bool IsToolbarSettingsHit(int hit)
-        => (hit >= MoreHitToolbarDir && hit <= MoreHitToolbarSecondary)
+        => hit is MoreHitToolbarLabels or MoreHitToolbarSecondary
+           || (hit >= MoreHitBars && hit < MoreHitBarsEnd)
            || (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
-           || hit is MoreHitToolbarPageBarToggle or MoreHitToolbarZoomBarToggle
-           || (hit >= MoreHitToolbarPageBarPos && hit < MoreHitToolbarPageBarPos + 9)
            || hit == MoreHitToolbarRadialLabels
            || hit == MoreHitToolbarAssistiveDot
            || hit == MoreHitToolbarRadialMaster
@@ -2906,22 +2889,16 @@ public sealed partial class FullUi
 
     private static string ToolbarControlActionId(int hit) => hit switch
     {
-        MoreHitToolbarDir => "settings.toolbar.dir.horizontal",
-        MoreHitToolbarDir + 1 => "settings.toolbar.dir.vertical",
-        MoreHitToolbarPos => "settings.toolbar.pos.primary",
-        MoreHitToolbarPos + 1 => "settings.toolbar.pos.secondary",
         MoreHitToolbarLabels => "settings.toolbar.showLabels",
         MoreHitToolbarSecondary => "settings.toolbar.secondary",
-        MoreHitToolbarPageBarToggle => "settings.toolbar.pageBarToggle",
-        MoreHitToolbarZoomBarToggle => "settings.toolbar.zoomBarToggle",
         MoreHitToolbarRadialLabels => "settings.toolbar.radialLabels",
         MoreHitToolbarAssistiveDot => "settings.toolbar.assistiveDot",
         MoreHitToolbarRadialMaster => "settings.toolbar.radialPalette",
         MoreHitToolbarRadialReset => "settings.toolbar.radialReset",
         _ => hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5
              ? $"settings.toolbar.layoutPreset{hit - MoreHitToolbarLayoutPreset}"
-             : hit >= MoreHitToolbarPageBarPos && hit < MoreHitToolbarPageBarPos + 9
-             ? $"settings.toolbar.pageBarPos{hit - MoreHitToolbarPageBarPos}"
+             : hit >= MoreHitBars && hit < MoreHitBarsEnd
+             ? $"settings.bars.{(BarKind)((hit - MoreHitBars) / BarsSettingsLayout.CodesPerBar)}.{(BarPart)((hit - MoreHitBars) % BarsSettingsLayout.CodesPerBar)}"
              : hit >= MoreHitToolbarRadialSector && hit < MoreHitToolbarRadialSector + 8
                ? $"settings.toolbar.radialSector{hit - MoreHitToolbarRadialSector}"
                : hit >= MoreHitToolbarRadialPool
@@ -3069,21 +3046,6 @@ public sealed partial class FullUi
         }
     }
 
-    private int CoursewarePageBarSignature(float left, float width, float top,
-        int pageBarPosIndex, bool pageBarEnabled, bool zoomBarEnabled)
-    {
-        unchecked
-        {
-            int h = zoomBarEnabled ? 29 : 37;
-            h = h * 31 + left.GetHashCode();
-            h = h * 31 + width.GetHashCode();
-            h = h * 31 + top.GetHashCode();
-            h = h * 31 + pageBarPosIndex;
-            h = h * 31 + (pageBarEnabled ? 1 : 0);
-            return h;
-        }
-    }
-
     private static int GestureWheelSignature(float left, float width, float top)
     {
         unchecked
@@ -3140,22 +3102,12 @@ public sealed partial class FullUi
         return state.QuickGeom;
     }
 
-    private CoursewarePageBarGeometry EnsureCoursewarePageBarGeometry()
+    private BarsSettingsGeometry EnsureBarsGeometry()
     {
-        float left = SettingsContentLeft();
-        float width = SettingsContentW();
-        float top = SettingsY(MoreGroupHeadH);
-        int pageBarPosIndex = _host != null
-            ? CoursewarePageBarLayout.IndexOf(_host.State.PageBarPosition) : 0;
-        bool pageBarEnabled = _host == null || _host.State.PageBarEnabled;
-        bool zoomBarEnabled = _host == null || _host.State.ZoomBarEnabled;
-        int key = CoursewarePageBarSignature(left, width, top, pageBarPosIndex, pageBarEnabled, zoomBarEnabled);
-        var state = _toolbarUi;
-        if (state.CourseValid && state.CourseGeom != null && state.CourseKey == key) return state.CourseGeom;
-        state.CourseGeom = CoursewarePageBarLayout.Compute(left, width, top, pageBarPosIndex, pageBarEnabled, zoomBarEnabled);
-        state.CourseKey = key;
-        state.CourseValid = true;
-        return state.CourseGeom;
+        float left = SettingsContentLeft(), width = SettingsContentW(), top = SettingsY(MoreGroupHeadH);
+        var g = _toolbarUi.BarsGeom;
+        if (g != null && g.Left == left && g.Width == width && g.Top == top) return g;
+        return _toolbarUi.BarsGeom = BarsSettingsLayout.Compute(left, width, top);
     }
 
     private GestureWheelGeometry EnsureGestureWheelGeometry()
@@ -3281,6 +3233,9 @@ public sealed partial class FullUi
         InvalidateRuntimeModeCache();
         ApplyRuntimeMode(_runtimeMode, force: true);
         if (anchorOrDirectionChanged) _anchor = null;
+        // 换了方向、加了按钮或文字，放大过的批注栏可能长得伸出屏幕：收回到刚好放得下
+        float cap = BarScaleCap();
+        if (BarScale > 1f && BarScale > cap) ScaleBar(MathF.Max(1f, cap));
         _toolbarUi.Invalidate();
         Invalidate();
     }
@@ -3292,16 +3247,6 @@ public sealed partial class FullUi
         if (current == vertical) return;
         var pl = ToolbarSettingsLayout.NormalizePlacement(main?.Placement, vertical);
         WriteToolbarMainTemplate(vertical);
-        WriteToolbarMainPlacement(pl);
-        _anchor = null;
-        CommitToolbarSettingsChange(anchorOrDirectionChanged: true);
-    }
-
-    private void ActivateToolbarPosition(int option)
-    {
-        var main = ReadToolbarSurface("mainBar");
-        bool vertical = ToolbarSettingsLayout.IsVerticalTemplate(main?.Template);
-        var pl = ToolbarSettingsLayout.ForPosition(main?.Placement, vertical, option);
         WriteToolbarMainPlacement(pl);
         _anchor = null;
         CommitToolbarSettingsChange(anchorOrDirectionChanged: true);
@@ -3420,14 +3365,8 @@ public sealed partial class FullUi
     {
         switch (hit)
         {
-            case MoreHitToolbarDir: ActivateToolbarDirection(false); break;
-            case MoreHitToolbarDir + 1: ActivateToolbarDirection(true); break;
-            case MoreHitToolbarPos: ActivateToolbarPosition(0); break;
-            case MoreHitToolbarPos + 1: ActivateToolbarPosition(1); break;
             case MoreHitToolbarLabels: ActivateToolbarLabels(); break;
             case MoreHitToolbarSecondary: ActivateToolbarSecondary(); break;
-            case MoreHitToolbarPageBarToggle: ActivateToolbarBarToggle(zoom: false); break;
-            case MoreHitToolbarZoomBarToggle: ActivateToolbarBarToggle(zoom: true); break;
             case MoreHitToolbarRadialLabels: ActivateToolbarRadialLabels(); break;
             case MoreHitToolbarAssistiveDot: ActivateToolbarAssistiveDot(); break;
             case MoreHitToolbarRadialMaster: ActivateToolbarRadialMaster(); break;
@@ -3435,8 +3374,9 @@ public sealed partial class FullUi
             default:
                 if (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
                     ActivateToolbarLayoutPreset(hit - MoreHitToolbarLayoutPreset);
-                else if (hit >= MoreHitToolbarPageBarPos && hit < MoreHitToolbarPageBarPos + 9)
-                    ActivateToolbarPageBarPos(hit - MoreHitToolbarPageBarPos);
+                else if (hit >= MoreHitBars && hit < MoreHitBarsEnd)
+                    ActivateBarPart((BarKind)((hit - MoreHitBars) / BarsSettingsLayout.CodesPerBar),
+                        (BarPart)((hit - MoreHitBars) % BarsSettingsLayout.CodesPerBar));
                 else if (hit >= MoreHitToolbarRadialSector && hit < MoreHitToolbarRadialSector + 8)
                     SelectToolbarRadialSlot(hit - MoreHitToolbarRadialSector);
                 else if (hit >= MoreHitToolbarRadialPool
@@ -3462,7 +3402,6 @@ public sealed partial class FullUi
 
         // 一键方案里翻页条和缩放条仍是一套：老师单独关掉的缩放条，换方案时跟着方案走。
         SetBarSwitches(spec.PageBarEnabled, spec.PageBarEnabled);
-        _host?.Commands.SetPageBarPreview(spec.PageBarEnabled);
         _host?.Commands.SetPageBarPosition(spec.PageBarPos);
         _host?.Commands.SetAssistiveDot(spec.AssistiveDot);
 
@@ -3477,14 +3416,61 @@ public sealed partial class FullUi
         SyncRadialPreview();
     }
 
-    /// <summary>翻页条 / 缩放条开关：各管各的，另一条保持原样。</summary>
-    private void ActivateToolbarBarToggle(bool zoom)
+    /// <summary>「四个条」卡片里点了一个控件：只动这一条，别的条原样。</summary>
+    private void ActivateBarPart(BarKind kind, BarPart part)
     {
-        bool pageOn = _host?.State.PageBarEnabled ?? true, zoomOn = _host?.State.ZoomBarEnabled ?? true;
-        if (zoom) zoomOn = !zoomOn; else pageOn = !pageOn;
-        SetBarSwitches(pageOn, zoomOn);
-        _host?.Commands.SetPageBarPreview(pageOn || zoomOn);
-        CommitToolbarSettingsChange();
+        if (_host == null) return;
+        var bars = _host.State.Bars;
+        var look = bars.Of(kind);
+        switch (part)
+        {
+            case BarPart.Switch or BarPart.Switch2:
+                bool left = part == BarPart.Switch;
+                _host.Commands.SetBarOn(kind, left, !IsBarOn(kind, left));
+                // 翻页条 / 放大条的开关还跟着配置方案走：方案里也记一份，不然重启按方案又开回来
+                if (kind is BarKind.Page or BarKind.Zoom)
+                {
+                    SetBarSwitches(_host.State.PageBarEnabled, _host.State.ZoomBarEnabled);
+                    CommitToolbarSettingsChange();
+                }
+                break;
+            case BarPart.Smaller or BarPart.Bigger:
+                float scale = look.Scale + (part == BarPart.Bigger ? BarSetup.Step : -BarSetup.Step);
+                if (kind == BarKind.Main) ScaleBar(scale); else _host.Commands.SetBarScale(kind, scale);
+                break;
+            case BarPart.Fainter or BarPart.Solider:
+                _host.Commands.SetBarOpacity(kind, look.Opacity + (part == BarPart.Solider ? BarSetup.Step : -BarSetup.Step));
+                break;
+            case BarPart.Horizontal or BarPart.Vertical:
+                bool vertical = part == BarPart.Vertical;
+                if (kind == BarKind.Main) ActivateToolbarDirection(vertical);
+                else _host.Commands.SetBarVertical(kind, vertical);
+                break;
+            case BarPart.Reset:
+                _host.Commands.ResetBar(kind);
+                if (kind == BarKind.Main) ResetToolbarMainPlace();
+                break;
+        }
+        Invalidate();
+    }
+
+    private bool IsBarOn(BarKind kind, bool left)
+    {
+        var st = _host.State;
+        return kind switch
+        {
+            BarKind.Side => left ? st.Bars.LeftOn : st.Bars.RightOn,
+            BarKind.Page => st.PageBarEnabled, BarKind.Zoom => st.ZoomBarEnabled, _ => st.Bars.MainOn,
+        };
+    }
+
+    /// <summary>批注栏恢复默认：横放、回屏幕底部正中。</summary>
+    private void ResetToolbarMainPlace()
+    {
+        var main = ReadToolbarSurface("mainBar");
+        WriteToolbarMainTemplate(false);
+        WriteToolbarMainPlacement(ToolbarSettingsLayout.ForPosition(main?.Placement, vertical: false, 0));
+        CommitToolbarSettingsChange(anchorOrDirectionChanged: true);
     }
 
     /// <summary>两个开关一起写：缩放条的键存的是"和翻页条不一样时才写"，不能只写一个。</summary>
@@ -3579,20 +3565,6 @@ public sealed partial class FullUi
         SyncRadialPreview();
     }
 
-    private void ActivateToolbarPageBarPos(int index)
-    {
-        // 两条都关着时点位置 = 想让它们出来；只留了缩放条的不替老师打开翻页条。
-        if (_host != null && !_host.State.PageBarEnabled && !_host.State.ZoomBarEnabled)
-            SetBarSwitches(true, true);
-        var pos = CoursewarePageBarLayout.PositionAt(index);
-        _host?.Commands.SetPageBarPreview(true);
-        _host?.Commands.SetPageBarPosition(pos);
-        var p = EnsureToolbarProfileSnapshot();
-        if (pos == PageZoomBarPosition.BottomLeft) p.Preferences.Remove(UiProfilePreferences.KeyPageBarPos);
-        else p.Preferences[UiProfilePreferences.KeyPageBarPos] = UiBarLayout.PageBarPositionKey(pos);
-        CommitToolbarSettingsChange();
-    }
-
     private bool CanDragToolbarChip(int cell)
     {
         if (cell <= 0 || cell >= ToolbarSettingsLayout.TotalChipSlotCount
@@ -3618,12 +3590,8 @@ public sealed partial class FullUi
         if (_settingsCat == SettingsCategory.Toolbar)
         {
             var g = EnsureToolbarSettingsGeometry();
-            for (int i = 0; i < 2; i++)
-                if (g.ControlSegButtons[i].Contains(x, y)) return MoreHitToolbarDir + i;
-            for (int i = 0; i < 2; i++)
-                if (g.ControlSegButtons[2 + i].Contains(x, y)) return MoreHitToolbarPos + i;
-            if (g.ControlRows[2].Contains(x, y)) return MoreHitToolbarLabels;
-            if (g.ControlRows[3].Contains(x, y)) return MoreHitToolbarSecondary;
+            if (g.ControlRows[0].Contains(x, y)) return MoreHitToolbarLabels;
+            if (g.ControlRows[1].Contains(x, y)) return MoreHitToolbarSecondary;
             for (int i = 0; i < g.LayoutPresets.Length; i++)
                 if (!g.LayoutPresets[i].IsEmpty && g.LayoutPresets[i].Contains(x, y))
                     return MoreHitToolbarLayoutPreset + i;
@@ -3645,16 +3613,10 @@ public sealed partial class FullUi
                     return MoreHitToolbarRadialPool + i;
             return MoreHitNone;
         }
-        if (_settingsCat == SettingsCategory.Courseware)
+        if (_settingsCat == SettingsCategory.Bars)
         {
-            var cg = EnsureCoursewarePageBarGeometry();
-            if (!cg.ToggleSwitch.IsEmpty && cg.ToggleSwitch.Contains(x, y)) return MoreHitToolbarPageBarToggle;
-            if (!cg.ToggleRow.IsEmpty && cg.ToggleRow.Contains(x, y)) return MoreHitToolbarPageBarToggle;
-            if (!cg.ZoomRow.IsEmpty && cg.ZoomRow.Contains(x, y)) return MoreHitToolbarZoomBarToggle;
-            for (int i = 0; i < cg.Buttons.Length; i++)
-                if (!cg.Buttons[i].IsEmpty && cg.Buttons[i].Contains(x, y))
-                    return MoreHitToolbarPageBarPos + i;
-            return MoreHitNone;
+            int part = BarsSettingsLayout.HitAt(EnsureBarsGeometry(), x, y);
+            return part >= 0 ? MoreHitBars + part : MoreHitNone;
         }
         return MoreHitNone;
     }
@@ -3819,43 +3781,33 @@ public sealed partial class FullUi
     private void DrawToolbarControls(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
     {
         DrawToolbarSoftCard(ctx, RectFromUi(g.ControlCard));
-        for (int row = 0; row < 4; row++)
+        for (int row = 0; row < g.ControlRows.Length; row++)
         {
             var r = RectFromUi(g.ControlRows[row]);
-            int switchHit = row == 2 ? MoreHitToolbarLabels : row == 3 ? MoreHitToolbarSecondary : -1;
-            if (switchHit >= 0 && _moreHover == switchHit)
+            if (_moreHover == (row == 0 ? MoreHitToolbarLabels : MoreHitToolbarSecondary))
                 ctx.FillRoundedRectangle(
                     new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 8f, 8f),
                     Brush(ctx, HoverCol));
-            float ctrlStart = RectFromUi(g.ControlSegTracks[0]).MinX - 10f;
+            var sw = RectFromUi(g.ControlSwitches[row]);
             _widgets.TextLeftMiddle(ctx, ToolbarControlTitles[row],
-                new RectF { MinX = r.MinX, MinY = r.MinY, MaxX = ctrlStart, MaxY = r.MaxY },
+                new RectF { MinX = r.MinX, MinY = r.MinY, MaxX = sw.MinX - 10f, MaxY = r.MaxY },
                 12.5f, Brush(ctx, InkCol));
-            if (row == 0)
-                DrawToolbarSegmentControl(ctx, g, 0, ToolbarSettingsLayout.DirectionLabels,
-                    g.Vertical ? 1 : 0, MoreHitToolbarDir);
-            else if (row == 1)
-                DrawToolbarSegmentControl(ctx, g, 1,
-                    g.Vertical ? ToolbarSettingsLayout.VerticalPositionLabels
-                               : ToolbarSettingsLayout.HorizontalPositionLabels,
-                    ToolbarSettingsLayout.PositionOption(g.Vertical, g.PositionAnchor), MoreHitToolbarPos);
-            else
-                DrawSwitch(ctx, RectFromUi(g.ControlSwitches[row - 2]),
-                    row == 2 ? g.ShowLabels : g.SecondaryEnabled);
+            DrawSwitch(ctx, sw, row == 0 ? g.ShowLabels : g.SecondaryEnabled);
         }
     }
 
-    private void DrawToolbarSegmentControl(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g, int trackIndex,
+    /// <summary>两选一的分段按钮（横放 / 竖放）。</summary>
+    private void DrawSegmentPair(ID2D1DeviceContext ctx, in UiRect trackUi, in UiRect first, in UiRect second,
         string[] labels, int activeIndex, int hitBase)
     {
-        var track = RectFromUi(g.ControlSegTracks[trackIndex]);
+        var track = RectFromUi(trackUi);
         if (track.IsEmpty) return;
         var tr = new RoundedRectangle(new Vortice.RawRectF(track.MinX, track.MinY, track.MaxX, track.MaxY), 9f, 9f);
         ctx.FillRoundedRectangle(tr, Brush(ctx, _dark ? new Color4(1f, 1f, 1f, 0.06f) : new Color4(0f, 0f, 0f, 0.045f)));
         ctx.DrawRoundedRectangle(tr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.55f)), 1f);
         for (int i = 0; i < 2 && i < labels.Length; i++)
         {
-            var b = RectFromUi(g.ControlSegButtons[trackIndex * 2 + i]);
+            var b = RectFromUi(i == 0 ? first : second);
             if (b.IsEmpty) continue;
             bool active = i == activeIndex;
             bool hot = _moreHover == hitBase + i;
@@ -3972,47 +3924,69 @@ public sealed partial class FullUi
         }
     }
 
-    private void DrawCoursewarePageBarSection(ID2D1DeviceContext ctx)
+    private void DrawBarsSection(ID2D1DeviceContext ctx)
     {
-        var g = EnsureCoursewarePageBarGeometry();
-        DrawToolbarSoftCard(ctx, RectFromUi(g.Card));
-        DrawBarSwitchRow(ctx, g.ToggleRow, g.Title, g.SubTitle, g.ToggleSwitch, "显示翻页条",
-            g.PageBarEnabled, _moreHover == MoreHitToolbarPageBarToggle);
-        DrawBarSwitchRow(ctx, g.ZoomRow, g.ZoomTitle, g.ZoomSubTitle, g.ZoomSwitch, "显示缩放条",
-            g.ZoomBarEnabled, _moreHover == MoreHitToolbarZoomBarToggle);
-
-        bool enabled = g.PageBarEnabled || g.ZoomBarEnabled;
-        for (int i = 0; i < CoursewarePageBarLayout.Labels.Length && i < g.Buttons.Length; i++)
-        {
-            var b = RectFromUi(g.Buttons[i]);
-            if (b.IsEmpty) continue;
-            bool active = enabled && i == g.PosIndex;
-            bool hot = _moreHover == MoreHitToolbarPageBarPos + i;
-            var rr = new RoundedRectangle(new Vortice.RawRectF(b.MinX, b.MinY, b.MaxX, b.MaxY), 8f, 8f);
-            if (active) ctx.FillRoundedRectangle(rr, Brush(ctx, Tokens.Accent));
-            else ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarSoftFill(enabled && hot)));
-            Color4 border = active ? Tokens.Accent : BorderCol;
-            float alpha = active ? 0.85f : enabled ? (_dark ? 0.50f : 0.34f) : (_dark ? 0.26f : 0.16f);
-            ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(border.R, border.G, border.B, alpha)), 1f);
-            Color4 ink = active ? Tokens.AccentInk
-                : enabled ? InkCol : new Color4(MutedCol.R, MutedCol.G, MutedCol.B, 0.82f);
-            _widgets.Text(ctx, CoursewarePageBarLayout.Labels[i], b, 12f, Brush(ctx, ink));
-        }
+        var g = EnsureBarsGeometry();
+        var hint = RectFromUi(g.Hint);
+        float mid = (hint.MinY + hint.MaxY) * 0.5f - 2f;
+        _widgets.TextLeftMiddle(ctx, "直接在屏幕上摆：拖条挪位置，拖圆点或滚轮改大小。",
+            new RectF { MinX = hint.MinX + 2f, MinY = hint.MinY, MaxX = hint.MaxX, MaxY = mid }, 11.5f, Brush(ctx, InkCol));
+        bool mainGone = _host != null && !_host.State.Bars.MainOn;
+        _widgets.TextLeftMiddle(ctx, mainGone ? "批注栏现在关着：要用时点屏幕右下角的托盘图标叫出来。"
+                : "离开这一页就锁住。不透明度只淡化外框，图标和数字保持清楚。",
+            new RectF { MinX = hint.MinX + 2f, MinY = mid, MaxX = hint.MaxX, MaxY = hint.MaxY - 4f }, 11f,
+            Brush(ctx, mainGone ? ToolbarAccentText : MutedCol));
+        foreach (var kind in BarsSettingsLayout.Order) DrawBarCard(ctx, kind, g.Cards[(int)kind]);
     }
 
-    private void DrawBarSwitchRow(ID2D1DeviceContext ctx, in UiRect rowUi, in UiRect titleUi, in UiRect subUi,
-        in UiRect switchUi, string text, bool on, bool hover)
+    private void DrawBarCard(ID2D1DeviceContext ctx, BarKind kind, BarCardGeometry c)
     {
-        var row = RectFromUi(rowUi);
-        if (!row.IsEmpty && hover)
-            ctx.FillRoundedRectangle(
-                new RoundedRectangle(new Vortice.RawRectF(row.MinX, row.MinY, row.MaxX, row.MaxY), 8f, 8f),
-                Brush(ctx, HoverCol));
-        _widgets.TextLeftMiddle(ctx, text, RectFromUi(titleUi), 12.5f, Brush(ctx, InkCol));
-        var sub = RectFromUi(subUi);
-        if (!sub.IsEmpty)
-            _widgets.TextLeftMiddle(ctx, "PPT / PDF / 白板", sub, 11f, Brush(ctx, MutedCol));
-        DrawSwitch(ctx, RectFromUi(switchUi), on);
+        DrawSettingsCard(ctx, RectFromUi(c.Card));
+        if (_host == null) return;
+        int hitBase = MoreHitBars + (int)kind * BarsSettingsLayout.CodesPerBar;
+        var bars = _host.State.Bars;
+        var look = bars.Of(kind);
+        _widgets.TextLeftMiddle(ctx, BarsSettingsLayout.Title(kind), RectFromUi(c.Title), 13f, Brush(ctx, InkCol));
+        if (!c.Note.IsEmpty)
+            _widgets.TextLeftMiddle(ctx, BarsSettingsLayout.Note(kind), RectFromUi(c.Note), 11f, Brush(ctx, MutedCol));
+        if (kind == BarKind.Side)
+        {
+            _widgets.Text(ctx, "左", RectFromUi(c.SwitchLabels[0]), 12f, Brush(ctx, InkCol));
+            _widgets.Text(ctx, "右", RectFromUi(c.SwitchLabels[1]), 12f, Brush(ctx, InkCol));
+            DrawSwitch(ctx, RectFromUi(c[BarPart.Switch2]), bars.RightOn);
+        }
+        DrawSwitch(ctx, RectFromUi(c[BarPart.Switch]), IsBarOn(kind, left: true));
+
+        _widgets.TextLeftMiddle(ctx, "大小", RectFromUi(c.ScaleLabel), 12f, Brush(ctx, InkCol));
+        _widgets.Text(ctx, Percent(look.Scale), RectFromUi(c.ScaleValue), 12f, Brush(ctx, InkCol));
+        _widgets.TextLeftMiddle(ctx, "不透明度", RectFromUi(c.OpacityLabel), 12f, Brush(ctx, InkCol));
+        _widgets.Text(ctx, Percent(look.Opacity), RectFromUi(c.OpacityValue), 12f, Brush(ctx, InkCol));
+        DrawBarButton(ctx, c, BarPart.Smaller, "－", hitBase, look.Scale > BarSetup.MinScale + 0.001f);
+        float max = kind == BarKind.Main ? BarScaleCap() : BarSetup.MaxScale;
+        DrawBarButton(ctx, c, BarPart.Bigger, "＋", hitBase, look.Scale < max - 0.001f);
+        DrawBarButton(ctx, c, BarPart.Fainter, "－", hitBase, look.Opacity > 0.001f);
+        DrawBarButton(ctx, c, BarPart.Solider, "＋", hitBase, look.Opacity < 0.999f);
+        DrawBarButton(ctx, c, BarPart.Reset, "恢复默认", hitBase, true);
+        if (kind == BarKind.Side) return;
+        bool vertical = kind switch
+        {
+            BarKind.Page => bars.PageVertical, BarKind.Zoom => bars.ZoomVertical,
+            _ => UiLayoutSolver.IsVerticalMainBar(ReadToolbarSurface("mainBar")),
+        };
+        DrawSegmentPair(ctx, c.DirTrack, c[BarPart.Horizontal], c[BarPart.Vertical],
+            BarsSettingsLayout.DirectionLabels, vertical ? 1 : 0, hitBase + (int)BarPart.Horizontal);
+
+        static string Percent(float v) => $"{(int)MathF.Round(v * 100f)}%";
+    }
+
+    private void DrawBarButton(ID2D1DeviceContext ctx, BarCardGeometry c, BarPart part, string text, int hitBase, bool enabled)
+    {
+        var b = RectFromUi(c[part]);
+        bool hot = enabled && _moreHover == hitBase + (int)part;
+        var rr = new RoundedRectangle(new Vortice.RawRectF(b.MinX, b.MinY, b.MaxX, b.MaxY), 7f, 7f);
+        ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarSoftFill(hot)));
+        ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B, _dark ? 0.50f : 0.34f)), 1f);
+        _widgets.Text(ctx, text, b, 12f, Brush(ctx, !enabled ? MutedCol : hot ? ToolbarAccentText : InkCol));
     }
 
     private void DrawQuickRadialSettingsSection(ID2D1DeviceContext ctx)
@@ -4401,26 +4375,16 @@ public sealed partial class FullUi
     }
 
     // ---- 自检钩子 ------------------------------------------------------------
-    internal RectF ToolbarDirectionRectForTest(int i)
-        => RectFromUi(EnsureToolbarSettingsGeometry().ControlSegButtons[Math.Clamp(i, 0, 1)]);
-    internal RectF ToolbarPositionRectForTest(int i)
-        => RectFromUi(EnsureToolbarSettingsGeometry().ControlSegButtons[2 + Math.Clamp(i, 0, 1)]);
+    /// <summary>自检用：「四个条」里某一条的某个控件（先切到那一页）。</summary>
+    internal RectF BarPartRectForTest(BarKind kind, BarPart part) => RectFromUi(EnsureBarsGeometry().Cards[(int)kind][part]);
+    internal RectF BarCardRectForTest(BarKind kind) => RectFromUi(EnsureBarsGeometry().Cards[(int)kind].Card);
+    internal const int BarsCategoryForTest = (int)SettingsCategory.Bars;
     internal RectF ToolbarLabelsSwitchRectForTest
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlSwitches[0]);
     internal RectF ToolbarSecondarySwitchRectForTest
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlSwitches[1]);
     internal RectF ToolbarControlCardRectForTest
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlCard);
-    internal RectF ToolbarPageBarPosRectForTest(int i)
-        => RectFromUi(EnsureCoursewarePageBarGeometry().Buttons[Math.Clamp(i, 0, 8)]);
-    internal RectF ToolbarPageBarCardRectForTest
-        => RectFromUi(EnsureCoursewarePageBarGeometry().Card);
-    internal RectF ToolbarPageBarToggleRectForTest
-        => RectFromUi(EnsureCoursewarePageBarGeometry().ToggleSwitch);
-    internal RectF ToolbarZoomBarToggleRectForTest
-        => RectFromUi(EnsureCoursewarePageBarGeometry().ZoomSwitch);
-    internal bool ToolbarPageBarEnabledForTest => EnsureCoursewarePageBarGeometry().PageBarEnabled;
-    internal int ToolbarPageBarPosIndexForTest => EnsureCoursewarePageBarGeometry().PosIndex;
     internal RectF ToolbarLayoutPresetRectForTest(int i)
         => RectFromUi(EnsureToolbarSettingsGeometry().LayoutPresets[Math.Clamp(i, 0, 4)]);
     internal int ToolbarActiveLayoutPresetForTest => EnsureToolbarSettingsGeometry().ActiveLayoutPreset;
@@ -4452,7 +4416,6 @@ public sealed partial class FullUi
     }
     internal float ToolbarSectionHeightForTest => EnsureToolbarSettingsGeometry().ContentHeight;
     internal float QuickRadialSectionHeightForTest => EnsureQuickRadialGeometry().ContentHeight;
-    internal float CoursewarePageBarHeightForTest => EnsureCoursewarePageBarGeometry().ContentHeight;
     internal void SetSettingsScrollForTest(float y) => ScrollSettingsTo(y);
 
     // =====================================================================

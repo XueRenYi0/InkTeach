@@ -260,7 +260,7 @@ public sealed partial class FullUi
             case SettingsCategory.Toolbar:
                 return SettingsGroupRowRect(SettingsToolbarGroupsTopContent(), SettingsToolbarGroups, kind);
             case SettingsCategory.Courseware:
-                return SettingsGroupRowRect(SettingsCoursewareGroupsTopContent(), SettingsCoursewareGroups, kind);
+                return SettingsGroupRowRect(MoreGroupHeadH, SettingsCoursewareGroups, kind);
             case SettingsCategory.Writing:
                 return SettingsGroupRowRect(MoreGroupHeadH, SettingsWritingGroups, kind);
             case SettingsCategory.General:
@@ -1315,7 +1315,6 @@ public sealed partial class FullUi
         {
             case Row.HistoryDays: return HistoryDaysName(_host.GetPref("historyDays"));
             case Row.UiSize: return UiScalePresets.Name(_host.UiScale);
-            case Row.WindowOpacity: return $"{(int)MathF.Round(_host.State.WindowOpacity * 100f)}%";
             case Row.BarOnlyPpt: return BarIdleModeName(_host.State.BarIdleMode);
             case Row.Language: return Loc.DisplayName(PendingLangPref);
             case Row.TouchMode: return GestureRowValue(Row.TouchMode, _host?.State ?? default);

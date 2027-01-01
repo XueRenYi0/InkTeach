@@ -366,11 +366,6 @@ internal static class UnitTestsPageZoomBar
             Check.True(back.PageBarEnabled == page && back.ZoomBarEnabled == zoom, $"存取往返 {page}/{zoom}");
         }
 
-        var card = CoursewarePageBarLayout.Compute(0f, 336f, 0f, 0, true, false);
-        Check.True(card.PageBarEnabled && !card.ZoomBarEnabled);
-        Check.True(card.ZoomRow.MinY >= card.ToggleRow.MaxY - 0.01f && card.ZoomRow.MaxY < card.Buttons[0].MinY,
-            "两行开关上下排开，九宫格在它们下面");
-
         static float Width(RectF r) => r.MaxX - r.MinX;
         static float Height(RectF r) => r.MaxY - r.MinY;
     }

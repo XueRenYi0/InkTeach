@@ -1,4 +1,4 @@
-// [职责] 「设置 → 快捷呼出 / 课件与白板」纯几何布局：小白点卡、双区 8 扇区 + 19 项功能池、翻页缩放条 8 档位置卡。
+// [职责] 「设置 → 快捷呼出」纯几何布局：小白点卡、双区 8 扇区 + 19 项功能池。
 // [测试] --unittest ToolbarSettings
 using System;
 using InkEngine;
@@ -145,102 +145,5 @@ internal static class QuickRadialSettingsLayout
                 bodyTop + row * (PoolChipH + PoolGap), chipW, PoolChipH);
         }
         y = cardTop + cardH;
-    }
-}
-
-/// <summary>「课件与白板」顶部：翻页条、缩放条两个开关 + 3×3 九宫格位置卡几何。</summary>
-internal sealed class CoursewarePageBarGeometry
-{
-    public UiRect Card, Title, SubTitle, ToggleRow, ToggleSwitch;
-    public UiRect ZoomTitle, ZoomSubTitle, ZoomRow, ZoomSwitch;
-    public readonly UiRect[] Buttons = new UiRect[9];
-    public int PosIndex;
-    public bool PageBarEnabled = true, ZoomBarEnabled = true;
-    public float ContentHeight;
-}
-
-/// <summary>翻页条 / 缩放条开关 + 9 档位置卡的纯几何（3×3 九宫格含底中档）。</summary>
-internal static class CoursewarePageBarLayout
-{
-    public const float CardPadX = 12f;
-    public const float CardPadY = 10f;
-    public const float TitleH = 20f;
-    public const float TitleGap = 8f;
-    public const float ToggleRowH = 32f;
-    public const float ToggleGap = 8f;
-    public const float SwitchW = 44f;
-    public const float SwitchH = 26f;
-    public const float ButtonH = 34f;
-    public const float ButtonGap = 6f;
-    public const float RowsGap = 6f;
-
-    public static readonly string[] Labels =
-    {
-        "左下", "底中", "右下",
-        "左中", "左右对称", "右中",
-        "底角对称", "主栏两侧", "主栏上方",
-    };
-
-    public static readonly PageZoomBarPosition[] Positions =
-    {
-        PageZoomBarPosition.BottomLeft, PageZoomBarPosition.BottomCenter, PageZoomBarPosition.BottomRight,
-        PageZoomBarPosition.MidLeft, PageZoomBarPosition.Symmetric, PageZoomBarPosition.MidRight,
-        PageZoomBarPosition.BottomCorners, PageZoomBarPosition.FollowMainBar, PageZoomBarPosition.FollowAbove,
-    };
-
-    public static int Columns(float width) => 3;
-
-    public static int IndexOf(PageZoomBarPosition pos)
-    {
-        int idx = Array.IndexOf(Positions, pos);
-        return idx < 0 ? 0 : idx;
-    }
-
-    public static PageZoomBarPosition PositionAt(int idx)
-        => Positions[Math.Clamp(idx, 0, Positions.Length - 1)];
-
-    public static CoursewarePageBarGeometry Compute(float left, float width, float top,
-        int pageBarPosIndex, bool pageBarEnabled = true, bool zoomBarEnabled = true)
-    {
-        var g = new CoursewarePageBarGeometry
-        {
-            PosIndex = Math.Clamp(pageBarPosIndex, 0, Labels.Length - 1),
-            PageBarEnabled = pageBarEnabled, ZoomBarEnabled = zoomBarEnabled,
-        };
-        float innerLeft = left + CardPadX;
-        float innerW = MathF.Max(1f, width - CardPadX * 2f);
-        int cols = Columns(width);
-        int rows = Math.Max(1, (Labels.Length + cols - 1) / cols);
-        float buttonsH = rows * ButtonH + (rows - 1) * ButtonGap;
-        float cardH = CardPadY * 2f + ToggleRowH * 2f + ToggleGap + buttonsH;
-        g.Card = UiRect.FromXYWH(left, top, width, cardH);
-
-        float titleY = top + CardPadY;
-        g.ToggleRow = UiRect.FromXYWH(innerLeft, titleY, innerW, ToggleRowH);
-        g.ToggleSwitch = UiRect.FromXYWH(innerLeft + innerW - SwitchW,
-            titleY + (ToggleRowH - SwitchH) * 0.5f, SwitchW, SwitchH);
-        float titleW = MathF.Min(160f, innerW * 0.5f);
-        g.Title = UiRect.FromXYWH(innerLeft, titleY, titleW, ToggleRowH);
-        float subW = MathF.Max(1f, innerW - titleW - SwitchW - 8f);
-        g.SubTitle = UiRect.FromXYWH(innerLeft + titleW, titleY, subW, ToggleRowH);
-
-        float zoomY = titleY + ToggleRowH;
-        g.ZoomRow = UiRect.FromXYWH(innerLeft, zoomY, innerW, ToggleRowH);
-        g.ZoomSwitch = UiRect.FromXYWH(innerLeft + innerW - SwitchW,
-            zoomY + (ToggleRowH - SwitchH) * 0.5f, SwitchW, SwitchH);
-        g.ZoomTitle = UiRect.FromXYWH(innerLeft, zoomY, titleW, ToggleRowH);
-        g.ZoomSubTitle = UiRect.FromXYWH(innerLeft + titleW, zoomY, subW, ToggleRowH);
-
-        float bodyTop = zoomY + ToggleRowH + ToggleGap;
-        float btnW = MathF.Max(1f, (innerW - (cols - 1) * ButtonGap) / cols);
-        for (int i = 0; i < Labels.Length && i < g.Buttons.Length; i++)
-        {
-            int col = i % cols, row = i / cols;
-            g.Buttons[i] = UiRect.FromXYWH(
-                innerLeft + col * (btnW + ButtonGap),
-                bodyTop + row * (ButtonH + ButtonGap), btnW, ButtonH);
-        }
-        g.ContentHeight = cardH + RowsGap;
-        return g;
     }
 }

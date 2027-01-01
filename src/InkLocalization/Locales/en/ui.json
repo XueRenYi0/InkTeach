@@ -1,5 +1,24 @@
 ﻿{
   "strings": {
+    "四个条": "Four bars",
+    "侧边翻页条": "Side page bars",
+    "底部翻页条": "Page bar",
+    "放大条": "Zoom bar",
+    "批注栏": "Pen toolbar",
+    "屏幕左右两边": "Left and right edges",
+    "上一页 / 页码 / 下一页": "Previous / page / next",
+    "缩小 / 百分比 / 放大": "Zoom out / % / zoom in",
+    "画笔、橡皮那一条": "Pens and eraser",
+    "横放": "Across",
+    "竖放": "Upright",
+    "左": "L",
+    "右": "R",
+    "大小": "Size",
+    "不透明度": "Opacity",
+    "直接在屏幕上摆：拖条挪位置，拖圆点或滚轮改大小。": "Drag a bar to move it; drag its dot or scroll to resize.",
+    "离开这一页就锁住。不透明度只淡化外框，图标和数字保持清楚。": "Bars lock when you leave this page. Opacity fades only the frame.",
+    "批注栏现在关着：要用时点屏幕右下角的托盘图标叫出来。": "The pen toolbar is off: click the tray icon to show it.",
+    "只管「更多」菜单和弹出的小面板；四个条各自的大小在「四个条」里调": "Only the More menu and small pop-up panels; each bar has its own size under Four bars",
     "1A · 生成后用「选择」工具点卡片管理": "1A · after generating, use Select to manage the card",
     "1A 暂未接入语音 · 可直接输入或点预设": "Voice is not available in 1A · type or pick a preset",
     "22 种图形都在面板里挑": "Pick from 22 shapes in the panel",
@@ -287,8 +306,6 @@
     "界面配置编辑器…": "Interface profile editor…",
     "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Open the standalone interface profile editor to edit the main bar / secondary bar / radial menu and preferences; changes are saved in the app's profiles folder"
 ,
-    "显示翻页条": "Show page bar",
-    "显示缩放条": "Show zoom bar",
     "翻页条待机半透明": "Page bar idle translucency",
     "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Page and zoom bars fade to translucent when idle so underlying text stays readable; hover or click makes them solid instantly, and the first click flips pages"
   }
