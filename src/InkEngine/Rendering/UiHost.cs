@@ -270,6 +270,8 @@ internal sealed class UiHost : IUiHost, IEngineCommands
         => _engine.TrySetHotkeyFromUi(isGlobal, action, modifiers, vk, out error);
     public bool SetAnnotationGlobal(KeyAction action, bool enabled, out string error)
         => _engine.SetAnnotationGlobalFromUi(action, enabled, out error);
+    public bool TrySetAnnotationGlobalHotkey(KeyAction action, uint modifiers, uint vk, out string error)
+        => _engine.TrySetAnnotationGlobalHotkeyFromUi(action, modifiers, vk, out error);
     public bool ClearHotkey(bool isGlobal, KeyAction action, out string error)
         => _engine.ClearHotkeyFromUi(isGlobal, action, out error);
     public bool ResetHotkey(bool isGlobal, KeyAction action, out string error)

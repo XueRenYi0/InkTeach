@@ -1420,11 +1420,11 @@ public partial class InkEngine
         Keys.Dirty = true;
         if (isGlobal) RemoveGlobalFailure(action);
         RebuildShortcutRegistrations();
-        if (!isGlobal && IsPromoted(action) && _windows.Count > 0 && !IsPromotedRegistered(action))
+        if (!isGlobal && IsPromoted(action) && _promoted.IsRefused(action))
         {
             b.Chord = old;
             RebuildShortcutRegistrations();
-            error = $"{chord} 无法注册为全局热键";
+            error = $"{chord} 已被其他程序占用，请换组合键";
             return false;
         }
         HotkeyVersion++;
@@ -1472,6 +1472,11 @@ public partial class InkEngine
         if (b == null) { error = "这个动作没有可恢复的键位"; return false; }
         if (!isGlobal)
         {
+            // 默认键可能已经给了别的动作：硬恢复会变成两行同一个键，后一行再也按不出来。
+            foreach (var mine in Keys.For(scope))
+                if (mine.Action == action && mine.DefaultChord.IsValid
+                    && Keys.ConflictFor(scope, action, mine.DefaultChord) is string taken)
+                { error = "恢复不了默认：" + taken; return false; }
             Keys.ResetToDefault(scope, action);
             Keys.Dirty = true;
             SetUiPref(PromotedPref(action), null);
@@ -1521,21 +1526,26 @@ public partial class InkEngine
         var b = Keys.Find(scope, action);
         if (b == null) return new HotkeyView { IsGlobal = isGlobal, Action = action };
         string failure = "";
-        if (isGlobal)
+        bool bound = b.Chord.IsValid;
+        bool alreadyGlobal = !isGlobal && bound && Keys.Find(KeyScope.Global, action)?.Chord.Equals(b.Chord) == true;
+        if (isGlobal || alreadyGlobal)
         {
             string tag = GlobalFailureTag(action);
             foreach (var f in Keys.GlobalFailures)
                 if (f.Contains(tag, StringComparison.Ordinal)) { failure = f; break; }
         }
-        bool promoted = !isGlobal && IsPromoted(action);
-        if (promoted && _windows.Count > 0 && !IsPromotedRegistered(action)) failure = "全局热键注册失败，正在重试";
-        bool bound = b.Chord.IsValid;
+        // 勾着但键已经不能用（导入、手改配置）：不算勾上，把原因写出来。
+        string blocked = isGlobal ? "" : PromotedBlockReason(Keys, action, b.Chord, IsPromoted);
+        bool promoted = !isGlobal && IsPromoted(action) && blocked.Length == 0;
+        if (promoted && _promoted.IsRefused(action)) failure = $"{b.Chord} 被别的程序占着，还没生效";
         bool followImplicit = b.FollowDefaultImplicit && !bound && !b.ExplicitCleared;
         return new HotkeyView
         {
             IsGlobal = isGlobal, Action = action, IsBound = bound,
             AnnotationGlobal = promoted,
-            GlobalBlocked = isGlobal || promoted ? "" : PromotedBlockReason(Keys, action, b.Chord, IsPromoted),
+            GlobalBlocked = blocked,
+            GlobalCost = isGlobal ? "" : PromotedHotkeys.Cost(b.Chord),
+            AlreadyGlobal = alreadyGlobal,
             ChordText = bound ? b.Chord.ToString() : "",
             IsDefault = b.IsDefault,
             HasFailure = failure.Length > 0, Failure = failure,

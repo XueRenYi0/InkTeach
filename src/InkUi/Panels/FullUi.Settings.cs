@@ -1874,15 +1874,17 @@ public sealed partial class FullUi
     {
         public string Text = "";
         public bool IsError;
-        /// <summary>说的是哪一行的「全局生效」勾选框（-1 = 不针对某行）。顶部那行提示滚下去就看不见，
-        /// 勾选失败必须写在那一行上。</summary>
-        public int ScopeRow = -1;
+        /// <summary>说的是哪一行（-1 = 不针对某行）。顶部那行提示滚下去就看不见，
+        /// 所以凡是点某一行引起的成败，都要写在那一行上。</summary>
+        public int Row = -1;
+        /// <summary>正在录的这个键，录到以后顺手勾上「全局生效」（从小框点进来的录入）。</summary>
+        public bool PendingScope;
 
-        public void Set(string text, bool isError, int scopeRow = -1)
+        public void Set(string text, bool isError, int row = -1)
         {
             Text = text ?? "";
             IsError = isError;
-            ScopeRow = isError ? scopeRow : -1;
+            Row = row;
         }
 
         public void Clear() => Set("", false);
@@ -2525,6 +2527,12 @@ public sealed partial class FullUi
         CloseLangMenu();                    // 设置页一滚，下拉就离开它那一行
         _settingsFocusVisible = false;      // 滚动后焦点环位置会变；下次键盘再显示
         _settingsScroll = Math.Clamp(scroll, 0f, SettingsScrollMax());
+        // 正在录键的那一行滚没了就不录了：看不见提示还在悄悄等按键，下一次打字会被当成快捷键。
+        if (_hotkeyRecordIndex >= 0)
+        {
+            var recording = HotkeyRowRect(_hotkeyRecordIndex);
+            if (recording.MaxY < SettingsViewportTop() || recording.MinY > SettingsViewportBottom()) CancelHotkeyRecording();
+        }
         UpdateSettingsActiveFromScroll();
         Invalidate();
     }
@@ -4568,9 +4576,9 @@ public sealed partial class FullUi
         return _host.GetHotkeyView(row.IsGlobal, row.Action);
     }
 
-    private void SetHotkeyFeedback(string text, bool isError, int scopeRow = -1)
+    private void SetHotkeyFeedback(string text, bool isError, int row = -1)
     {
-        _hotkeyFeedback.Set(text, isError, scopeRow);
+        _hotkeyFeedback.Set(text, isError, row);
         Invalidate();
     }
 
@@ -4578,6 +4586,7 @@ public sealed partial class FullUi
     {
         bool wasRecording = _hotkeyRecordIndex >= 0;
         _hotkeyRecordIndex = -1;
+        _hotkeyFeedback.PendingScope = false;
         // 录入结束/取消/清空/关闭：立即卸掉低级键盘钩子（稳态零钩子）。
         _host?.Commands.SetHotkeyCaptureActive(false);
         if (!wasRecording) return;
@@ -4593,11 +4602,61 @@ public sealed partial class FullUi
     internal bool StartHotkeyRecordingForTest(int index)
     {
         if (index < 0 || index >= HotkeyRows.Length) return false;
+        StartHotkeyRecording(index, pendingScope: false);
+        return _hotkeyRecordIndex >= 0;
+    }
+
+    /// <summary>
+    /// 点「全局生效」小框。规矩只有两条：**每点一下，这一行都要有看得见的变化；勾 = 键现在真能用**。
+    /// 勾不上的（没键、单键、撞键、被别的程序占着）不再直接拒绝，而是当场开始录键，
+    /// 录到能用的就顺手勾上（2026-12-31、2027-01-01 两次反馈"小框点不了"都是死在拒绝上）。
+    /// </summary>
+    private void ToggleHotkeyScope(int i)
+    {
+        if (_host == null) return;
+        if (_hotkeyRecordIndex == i && _hotkeyFeedback.PendingScope)
+        {
+            StopHotkeyRecording(true);               // 正等着录键时再点一下 = 不录了
+            return;
+        }
+        bool told = _hotkeyFeedback.Row == i && !_hotkeyFeedback.IsError;
+        StopHotkeyRecording(false);
+        var view = HotkeyRowView(i);
+        if (view.AlreadyGlobal)
+        {
+            if (told) SetHotkeyFeedback("", false);
+            else SetHotkeyFeedback($"要关掉，请清空上面「{HotkeyGlobalRowLabel(i)}」那一行", false, i);
+            return;
+        }
+        if (!view.AnnotationGlobal && !string.IsNullOrEmpty(view.GlobalBlocked))
+        {
+            StartHotkeyRecording(i, pendingScope: true);
+            return;
+        }
+        bool enable = !view.AnnotationGlobal;
+        if (_host.Commands.SetAnnotationGlobal(HotkeyRows[i].Action, enable, out string error))
+        {
+            SetHotkeyFeedback("", false);            // 勾本身就是变化，不用再念一遍
+            return;
+        }
+        StartHotkeyRecording(i, pendingScope: true);
+        SetHotkeyFeedback(error, true, i);
+    }
+
+    private static string HotkeyGlobalRowLabel(int i)
+    {
+        for (int g = 0; g < HotkeyGlobalCount; g++)
+            if (HotkeyRows[g].Action == HotkeyRows[i].Action) return HotkeyRows[g].Label;
+        return "";
+    }
+
+    private void StartHotkeyRecording(int index, bool pendingScope)
+    {
         _hotkeyRecordIndex = index;
         _hotkeyFeedback.Clear();
+        _hotkeyFeedback.PendingScope = pendingScope;
         _host?.Commands.SetHotkeyCaptureActive(true);
         Invalidate();
-        return _hotkeyRecordIndex >= 0;
     }
 
     private void ActivateHotkeyHit(int hit)
@@ -4611,20 +4670,12 @@ public sealed partial class FullUi
         }
         if (hit >= MoreHitHotkeyScopeBase + HotkeyGlobalCount && hit < MoreHitHotkeyScopeBase + HotkeyRows.Length)
         {
-            int i = hit - MoreHitHotkeyScopeBase;
-            StopHotkeyRecording(false);
-            bool enable = !HotkeyRowView(i).AnnotationGlobal;
-            string error = "";
-            bool ok = _host != null && _host.Commands.SetAnnotationGlobal(HotkeyRows[i].Action, enable, out error);
-            SetHotkeyFeedback(ok ? (enable ? "已启用全局生效" : "已恢复批注模式生效") : error, !ok, i);
+            ToggleHotkeyScope(hit - MoreHitHotkeyScopeBase);
             return;
         }
         if (hit >= MoreHitHotkeyRowBase && hit < MoreHitHotkeyRowBase + HotkeyRows.Length)
         {
-            _hotkeyRecordIndex = hit - MoreHitHotkeyRowBase;
-            _hotkeyFeedback.Clear();
-            _host?.Commands.SetHotkeyCaptureActive(true);
-            Invalidate();
+            StartHotkeyRecording(hit - MoreHitHotkeyRowBase, pendingScope: false);
             return;
         }
         if (hit >= MoreHitHotkeyClearBase && hit < MoreHitHotkeyClearBase + HotkeyRows.Length)
@@ -4639,8 +4690,8 @@ public sealed partial class FullUi
         var row = HotkeyRows[index];
         string err = "";
         bool ok = _host != null && _host.Commands.ClearHotkey(row.IsGlobal, row.Action, out err);
-        if (!ok) { SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "清空键位失败" : err, true); return; }
         StopHotkeyRecording(false);
+        if (!ok) { SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "清空键位失败" : err, true, index); return; }
         SetHotkeyFeedback($"已清空「{row.Label}」", false);
     }
 
@@ -4650,8 +4701,8 @@ public sealed partial class FullUi
         var row = HotkeyRows[index];
         string err = "";
         bool ok = _host != null && _host.Commands.ResetHotkey(row.IsGlobal, row.Action, out err);
-        if (!ok) { SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "恢复默认失败" : err, true); return; }
         StopHotkeyRecording(false);
+        if (!ok) { SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "恢复默认失败" : err, true, index); return; }
         SetHotkeyFeedback($"已恢复默认「{row.Label}」", false);
     }
 
@@ -4670,7 +4721,7 @@ public sealed partial class FullUi
         if ((vk == 0x08 || vk == 0x2E) && bare) { ClearHotkeyRow(index); return true; }
         if (row.IsGlobal && !ctrl && !alt)
         {
-            SetHotkeyFeedback("全局热键必须包含 Ctrl 或 Alt（避免抢走正常打字）", true);
+            SetHotkeyFeedback("全局热键必须包含 Ctrl 或 Alt（避免抢走正常打字）", true, index);
             return true;
         }
         uint mods = 0;
@@ -4678,15 +4729,20 @@ public sealed partial class FullUi
         if (alt) mods |= HotkeyMods.Alt;
         if (shift) mods |= HotkeyMods.Shift;
         string err = "";
-        bool ok = _host != null && _host.Commands.TrySetHotkey(row.IsGlobal, row.Action, mods, (uint)vk, out err);
+        bool scope = _hotkeyFeedback.PendingScope;
+        bool ok = _host != null && (scope
+            ? _host.Commands.TrySetAnnotationGlobalHotkey(row.Action, mods, (uint)vk, out err)
+            : _host.Commands.TrySetHotkey(row.IsGlobal, row.Action, mods, (uint)vk, out err));
         if (!ok)
         {
-            SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "设置快捷键失败" : err, true);
+            // 不退出录入：原因写在这一行，换一个键接着按就行。
+            SetHotkeyFeedback(string.IsNullOrEmpty(err) ? "设置快捷键失败" : err, true, index);
             return true;
         }
         StopHotkeyRecording(false);
         var view = HotkeyRowView(index);
-        SetHotkeyFeedback($"已设置「{row.Label}」：{(view.IsBound ? view.ChordText : "未绑定")}", false);
+        SetHotkeyFeedback($"已设置「{row.Label}」：{(view.IsBound ? view.ChordText : "未绑定")}"
+                          + (scope ? "，并已全局生效" : ""), false);
         return true;
     }
 
@@ -4792,21 +4848,50 @@ public sealed partial class FullUi
         _widgets.Text(ctx, glyph, r, 12f, Brush(ctx, col), center: true);
     }
 
-    /// <summary>勾选框旁边的字：平时是名字；勾不上时跟着原因；刚点过而失败的那一行用红字。</summary>
-    private string HotkeyScopeText(int i, in HotkeyView view, out bool isError)
+    /// <summary>小框和它旁边的字：框里画什么、写什么、是不是红字，三件事一处定，绘制和自检读同一份。</summary>
+    private (string Mark, string Text, bool IsError, bool Waiting) HotkeyScopeLook(int i, in HotkeyView view)
     {
         const string name = "穿透 / 全局生效";
-        isError = _hotkeyFeedback.IsError && _hotkeyFeedback.ScopeRow == i;
-        string why = isError ? _hotkeyFeedback.Text : view.GlobalBlocked;
-        return string.IsNullOrEmpty(why) ? name : $"{name}：{why}";
+        bool waiting = _hotkeyRecordIndex == i && _hotkeyFeedback.PendingScope;
+        bool mine = _hotkeyFeedback.Row == i && !string.IsNullOrEmpty(_hotkeyFeedback.Text);
+        bool failed = (view.AnnotationGlobal || view.AlreadyGlobal) && view.HasFailure;
+        string mark = failed ? "!" : view.AnnotationGlobal || view.AlreadyGlobal ? "✓" : "";
+        if (mine && _hotkeyFeedback.IsError)
+            return (mark, $"{name}：{_hotkeyFeedback.Text}{(waiting ? "（再按一个，或按 Esc 取消）" : "")}", true, waiting);
+        if (waiting)
+            return (mark, name + "：现在按一个带 Ctrl 或 Alt 的组合键，或 F 键" + (view.IsBound
+                ? $"（会换掉 {view.ChordText}，Esc 取消）"
+                : HotkeyRows[i].Action == KeyAction.CycleColor && view.CanClear
+                    ? "（之后连按画笔键不再换色，Esc 取消）" : "（Esc 取消）"), false, true);
+        if (mine) return (mark, $"{name}：{_hotkeyFeedback.Text}", false, false);
+        if (failed) return (mark, $"{name}：{view.Failure}，请重新录一个", true, false);
+        if (view.AlreadyGlobal) return (mark, $"{name}：和上面「{HotkeyGlobalRowLabel(i)}」同一个键，已经生效", false, false);
+        string note = !string.IsNullOrEmpty(view.GlobalBlocked) ? view.GlobalBlocked : view.GlobalCost;
+        return (mark, string.IsNullOrEmpty(note) ? name : $"{name}：{note}", false, false);
     }
+
+    /// <summary>自检用：真点一下某一行的小框。</summary>
+    internal void ClickHotkeyScopeForTest(KeyAction action)
+        => ActivateHotkeyHit(MoreHitHotkeyScopeBase
+            + Array.FindIndex(HotkeyRows, row => !row.IsGlobal && row.Action == action));
 
     /// <summary>自检用：某一行勾选框旁边现在写的字。</summary>
     internal string HotkeyScopeTextForTest(KeyAction action)
     {
         int i = Array.FindIndex(HotkeyRows, row => !row.IsGlobal && row.Action == action);
-        return i < 0 ? "" : HotkeyScopeText(i, HotkeyRowView(i), out _);
+        return i < 0 ? "" : HotkeyScopeLook(i, HotkeyRowView(i)).Text;
     }
+
+    /// <summary>自检用：某一行小框里现在画的记号（✓ = 真能用，! = 勾着但没生效，空 = 没勾）。</summary>
+    internal string HotkeyScopeMarkForTest(KeyAction action)
+    {
+        int i = Array.FindIndex(HotkeyRows, row => !row.IsGlobal && row.Action == action);
+        return i < 0 ? "" : HotkeyScopeLook(i, HotkeyRowView(i)).Mark;
+    }
+
+    /// <summary>自检用：快捷键页上全部批注行。</summary>
+    internal static KeyAction[] HotkeyScopeActionsForTest
+        => HotkeyRows.Where(row => !row.IsGlobal).Select(row => row.Action).ToArray();
 
     private void DrawHotkeyRow(ID2D1DeviceContext ctx, int i)
     {
@@ -4827,10 +4912,12 @@ public sealed partial class FullUi
                     row.MinX + 6f, row.MinY + 2f, row.MaxX - 6f, row.MaxY - 2f), 7f, 7f),
                 Brush(ctx, HoverCol));
 
-        _widgets.TextLeftMiddle(ctx, rk.Label,
+        // 全局那几行没有第二行字：出错时原因直接跟在名字后面，别只写在滚出视线的页顶。
+        bool rowError = rk.IsGlobal && _hotkeyFeedback.IsError && _hotkeyFeedback.Row == i;
+        _widgets.TextLeftMiddle(ctx, rowError ? $"{rk.Label}：{_hotkeyFeedback.Text}" : rk.Label,
             new RectF { MinX = row.MinX + SettingsCardPadX, MinY = row.MinY,
                         MaxX = cap.MinX - 10f, MaxY = row.MinY + HotkeyRowH },
-            13f, Brush(ctx, InkCol));
+            rowError ? 11.5f : 13f, Brush(ctx, rowError ? new Color4(0.85f, 0.22f, 0.22f, 1f) : InkCol));
 
         var cr = new RoundedRectangle(new Vortice.RawRectF(cap.MinX, cap.MinY, cap.MaxX, cap.MaxY), 8f, 8f);
         Color4 capFill = recording
@@ -4853,17 +4940,15 @@ public sealed partial class FullUi
             var scope = HotkeyScopeRect(i);
             var box = new RectF { MinX = scope.MinX, MinY = scope.MinY + 10f, MaxX = scope.MinX + 20f, MaxY = scope.MinY + 30f };
             var rr = new RoundedRectangle(new Vortice.RawRectF(box.MinX, box.MinY, box.MaxX, box.MaxY), 4f, 4f);
-            bool blocked = !string.IsNullOrEmpty(view.GlobalBlocked);
-            string scopeText = HotkeyScopeText(i, view, out bool scopeError);
-            // 勾不上的那几行画淡，并把原因写在旁边：以前只在页面最上面提示一句，滚下来根本看不见，
-            // 老师只觉得“小框点不动”（2026-12-31 反馈）。
-            if (blocked) ctx.FillRoundedRectangle(rr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.18f)));
-            ctx.DrawRoundedRectangle(rr, Brush(ctx, view.AnnotationGlobal ? Tokens.Accent
-                : blocked ? new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.5f) : BorderCol), 1f);
-            if (view.AnnotationGlobal) _widgets.Text(ctx, "✓", box, 14f, Brush(ctx, Tokens.Accent), center: true);
+            var (mark, scopeText, scopeError, waiting) = HotkeyScopeLook(i, view);
+            var red = new Color4(0.85f, 0.22f, 0.22f, 1f);
+            Color4 tone = scopeError ? red : mark.Length > 0 || waiting ? Tokens.Accent : BorderCol;
+            // 每一行都点得动，就都画成能点的样子；还缺什么写在旁边。正在等按键的那一行描粗。
+            ctx.DrawRoundedRectangle(rr, Brush(ctx, tone), waiting ? 1.8f : 1f);
+            if (mark.Length > 0) _widgets.Text(ctx, mark, box, 14f, Brush(ctx, mark == "!" ? red : Tokens.Accent), center: true);
             scope.MinX = box.MaxX + 8f;
-            _widgets.TextLeftMiddle(ctx, scopeText, scope, 12f, Brush(ctx,
-                scopeError ? new Color4(0.85f, 0.22f, 0.22f, 1f) : view.AnnotationGlobal ? Tokens.Accent : MutedCol));
+            _widgets.TextLeftMiddle(ctx, scopeText, scope, 12f,
+                Brush(ctx, scopeError ? red : mark.Length > 0 || waiting ? Tokens.Accent : MutedCol));
         }
     }
 

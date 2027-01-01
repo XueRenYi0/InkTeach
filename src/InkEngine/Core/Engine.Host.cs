@@ -1440,10 +1440,13 @@ public partial class InkEngine
         if (_registeredHotkeyIds.Count != before) { HotkeyVersion++; NotifyUiStateChanged(); }
     }
 
-    private const int PromotedHotkeyBase = 301;
-    private readonly List<(KeyAction Action, KeyChord Chord)> _promotedHotkeys = new();
-    private readonly HashSet<int> _promotedRegistered = new();
-    private double _promotedRetryAtMs;
+    private readonly PromotedHotkeys _promoted = new();
+    private IntPtr PromotedHwnd => _windows.Count > 0 ? _windows[0].Hwnd : IntPtr.Zero;
+    private bool PromotedReady => _windows.Count > 0 || _promoted.TakenForTest != null;
+
+    /// <summary>自检用：不碰系统也能走完"注册 → 占用 → 让路 → 分发"整条路。</summary>
+    internal PromotedHotkeys PromotedForTest => _promoted;
+    internal void StepPromotedForTest() => RetryPromotedHotkeys();
 
     private static string PromotedPref(KeyAction action) => $"hotkey.global.{action}";
     private bool IsPromoted(KeyAction action) => GetUiPref(PromotedPref(action)) == "1";
@@ -1462,8 +1465,8 @@ public partial class InkEngine
     internal static string PromotedBlockReason(KeyMap keys, KeyAction action, KeyChord chord,
                                                Func<KeyAction, bool> isPromoted)
     {
-        if (!chord.IsValid) return "还没有快捷键，先在右边录一个";
-        if (!chord.HasModifier) return "单键会抢走打字，请换成带 Ctrl 或 Alt 的组合键";
+        string unusable = PromotedHotkeys.UnusableReason(chord);
+        if (unusable.Length > 0) return unusable;
         foreach (var b in keys.For(KeyScope.Global))
         {
             if (!b.Chord.Equals(chord)) continue;
@@ -1471,8 +1474,11 @@ public partial class InkEngine
                 ? "这个键已经是全局热键，不用再勾"
                 : $"和全局热键「{KeyMap.Describe(b.Action)}」重复，请换一个组合键";
         }
+        // 两行都勾着同一个键（手改配置 / 导入才会有）：排在前面的那行说了算，别两行互相挡、都用不了。
+        bool mine = isPromoted(action);
         foreach (var b in keys.For(KeyScope.Annotation))
-            if (b.Action != action && isPromoted(b.Action) && b.Chord.Equals(chord))
+            if (b.Action == action) { if (mine) break; }
+            else if (isPromoted(b.Action) && b.Chord.Equals(chord))
                 return $"和「{KeyMap.Describe(b.Action)}」的全局键重复，请换一个组合键";
         return "";
     }
@@ -1486,7 +1492,7 @@ public partial class InkEngine
         if (IsPromoted(action) == enabled) return true;
         SetUiPref(PromotedPref(action), enabled ? "1" : null);
         RebuildShortcutRegistrations();
-        if (enabled && _windows.Count > 0 && !IsPromotedRegistered(action))
+        if (enabled && _promoted.IsRefused(action))
         {
             SetUiPref(PromotedPref(action), null);
             RebuildShortcutRegistrations();
@@ -1499,10 +1505,20 @@ public partial class InkEngine
         return true;
     }
 
-    internal bool IsPromotedRegistered(KeyAction action)
+    /// <summary>
+    /// 没键 / 单键 / 撞键的行点「全局生效」：录到的组合键和作用域一起落。先记作用域再改键，
+    /// 这样 <see cref="TrySetHotkeyFromUi"/> 就按全局键的规矩校验、真注册一次，不成自己退回旧键。
+    /// </summary>
+    internal bool TrySetAnnotationGlobalHotkeyFromUi(KeyAction action, uint modifiers, uint vk, out string error)
     {
-        for (int i = 0; i < _promotedHotkeys.Count; i++)
-            if (_promotedHotkeys[i].Action == action && _promotedRegistered.Contains(PromotedHotkeyBase + i)) return true;
+        bool was = IsPromoted(action);
+        SetUiPref(PromotedPref(action), "1");
+        if (TrySetHotkeyFromUi(false, action, modifiers, vk, out error)) return true;
+        if (!was)
+        {
+            SetUiPref(PromotedPref(action), null);
+            RebuildShortcutRegistrations();
+        }
         return false;
     }
 
@@ -1518,52 +1534,33 @@ public partial class InkEngine
 
     private void RebuildPromotedHotkeys()
     {
-        if (_windows.Count == 0) return;
-        ClearPromotedHotkeys();
+        if (!PromotedReady) return;
+        _promoted.Clear(PromotedHwnd);
         var seen = new HashSet<KeyAction>();
         foreach (var binding in Keys.For(KeyScope.Annotation))
         {
             if (!seen.Add(binding.Action) || !IsPromoted(binding.Action)
                 || !ValidatePromotedChord(binding.Action, binding.Chord, out _)) continue;
-            _promotedHotkeys.Add((binding.Action, binding.Chord));
+            _promoted.Add(binding.Action, binding.Chord);
         }
-        _promotedRetryAtMs = 0;
-        RetryPromotedHotkeys();
-    }
-
-    private void ClearPromotedHotkeys()
-    {
-        if (_windows.Count > 0)
-            foreach (int id in _promotedRegistered) Native.UnregisterHotKey(_windows[0].Hwnd, id);
-        _promotedRegistered.Clear();
-        _promotedHotkeys.Clear();
+        // 先真注册一次拿到结论（让路状态也要知道键有没有被占），该让路的下一步再放掉。
+        _promoted.Register(PromotedHwnd, NowMs);
     }
 
     private void RetryPromotedHotkeys()
     {
-        if (_windows.Count == 0 || _promotedRegistered.Count == _promotedHotkeys.Count || NowMs < _promotedRetryAtMs) return;
-        _promotedRetryAtMs = NowMs + 1000;
-        for (int i = 0; i < _promotedHotkeys.Count; i++)
-        {
-            int id = PromotedHotkeyBase + i;
-            if (_promotedRegistered.Contains(id)) continue;
-            var entry = _promotedHotkeys[i];
-            if (Native.RegisterHotKey(_windows[0].Hwnd, id, ChordMod(entry.Chord) | (entry.Action is KeyAction.Undo or KeyAction.Redo ? 0u : Native.MOD_NOREPEAT), entry.Chord.Vk))
-                _promotedRegistered.Add(id);
-        }
+        if (!PromotedReady) return;
+        _promoted.Suspend(PromotedHwnd, PptKeyboardEditing || BarSuppressedNow);
+        if (_promoted.Register(PromotedHwnd, NowMs)) NotifyUiStateChanged();
     }
 
-    private bool IsPromotedChord(uint mod, uint vk)
-        => _promotedHotkeys.Any(k => k.Chord.Modifiers == mod && k.Chord.Vk == vk);
+    private bool IsPromotedChord(uint mod, uint vk) => _promoted.Contains(new KeyChord(mod, vk));
 
     private bool TryDispatchPromotedHotkey(int id, uint? nativeChord)
     {
-        int slot = id - PromotedHotkeyBase;
-        if (slot < 0 || slot >= _promotedHotkeys.Count) return false;
-        if (!_promotedRegistered.Contains(id)) return true;
-        var entry = _promotedHotkeys[slot];
-        if (nativeChord.HasValue && nativeChord.Value != (entry.Chord.Modifiers | entry.Chord.Vk << 16)) return true;
-        if (!TryRecordShortcut(entry.Chord.Modifiers, entry.Chord.Vk)) RunAction(entry.Action, fromGlobalHotkey: true);
+        if (!_promoted.TryResolve(id, nativeChord, out var action, out var chord)) return false;
+        if (action == KeyAction.None) return true;
+        if (!TryRecordShortcut(chord.Modifiers, chord.Vk)) RunAction(action, fromGlobalHotkey: true);
         ApplyCursor();
         _dirty = true;
         return true;
@@ -1669,7 +1666,7 @@ public partial class InkEngine
 
     private void RegisterHotkeys()
     {
-        ClearPromotedHotkeys();
+        _promoted.Clear(PromotedHwnd);
         // 全局热键**不再是一串写死的 (id, key)**：动作与键位由 Keys 这张表决定，
         // id 只是"注册顺序"，HandleHotkey 拿它反查动作。这样键位可配置、可查冲突，
         // 而引擎里不认识"Ctrl+Alt+P"这种东西。

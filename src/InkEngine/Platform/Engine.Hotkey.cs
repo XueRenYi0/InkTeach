@@ -87,21 +87,14 @@ public partial class InkEngine
             // 都要有"已经是它 → 换色/换档"这条逻辑（用户 2026-09-30 实测：放映里 Ctrl+P
             // 能切到笔了，但已经是笔时再按不换色——就是因为这条热键路径漏了 ToolKeyPress）。
             // 2026-12-28：全局呼出画笔/橡皮在穿透态下可立刻退出穿透并切到对应工具。
+            // 2027-01-01：荧光笔、激光笔勾了「全局生效」也一样——以前只有笔和橡皮会退穿透，
+            // 另外两个勾着却没反应。
             case KeyAction.ToolPen:
             case KeyAction.ToolEraser:
-                if (fromGlobalHotkey && PassThrough && !BarSuppressedNow)
-                {
-                    var woke = action == KeyAction.ToolPen ? Tool.Pen : _eraserKind;
-                    SetPassThrough(false);
-                    if (Tool != woke || DocPanMode) SwitchTool(woke);
-                    ApplyCursor();
-                    NotifyUiStateChanged();
-                    break;
-                }
-                ToolKeyPress(action);
+            case KeyAction.ToolHighlighter:
+            case KeyAction.ToolLaser:
+                if (!WakeFromGlobalKey(fromGlobalHotkey, action)) ToolKeyPress(action);
                 break;
-            case KeyAction.ToolHighlighter: ToolKeyPress(KeyAction.ToolHighlighter); break;
-            case KeyAction.ToolLaser: ToolKeyPress(KeyAction.ToolLaser); break;
             case KeyAction.ToolPixelEraser: ToolKeyPress(KeyAction.ToolPixelEraser); break;
             case KeyAction.SplitErased:
             {
@@ -123,7 +116,10 @@ public partial class InkEngine
             // 重做在这一段里没有对应的动作，按了不作数。
             case KeyAction.Undo: UndoFromUi(); break;
             case KeyAction.Redo: RedoFromUi(); break;
-            case KeyAction.Copy: CopySelectionToClipboard(); break;
+            case KeyAction.Copy:
+                // 全局按下的人看不见控制台：没选中东西时要说一句，不然就是"勾了也没用"。
+                if (!CopySelectionToClipboard() && fromGlobalHotkey) SetInkStatus("先选中笔迹，再按复制");
+                break;
             // 键盘这一条 = 橡皮带那个「清空墨迹」：只清当前页；
             // 整份文档/演示文稿的清空在翻页条菜单（2026-10-25 拆开）。
             case KeyAction.Clear: ClearCurrentPageFromUi(); break;
@@ -134,7 +130,7 @@ public partial class InkEngine
             case KeyAction.ToggleFreeze: ToggleFreezeFromUi(); break;
             case KeyAction.ToggleHud: ShowHud = !ShowHud; break;
             case KeyAction.CycleWidth: CycleWidth(); break;
-            case KeyAction.CycleColor: CycleActiveColorFromKey(); break;
+            case KeyAction.CycleColor: WakeFromGlobalKey(fromGlobalHotkey, action); CycleActiveColorFromKey(); break;
             case KeyAction.ToggleKeyboardMode: SetKeyboardMode(!KeyboardMode); break;
             case KeyAction.Quit: _quit = true; break;
 
@@ -217,6 +213,26 @@ public partial class InkEngine
                 if (Doc.Selected.Count > 0) Nudge(0f, 1f); else ScrollCanvasBy(-ScrollStepLogical);
                 break;
         }
+    }
+
+    /// <summary>
+    /// 穿透中按到一个全局的工具键 / 换色键 = "我要开始写了"：退穿透并拿起对应工具。
+    /// 返回 true = 这一下就是用来唤醒的（工具键到此为止，不再接着换色）。
+    /// </summary>
+    private bool WakeFromGlobalKey(bool fromGlobalHotkey, KeyAction action)
+    {
+        if (!fromGlobalHotkey || !PassThrough || BarSuppressedNow) return false;
+        var tool = action switch
+        {
+            KeyAction.ToolEraser => _eraserKind,
+            KeyAction.CycleColor => Tool is Tool.Highlighter or Tool.Laser ? Tool : Tool.Pen,
+            _ => ToolOf(action),
+        };
+        SetPassThrough(false);
+        if (Tool != tool || DocPanMode) SwitchTool(tool);
+        ApplyCursor();
+        NotifyUiStateChanged();
+        return true;
     }
 
     // ---- 连续微调会话（2026-10-05）-----------------------------------------
@@ -638,8 +654,7 @@ public partial class InkEngine
     {
         UninstallHotkeyCaptureHook();
         FlushSettings();  // 先保存，再释放插件和窗口；退出末尾仍兜底写一次。
-        if (_windows.Count > 0)
-            foreach (int id in _promotedRegistered) Native.UnregisterHotKey(_windows[0].Hwnd, id);
+        if (_windows.Count > 0) _promoted.Release(PromotedHwnd);
         DocCam.Dispose(); NoiseMeter.Dispose();
         PluginHost.Shared.SetUiWakeup(null);
         PluginHost.Shared.SetHostCallbacks(null, null, null, null);

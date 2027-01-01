@@ -1115,6 +1115,8 @@ public interface IEngineCommands
     /// <summary>「设置 → 快捷键」清空一项（显式未绑定，落盘 "None"）。</summary>
     bool ClearHotkey(bool isGlobal, KeyAction action, out string error);
     bool SetAnnotationGlobal(KeyAction action, bool enabled, out string error);
+    /// <summary>给批注键换一个组合键，并同时让它全局生效；两件事一起成或一起不成。</summary>
+    bool TrySetAnnotationGlobalHotkey(KeyAction action, uint modifiers, uint vk, out string error);
     /// <summary>「设置 → 快捷键」恢复某项默认（全局键走真实占用探测）。</summary>
     bool ResetHotkey(bool isGlobal, KeyAction action, out string error);
     /// <summary>「设置 → 快捷键」全部恢复默认。</summary>
@@ -1625,6 +1627,10 @@ public readonly struct HotkeyView
     public bool AnnotationGlobal { get; init; }
     /// <summary>现在为什么勾不上「全局生效」（空 = 可以勾）。写在勾选框旁边，别让人以为是点不动。</summary>
     public string GlobalBlocked { get; init; }
+    /// <summary>勾上以后别的软件会少掉哪个键（空 = 基本没影响）。勾之前就要看得见。</summary>
+    public string GlobalCost { get; init; }
+    /// <summary>上面那组里同一个动作已经占着同一个键：等于已经全局生效，不用再录。</summary>
+    public bool AlreadyGlobal { get; init; }
     public KeyAction Action { get; init; }
     public bool IsBound { get; init; }
     public string ChordText { get; init; }

@@ -195,8 +195,12 @@ internal static class UnitTestsCaptureHotkeys
         Check.True(Why(KeyAction.ToolPen).Contains("不用再勾"), Why(KeyAction.ToolPen));
         Check.True(keys.TryClear(KeyScope.Annotation, KeyAction.ToggleBoard), "清空白板键");
         Check.True(Why(KeyAction.ToggleBoard).Contains("录一个"), Why(KeyAction.ToggleBoard));
-        Bind(KeyAction.ToolEraser, "F8");
+        Bind(KeyAction.ToolEraser, "G");
         Check.True(Why(KeyAction.ToolEraser).Contains("单键"), Why(KeyAction.ToolEraser));
+        Bind(KeyAction.ToolEraser, "F8");
+        Check.Equal("", Why(KeyAction.ToolEraser));        // F 键不打字，可以单独当全局键
+        Bind(KeyAction.ToolEraser, "F12");
+        Check.True(Why(KeyAction.ToolEraser).Contains("系统"), Why(KeyAction.ToolEraser));
 
         // 键不撞就照旧能勾；已经勾上的自己不算冲突
         Check.Equal("", Why(KeyAction.Undo, a => a == KeyAction.Undo));

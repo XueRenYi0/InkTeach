@@ -5719,7 +5719,7 @@ internal sealed partial class App
         bool enabled = bound && SetAnnotationGlobalFromUi(KeyAction.Clear, true, out scopeErr);
         var scopePrefs = new Dictionary<string, string>();
         InkSettings.LoadUiPrefs(scopePrefs);
-        check("清屏作用域：全局注册并持久化", enabled && IsPromotedRegistered(KeyAction.Clear)
+        check("清屏作用域：全局注册并持久化", enabled && PromotedForTest.IsLive(KeyAction.Clear)
             && scopePrefs.TryGetValue("hotkey.global.Clear", out var pref) && pref == "1", scopeErr);
         SetPassThroughFromUi(true);
         var scopeStroke = new Stroke { Tool = Tool.Pen, Color = InkPalette.PenBand[1].Color, Width = 6f };
@@ -5734,7 +5734,7 @@ internal sealed partial class App
         check("清屏作用域：穿透真键盘清空且保持穿透", enabled && PassThrough && Doc.Strokes.Count == 0,
             $"pass={PassThrough} count={Doc.Strokes.Count}");
         bool disabled = SetAnnotationGlobalFromUi(KeyAction.Clear, false, out scopeErr);
-        check("清屏作用域：关闭后注销常驻键", disabled && !IsPromotedRegistered(KeyAction.Clear), scopeErr);
+        check("清屏作用域：关闭后注销常驻键", disabled && !PromotedForTest.IsLive(KeyAction.Clear), scopeErr);
         SetPassThroughFromUi(false);
         ResetHotkeyFromUi(false, KeyAction.Clear, out _);
 
