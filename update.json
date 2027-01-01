@@ -1,13 +1,13 @@
 ﻿{
-  "version": "11.4.6",
-  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.6/InkTeach-11.4.6-win-x64.zip",
-  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.6/InkTeach-11.4.6-win-x64.zip",
-  "sha256": "a7849fe8d165dae16b54802675cfd5219975126f3387832636ff00decb5ea2f4",
-  "notes": "1. 修复一体机多指触摸卡死；边缘翻页条与小白点按指针 ID 精确跟踪抬手，新增触点存活校验（`PointerLiveness`），消除多指按压翻页键与画布后残留幽灵触点导致整屏点不动的问题。；2. 修复 WPS 与 PowerPoint 混用错乱；新增多级宿主识别（窗口进程 → COM 代理 → 安装目录）与无页码…",
+  "version": "11.4.7",
+  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.7/InkTeach-11.4.7-win-x64.zip",
+  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.7/InkTeach-11.4.7-win-x64.zip",
+  "sha256": "c49aa67eaba820ea3bb2dab8d8eab5ca9c1bc5f14c1a1997a27d4cfe1f9c6342",
+  "notes": "发布类型：形状识别修复；放宽手绘三角形、矩形、平行四边形、菱形、梯形的收口缺口、边直度与多边形专用拟合容差，减少略歪手绘不成型的问题（手画矩形识别率提升至 100%）；收严扇形弧径向圆度并新增同张角圆弧鼓度校验（≥ 70% 真圆弧鼓度），边画略弯的三角形不再被误识别成扇形；同时修复 `InkNearOutline` …",
   "minVersion": "",
-  "stableVersion": "11.4.5",
-  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.5/InkTeach-11.4.5-win-x64.zip",
-  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.5/InkTeach-11.4.5-win-x64.zip",
-  "stableSha256": "31eddee0807276cb448368f3e26dc6c4fbd132ede19406b2bd9855cb1e60e7a2",
-  "stableNotes": "1. 分贝仪缩放与全屏壁纸体验升级；修复右下角拖拽缩放方向反转与锚点漂移，改为 1:1 跟手缩放并补齐缩放 / 移动光标。；极简分贝与自习修仙统一徽章右上角常驻 `⛶` 全屏按钮：一键展开全屏壁纸，底栏「退出全屏」缩回徽章；去掉冗余的独立壁纸开关。；2. 输入路由与快捷键全局作用域；统一裸翻页键与 Esc 路由，消除…"
+  "stableVersion": "11.4.6",
+  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.6/InkTeach-11.4.6-win-x64.zip",
+  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.6/InkTeach-11.4.6-win-x64.zip",
+  "stableSha256": "a7849fe8d165dae16b54802675cfd5219975126f3387832636ff00decb5ea2f4",
+  "stableNotes": "1. 修复一体机多指触摸卡死；边缘翻页条与小白点按指针 ID 精确跟踪抬手，新增触点存活校验（`PointerLiveness`），消除多指按压翻页键与画布后残留幽灵触点导致整屏点不动的问题。；2. 修复 WPS 与 PowerPoint 混用错乱；新增多级宿主识别（窗口进程 → COM 代理 → 安装目录）与无页码…"
 }
