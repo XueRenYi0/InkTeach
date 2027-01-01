@@ -1,13 +1,13 @@
 ﻿{
-  "version": "11.4.5",
-  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.5/InkTeach-11.4.5-win-x64.zip",
-  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.5/InkTeach-11.4.5-win-x64.zip",
-  "sha256": "31eddee0807276cb448368f3e26dc6c4fbd132ede19406b2bd9855cb1e60e7a2",
-  "notes": "1. 分贝仪缩放与全屏壁纸体验升级；修复右下角拖拽缩放方向反转与锚点漂移，改为 1:1 跟手缩放并补齐缩放 / 移动光标。；极简分贝与自习修仙统一徽章右上角常驻 `⛶` 全屏按钮：一键展开全屏壁纸，底栏「退出全屏」缩回徽章；去掉冗余的独立壁纸开关。；2. 输入路由与快捷键全局作用域；统一裸翻页键与 Esc 路由，消除…",
+  "version": "11.4.6",
+  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.6/InkTeach-11.4.6-win-x64.zip",
+  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.6/InkTeach-11.4.6-win-x64.zip",
+  "sha256": "a7849fe8d165dae16b54802675cfd5219975126f3387832636ff00decb5ea2f4",
+  "notes": "1. 修复一体机多指触摸卡死；边缘翻页条与小白点按指针 ID 精确跟踪抬手，新增触点存活校验（`PointerLiveness`），消除多指按压翻页键与画布后残留幽灵触点导致整屏点不动的问题。；2. 修复 WPS 与 PowerPoint 混用错乱；新增多级宿主识别（窗口进程 → COM 代理 → 安装目录）与无页码…",
   "minVersion": "",
-  "stableVersion": "11.4.4",
-  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.4/InkTeach-11.4.4-win-x64.zip",
-  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.4/InkTeach-11.4.4-win-x64.zip",
-  "stableSha256": "00902b92476c828194596e9bf1971f2309ae613ca78f07f42da511f3cfcaca31",
-  "stableNotes": "放映快捷键立即生效：修复桌面批注直接进入 PPT 放映时部分放映快捷键未挂上的问题，模式切换统一先摘旧键再挂新键。；翻页不串笔与函数滑块实时重画：修复书写/擦除中途翻页把半截笔迹或撤销记录带到新页的问题，以及拖动含参函数滑块或播放参数动画时曲线延迟刷新的问题。；底层解耦与多屏稳定性提升：统一浮动图元脏区与多屏跳帧登记…"
+  "stableVersion": "11.4.5",
+  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.5/InkTeach-11.4.5-win-x64.zip",
+  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.5/InkTeach-11.4.5-win-x64.zip",
+  "stableSha256": "31eddee0807276cb448368f3e26dc6c4fbd132ede19406b2bd9855cb1e60e7a2",
+  "stableNotes": "1. 分贝仪缩放与全屏壁纸体验升级；修复右下角拖拽缩放方向反转与锚点漂移，改为 1:1 跟手缩放并补齐缩放 / 移动光标。；极简分贝与自习修仙统一徽章右上角常驻 `⛶` 全屏按钮：一键展开全屏壁纸，底栏「退出全屏」缩回徽章；去掉冗余的独立壁纸开关。；2. 输入路由与快捷键全局作用域；统一裸翻页键与 Esc 路由，消除…"
 }
