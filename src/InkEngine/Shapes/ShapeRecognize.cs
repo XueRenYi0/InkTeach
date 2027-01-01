@@ -179,11 +179,11 @@ internal static class ShapeRecognize
 
     /// <summary>折线类（三角形 / 矩形 / 平行四边形）放宽到这一档：手画多边形**经常收口不严**
     /// （三角形最后一条边差一截），这一档之下我们把缺口当成一条虚的闭合边。</summary>
-    internal const float LooseCloseGapRatio = 0.35f;
+    internal const float LooseCloseGapRatio = 0.38f;
 
     /// <summary>一条"边"够不够直：边内所有点离两端连线的最大垂距 ÷ 弦长。
     /// 它同时挡住两件事：一个是"手抖的圆被数成十几边形"，一个是"弧形的四边被当成四边形"。</summary>
-    internal const float EdgeStraightRatio = 0.06f;
+    internal const float EdgeStraightRatio = 0.10f;
 
     /// <summary>角点的**转向角**下限（度）：0° = 笔直往前，90° = 直角转。
     ///
@@ -192,7 +192,7 @@ internal static class ShapeRecognize
     ///   · 手画的圆（半径 ≥ 100 px）每一处只转约 15°；
     ///   · 手画的直角 ≈ 90°，连很钝的角也有 35° 以上。
     /// 28° 就落在"手抖/圆弧"和"真角"中间那条空档里。</summary>
-    internal const float CornerTurnMinDeg = 28f;
+    internal const float CornerTurnMinDeg = 24f;
 
     /// <summary>**验收**：折线类（三角形 / 矩形 / 平行四边形）变出来之后，**墨迹上每一个点
     /// 到理想轮廓的最大距离** ÷ 形状对角线，不许超过这个数。
@@ -1457,7 +1457,7 @@ internal static class ShapeRecognize
     private static ShapeGuess TryFitRectangle(IReadOnlyList<Vector2> src, float scale)
     {
         if (src.Count < 4) return ShapeGuess.None("点太少");
-        float tol = FitTol(scale, src);
+        float tol = PolygonFitTol(scale, src);
         var hull = ConvexHull(src);
         BestFitBox(src, hull, out float boxTilt, out float bw, out float bh, out var boxCenter);
         bool boxTilted = MathF.Abs(boxTilt) > TiltSnapDeg;
@@ -1788,7 +1788,7 @@ internal static class ShapeRecognize
     {
         if (!TryPickCorners(src, 3, out var tri, out string why))
             return ShapeGuess.None("三角形：" + why);
-        float tol = FitTol(scale, src);
+        float tol = PolygonFitTol(scale, src);
         if (!InkNearOutline(src, tri, tol, out float d))
             return ShapeGuess.None($"三条边贴不住墨迹（最远 {d:F0} > 容差 {tol:F0}）");
         if (!InkCoversEveryEdge(src, tri, tol, out float coverT))
@@ -1826,7 +1826,7 @@ internal static class ShapeRecognize
     {
         if (!TryPickCorners(src, 4, out var quad, out string why))
             return ShapeGuess.None("平行四边形：" + why);
-        float tol = FitTol(scale, src);
+        float tol = PolygonFitTol(scale, src);
         var paraQuad = new[] { quad[0], quad[1], quad[1] + quad[3] - quad[0], quad[3] };
         if (!InkNearOutline(src, paraQuad, tol, out float d))
             return ShapeGuess.None($"四条边贴不住墨迹（最远 {d:F0} > 容差 {tol:F0}）");
@@ -1890,7 +1890,7 @@ internal static class ShapeRecognize
                 return ShapeGuess.None($"菱形：内角 {ang:F0}° 接近 90°（像矩形 / 正方形）");
         }
 
-        float tol = FitTol(scale, src);
+        float tol = PolygonFitTol(scale, src);
         if (!InkNearOutline(src, quad, tol, out float d))
             return ShapeGuess.None($"菱形：四条边贴不住墨迹（最远 {d:F0} > 容差 {tol:F0}）");
         if (!InkCoversEveryEdge(src, quad, tol, out float cover))
@@ -2037,7 +2037,7 @@ internal static class ShapeRecognize
         if (baseRatio < TrapezoidBaseRatioMin || baseRatio > TrapezoidBaseRatioMax)
             return ShapeGuess.None($"梯形：短底 / 长底 = {baseRatio:F2}（要在 {TrapezoidBaseRatioMin:F2}~{TrapezoidBaseRatioMax:F2}）");
 
-        float tol = FitTol(scale, src);
+        float tol = PolygonFitTol(scale, src);
         if (!InkNearOutline(src, quad, tol, out float d))
             return ShapeGuess.None($"梯形：四条边贴不住墨迹（最远 {d:F0} > 容差 {tol:F0}）");
         if (!InkCoversEveryEdge(src, quad, tol, out float cover))
@@ -2150,8 +2150,13 @@ internal static class ShapeRecognize
     private const float SectorRadiusRatioMax = 1.38f;
     private const float SectorSweepMinDeg = 25f;
     private const float SectorSweepMaxDeg = 260f;
-    private const float SectorArcRadialTol = 0.12f;
+    private const float SectorArcRadialTol = 0.06f;
     private const float SectorMinArcBowRatio = 0.035f;
+    /// <summary>扇形的半径边必须笔直：最大垂距 ÷ 弦长 ≤ 6%（多边形边直度放宽后，扇形仍用原来的严档）。</summary>
+    private const float SectorRadiusStraightRatio = 0.06f;
+    /// <summary>扇形弧的鼓度至少要达到「同张角的真圆弧鼓度」的这一比例。
+    /// 手画三角形某一边稍微弯一点时，鼓度明显小于真圆弧，会被这条挡下 → 交给三角形。</summary>
+    private const float SectorArcBowVsCircleMin = 0.70f;
     private const float SectorMinRadiusLogical = 4f;
 
     private static ShapeGuess TryFitSector(IReadOnlyList<Vector2> src, float scale)
@@ -2283,6 +2288,8 @@ internal static class ShapeRecognize
             return ShapeGuess.None($"弧不圆（径向偏离 {maxRad * 100f:F1}% > {SectorArcRadialTol * 100f:F0}%）");
         if (maxBow < SectorMinArcBowRatio)
             return ShapeGuess.None($"弧太直（鼓度 {maxBow * 100f:F1}% < {SectorMinArcBowRatio * 100f:F1}%）——像三角形");
+        if (!SectorArcBowedLikeCircle(maxBow, sweep))
+            return ShapeGuess.None($"弧不够鼓（鼓度 {maxBow * 100f:F1}%，张角 {sweep:F0}° 的真圆弧约 {CircularArcBowRatio(sweep) * 100f:F1}%）——像边略弯的三角形");
 
         var dirA = Vector2.Normalize(a - o);
         var dirB = Vector2.Normalize(b - o);
@@ -2338,6 +2345,8 @@ internal static class ShapeRecognize
             return ShapeGuess.None($"扇形弧不圆（径向偏离 {maxRad * 100f:F1}%）");
         if (maxBow < SectorMinArcBowRatio)
             return ShapeGuess.None($"扇形弧太直（鼓度 {maxBow * 100f:F1}%）");
+        if (!SectorArcBowedLikeCircle(maxBow, sweep))
+            return ShapeGuess.None($"扇形弧不够鼓（鼓度 {maxBow * 100f:F1}%，张角 {sweep:F0}°）——像边略弯的三角形");
         var a2 = p[arcFrom]; var b2 = p[arcTo];
         var start = sweepRad >= 0f ? a2 : b2;
         var end = sweepRad >= 0f ? b2 : a2;
@@ -2364,8 +2373,19 @@ internal static class ShapeRecognize
             if (d > worst) worst = d;
         }
         devRatio = worst / chordLen;
-        return devRatio <= EdgeStraightRatio;
+        return devRatio <= SectorRadiusStraightRatio;
     }
+
+    /// <summary>张角 sweepDeg 的真圆弧，鼓度（弧到弦的最大距离 ÷ 弦长）= tan(sweep/4) / 2。</summary>
+    private static float CircularArcBowRatio(float sweepDeg)
+    {
+        float quarter = Math.Clamp(sweepDeg, 0f, 350f) * 0.25f * MathF.PI / 180f;
+        return MathF.Tan(quarter) * 0.5f;
+    }
+
+    /// <summary>弧是否足够像真圆弧：鼓度 ≥ 同张角真圆弧鼓度 × SectorArcBowVsCircleMin。</summary>
+    private static bool SectorArcBowedLikeCircle(float maxBow, float sweepDeg)
+        => maxBow >= SectorArcBowVsCircleMin * CircularArcBowRatio(sweepDeg);
 
     // =====================================================================
     //  折线 / 直角（2026-12-27）
@@ -3407,6 +3427,13 @@ internal static class ShapeRecognize
     private static float FitTol(float scale, IReadOnlyList<Vector2> ink)
         => MathF.Max(FitTolFloorLogical * scale, FitTolRatio * Diagonal(ink));
 
+    /// <summary>多边形（三角形 / 矩形 / 平行四边形 / 菱形 / 梯形）专用验收容差：
+    /// 比通用 FitTol 略宽（7% vs 5.5% 对角线），照顾手画略歪的边；曲线类仍用 FitTol，避免 V 形等被当成余弦。</summary>
+    private const float PolygonFitTolRatio = 0.07f;
+
+    private static float PolygonFitTol(float scale, IReadOnlyList<Vector2> ink)
+        => MathF.Max(FitTolFloorLogical * scale, PolygonFitTolRatio * Diagonal(ink));
+
     /// <summary>
     /// 矩形的四个角（按 <paramref name="rotDeg"/> 绕 <paramref name="pivot"/> 摆好）。
     /// `rotDeg` 是**用户口径**（逆时针为正），所以摆的时候用 `-rotDeg`（见 SelectionHandles.RotateMatrix）。
@@ -3450,8 +3477,7 @@ internal static class ShapeRecognize
             for (int k = 0; k < n; k++)
             {
                 float d = PointSegmentDistance(ink[i], outline[k], outline[(k + 1) % n]);
-                if (d < best) best = d;
-                if (best <= tol) break;              // 已经够近，不用再算别的边
+                if (d < best) best = d;              // 查完所有边：worst 要是真实最近距离（规整复核用它）
             }
             if (best > worst) worst = best;
             if (worst > tol) return false;

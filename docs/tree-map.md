@@ -310,7 +310,7 @@
       - `ShapeDefaultPrefs.cs` 272 行 — 图形默认样式偏好：按 StrokeKind 记住面板开关组合，落盘 shape-defaults.json（NativeAOT 零反射手写读…
       - `ShapeLibrary.cs` 826 行 — 收藏条目存储：.ink/.meta、分类、回收站、指纹去重。
       - `ShapePreview.cs` 247 行
-      - `ShapeRecognize.cs` 4,325 行 — 一笔墨迹 → 图形识别（$P 点云 + 拟合 + 贴合判据）。
+      - `ShapeRecognize.cs` 4,351 行 — 一笔墨迹 → 图形识别（$P 点云 + 拟合 + 贴合判据）。
       - `ShapeRelationSnap.cs` 639 行 — 图形绘制 / 直线箭头端点拖动期的几何关系吸附：垂直垂足 / 垂线 / 相切 / 共线延长 / 平行。
       - `UnifiedShapePanel.Axis2.cs` 201 行 — 统一上下文面板的独立坐标系 2.0 / 智能数轴 / 空间直角坐标系扩展：条目目录、溢出项、标签与悬停提示。
       - `UnifiedShapePanel.cs` 1,055 行 — 三件圆锥曲线试点选中后的统一上下文面板：条目目录、数学区图标化 + 不常用项溢出收纳、布局/折行/定位/弹层几何与命中（绘制/命中/脏区同源…
