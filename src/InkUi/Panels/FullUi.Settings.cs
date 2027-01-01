@@ -1759,7 +1759,7 @@ public sealed partial class FullUi
     /// <summary>切档。切完要检查"当前工具还在不在这一档里"——不在就落到笔。</summary>
     private void SetProfile(Profile p)
     {
-        if (_profile != p) _anchor = null;   // 手动拖动只是本次临时位置：切档/切 Profile 回 Profile 锚点
+        if (_profile != p) _anchor = SavedBarPlace();   // 切档只换按钮多少：定过位置就留在原地，没定过回 Profile 锚点
         _profile = p;
         if (_profileSnapshot != null)
         {
@@ -3263,7 +3263,7 @@ public sealed partial class FullUi
             if (string.Equals(p.BaseTemplate, "minimal", StringComparison.OrdinalIgnoreCase))
                 p.BaseTemplate = UiProfileStartup.IsLegacy(p.Id) ? "legacy" : "default";
         }
-        if (anchorOrDirectionChanged) _anchor = null;
+        if (anchorOrDirectionChanged) ForgetBarPlace();
         _toolbarUi.SyncLegacyMain = false;
         _profileStore?.TrySave(p, out _);
         SavePrefs();

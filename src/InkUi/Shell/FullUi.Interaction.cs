@@ -2493,7 +2493,7 @@ public sealed partial class FullUi
             SettingsTouchUp(e);
             bool moved = _dragMoved;
             _dragMoved = false;
-            if (moved) SavePrefs();
+            if (moved) { SaveBarPlace(); SavePrefs(); }
             Invalidate();
             return true;
         }
@@ -2707,6 +2707,7 @@ public sealed partial class FullUi
             // 拖到底边松手 = 用户明确要"收起来"（2026-12-15 学校实测：
             // 红外触摸框没有 hover，松手后系统光标还留在条上，`_hoverInside`
             // 一直是真，面板永远不收）。鼠标 / 笔 / 触摸走同一条：拖到底就是收。
+            SaveBarPlace();      // 放下的地方就是以后的位置（重开 PPT、重启软件都还在这儿）
             if (EffectiveAutoHide && DockNearAnyEdge)
             {
                 _hoverInside = false;
@@ -2753,6 +2754,7 @@ public sealed partial class FullUi
         bool collapse = _expand.Value > 0.5f;
         if (!collapse)
         {
+            if (_autoStowed) _anchor = SavedBarPlace();
             _autoStowed = false;
             _autoStowPendingPeek = false;
             if (_peek.Value < 0.99f) _peek.To(1f, Tokens.SnapMs);
@@ -3132,22 +3134,21 @@ public sealed partial class FullUi
             }
         }
 
-        // ---- 进放映的那一刻：**展开 + 回到默认位置**（用户 2026-09-27 定）----
+        // ---- 进放映的那一刻：**展开，位置用老师定的那个**----
         //
-        // 用户原话："PPT 开始播放以后，把它打开放到居中靠底部。"
-        // 他要的是"一放片，笔就自己出来"——老师上课的第一件事往往是拿起笔，
-        // 不该先去找那颗球、或者去把上次拖到角落的面板拽回来。
+        // 2026-09-27 定的是"展开 + 回默认位置"（"PPT 开始播放以后，把它打开放到居中靠底部"）：
+        // 一放片笔就自己出来，不用先去找那颗球。
+        // 2027-01-01 学校反馈改了后半句：老师把条拖到一体机最底下定好了，关掉再开 PPT 它又抬起来
+        //（默认位离底 10、拖到底是离底 2）。所以**定过位置就严格用那个**，没定过才回底部居中。
         //
-        // ⚠ **只在边沿做一次**（`!state.PptMode` 之外的那一下）：这一段要是写成
-        // "放映中就归位"，那么他放映中把面板拖到一边、翻一页（状态变化 → 又走这里）
-        // 就会被**拽回底部居中**——那是比"不归位"更烦人的行为。
+        // ⚠ **只在边沿做一次**：写成"放映中就摆位"的话，翻一页就会和正在拖的手抢。
         // ⚠ **退出放映不还原**（用户 2026-09-27 选的）：面板保持展开、位置不动。
         // 理由是他刚用完笔，回桌面还要接着写板书，再收起来等于多一步。
         if (state.PptMode && !_lastPpt)
         {
             _autoStowed = false;
             _autoStowPendingPeek = false;
-            _anchor = null;                       // 回默认位置（工作区底边居中）
+            _anchor = SavedBarPlace();            // 没定过 = null = 默认位置（底边居中）
             _peek.Jump(1f);                       // 贴边隐藏开着的话，也先完整露出来
             _leftAtMs = _host.NowMs;              // 这次"露面"重新计离开时间
             // 从「仅 PPT 显示」的托盘隐藏态进来：工具栏是**凭空出现**的，
@@ -3168,6 +3169,7 @@ public sealed partial class FullUi
         else if ((state.DocOpen && !_lastDocOpen) || (state.Board && !_lastBoardOn))
         {
             bool needReveal = _autoStowed || _expand.Value < 0.5f || _peek.Value < 0.99f;
+            if (_autoStowed) _anchor = SavedBarPlace();
             _autoStowed = false;
             _autoStowPendingPeek = false;
             if (needReveal)
@@ -3179,6 +3181,7 @@ public sealed partial class FullUi
         }
         else if (state.BarIdleMode != BarIdleMode.StowEdge && _autoStowed)
         {
+            _anchor = SavedBarPlace();
             _autoStowed = false;
             _autoStowPendingPeek = false;
             if (!_hideEnabled) _peek.To(1f, Tokens.SnapMs);
@@ -3190,7 +3193,7 @@ public sealed partial class FullUi
             _autoStowed = true;
             _autoStowPendingPeek = true;
             _peekArmed = true;
-            _anchor = null;                          // 归位到底边，保证能贴边隐藏
+            _anchor = null;                          // 临时归到底边保证能藏；存盘的位置不动，露面时放回
             _railHover = false;
             _railEnterAtMs = _railExitAtMs = double.NegativeInfinity;
             _rail.To(0f, Tokens.RailMs);

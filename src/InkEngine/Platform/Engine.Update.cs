@@ -881,6 +881,7 @@ public partial class InkEngine
         {
             DocCam.Close(this, restorePage: false);
             BarTempShown = false;
+            LoadBarPositions();             // 没放过 PPT 直接开白板，翻页条也要在老师放的地方
             SetPassThrough(false);          // 开白板顺手关穿透（原样）
             CaptureBoardFreeze();           // 先记下 PDF/图片停在哪一页（切槽前！）
             int from = Doc.PageKey;

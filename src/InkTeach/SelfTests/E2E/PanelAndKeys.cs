@@ -1696,10 +1696,11 @@ internal sealed partial class App
         //（PPT 的翻页入口只有底部那两条，见 `--ppttest` ⑧.5）。----
         var pptFake = new PptFakeSource { Showing = true, Slide = 1, SlideId = 101, Total = 5 };
 
-        // ---- ⑥.5 进放映那一刻：面板**自动展开 ＋ 回到默认位置**（用户 2026-09-27 定）----
+        // ---- ⑥.5 进放映那一刻：面板**自动展开**；没定过位置的回默认处（2026-09-27 定，2027-01-01 改）----
         //
         // 用户原话："PPT 开始播放以后，把它打开放到居中靠底部。"
-        // 先人为破坏一下前提（收成球 + 拖到左上角），再进放映——**两条都得被掰回来**。
+        // 老师自己拖过（存过盘）的位置进放映不许动，那一半由单测 BarPlace 钉着；这里的
+        // SetAnchorForTest 不存盘，走的是"没定过位置"那条路。先人为破坏一下前提（收成球 + 拖到左上角），再进放映——**两条都得被掰回来**。
         //
         // ⚠ 归位目标就是上面 ⑥ 那一段算坐标时所在的**默认位置**，所以 `downX/downY/upX/upY`
         //   （放映中按白板格翻页那几个点）在这之后仍然有效——不是巧合，是同一个 `RawAnchor`。
@@ -1721,7 +1722,7 @@ internal sealed partial class App
             float screenBottom = VirtualScreen.MaxY / DpiScale;
             Check("进放映：面板**自动展开**（一放片笔就出来）",
                   ui.ExpandedForTest, $"展开 = {ui.ExpandedForTest}");
-            Check("进放映：位置**归到屏幕底边居中**（拖走过的也掰回来）",
+            Check("进放映：没定过位置 → **归到屏幕底边居中**",
                   MathF.Abs(pb.MaxY - (screenBottom - InkUi.Tokens.BottomScreenMargin)) < 1.5f
                   && MathF.Abs((pb.MinX + pb.MaxX) * 0.5f - (work.MinX + work.MaxX) * 0.5f) < 2f,
                   $"条底 {pb.MaxY:F0}（应 {screenBottom - InkUi.Tokens.BottomScreenMargin:F0}），"

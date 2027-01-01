@@ -843,7 +843,7 @@ public sealed partial class FullUi : IOverlayUi
     {
         if (_host == null) return;
         LoadPrefs();
-        _anchor = null;
+        _anchor = SavedBarPlace();
         _barPlan.Valid = false;
         _toolbarUi.Invalidate();
         Invalidate();
@@ -855,6 +855,7 @@ public sealed partial class FullUi : IOverlayUi
     /// </summary>
     public void Activate()
     {
+        if (_autoStowed) _anchor = SavedBarPlace();     // 自动收边时临时归过位，露面时放回老师定的地方
         _autoStowed = false;
         _autoStowPendingPeek = false;
         _peek.Jump(1f);
@@ -898,7 +899,8 @@ public sealed partial class FullUi : IOverlayUi
     // ---- 界面自己的偏好（存哪儿、怎么存由引擎负责，这里只管键的含义）------
     //
     // 四样东西能记住：深色主题、贴边隐藏、档位、钉住（取消了哪几格）。
-    // **面板位置不记**——用户定的"每次启动都在固定位置"。
+    // **主栏位置要记**（2027-01-01 学校反馈："重启 PPT 后工具栏自动上移"）：以前只活在内存里，
+    // 进放映又强制归位，拖到最底下的条每开一次 PPT 就抬起来一截。见 SavedBarPlace。
     // 只写"和默认不一样"的项：默认档位（完整）、默认全钉住、默认浅色不隐藏都不进配置文件
     // （以后默认值改了，老配置不会把新默认顶掉）。
 
@@ -1044,8 +1046,12 @@ public sealed partial class FullUi : IOverlayUi
         _host.Commands.SetCanvasTopmost(ui.CanvasTopmost);
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyClearOnArrow, ArrowActionModePrefs.PrefKey))
             _host.Commands.SetArrowActionMode(ui.ArrowAction);
-        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarPos, "pageBarPos"))
-            _host?.Commands.SetPageBarPosition(ParsePageBarPosPref(ui.PageBarPos));
+        // 引擎启动时已经读过同一个位置：一样就别再推。SetPageBarPosition 的语义是"重新摆一次"，
+        // 会清掉老师拖好的翻页条 / 放大条位置——每次启动都推，等于每次重启都把条弹回默认处。
+        var pagePos = ParsePageBarPosPref(ui.PageBarPos);
+        if (ShouldPushEngineUiPref(UiProfilePreferences.KeyPageBarPos, "pageBarPos")
+            && _host.State.PageBarPosition != pagePos)
+            _host.Commands.SetPageBarPosition(pagePos);
         _host.Commands.SetRadialPaletteEnabled(ui.RadialPalette);
         _host.Commands.SetAssistiveDot(ui.AssistiveDot);
         if (string.IsNullOrEmpty(ui.RadialSectors))
@@ -1433,7 +1439,8 @@ public sealed partial class FullUi : IOverlayUi
         bool placementChanged = !SameBarPlacement(_barPlan.ActivePlacement, nextPlacement);
         _barPlan.DesiredVertical = UiLayoutSolver.IsVerticalMainBar(resolvedMain);
         _barPlan.DesiredShowLabels = resolvedMain != null && resolvedMain.ShowLabels;
-        if (placementChanged) _anchor = null;
+        // 换锚点不等于老师要挪条：他自己定过位置就还用那个，没定过才回新锚点。
+        if (placementChanged) _anchor = SavedBarPlace();
         _barPlan.ActivePlacement = nextPlacement;
 
         bool useOverride = resolved != null && resolved.HasMainBarOverride
@@ -1872,7 +1879,11 @@ public sealed partial class FullUi : IOverlayUi
 
     public RectF Layout(RectF screen, float dpiScale)
     {
+        bool screenChanged = screen.MinX != _screen.MinX || screen.MinY != _screen.MinY
+                          || screen.MaxX != _screen.MaxX || screen.MaxY != _screen.MaxY;
         _screen = screen;
+        // 首次布局、换分辨率、换界面大小：逻辑坐标系变了，从存盘的位置重新换算一次。
+        if (screenChanged && !_dragging && !_settingsBarDrag) _anchor = SavedBarPlace() ?? _anchor;
         // 工作区在**每次布局**时重取一次（屏幕/DPI 变了会走到这里，Layout 因此是天然的刷新点）。
         // 读不到或给了空矩形就退回屏幕——**绝不留下一个 0×0 的"工作区"**，
         // 那会让默认位置把面板夹到屏幕左上角。
@@ -2590,6 +2601,44 @@ public sealed partial class FullUi : IOverlayUi
         var a = RawAnchor();
         float center = a.Y + ExpandedHeight() * 0.5f;
         return center >= (_screen.MinY + _screen.MaxY) * 0.5f;
+    }
+
+    // ---- 主栏位置存盘 --------------------------------------------------------
+    // 和翻页条 / 放大条同一个口径：相对屏幕左上角、按 DPI 逻辑像素存，换界面大小不会整体漂走。
+    private const string MainBarXPref = "mainBarX";
+    private const string MainBarYPref = "mainBarY";
+
+    /// <summary>老师上次定下的主栏位置；没定过 / 读坏了 = null（回默认锚点）。</summary>
+    private Vector2? SavedBarPlace()
+    {
+        float k = _host?.UiScale ?? 0f;
+        if (!(k > 0f)
+            || !float.TryParse(_host.GetPref(MainBarXPref), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out float x)
+            || !float.TryParse(_host.GetPref(MainBarYPref), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out float y)
+            || !float.IsFinite(x) || !float.IsFinite(y))
+            return null;
+        return new Vector2(_screen.MinX + x / k, _screen.MinY + y / k);
+    }
+
+    /// <summary>挪完松手：把**看得见的那个位置**记下来（拖出屏幕的部分不记）。</summary>
+    private void SaveBarPlace()
+    {
+        if (_host == null || _anchor == null || IsDocCamMode) return;
+        var a = Anchor();
+        float k = _host.UiScale;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        _host.SetPref(MainBarXPref, ((a.X - _screen.MinX) * k).ToString("F2", inv));
+        _host.SetPref(MainBarYPref, ((a.Y - _screen.MinY) * k).ToString("F2", inv));
+    }
+
+    /// <summary>老师在设置里主动选了方向 / 默认位置 / 布局方案：旧位置作废，回新锚点。</summary>
+    private void ForgetBarPlace()
+    {
+        _anchor = null;
+        _host?.SetPref(MainBarXPref, null);
+        _host?.SetPref(MainBarYPref, null);
     }
 
     /// <summary>夹在可见区域内（一期就夹在单块屏里，跨屏怎么画还没验证过）。</summary>

@@ -416,6 +416,8 @@ internal static class UnitTestRunner
         (nameof(UnitTestsPageZoomBar.PageZoomBar_BottomCenterPlacementAndMainBarAvoidance),
             UnitTestsPageZoomBar.PageZoomBar_BottomCenterPlacementAndMainBarAvoidance),
         (nameof(UnitTestsPageZoomBar.PageZoomBar_TwoSwitches_WorkSeparately), UnitTestsPageZoomBar.PageZoomBar_TwoSwitches_WorkSeparately),
+        (nameof(UnitTestsBarPlace.BarPlace_MainBar_SurvivesPptReopenAndRestart), UnitTestsBarPlace.BarPlace_MainBar_SurvivesPptReopenAndRestart),
+        (nameof(UnitTestsBarPlace.BarPlace_PageAndZoomBars_NotResetByStartupOrPreview), UnitTestsBarPlace.BarPlace_PageAndZoomBars_NotResetByStartupOrPreview),
         (nameof(UnitTestsPageZoomBar.PageZoomBar_ZoomKeepsClearOfPageBar), UnitTestsPageZoomBar.PageZoomBar_ZoomKeepsClearOfPageBar),
         (nameof(UnitTestsPageZoomBar.PageZoomBar_MasterSwitchHidesAllBars),
             UnitTestsPageZoomBar.PageZoomBar_MasterSwitchHidesAllBars),
@@ -684,8 +686,7 @@ internal static class UnitTestRunner
         (nameof(UnitTestsFuncTransformPlacement.FuncTransform_AvoidPlacement_DragOffset_AndReset),
             UnitTestsFuncTransformPlacement.FuncTransform_AvoidPlacement_DragOffset_AndReset),
         // 2026-12-28：画笔不透明度 / 笔槽 5-6 字段 / 属性卡精调区几何。
-        (nameof(UnitTestsPenFine.PenOpacity_ComposeClamp_AndSwatchChangeKeeps),
-            UnitTestsPenFine.PenOpacity_ComposeClamp_AndSwatchChangeKeeps),
+        (nameof(UnitTestsPenFine.PenOpacity_ComposeClamp_AndSwatchChangeKeeps), UnitTestsPenFine.PenOpacity_ComposeClamp_AndSwatchChangeKeeps),
         (nameof(UnitTestsPenFine.PenShelf_LegacyFive_AndSixFieldRoundTrip),
             UnitTestsPenFine.PenShelf_LegacyFive_AndSixFieldRoundTrip),
         (nameof(UnitTestsPenFine.PenFine_GeometryHeight_NoOverflow),

@@ -1021,7 +1021,8 @@ public partial class InkEngine
         PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页（懒加载，见方法注释）
         if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
         // 位置：进放映时读一次（老师上次拖到哪儿，这次还在那儿——用户 2026-09-26 要的）。
-        LoadPptBarPos();
+        // 放大条也要读：以前只有开文档才读，单纯放 PPT 的老师每次重启它都回默认处。
+        LoadBarPositions();
         // 引导：**每次进放映都提示一遍**（约 1.5 秒）——用户 2026-09-27 定、
         // 2026-11-15 改成"点页码跳页，点 ☰ 开菜单"（两颗键各管什么一次说清）。
         //
@@ -1472,7 +1473,9 @@ public partial class InkEngine
     {
         if (BarLayout.PreviewActive == on) return;
         BarLayout.PreviewActive = on;
-        _pptBarX = float.NaN; _pptBarY = float.NaN;
+        // 预览要照着**真实位置**摆：开一次设置就把老师拖好的条弹回默认处，等于看一眼就改一次。
+        if (!BarLayout.PptBarPinned) { _pptBarX = float.NaN; _pptBarY = float.NaN; }
+        LoadBarPositions();
         _dirty = true;
     }
 
@@ -2175,7 +2178,8 @@ public partial class InkEngine
             }
         }
 
-        _pptBarX = p.X; _pptBarY = p.Y;
+        // 老师定下的位置不许被夹取改写：条临时变宽、换到小屏再换回来，原位置还得在。
+        if (!BarLayout.PptBarPinned) { _pptBarX = p.X; _pptBarY = p.Y; }
         return PptBar.MergedRectAt(p.X, p.Y, dpi, hasZoom, vertical);
     }
 
@@ -2186,6 +2190,7 @@ public partial class InkEngine
         var screen = ScreenRectPhysical();
         float dpi = UiUnit;
         bool vertical = DocZoomBarVertical;
+        Vector2 at;
         if (!BarLayout.DocZoomBarPinned || float.IsNaN(_docZoomBar.X) || float.IsNaN(_docZoomBar.Y))
         {
             Vector2 zoomTL;
@@ -2196,15 +2201,11 @@ public partial class InkEngine
                 var (zw, zh) = PptBar.ZoomBarSize(vertical);
                 zoomTL = ResolveMergedBarTopLeft(BarLayout.PageBarPosition, ActivePageBarSpec(), screen, dpi, zw, zh);
             }
-            var zp = PptBar.ClampZoomBarTopLeft(zoomTL.X, zoomTL.Y, screen, dpi, vertical);
-            _docZoomBar.X = zp.X; _docZoomBar.Y = zp.Y;
+            at = PptBar.ClampZoomBarTopLeft(zoomTL.X, zoomTL.Y, screen, dpi, vertical);
+            _docZoomBar.X = at.X; _docZoomBar.Y = at.Y;
         }
-        else
-        {
-            var zp = PptBar.ClampZoomBarTopLeft(_docZoomBar.X, _docZoomBar.Y, screen, dpi, vertical);
-            _docZoomBar.X = zp.X; _docZoomBar.Y = zp.Y;
-        }
-        var rect = PptBar.ZoomBarRectAt(_docZoomBar.X, _docZoomBar.Y, dpi, vertical);
+        else at = PptBar.ClampZoomBarTopLeft(_docZoomBar.X, _docZoomBar.Y, screen, dpi, vertical);
+        var rect = PptBar.ZoomBarRectAt(at.X, at.Y, dpi, vertical);
         // 翻页条会跟着主栏挪、也能被拖走，压到缩放条上时缩放条让开（正拿在手里拖的时候不抢）。
         // 只改这一次画在哪，不动老师拖好的位置：翻页条挪开就自己回去。
         if (PageBarVisible && !_docZoomBar.Dragging && !PptBarDragging)
@@ -3439,6 +3440,13 @@ public partial class InkEngine
             .ToString("F1", CultureInfo.InvariantCulture));
         SetUiPref(PptBarYPref, ((_pptBarY - screen.MinY) / DpiScale)
             .ToString("F1", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>翻页条和放大条一起读：放映 / 白板 / 文档 / 设置预览进场都走这一条，不再各读各的。</summary>
+    internal void LoadBarPositions()
+    {
+        LoadPptBarPos();
+        LoadDocZoomBarPos();
     }
 
     /// <summary>读位置。没有 / 读坏了都退回默认（**坏配置不许让程序起不来**，

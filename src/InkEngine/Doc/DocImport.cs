@@ -832,7 +832,7 @@ public partial class InkEngine
         // 先进页空间（切槽 + 相机就位），再排页——页的锚点是固定的，不依赖当时视口。
         DocStoreKey = storeKey;
         EnterDocPageSpace(storeKey);
-        LoadDocZoomBarPos();              // 缩放条位置：这份/上次的文档模式记下的位置
+        LoadBarPositions();               // 翻页条 / 缩放条位置：老师上次放哪儿还在哪儿
 
         // **同路径换文件**：路径键相同但源文件身份变了 → 旧笔记已归档，不读。
         // 必须在 LoadDocInk / LoadDocResumePrompt 之前；旧阅读位置也不属于新文件。
