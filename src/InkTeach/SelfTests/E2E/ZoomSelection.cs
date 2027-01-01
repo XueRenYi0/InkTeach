@@ -261,9 +261,11 @@ internal sealed partial class App
         // 用户拖动落盘后：再换 Profile 锚点也不许把条挪走（拖动覆盖锚点）。
         var pc = PptBar.MergedZoomPctCell(rect, UiUnit, PptBarVertical);
         float px = (pc.MinX + pc.MaxX) * 0.5f, py = (rect.MinY + rect.MaxY) * 0.5f;
+        EditBarsForTest(true);
         PptBarPointerDown(px, py);
         PptBarPointerMove(px + 160f * u, py + 90f * u);
         PptBarPointerUp(px + 160f * u, py + 90f * u);
+        EditBarsForTest(false);
         var dragged = PptBarRect();
         ApplyBarLayoutFromUi(new UiBarLayoutProfile
         {

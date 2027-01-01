@@ -1338,6 +1338,13 @@ public partial class InkEngine
     private const string DocZoomBarXPref = "docZoomBarX";
     private const string DocZoomBarYPref = "docZoomBarY";
 
+    /// <summary>自检专用：等同"设置页开着、正在摆条"（只有这时候条才拖得动，见 <see cref="BarsMovable"/>）。</summary>
+    internal void EditBarsForTest(bool on)
+    {
+        UiOverlayOpen = on;
+        BarLayout.PreviewActive = on;
+    }
+
     /// <summary>自检用：把位置清回"未定"，下一次问位置时重新用默认值（模拟刚开软件）。</summary>
     internal void ResetPptBarPosForTest()
     {
@@ -1469,6 +1476,13 @@ public partial class InkEngine
     }
 
     internal bool PageBarPreviewActive => BarLayout.PreviewActive;
+
+    /// <summary>
+    /// 翻页条 / 放大条现在能不能拖：**只有设置页开着、正在摆条的时候能**。
+    /// 上课时一律拖不动（2027-01-01 学校反馈：点页码、点百分比时手一滑就把条拖跑了）。
+    /// </summary>
+    internal bool BarsMovable => UiOverlayOpen && PageBarPreviewActive;
+
     internal void SetPageBarPreviewFromUi(bool on)
     {
         if (BarLayout.PreviewActive == on) return;
@@ -2475,7 +2489,7 @@ public partial class InkEngine
     {
         if (!AnyPageBarVisible) return false;
         if (PptBarContains(x, y)) PageBarFade.Host.NotifyInteraction(NowMs, fromTap: true);
-        if (UiOverlayOpen && PageBarPreviewActive)
+        if (BarsMovable)
         {
             var previewBar = PptBarRect();
             if (PageBarVisible && previewBar.Contains(x, y))
@@ -2583,8 +2597,8 @@ public partial class InkEngine
             Console.WriteLine($"[{(BoardOn ? "白板" : PptMode ? "PPT" : "文档")}] 菜单打开（共 {BarTotal} 页）");
             return true;
         }
-        // 页码格 / 百分比格：**先只记录，松手再决定**——没动过 = 单击（开面板 / 缩放浮层）；
-        // 移动超阈值 = 拖条（见 PptBarPointerMove / PptBarPointerUp）。
+        // 页码格 / 百分比格：**先只记录，松手再决定**——松手还在这一格里 = 开面板 / 缩放浮层，
+        // 滑出去了 = 不算（见 PptBarPointerUp）。
         _pptPressX = x; _pptPressY = y;
         _pptPressed = true;
         _pptZoomPressed = zone == PptBarZone.ZoomPct;
@@ -2592,11 +2606,11 @@ public partial class InkEngine
         return true;
     }
 
-    /// <summary>缩放条的三格：− / ＋ 按下即一档；百分比格先记录（单击开浮层 / 拖动挪条）。</summary>
+    /// <summary>缩放条的三格：− / ＋ 按下即一档；百分比格先记录，松手还在格里才开浮层。</summary>
     private bool DocZoomBarPress(float x, float y)
     {
         if (!DocZoomBar) return false;
-        if (UiOverlayOpen && PageBarPreviewActive)
+        if (BarsMovable)
         {
             var previewBar = DocZoomBarRect();
             if (!previewBar.Contains(x, y)) return false;
@@ -2621,12 +2635,11 @@ public partial class InkEngine
     {
         if (!AnyPageBarVisible) return false;
 
-        // ---- 按下之后移动够了 = **直接拖动**（不用先长按——用户 2026-09-26 定的
-        // "点中页码那一块直接拖动就能走"）。这正是"点击 vs 拖动"的
-        // 通用语言（Excel 调列宽、网页拖滑块都这么分）：拖动**不用等延迟**，
-        // 而单击回归本职——松手开页号面板（见 PptBarPointerUp）。
+        // ---- 设置页里摆条：按下之后移动够了 = 拖走，不用先长按。
+        // 上课时不拖（2027-01-01 取消直接拖动）：手滑出页码格再松手 = 这一下不算，
+        // 滑一滑又回到格里 = 照常开面板（见 PptBarPointerUp 里按松手位置判）。
         float moved = Math.Abs(x - _pptPressX) + Math.Abs(y - _pptPressY);
-        if (_pptPressed && !PptBarDragging && moved > PptBar.DragSlop * UiUnit)
+        if (BarsMovable && _pptPressed && !PptBarDragging && moved > PptBar.DragSlop * UiUnit)
         {
             // 拖起来了就不再是"单击"：把按下标记清掉（松手时不会再弹面板）。
             _pptPressed = false;
@@ -2636,6 +2649,8 @@ public partial class InkEngine
             var b0 = PptBarRect();
             _pptGrabDX = _pptPressX - b0.MinX;
             _pptGrabDY = _pptPressY - b0.MinY;
+            // 从这一刻起位置归手指：不先认下来，底角对称 / 主栏两侧这些布局每帧都会把它摆回去，第一次怎么拖都不动。
+            BarLayout.PptBarPinned = true;
         }
 
         // ---- 拖动中：条跟着指针走 ----
@@ -2708,13 +2723,14 @@ public partial class InkEngine
     {
         if (!DocZoomBar) return false;
         float moved = Math.Abs(x - _docZoomBar.PressX) + Math.Abs(y - _docZoomBar.PressY);
-        if (_docZoomBar.Pressed && !_docZoomBar.Dragging && moved > PptBar.DragSlop * UiUnit)
+        if (BarsMovable && _docZoomBar.Pressed && !_docZoomBar.Dragging && moved > PptBar.DragSlop * UiUnit)
         {
             _docZoomBar.Pressed = false;
             _docZoomBar.Dragging = true;
             var b0 = DocZoomBarRect();
             _docZoomBar.GrabDX = _docZoomBar.PressX - b0.MinX;
             _docZoomBar.GrabDY = _docZoomBar.PressY - b0.MinY;
+            BarLayout.DocZoomBarPinned = true;     // 理由同翻页条
         }
         if (!_docZoomBar.Dragging) return false;
         var sp = PptBar.ClampZoomBarTopLeft(x - _docZoomBar.GrabDX, y - _docZoomBar.GrabDY,
@@ -2759,7 +2775,7 @@ public partial class InkEngine
         if (_docZoomBar.Pressed)
         {
             _docZoomBar.Pressed = false;
-            if (!(UiOverlayOpen && PageBarPreviewActive) && ZoomBarZoneAt(x, y) == PptBarZone.ZoomPct)
+            if (!BarsMovable && ZoomBarZoneAt(x, y) == PptBarZone.ZoomPct)
                 OpenDocZoomMenu();
         }
 
@@ -2777,7 +2793,7 @@ public partial class InkEngine
         }
 
         // 设置页预览：松手未拖动时拦截真实翻页 / 开菜单 / 退出演示 / 缩放修改。
-        if (UiOverlayOpen && PageBarPreviewActive)
+        if (BarsMovable)
         {
             _docZoomBar.Pressed = false;
             _docZoomBar.Dragging = false;

@@ -1231,7 +1231,23 @@ internal sealed partial class App
                       + $"菜单={(nowMenu.MinX + nowMenu.MaxX) * 0.5f:F0}/{nowMidY:F0}，＋={(nowIn.MinX + nowIn.MaxX) * 0.5f:F0}");
             }
 
-            // **按下就移** → 直接拖动（用户 2026-09-26："点中页码那一块直接拖动就能走"）
+            // **上课时拖不动**（2027-01-01 学校反馈：点页码手一滑就把条拖跑了）
+            {
+                var still = PptBarRect();
+                var pc = PptBar.MergedPageCell(still, DpiScale, PptBarVertical);
+                float px = (pc.MinX + pc.MaxX) * 0.5f, py = (pc.MinY + pc.MaxY) * 0.5f;
+                PptBarPointerDown(px, py);
+                PptBarPointerMove(px + 240f, py - 320f);
+                bool moving = PptBarDragging;
+                PptBarPointerUp(px + 240f, py - 320f);
+                Check("放映中按住页码滑走：条不动、滑出格子松手也不开面板",
+                      !moving && !PptPagePanelOpen && !PptMenuOpen
+                      && MathF.Abs(PptBarRect().MinX - still.MinX) < 0.01f,
+                      $"拖动={moving}，面板={PptPagePanelOpen}，x {still.MinX:F0} → {PptBarRect().MinX:F0}");
+            }
+
+            // 设置页里摆条：**按下就移** → 直接拖动，不用长按
+            EditBarsForTest(true);
             // 抓的是页码格，不是条中心：PPT 聚焦时条右端多一格放大镜，几何中心已经不在页码格。
             bar = PptBarRect();
             var dragCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
@@ -1250,6 +1266,7 @@ internal sealed partial class App
 
             // 模拟"关掉软件再打开"：退出放映（清内存位置）→ 再进放映（EnterPptMode 会读回）
             float keptX = barMoved.MinX, keptY = barMoved.MinY;
+            EditBarsForTest(false);
             fake.Showing = false; Step();                    // 退出放映
             ResetPptBarPosForTest();                         // 内存里的位置清掉（重启后就是这状态）
             fake.Showing = true; fake.Slide = 1; fake.SlideId = 256; Step();   // 再进放映
@@ -1258,6 +1275,7 @@ internal sealed partial class App
                   Math.Abs(barBack.MinX - keptX) < 2f && Math.Abs(barBack.MinY - keptY) < 2f,
                   $"记的是 ({keptX:F0},{keptY:F0})，读回来 ({barBack.MinX:F0},{barBack.MinY:F0})");
 
+            EditBarsForTest(true);
             // 拖到屏幕外：必须被夹住（**拖出去找不回来**是这个功能最坏的失败模式）
             bar = PptBarRect();
             dragCell = PptBar.MergedPageCell(bar, DpiScale, PptBarVertical);
@@ -1280,9 +1298,12 @@ internal sealed partial class App
             PptBarPointerDown(gx, gy);
             PptBarPointerMove(gx + 30f, gy - 12f);        // 慢慢拖起来（过阈值）
             SettleFrames(750);                            // 过 600ms：以前这里会弹菜单
+            EditBarsForTest(true);                        // 真设置页没开，跑帧时界面会把"摆条"收回去、条回原处
+            PptBarPointerMove(gx + 30f, gy - 12f);
             Check("拖动中（含过 600ms）：**不弹菜单**（拖和单击是两条路）",
                   !PptMenuOpen, $"菜单={PptMenuOpen}，拖动={PptBarDragging}");
             PptBarPointerUp(gx + 30f, gy - 12f);
+            EditBarsForTest(false);
             Check("松手：拖动正常结束、**不弹菜单**",
                   !PptBarDragging && !PptMenuOpen && Math.Abs(PptBarRect().MinX - bar.MinX) > 20f,
                   $"拖动={PptBarDragging}，菜单={PptMenuOpen}，x {bar.MinX:F0} → {PptBarRect().MinX:F0}");

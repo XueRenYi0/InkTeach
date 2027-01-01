@@ -2279,20 +2279,20 @@ public sealed partial class FullUi
         {
             // 触摸/笔长按已经弹过提示：这一次按下作废——不拖动、也不执行（等松手）。
             if (_tipHoldFired) return true;
-            // **动作按钮不参与拖动**：只有点在**主条上**（球或者工具格）才算"抓住面板"。
-            // （「更多」面板的行有它自己的 `_morePress`，走不到这里——它是全屏模态。）
-            bool draggable = _press != -4 && _press < 1000 && !IsDocCamMode;
+            // **上课时条拖不动**（2027-01-01 学校反馈：点工具时一滑就把批注栏拖跑了）。
+            // 要挪位置去「更多 → 设置」，设置开着时按住条拖（见 `_settingsBarDrag`）。
+            bool draggable = _barPlan.FreeDrag && _press != -4 && _press < 1000 && !IsDocCamMode;
             // 拖动判定一律用**屏幕坐标**：贴边隐藏展开时 `Shift()` 在变，`Local(e)` 跟着变，
             // 手指没动也会被算成移动 > 阈值（红外屏按住露头把手必现"工具栏乱跳"）。
             var screenPos = new Vector2(e.X, e.Y);
             float dragThreshold = (e.FromTouch || e.FromPen)
                 ? Tokens.BarDragThresholdTouch : Tokens.BarDragThreshold;
-            if (draggable && !_dragging
-                && Vector2.Distance(screenPos, _pressScreenPos) > dragThreshold)
+            bool slid = Vector2.Distance(screenPos, _pressScreenPos) > dragThreshold;
+            if (slid) CancelTipHold();       // 手指滑走了：不是长按看提示（松手时也不执行，见 StillOnPressed）
+            if (draggable && !_dragging && slid)
             {
                 _dragging = true;
                 _peek.Jump(1f);          // 拖起来了：冻结贴边隐藏动画，别和拖动打架
-                CancelTipHold();        // 移动就是拖动：长按候选作废（主流消歧：移动=拖、不动=长按）
             }
             if (_dragging)
             {
@@ -2493,7 +2493,13 @@ public sealed partial class FullUi
             SettingsTouchUp(e);
             bool moved = _dragMoved;
             _dragMoved = false;
-            if (moved) { SaveBarPlace(); SavePrefs(); }
+            if (moved)
+            {
+                // **松手不吸附**（用户 2026-09-30 定）：拖到哪儿就停在哪儿，也就是以后的位置
+                //（重开 PPT、重启软件都还在这儿）。拖动过程已经夹在屏幕内，不会找不回来。
+                SaveBarPlace();
+                SavePrefs();
+            }
             Invalidate();
             return true;
         }
@@ -2696,27 +2702,13 @@ public sealed partial class FullUi
         _press = -1;
         _dragging = false;
         if (idx == -1) return false;
-        if (idx == -3) return true;              // 主条空白：只是拖动/点一下，不执行功能
+        if (idx == -3) return true;              // 主条空白：点一下不执行功能
+        // 按住滑出这一格再松手 = 不想点了。以前滑出去会变成拖条，现在不拖，更不能照样执行。
+        if (!dragged && !StillOnPressed(idx, e)) { Invalidate(); return true; }
 
         if (dragged)
         {
-            // **松手不吸附**（用户 2026-09-30："我（说的）吸附是比如拖到任务栏下、它自动靠底边，
-            // 这种的不用了"）：拖到哪儿就停在哪儿。
-            // 拖动过程本身已经把它夹在屏幕内（每次读 `Anchor()` 都过 `Clamp`），
-            // 所以"拖出去找不回来"这条底线仍然在；只是不再自动贴边。
-            // 拖到底边松手 = 用户明确要"收起来"（2026-12-15 学校实测：
-            // 红外触摸框没有 hover，松手后系统光标还留在条上，`_hoverInside`
-            // 一直是真，面板永远不收）。鼠标 / 笔 / 触摸走同一条：拖到底就是收。
-            SaveBarPlace();      // 放下的地方就是以后的位置（重开 PPT、重启软件都还在这儿）
-            if (EffectiveAutoHide && DockNearAnyEdge)
-            {
-                _hoverInside = false;
-                _peekIgnoreHoverUntilMs = _host.NowMs + 400;
-                _peekHoldUntilMs = _host.NowMs - 1;
-                _leftAtMs = _host.NowMs - 700;      // 不再等"离开 700ms"
-                _peek.To(0f, Tokens.SnapMs);
-                Invalidate();
-            }
+            SaveBarPlace();
             return true;
         }
 
@@ -2735,6 +2727,20 @@ public sealed partial class FullUi
         if (idx == ExpandSlot) { ToggleSecondary(); return true; } // 副栏开合
         Activate(idx);
         return true;
+    }
+
+    /// <summary>自检专用：残影 / 锚点 / 夹取这些用例要让条真的动起来，就不必每次先开设置页。</summary>
+    internal bool FreeDragForTest { set => _barPlan.FreeDrag = value; }
+
+    /// <summary>松手的地方还在按下的那一格上吗（手指在格子里抖一抖照样算）。</summary>
+    private bool StillOnPressed(int idx, in UiPointerEvent e)
+    {
+        // 先比屏幕坐标：贴边隐藏展开时整条在平移，手指没动、布局坐标也会变。
+        if (Vector2.Distance(new Vector2(e.X, e.Y), _pressScreenPos) <= Tokens.BarDragThresholdTouch) return true;
+        var p = Local(e);
+        if (idx == -2) return BallRect().Contains(p.X, p.Y);
+        if (idx == -4) return TailRect().Contains(p.X, p.Y);
+        return HitCell(p.X, p.Y) == idx;
     }
 
     private int HitCell(float x, float y)

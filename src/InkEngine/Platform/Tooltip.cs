@@ -104,7 +104,7 @@ public partial class InkEngine
                 // 2026-11-15 第五轮：页码格回归"点一下 = 页号面板"。
                 EngineTooltipHover(12, "页码", null,
                     BoardOn ? "点 = 白板页号格子（点哪一屏跳哪一屏）"
-                            : "点 = 页号格子（点哪页跳哪页）；按住拖可挪条", mid);
+                            : "点 = 页号格子（点哪页跳哪页）", mid);
                 return;
             }
             if ((PptBarZone)PptBarHover == PptBarZone.Focus)
@@ -141,7 +141,7 @@ public partial class InkEngine
             if ((PptBarZone)PptBarHover == PptBarZone.ZoomPct)
             {
                 EngineTooltipHover(16, "缩放", null,
-                    "点 = 档位表（适合宽度 / 适合整页 / 50%~300%）；按住拖可挪条",
+                    "点 = 档位表（适合宽度 / 适合整页 / 50%~300%）",
                     zoomSplit ? PptBar.ZoomPctCell(zoomBar, DpiScale, zoomVert)
                               : PptBar.MergedZoomPctCell(bar, DpiScale, vert));
                 return;

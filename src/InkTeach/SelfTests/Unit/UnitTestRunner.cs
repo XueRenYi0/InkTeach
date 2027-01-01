@@ -418,6 +418,7 @@ internal static class UnitTestRunner
             UnitTestsPageZoomBar.PageZoomBar_BottomCenterPlacementAndMainBarAvoidance),
         (nameof(UnitTestsPageZoomBar.PageZoomBar_TwoSwitches_WorkSeparately), UnitTestsPageZoomBar.PageZoomBar_TwoSwitches_WorkSeparately),
         (nameof(UnitTestsBarPlace.BarPlace_MainBar_SurvivesPptReopenAndRestart), UnitTestsBarPlace.BarPlace_MainBar_SurvivesPptReopenAndRestart),
+        (nameof(UnitTestsBarPlace.BarPlace_BarsOnlyMoveInsideSettings), UnitTestsBarPlace.BarPlace_BarsOnlyMoveInsideSettings),
         (nameof(UnitTestsBarPlace.BarPlace_PageAndZoomBars_NotResetByStartupOrPreview), UnitTestsBarPlace.BarPlace_PageAndZoomBars_NotResetByStartupOrPreview),
         (nameof(UnitTestsPageZoomBar.PageZoomBar_ZoomKeepsClearOfPageBar), UnitTestsPageZoomBar.PageZoomBar_ZoomKeepsClearOfPageBar),
         (nameof(UnitTestsPageZoomBar.PageZoomBar_MasterSwitchHidesAllBars),

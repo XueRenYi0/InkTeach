@@ -83,12 +83,68 @@ internal static class UnitTestsBarPlace
         Same(zoom, e.DocZoomBarRect(), "换回大屏：放大条");
     }
 
+    /// <summary>2027-01-01 学校反馈：上课时点工具、点页码手一滑就把条拖跑了 → 只有设置页里能挪。</summary>
+    [UnitTest]
+    internal static void BarPlace_BarsOnlyMoveInsideSettings()
+    {
+        var host = new ProfileTest.ProfileTestHost("", "");
+        var ui = Attach(host);
+        ui.FreeDragForTest = false;
+        var start = ui.BarRectForTest;
+        ui.SetExpandForTest(1f);
+        DragBar(ui, new Vector2(300f, -200f));
+        Same(start, ui.BarRectForTest, "上课时按住主栏拖");
+        Check.True(host.GetPref("mainBarX") == null, "没动过就别记位置");
+        var pen = ui.CellRectForTest(1);
+        float cx = (pen.MinX + pen.MaxX) * 0.5f, cy = (pen.MinY + pen.MaxY) * 0.5f;
+        host.CallArgs.Clear();
+        Press(cx, cy, 200f, -150f);
+        Check.Equal(0, host.CallArgs.Count, "按住笔滑出去松手 = 没点");
+        Press(cx, cy, 3f, 3f);                               // 手抖几个像素照样算点
+        Check.True(host.CallArgs.Count > 0, "原地一点要有反应");
+        void Press(float x, float y, float dx, float dy)
+        {
+            ui.PointerDown(new UiPointerEvent(x, y, 1f, false, false));
+            ui.PointerMove(new UiPointerEvent(x + dx, y + dy, 1f, false, false));
+            ui.PointerUp(new UiPointerEvent(x + dx, y + dy, 1f, false, false));
+        }
+
+        var e = new InkEngine.InkEngine();
+        Screen(e, 1920, 1080);
+        e.PageBarPosition = PageZoomBarPosition.BottomCorners;
+        e.SetPptModeForTest(true);
+        foreach (bool editing in new[] { false, true })
+        {
+            e.EditBarsForTest(editing);
+            var page = e.PptBarRect(); var zoom = e.DocZoomBarRect();
+            var pc = PptBar.MergedPageCell(page, e.UiUnit, e.PptBarVertical);
+            Slide(pc.MinX + 8f, pc.MinY + 8f);
+            Slide((zoom.MinX + zoom.MaxX) * 0.5f, zoom.MinY + 8f);
+            if (!editing)
+            {
+                Same(page, e.PptBarRect(), "放映中拖翻页条"); Same(zoom, e.DocZoomBarRect(), "放映中拖放大条");
+                Check.True(!e.PptPagePanelOpen && !e.PptZoomMenuOpen, "滑出格子松手不许开浮层");
+            }
+            else
+            {
+                Check.True(e.PptBarRect().MinX > page.MinX + 50f, "设置页里翻页条拖得动");
+                Check.True(e.DocZoomBarRect().MinY < zoom.MinY - 50f, "设置页里放大条拖得动");
+            }
+        }
+
+        void Slide(float x, float y)
+        {
+            e.PptBarPointerDown(x, y); e.PptBarPointerMove(x + 90f, y - 200f); e.PptBarPointerUp(x + 90f, y - 200f);
+        }
+    }
+
     internal static void Screen(InkEngine.InkEngine e, int w, int h) { e._virtualW = w; e._virtualH = h; }
 
     internal static FullUi Attach(ProfileTest.ProfileTestHost host)
     {
         var ui = new FullUi();
         ui.Attach(host);
+        ui.FreeDragForTest = true;                           // 这里查的是位置记不记得住；能不能拖另有用例
         return ui;
     }
 

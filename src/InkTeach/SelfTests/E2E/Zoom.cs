@@ -424,10 +424,12 @@ internal sealed partial class App
 
         // 合并条拖动 + 落盘 + "重启后读回"
         float px = (zp.MinX + zp.MaxX) * 0.5f;
+        EditBarsForTest(true);
         PptBarPointerDown(px, midY);
         PptBarPointerMove(px + 160f * DpiScale, midY - 80f * DpiScale);
         check("合并条：按住百分比格拖 = 进入拖动", PptBarDragging, $"拖动={PptBarDragging}");
         PptBarPointerUp(px + 160f * DpiScale, midY - 80f * DpiScale);
+        EditBarsForTest(false);
         var movedBar = PptBarRect();
         check("合并条拖动落盘：pptBarX/Y 有值、位置真的变了",
               GetUiPref("pptBarX") != null && GetUiPref("pptBarY") != null

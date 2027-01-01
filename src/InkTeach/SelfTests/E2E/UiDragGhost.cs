@@ -100,6 +100,7 @@ internal sealed partial class App
         byte[] baseline = ScreenProbe.CaptureRegion(bx, by, bw, bh);
 
         float px = (bar.MinX + bar.MaxX) * 0.5f, py = (bar.MinY + bar.MaxY) * 0.5f;
+        ui.FreeDragForTest = true;               // 这里查的是"条在动时有没有残影"，不是能不能拖
         SendMouse((int)px, (int)py, 0); SettleFrames(60);
         SendMouse((int)px, (int)py, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
 

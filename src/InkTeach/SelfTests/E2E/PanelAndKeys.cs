@@ -2870,6 +2870,17 @@ internal sealed partial class App
         float hy = (home.MinY + home.MaxY) * 0.5f * DpiScale;
         // 球宽 Tokens.Ball：中心放在"离左边 20 + Ball/2"处，球左就落在离边 20 的位置。
         int targetX = _virtualX + (int)((20f + InkUi.Tokens.Ball * 0.5f) * DpiScale);
+
+        // 先确认**平时拖不动、滑走松手也不算点**（2027-01-01 学校反馈），再放开拖动查下面的落点。
+        SendMouse((int)hx, (int)hy, 0);                          SettleFrames(60);
+        SendMouse((int)hx, (int)hy, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
+        SendMouse(targetX, (int)hy, 0);                          SettleFrames(60);
+        SendMouse(targetX, (int)hy, Native.MOUSEEVENTF_LEFTUP);   SettleFrames(250);
+        var still = ui.QueryBounds();
+        Check("平时按住球拖：条不动，滑出去松手也不展开",
+              MathF.Abs(still.MinX - home.MinX) < 1f && !ui.ExpandedForTest,
+              $"左边缘 {home.MinX:F0} → {still.MinX:F0}，展开 = {ui.ExpandedForTest}");
+        ui.FreeDragForTest = true;
         SendMouse((int)hx, (int)hy, 0);                          SettleFrames(60);
         SendMouse((int)hx, (int)hy, Native.MOUSEEVENTF_LEFTDOWN); SettleFrames(50);
         for (int i = 1; i <= 10; i++)
@@ -2966,6 +2977,7 @@ internal sealed partial class App
             int homeX = _virtualX + (int)(720 * DpiScale);
             for (int i = 1; i <= 8; i++) { SendMouse((int)(b2x + (homeX - b2x) * i / 8f), (int)b2y, 0); SettleFrames(20); }
             SendMouse(homeX, (int)b2y, Native.MOUSEEVENTF_LEFTUP);      SettleFrames(250);
+            ui.FreeDragForTest = false;
         }
 
         // ---- ⑧ 「更多」面板里的「重启软件」：先暂存板书，再拉起新进程（这里只记一笔，不真拉）----

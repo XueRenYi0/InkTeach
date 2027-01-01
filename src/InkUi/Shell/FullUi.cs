@@ -201,6 +201,7 @@ public sealed partial class FullUi : IOverlayUi
         public UiPlacement ActivePlacement;
         public bool DesiredVertical;
         public bool DesiredShowLabels;
+        public bool FreeDrag;             // 只给自检用（见 FreeDragForTest）：产品里恒为 false
         public readonly int[] Cells = new int[32];
         public readonly float[] MainSteps = new float[32];
         public readonly UiBarEntry[] Entries = new UiBarEntry[32];
