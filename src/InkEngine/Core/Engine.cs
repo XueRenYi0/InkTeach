@@ -840,7 +840,13 @@ public partial class InkEngine
 
     /// <summary>这一刻系统托盘是否应常驻图标（非课件态下一直留着，即使临时呼出了工具栏）。</summary>
     internal bool WantTray =>
-        BarIdleMode == BarIdleMode.PptOnlyTray && !PptMode && !BoardOn && !DocView.IsOpen;
+        (BarIdleMode == BarIdleMode.PptOnlyTray && !PptMode && !BoardOn && !DocView.IsOpen) || Bars.MainOff;
+
+    /// <summary>
+    /// 批注栏这一刻不画：「仅 PPT 显示」的桌面零痕迹，或老师在四个条里把批注栏关了。
+    /// 后者只藏栏、不收功能（快捷键、翻页条照用），托盘图标一直在，点一下就叫回来。
+    /// </summary>
+    internal bool MainBarHidden => BarSuppressedNow || (Bars.MainOff && !BarTempShown);
 
     internal static BarIdleMode ParseBarIdleMode(string v) => v switch
     {
@@ -2342,8 +2348,8 @@ public partial class InkEngine
             if (ui.IsEmpty) return v;
 
             float unit = UiUnit;
-            float uiTop = ui.MinY * unit;
-            float uiBottom = ui.MaxY * unit;
+            float uiTop = ui.MinY * MainUnit;
+            float uiBottom = ui.MaxY * MainUnit;
             float screenMidY = (VirtualScreen.MinY + VirtualScreen.MaxY) * 0.5f;
 
             // `ViewportCanvas` 是**画布坐标**（屏幕 Y 减了相机偏移），界面的上下沿是

@@ -94,7 +94,8 @@ internal sealed partial class OverlayWindow
     private void DrawPptBar(InkEngine app)
     {
         if (!app.PageBarVisible) { DrawDocZoomBar(app); return; }     // 只留了缩放条；文档+穿透时两条都收走
-        float dpi = app.UiUnit;
+        app.Bars.Drawing = BarKind.Page;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         bool hasZoom = app.PageBarHasInlineZoom;
         bool vert = app.PptBarVertical;
@@ -114,7 +115,7 @@ internal sealed partial class OverlayWindow
                 MaskTransform = Matrix3x2.Identity,
                 LayerOptions = LayerOptions1.None,
             }, null);
-        DrawPanelCard(app, bar, radius, opacity: app.WindowOpacity);
+        DrawPanelCard(app, bar, radius, opacity: app.BarOpacity);
 
         // **拖动中**：整条描边变强调色（"它现在拿在你手里"）。
         if (app.PptBarDragging)
@@ -152,9 +153,9 @@ internal sealed partial class OverlayWindow
         // 页码：横排 `3 / 12`（主色 + 次要色）；竖排 56 宽用紧凑 `3/12` 居中不溢出。
         if (!vert)
         {
-            var pfmt = PptPageFormat(dpi);
             var (pCur, pTotal) = app.BarPageText;
             string pRest = $" / {pTotal}";
+            var pfmt = _barText.Fit(pCur + pRest, 13f * dpi, mid.MaxX - mid.MinX - 8f * dpi, MeasureTextWidth);
             float pWCur = MeasureTextWidth(pCur, pfmt);
             float pWRest = MeasureTextWidth(pRest, pfmt);
             float pX0 = (mid.MinX + mid.MaxX) * 0.5f - (pWCur + pWRest) * 0.5f;
@@ -166,7 +167,8 @@ internal sealed partial class OverlayWindow
         else
         {
             _scratch.Color = theme.Text;
-            BarText(app, $"{app.BarPageText.Now}/{app.BarPageText.Total}", ReadoutFormatSmall(dpi),
+            string page = $"{app.BarPageText.Now}/{app.BarPageText.Total}";
+            BarText(app, page, _barText.Fit(page, 11f * dpi, mid.MaxX - mid.MinX - 6f * dpi, MeasureTextWidth),
                           new Rect(mid.MinX, mid.MinY, mid.MaxX - mid.MinX, mid.MaxY - mid.MinY));
         }
 
@@ -198,10 +200,10 @@ internal sealed partial class OverlayWindow
     /// <summary>合并条分隔线：横排竖线 / 竖排横线，两端各留 10 逻辑像素。</summary>
     private void DrawMergedDivider(InkEngine app, in RectF bar, float pos, bool vertical, float alpha = 1f)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         _scratch.Color = new Color4(theme.PanelBorder.R, theme.PanelBorder.G,
-                                    theme.PanelBorder.B, 0.7f * alpha * app.WindowOpacity);
+                                    theme.PanelBorder.B, 0.7f * alpha * app.BarOpacity);
         if (!vertical)
             _ctx.DrawLine(new Vector2(pos, bar.MinY + 10f * dpi),
                           new Vector2(pos, bar.MaxY - 10f * dpi), _scratch, 1f * dpi);
@@ -214,7 +216,7 @@ internal sealed partial class OverlayWindow
     private void DrawPptZoomButton(InkEngine app, in RectF box, bool plus, bool hot, bool enabled,
         float alpha = 1f)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
 
         if (hot && enabled)
@@ -243,7 +245,7 @@ internal sealed partial class OverlayWindow
     private void DrawPptZoomPercent(InkEngine app, in RectF box, bool hot, bool open,
         bool vertical = false, float alpha = 1f)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
 
         if (hot || open)
@@ -260,13 +262,13 @@ internal sealed partial class OverlayWindow
         if (vertical)
         {
             _scratch.Color = MulAlpha(open ? theme.ActiveText : (hot ? theme.Text : theme.TextMuted), alpha);
-            BarText(app, text, ReadoutFormatSmall(dpi),
+            BarText(app, text, _barText.Fit(text, 11f * dpi, box.MaxX - box.MinX - 6f * dpi, MeasureTextWidth),
                           new Rect(box.MinX, box.MinY, box.MaxX - box.MinX, box.MaxY - box.MinY));
             return;
         }
 
         float caretW = 12f * dpi;
-        var fmt = PptPageFormat(dpi);
+        var fmt = _barText.Fit(text, 13f * dpi, box.MaxX - box.MinX - caretW - 2f * dpi, MeasureTextWidth);
         _scratch.Color = MulAlpha(open ? theme.ActiveText : (hot ? theme.Text : theme.TextMuted), alpha);
         BarText(app, text, fmt,
                       new Rect(box.MinX, box.MinY, MathF.Max(1f, box.MaxX - box.MinX - caretW),
@@ -283,7 +285,7 @@ internal sealed partial class OverlayWindow
     /// <summary>缩放档位浮层（点百分比弹出来）：档位来自 app.BarZoom*，当前档右侧画对勾。</summary>
     private void DrawPptZoomMenu(InkEngine app)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         app.PptZoomMenuRect(out var menu);
         DrawPanelCard(app, menu, theme.CornerRadius * dpi);
@@ -339,7 +341,7 @@ internal sealed partial class OverlayWindow
     /// <summary>菜单键（最右 ☰）：三横线自绘，悬停有底（和箭头同一套反馈）。</summary>
     private void DrawPptMenuButton(InkEngine app, in RectF box, bool hot, float alpha = 1f)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
 
         if (hot)
@@ -598,7 +600,7 @@ internal sealed partial class OverlayWindow
 
     private void DrawPptPagePanel(InkEngine app)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         app.PptPanelRect(out var panel);
         DrawPanelCard(app, panel, theme.CornerRadius * dpi);
@@ -629,28 +631,11 @@ internal sealed partial class OverlayWindow
         }
     }
 
-    /// <summary>页码的文字格式（**13 逻辑像素**：条上的主角，比角标 11 大一档）。</summary>
-    private IDWriteTextFormat PptPageFormat(float dpi)
-    {
-        float px = MathF.Max(11f, MathF.Round(13f * dpi));
-        if (_pptPageFmt == null || _pptPageFmtPx != px)
-        {
-            _pptPageFmt?.Dispose();
-            _pptPageFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
-                FontWeight.SemiBold, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
-            _pptPageFmt.TextAlignment = TextAlignment.Center;
-            _pptPageFmt.ParagraphAlignment = ParagraphAlignment.Center;
-            _pptPageFmt.WordWrapping = WordWrapping.NoWrap;
-            _pptPageFmtPx = px;
-        }
-        return _pptPageFmt;
-    }
-
     /// <summary>翻页箭头：自绘 chevron；横排 ◀ / ▶，竖排 ∧ / ∨（1.6 线宽）。</summary>
     private void DrawPptArrow(InkEngine app, in RectF box, bool left, bool hot, bool vertical = false,
         float alpha = 1f)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         if (hot)
         {
@@ -699,7 +684,7 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawPptMenu(InkEngine app)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         app.PptMenuRect(out var menu);
         DrawPanelCard(app, menu, theme.CornerRadius * dpi);
@@ -776,7 +761,7 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawPptHint(InkEngine app)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         app.PptMenuRect(out var anchor);            // 借菜单的位置（就是条的上方）
         var hint = new RectF

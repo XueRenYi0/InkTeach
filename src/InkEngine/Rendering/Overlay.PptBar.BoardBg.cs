@@ -13,7 +13,7 @@ internal sealed partial class OverlayWindow
     /// <summary>白板 ☰ →「白板背景…」的二级浮层：6 个板色 3×2 + 4 档底纹。</summary>
     private void DrawBoardBgFlyout(InkEngine app)
     {
-        float dpi = app.UiUnit;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         app.PptBoardBgRect(out var bg);
         DrawPanelCard(app, bg, theme.CornerRadius * dpi);

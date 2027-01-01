@@ -182,7 +182,7 @@ public partial class InkEngine
         var ui = UiQueryBoundsNow();
         if (!ui.IsEmpty)
         {
-            float uiBottom = ui.MaxY * unit;
+            float uiBottom = ui.MaxY * MainUnit;
             float uiTop = ui.MinY * unit;
             if (uiTop < r.Card.MaxY && uiBottom > r.Card.MinY)
             {

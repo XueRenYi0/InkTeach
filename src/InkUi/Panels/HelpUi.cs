@@ -147,7 +147,7 @@ public sealed partial class FullUi
 
     private float HelpLayoutW()
     {
-        float w = MathF.Min(MoreWidth(), MathF.Max(240f, (_work.MaxX - _work.MinX) - 16f));
+        float w = MathF.Min(MoreWidth(), MathF.Max(240f, (PanelWork.MaxX - PanelWork.MinX) - 16f));
         return MathF.Max(120f, w - MorePad * 2f);
     }
 
@@ -191,7 +191,7 @@ public sealed partial class FullUi
 
     private float MoreHelpH()
     {
-        float workH = _work.MaxY - _work.MinY;
+        float workH = PanelWork.MaxY - PanelWork.MinY;
         float maxPanel = MathF.Max(260f, MathF.Min(workH - 16f, MathF.Min(workH * 0.80f, 520f)));
         return MathF.Min(HelpShellH + HelpDesiredH(), maxPanel);
     }

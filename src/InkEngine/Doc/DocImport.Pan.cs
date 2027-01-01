@@ -650,9 +650,9 @@ public partial class InkEngine
         else if (PageEdgeSideHit(x, y, right, false)) side = 1;
         if (side == 0) return false;
 
-        _pageEdge.Press(x, y, left, right, UiUnit, id);
+        _pageEdge.Press(x, y, left, right, SideUnit, id);
         PageBarFade.Host.NotifyInteraction(NowMs, fromTap: true);
-        int cell = PageEdge.CellAt(x, y, side < 0 ? left : right, UiUnit);
+        int cell = PageEdge.CellAt(x, y, side < 0 ? left : right, SideUnit);
         if (cell == 0) { if (BarPageNow > 1) BarPrev(); } else if (cell == 2) BarNext();
         _dirty = true;
         return true;
@@ -661,10 +661,10 @@ public partial class InkEngine
     /// <summary>移动：更新悬停格与"靠近就显形"的位置；返回 true = 指针就在条上（吃掉这一下）。</summary>
     internal bool PageEdgePointerMove(float x, float y)
     {
-        if (!_pageEdge.Enabled) return false;
+        if (!_pageEdge.Enabled && !Bars.SideExplicit) return false;
         SyncPageEdgeSideMask();
         var (left, right) = PageEdgeOrigins(PageEdgeScreenRect());
-        _pageEdge.Track(x, y, left, right, UiUnit);
+        _pageEdge.Track(x, y, left, right, SideUnit);
         bool hit = PageEdgeVisible && (PageEdgeSideHit(x, y, left, true) || PageEdgeSideHit(x, y, right, false));
         if (hit || _pageEdge.HoverCell >= 0)
             PageBarFade.Host.NotifyInteraction(NowMs, fromTap: false);
@@ -674,7 +674,7 @@ public partial class InkEngine
     /// <summary>指针离开覆盖层：不再算"靠近"（条自己会淡回去）。</summary>
     internal void PageEdgePointerLeft()
     {
-        if (!_pageEdge.Enabled) return;
+        if (!_pageEdge.Enabled && !Bars.SideExplicit) return;
         if (_pageEdge.HoverCell >= 0 || _pageEdge.Capturing)
             PageBarFade.Host.NotifyInteraction(NowMs, fromTap: false);
         _pageEdge.PointerLeft();
@@ -688,15 +688,15 @@ public partial class InkEngine
     /// </summary>
     internal void StepPageEdge()
     {
-        SyncPageEdgeSideMask();
+        StepBarsAuto();
         var (left, right) = PageEdgeOrigins(PageEdgeScreenRect());
         bool vis = PageEdgeVisible;
         int hoverBefore = _pageEdge.HoverCell;
-        _pageEdge.Step(vis, left, right, UiUnit);
+        _pageEdge.Step(vis, left, right, SideUnit);
 
         // 穿透 + 放映：覆盖层收不到指针消息，靠这两块 1/255 的小窗接。
         // 不穿透时覆盖层自己就收得到，小窗一律收掉（别多一层吃点击）。
-        _pageEdge.SyncInputWindows(_hInstance, _className, left, right, UiUnit, needed: vis && PassThrough);
+        _pageEdge.SyncInputWindows(_hInstance, _className, left, right, SideUnit, needed: vis && PassThrough);
 
         if (!vis) return;
         if (_pageEdge.HoverCell >= 0 || hoverBefore >= 0)

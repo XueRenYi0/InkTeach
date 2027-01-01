@@ -69,7 +69,7 @@ internal sealed partial class OverlayWindow
             return false;
         }
 
-        float k = Dpi / 96f * app.UiScale;   // 物理 = 界面逻辑 × k（DPI × 界面缩放）
+        float k = Dpi / 96f * app.MainScale;   // 物理 = 界面逻辑 × k（DPI × 批注栏大小）
 
         // 界面看到的"屏幕"是**整块虚拟桌面**，和 `IUiHost.Screen` 是同一个东西。
         //
@@ -80,7 +80,7 @@ internal sealed partial class OverlayWindow
         //
         // 注：这里的逻辑尺寸仍用全局 DpiScale（第一块屏）。副屏 DPI 不同的完整支持
         // 是二期（难点 4），届时改成按窗口取。
-        var uiScreen = app.UiLogicalScreen;   // 已除以 UiScale（界面放大后，它能摆的地方变小）
+        var uiScreen = app.MainLogicalScreen;   // 已除以批注栏大小（放大后，它能摆的地方变小）
 
         // 界面只在布局会变的时候调（尺寸/DPI 变化）。正常每帧都走缓存。
         if (_uiLayoutBounds.IsEmpty || _uiLayoutDpi != k
@@ -156,7 +156,7 @@ internal sealed partial class OverlayWindow
     /// </summary>
     private void DrawUi(InkEngine app)
     {
-        float k = Dpi / 96f * app.UiScale;
+        float k = Dpi / 96f * app.MainScale;
         // 界面画在自己的绝对逻辑坐标里（和它 Layout 拿到的逻辑屏幕同一套），
         // 引擎负责换算成物理像素：先乘 k（DPI × 界面缩放），再减去窗口原点。
         //
@@ -377,7 +377,7 @@ internal sealed partial class OverlayWindow
         float dpi = dpiScale;
         // 界面的离屏出图必须和 DrawUi 用同一个乘数（DPI × 界面缩放）；
         // 浮动层那条不乘（画布坐标本来就是物理像素，见下面 unit 一段）。
-        float uiK = dpi * app.UiScale;
+        float uiK = dpi * app.MainScale;
         // **两条路的单位不一样**（这一条踩过）：界面画在自己的**逻辑**坐标里，要乘 DPI 换成
         // 物理像素；画布坐标**本身就是物理像素**（上下文 DPI 固定 96，`CanvasToWindow`
         // 也不带缩放），所以 1 个单位就是 1 个位图像素。第一版给浮动层也乘了 DPI，
@@ -488,6 +488,7 @@ internal sealed partial class OverlayWindow
             _ctx.Transform = Matrix3x2.CreateTranslation(-bounds.MinX * uiK + padPx, -bounds.MinY * uiK + padPx);
             DrawPptBar(app);
             DrawPageEdges(app);
+            DrawBarGrips(app);
         }
         if (app.RadialPreviewActive)
         {

@@ -757,8 +757,8 @@ public partial class InkEngine
         if (Ui == null || !UiVisibleNow) return false;
         float sx = cursor.X, sy = cursor.Y;
         if (requireContains && !UiContains(sx, sy)) return false;
-        bool consumed = UiGuard("Wheel",
-            () => Ui.Wheel(sx / UiUnit, sy / UiUnit, delta), false);
+        bool consumed = BarWheel(sx, sy, delta) || UiGuard("Wheel",
+            () => Ui.Wheel(sx / MainUnit, sy / MainUnit, delta), false);
         if (consumed) _dirty = true;
         return consumed;
     }

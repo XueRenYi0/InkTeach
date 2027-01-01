@@ -346,7 +346,7 @@ internal sealed partial class OverlayWindow
         if (app.AnyPageBarVisible
             && (app.PptMenuOpen || app.PptPagePanelOpen || app.PptZoomMenuOpen || app.DocZoomBar
                 || (!app.BoardOn && app.PptMode && app.PptHintVisible)
-                || OverlapsClip(app.PptBarRect(), 28f * app.UiUnit)))
+                || OverlapsClip(app.PptBarRect(), 28f * app.PageUnit)))
             DrawPptBar(app);
         if (app.DocCam.Active && OriginX == 0 && OriginY == 0)
             app.DocCam.RenderChrome(_ctx, app, Width, Height, app.DpiScale * app.UiScale);
@@ -354,8 +354,8 @@ internal sealed partial class OverlayWindow
         // 左右边缘的整页翻页条（2026-11-25，默认关）：同一层、同一套屏幕坐标。
         // 画在 PPT 条之后：它压不到 PPT 条（左右中部 vs 底部），前后只决定重叠时的层级。
         if (app.PageEdgeVisible
-            && (OverlapsClip(app.PageEdgeGroupRect(true), 28f * app.UiUnit)
-                || OverlapsClip(app.PageEdgeGroupRect(false), 28f * app.UiUnit)))
+            && (OverlapsClip(app.PageEdgeGroupRect(true), 28f * app.SideUnit)
+                || OverlapsClip(app.PageEdgeGroupRect(false), 28f * app.SideUnit)))
             DrawPageEdges(app);
 
         // 回放控制条：和 PPT 条同一层（屏幕坐标、`Identity` 变换之下），贴屏幕底边居中。
@@ -419,6 +419,7 @@ internal sealed partial class OverlayWindow
                 _ctx.Transform = Matrix3x2.CreateTranslation(-OriginX, -OriginY);
                 DrawPptBar(app);
                 DrawPageEdges(app);
+                DrawBarGrips(app);
             }
             if (app.RadialPreviewActive)
             {

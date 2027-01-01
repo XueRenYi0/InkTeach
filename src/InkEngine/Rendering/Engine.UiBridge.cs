@@ -42,7 +42,7 @@ public partial class InkEngine
         _uiFaults = 0;
         _uiHover = false;
         // 界面看到的屏幕坐标是逻辑像素：它按自己的逻辑尺寸布局，引擎负责按 DPI×界面缩放 放大。
-        Host = new UiHost(this, UiLogicalScreen, DpiScale, keepScreen);
+        Host = new UiHost(this, MainLogicalScreen, DpiScale, keepScreen);
         Ui.Attach(Host);
         InvalidateUi();
         NotifyUiStateChanged();
@@ -82,32 +82,35 @@ public partial class InkEngine
         MaxY = LogicalVirtualScreen.MaxY / UiScale,
     };
 
-    /// <summary>主屏工作区的"界面逻辑"版（口径同 <see cref="UiLogicalScreen"/>）。</summary>
-    internal RectF UiLogicalWorkArea
-    {
-        get
-        {
-            var w = LogicalPrimaryWorkArea;
-            return new RectF
-            {
-                MinX = w.MinX / UiScale, MinY = w.MinY / UiScale,
-                MaxX = w.MaxX / UiScale, MaxY = w.MaxY / UiScale,
-            };
-        }
-    }
+    /// <summary>
+    /// 批注栏（FullUi）的逻辑屏幕：除的是**批注栏自己的大小**。
+    /// 2027-01-01 起「整体大小」只管更多菜单，FullUi 在这套单位里排批注栏，面板在里面再换算一次。
+    /// </summary>
+    internal RectF MainLogicalScreen => DividedBy(LogicalVirtualScreen, MainScale);
+
+    /// <summary>主屏工作区的批注栏逻辑版（口径同 <see cref="MainLogicalScreen"/>）。</summary>
+    internal RectF MainLogicalWorkArea => DividedBy(LogicalPrimaryWorkArea, MainScale);
+
+    private static RectF DividedBy(in RectF r, float k)
+        => new() { MinX = r.MinX / k, MinY = r.MinY / k, MaxX = r.MaxX / k, MaxY = r.MaxY / k };
 
     /// <summary>
     /// 设置页「界面大小」换档（吸附后立刻生效；落盘由界面负责，见 FullUi.ActivateRow）。
-    /// 界面尺寸体系一变：各窗口的布局缓存作废、宿主拿新的"逻辑屏幕"重算、整帧重画。
     /// </summary>
     internal void SetUiScaleFromUi(float scale)
     {
         scale = UiScalePresets.Snap(scale);
         if (MathF.Abs(scale - UiScale) < 0.001f) return;
         UiScale = scale;
+        UiScaleChanged();
+    }
+
+    /// <summary>界面尺寸体系一变：各窗口的布局缓存作废、宿主拿新的"逻辑屏幕"重算、整帧重画。</summary>
+    private void UiScaleChanged()
+    {
         foreach (var w in _windows) w.InvalidateUiLayout();
-        Host?.UpdateScreen(UiLogicalScreen);
-        Host?.UpdateWorkArea(UiLogicalWorkArea);
+        Host?.UpdateScreen(MainLogicalScreen);
+        Host?.UpdateWorkArea(MainLogicalWorkArea);
         InvalidateUi();
         _dirty = true;
     }
@@ -217,12 +220,12 @@ public partial class InkEngine
         AutoStartOn = AutoStartOn, FileOpenWithOn = FileOpenWithOn, DesktopShortcutsOn = DesktopShortcutsOn, FreezeOn = FreezeOn,
         Board = BoardOn, BoardColor = BoardColor,
         BoardPattern = BoardPattern, BoardPatternStep = BoardPatternStepLogical,
-        BoardOpacity = BoardOpacity, WindowOpacity = WindowOpacity,
+        BoardOpacity = BoardOpacity, WindowOpacity = WindowOpacity, Bars = BarsSnapshot(),
         PageEdgeOn = _pageEdge.Enabled, PageBarEnabled = PageBarEnabled, ZoomBarEnabled = ZoomBarEnabled, PageBarPosition = PageBarPosition,
         AssistiveDotOn = AssistiveDot.Enabled, RadialSectorsRaw = AssistiveDot.SectorsRaw,
         RadialPaletteOn = RadialPaletteEnabled,
         RadialLabelsOn = AssistiveDot.ShowRadialLabels,
-        BarIdleMode = BarIdleMode, BarSuppressed = BarSuppressedNow,
+        BarIdleMode = BarIdleMode, BarSuppressed = MainBarHidden,
         CaptureHideInk = CaptureHideInk, CaptureFullScreen = CaptureFullScreen,
         SelectMode = SelMode, CoordGridDefault = CoordGridDefault,
         DwellShapeOn = DwellShapeEnabled,

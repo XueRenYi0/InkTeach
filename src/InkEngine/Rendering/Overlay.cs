@@ -394,9 +394,8 @@ internal sealed partial class OverlayWindow : IDisposable
     /// <summary>窗口整体透明度的合成期状态（效果组挂在根视觉上；见 WindowOpacityFx）。</summary>
     private readonly WindowOpacityFx _opacityFx = new();
 
-    // 边缘翻页条页码格的小号字（按 DPI 生成 + 缓存；见 Overlay.PageEdge.cs）。
-    private IDWriteTextFormat _pageEdgeFmt;
-    private float _pageEdgeFmtPx;
+    // 翻页条 / 放大条 / 侧边翻页条上的数字（格子放不下自动收一号）。
+    private readonly BarTextFormats _barText = new();
     private bool _inkTrailRuntimeFailed;
     private ID2D1DeviceContext _ctx;
     /// <summary>
@@ -511,9 +510,6 @@ internal sealed partial class OverlayWindow : IDisposable
     /// <summary>上一帧反馈群二维码开着吗——它画在脏区循环外、整屏半透明，开着的每一帧都要整屏重画。</summary>
     private bool _feedbackQrWasVisible;
 
-    /// <summary>页码那一段文字的格式（13 逻辑像素，见 `PptPageFormat`）。</summary>
-    private IDWriteTextFormat _pptPageFmt;
-    private float _pptPageFmtPx;
     /// <summary>悬停提示的两行格式：第一行 12.5、第二行 11（都左对齐，键位跟名称同一行）。</summary>
     private IDWriteTextFormat _tipTitleFmt, _tipNoteFmt;
     private float _tipTitleFmtPx, _tipNoteFmtPx;

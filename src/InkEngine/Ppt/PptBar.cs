@@ -267,10 +267,11 @@ internal static class PptBar
     }
 
     /// <summary>把缩放条的位置夹进屏幕（同 <see cref="ClampTopLeft"/>，宽度用自己的）。</summary>
-    public static Vector2 ClampZoomBarTopLeft(float x, float y, in RectF screen, float dpi, bool vertical = false)
+    public static Vector2 ClampZoomBarTopLeft(float x, float y, in RectF screen, float dpi, bool vertical = false,
+        float margin = EdgeMargin)
     {
         var (sw, sh) = ZoomBarSize(vertical);
-        float w = sw * dpi, h = sh * dpi, m = EdgeMargin * dpi;
+        float w = sw * dpi, h = sh * dpi, m = margin * dpi;
         float minX = screen.MinX + m, maxX = screen.MaxX - m - w;
         if (maxX < minX) maxX = minX;
         float minY = screen.MinY + m, maxY = screen.MaxY - m - h;
@@ -421,10 +422,10 @@ internal static class PptBar
     }
 
     public static Vector2 ClampMergedTopLeft(float x, float y, in RectF screen, float dpi,
-        bool hasZoom, bool vertical)
+        bool hasZoom, bool vertical, float margin = EdgeMargin)
     {
         var (mw, mh) = MergedSize(hasZoom, vertical);
-        float w = mw * dpi, h = mh * dpi, m = EdgeMargin * dpi;
+        float w = mw * dpi, h = mh * dpi, m = margin * dpi;
         float minX = screen.MinX + m, maxX = screen.MaxX - m - w;
         if (maxX < minX) maxX = minX;
         float minY = screen.MinY + m, maxY = screen.MaxY - m - h;

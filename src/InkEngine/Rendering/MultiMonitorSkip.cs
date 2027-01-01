@@ -235,11 +235,11 @@ internal static class WindowSkipScheduler
         // 以前这里另写一份清单，漏了小白点、页码条弹出的菜单，副屏上就停在旧画面。
         // 已经必须画的窗口无需预扫浮层；RenderFrame 会按最新状态收集。
         bool globalOverlay = scene.HasGlobalOverlay;
-        // 界面的逻辑矩形 → 这扇窗的物理像素（和 `PrepareUi` 同一条换算：Dpi/96 × UiScale）。
+        // 界面的逻辑矩形 → 这扇窗的物理像素（和 `PrepareUi` 同一条换算：Dpi/96 × 批注栏大小）。
         RectF uiPhys = RectF.Empty;
         if (!scene.UiLogicalRect.IsEmpty)
         {
-            float k = w.Dpi / 96f * app.UiScale;
+            float k = w.Dpi / 96f * app.MainScale;
             uiPhys = new RectF
             {
                 MinX = scene.UiLogicalRect.MinX * k, MinY = scene.UiLogicalRect.MinY * k,
@@ -291,6 +291,7 @@ internal static class WindowSkipScheduler
         mem.LastDocHidden = app.PassThrough || (app.BoardOn && app.BoardOpacity >= 0.999f);
         mem.LastFrozenDoc = app.BoardFrozenDocActive;
         mem.LastWindowOpacity = app.WindowOpacity;
+        mem.LastBarsVersion = app.Bars.Version;
         mem.HasBaseline = true;
     }
 
@@ -344,6 +345,7 @@ internal static class WindowSkipScheduler
         if ((app.PassThrough || (app.BoardOn && app.BoardOpacity >= 0.999f)) != mem.LastDocHidden) return true;
         if (app.BoardFrozenDocActive != mem.LastFrozenDoc) return true;
         if (MathF.Abs(app.WindowOpacity - mem.LastWindowOpacity) > 0.001f) return true;
+        if (app.Bars.Version != mem.LastBarsVersion) return true;
         return false;
     }
 }
@@ -393,6 +395,8 @@ internal sealed class WindowRenderMemory
     internal bool LastDocHidden;
     internal bool LastFrozenDoc;
     internal float LastWindowOpacity = 1f;
+    /// <summary>四个条的大小 / 透明度 / 开关（见 BarSetup.Version）。</summary>
+    internal int LastBarsVersion;
 
     /// <summary>取这扇窗的记忆（没有就建一份）。</summary>
     internal static WindowRenderMemory For(OverlayWindow w)

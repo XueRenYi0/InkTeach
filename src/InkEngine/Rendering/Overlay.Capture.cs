@@ -856,7 +856,7 @@ internal sealed partial class OverlayWindow
         _readoutFormatSmall?.Dispose();
         _radialHubFmt?.Dispose(); _radialHubFmt = null;
         _radialSectorFmt?.Dispose(); _radialSectorFmt = null;
-        _pageEdgeFmt?.Dispose(); _pageEdgeFmt = null;
+        _barText.Dispose();
         _hudFormat?.Dispose();
         _hudSource?.Dispose();
         _hudTarget?.Dispose();

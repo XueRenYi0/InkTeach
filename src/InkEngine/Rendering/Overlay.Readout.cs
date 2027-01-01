@@ -1594,7 +1594,8 @@ internal sealed partial class OverlayWindow
     private void DrawPageEdges(InkEngine app)
     {
         if (!app.PageEdgeVisible) return;
-        float dpi = app.UiUnit;
+        app.Bars.Drawing = BarKind.Side;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         float alpha = app._pageEdge.Alpha;
         if (alpha <= 0.004f) return;
@@ -1634,7 +1635,7 @@ internal sealed partial class OverlayWindow
                 var box = new Vortice.RawRectF(cell.MinX, cell.MinY, cell.MaxX, cell.MaxY);
 
                 var panel = theme.Panel;
-                _scratch.Color = new Color4(panel.R, panel.G, panel.B, panel.A * alpha * app.WindowOpacity);
+                _scratch.Color = new Color4(panel.R, panel.G, panel.B, panel.A * alpha * app.BarOpacity);
                 _ctx.FillRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch);
 
                 if (hot)
@@ -1646,7 +1647,7 @@ internal sealed partial class OverlayWindow
                 }
 
                 var border = theme.PanelBorder;
-                _scratch.Color = new Color4(border.R, border.G, border.B, border.A * alpha * app.WindowOpacity);
+                _scratch.Color = new Color4(border.R, border.G, border.B, border.A * alpha * app.BarOpacity);
                 _ctx.DrawRoundedRectangle(new RoundedRectangle(box, radius, radius), _scratch, 1f * dpi);
 
                 if (isPage)
@@ -1655,8 +1656,7 @@ internal sealed partial class OverlayWindow
                     // 所以刻意**不给悬停底色**（见 PageEdgePress 的 cell == 1 分支）。
                     var (cur, total0) = app.BarPageText;
                     string rest = $"/{total0}";
-                    float px = MathF.Max(9f, MathF.Round(12f * dpi));
-                    var pfmt = PageEdgePageFormat(px);
+                    var pfmt = _barText.Fit(cur + rest, 12f * dpi, cell.MaxX - cell.MinX - 6f * dpi, MeasureTextWidth);
                     float wCur = MeasureTextWidth(cur, pfmt);
                     float wRest = MeasureTextWidth(rest, pfmt);
                     float total = wCur + wRest;
@@ -1695,7 +1695,7 @@ internal sealed partial class OverlayWindow
         }
     }
 
-    // ---- 透明度：批注栏、翻页条、缩放条、对侧精简条共用一档（设置 → 外观与常规）--------
+    // ---- 透明度：四个条各有各的一档（设置 → 四个条；正在画哪个条见 BarSetup.Drawing）--------
     //
     // 口径和批注栏一致：只淡化外框（底 / 投影 / 描边 / 分隔线），图标和数字保持清晰；
     // 外框淡了以后给它们垫一圈底色光晕，深色、浅色课件上都看得清。
@@ -1703,12 +1703,12 @@ internal sealed partial class OverlayWindow
     /// <summary>条上的线条图标。颜色用 `_scratch` 当前的颜色。</summary>
     private void BarLine(InkEngine app, Vector2 a, Vector2 b, float width)
     {
-        float k = WindowOpacityPresets.HaloStrength(app.WindowOpacity);
+        float k = WindowOpacityPresets.HaloStrength(app.BarOpacity);
         if (k > 0.01f)
         {
             var ink = _scratch.Color;
             _scratch.Color = BarHalo(app, k * ink.A);
-            _ctx.DrawLine(a, b, _scratch, width + 2.4f * app.UiUnit);
+            _ctx.DrawLine(a, b, _scratch, width + 2.4f * app.BarUnit);
             _scratch.Color = ink;
         }
         _ctx.DrawLine(a, b, _scratch, width);
@@ -1717,12 +1717,12 @@ internal sealed partial class OverlayWindow
     /// <summary>条上的数字 / 文字。颜色用 `_scratch` 当前的颜色。</summary>
     private void BarText(InkEngine app, string text, IDWriteTextFormat fmt, Rect box)
     {
-        float k = WindowOpacityPresets.HaloStrength(app.WindowOpacity);
+        float k = WindowOpacityPresets.HaloStrength(app.BarOpacity);
         if (k > 0.01f)
         {
             var ink = _scratch.Color;
             _scratch.Color = BarHalo(app, k * ink.A);
-            float d = 0.9f * app.UiUnit;
+            float d = 0.9f * app.BarUnit;
             for (int i = 0; i < 4; i++)
                 _ctx.DrawText(text, fmt, new Rect(box.X + ((i & 1) == 0 ? -d : d), box.Y + (i < 2 ? -d : d),
                     box.Width, box.Height), _scratch);
@@ -1741,7 +1741,8 @@ internal sealed partial class OverlayWindow
     private void DrawDocZoomBar(InkEngine app)
     {
         if (!app.DocZoomBar) return;
-        float dpi = app.UiUnit;
+        app.Bars.Drawing = BarKind.Zoom;
+        float dpi = app.BarUnit;
         var theme = app.FloatingTheme;
         bool vert = app.DocZoomBarVertical;
         var bar = app.DocZoomBarRect();
@@ -1761,7 +1762,7 @@ internal sealed partial class OverlayWindow
                 MaskTransform = Matrix3x2.Identity,
                 LayerOptions = LayerOptions1.None,
             }, null);
-        DrawPanelCard(app, bar, radius, opacity: app.WindowOpacity);
+        DrawPanelCard(app, bar, radius, opacity: app.BarOpacity);
         if (app.DocZoomBarDragging)
         {
             _scratch.Color = theme.ActiveBg;
@@ -1782,20 +1783,32 @@ internal sealed partial class OverlayWindow
         if (app.PptZoomMenuOpen) DrawPptZoomMenu(app);
     }
 
-    /// <summary>页码格的小号文字格式（按 DPI 生成 + 缓存；量盒子与画字必须同一份）。</summary>
-    private IDWriteTextFormat PageEdgePageFormat(float px)
+    /// <summary>设置页里摆条：每个条描一圈边、朝屏幕中间的角上放一个圆点（拖它改大小，见 BarGrip）。</summary>
+    private void DrawBarGrips(InkEngine app)
     {
-        if (_pageEdgeFmt == null || _pageEdgeFmtPx != px)
+        if (!app.BarsMovable) return;
+        foreach (var (kind, left) in InkEngine.EditableBars)
         {
-            _pageEdgeFmt?.Dispose();
-            _pageEdgeFmt = Gfx.WriteFactory.CreateTextFormat(Loc.FontFamily, null,
-                FontWeight.SemiBold, FontStyle.Normal, FontStretch.Normal, px, Loc.LocaleName);
-            _pageEdgeFmt.TextAlignment = TextAlignment.Center;
-            _pageEdgeFmt.ParagraphAlignment = ParagraphAlignment.Center;
-            _pageEdgeFmt.WordWrapping = WordWrapping.NoWrap;
-            _pageEdgeFmtPx = px;
+            if (kind == BarKind.Side && !app._pageEdge.SideActive(left)) continue;
+            var bar = app.EditableBarRect(kind, left);
+            if (bar.IsEmpty) continue;
+            var box = bar.Inflate(3f * app.DpiScale);
+            DrawBarGrip(app, new Vortice.RawRectF(box.MinX, box.MinY, box.MaxX, box.MaxY), app.BarHandle(kind, bar));
         }
-        return _pageEdgeFmt;
+    }
+
+    private void DrawBarGrip(InkEngine app, in Vortice.RawRectF box, in Vector2 dot)
+    {
+        float dpi = app.DpiScale, r = BarGrip.DotR * dpi;
+        var theme = app.FloatingTheme;
+        _scratch.Color = theme.ActiveBg;
+        _ctx.DrawRoundedRectangle(new RoundedRectangle(box, 14f * dpi, 14f * dpi), _scratch, 1.5f * dpi);
+        _ctx.FillEllipse(new Ellipse(dot, r, r), _scratch);
+        // 圆点里一道斜线：左下—右上还是左上—右下，跟着它能拉的方向走
+        bool down = (dot.X > (box.Left + box.Right) * 0.5f) == (dot.Y > (box.Top + box.Bottom) * 0.5f);
+        var d = new Vector2(0.45f * r, down ? 0.45f * r : -0.45f * r);
+        _scratch.Color = theme.ActiveText;
+        _ctx.DrawLine(dot - d, dot + d, _scratch, 1.6f * dpi);
     }
 
     /// <summary>三件试点“演示定义”叠加层：动点 P、三角形/线段、垂足直角、字母标签。</summary>

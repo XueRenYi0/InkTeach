@@ -728,6 +728,16 @@ public interface IEngineCommands
     /// </summary>
     void SetWindowOpacity(float opacity);
 
+    // ---- 四个条各自的设置（2027-01-01，见 BarSetup）：侧边翻页条 / 底部翻页条 / 放大条 / 批注栏 ----
+    void SetBarScale(BarKind bar, float scale);
+    void SetBarOpacity(BarKind bar, float opacity);
+    /// <summary>某个条的开关；<paramref name="left"/> 只对侧边翻页条有意义（左右分开开关）。</summary>
+    void SetBarOn(BarKind bar, bool left, bool on);
+    void SetBarVertical(BarKind bar, bool vertical);
+    void ResetBar(BarKind bar);
+    /// <summary>第一次用上四条独立设置时把当时的整体大小、共用透明度抄给四个条（只做一次）。</summary>
+    void AdoptBars();
+
     /// <summary>
     /// **屏幕左右边缘的整页翻页条**（2026-11-25，默认关）。开着时 PPT 放映和白板
     /// 会在左右中部各画三条小方块（上翻 / 页码 / 下翻），透明度和工具栏一致，始终可见。
@@ -1904,6 +1914,9 @@ public readonly struct UiState
     /// ⚠ 这是 struct，不能带字段初始值；无窗口的宿主自己给初值（见 SettingsAudit.AuditHost）。
     /// </summary>
     public float WindowOpacity { get; init; }
+    /// <summary>四个条各自的大小、透明度、开关、方向。</summary>
+    public BarsView Bars { get; init; } = new(new(1f, 1f), new(1f, 1f), new(1f, 1f), new(1f, 1f),
+        false, false, true, false, false);
 
     /// <summary>「非课件时工具栏」当前档位（Off / StowEdge / PptOnlyTray）。</summary>
     public BarIdleMode BarIdleMode { get; init; }

@@ -857,6 +857,7 @@ public partial class InkEngine
         _pageEdge.Enabled = GetUiPref("pageEdge") != "0";
         _pageEdge.EnabledExplicit = GetUiPref("pageEdge") != null;
         LoadPageBarPositionPref();
+        Bars.Load(GetUiPref);
         // **非课件时工具栏**（沿用 "barOnlyPpt" 键）："1"=仅 PPT 显示，"stow"=收球贴边，其余=保持显示。
         BarIdleMode = ParseBarIdleMode(GetUiPref("barOnlyPpt"));
         for (int i = 0; i < args.Length - 1; i++)
@@ -1374,13 +1375,13 @@ public partial class InkEngine
         PressureSim.DpiScale = DpiScale;    // 模拟压力按 72dpi 口径换算距离（见 PressureSim）
         PressureSim.BumpVersion();
 
-        Host?.UpdateScreen(UiLogicalScreen);
-        Host?.UpdateWorkArea(UiLogicalWorkArea);
+        Host?.UpdateScreen(MainLogicalScreen);
+        Host?.UpdateWorkArea(MainLogicalWorkArea);
 
         // 托盘图标：自检模式不建，显隐由主循环每帧 Update(WantTray) 决定。
         if (!SelfCheckMode && _windows.Count > 0)
             _tray = new TrayIcon(_windows[0].Hwnd, ToggleBarFromTray, ExitPptOnlyFromTray,
-                ShowSettingsFromTray, QuitFromUi, () => !BarSuppressedNow);
+                ShowSettingsFromTray, QuitFromUi, () => !MainBarHidden);
 
         Console.WriteLine($"DPI 缩放 {DpiScale:F2}（逻辑 {_windows[0].Width / DpiScale:F0}x{_windows[0].Height / DpiScale:F0}），"
                           + $"界面缩放 {UiScale:F2}（{UiScalePresets.Name(UiScale)}）");

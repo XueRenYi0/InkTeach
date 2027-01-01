@@ -657,7 +657,7 @@ public partial class InkEngine
     internal void ActivateFromExternal()
     {
         Console.WriteLine("启动：收到第二个实例的激活请求");
-        if (BarSuppressedNow) BarTempShown = true;
+        if (MainBarHidden) BarTempShown = true;
         if (_startupPassive)
         {
             _startupPassive = false;
@@ -770,7 +770,7 @@ public partial class InkEngine
         {
             if (Ui != null) UiGuard("Activate", () => Ui.Activate());
         }
-        else if (BarSuppressedNow && !PassThrough && !BoardOn && !DocView.IsOpen)
+        else if (MainBarHidden && !PassThrough && !BoardOn && !DocView.IsOpen)
         {
             SetPassThrough(true);
         }
@@ -1032,7 +1032,7 @@ public partial class InkEngine
         // 引擎仍会把每一次按下转给界面；界面如果还按自己的几何去吃点击，
         // 就会把截图确认键（正好压在工具条那一块）吃掉——只能按 Enter。
         if (!UiVisibleNow || CaptureActive || ColorPickActive || LibraryPlacementMode) return false;
-        var e = new UiPointerEvent(x / UiUnit, y / UiUnit, pressure, fromPen, eraserTip,
+        var e = new UiPointerEvent(x / MainUnit, y / MainUnit, pressure, fromPen, eraserTip,
                                    fromTouch, pointerId);
         if (!UiGuard("PointerDown", () => Ui.PointerDown(e), false)) return false;
         _uiPointers.Add(pointerId);
@@ -1064,7 +1064,7 @@ public partial class InkEngine
 
         // 只有在界面已经捕获输入或指针落在界面矩形内时才转发，避免没必要的调用。
         if (!UiOwnsPointer(pointerId) && !UiContains(x, y)) return false;
-        var e = new UiPointerEvent(x / UiUnit, y / UiUnit, pressure, fromPen, eraserTip,
+        var e = new UiPointerEvent(x / MainUnit, y / MainUnit, pressure, fromPen, eraserTip,
                                    fromTouch, pointerId);
         return UiGuard("PointerMove", () => Ui.PointerMove(e), false);
     }
@@ -1079,7 +1079,7 @@ public partial class InkEngine
             return false;
         }
         // 只有按下归界面的这根指针才能在界面销账。
-        var e = new UiPointerEvent(x / UiUnit, y / UiUnit, pressure, fromPen, eraserTip,
+        var e = new UiPointerEvent(x / MainUnit, y / MainUnit, pressure, fromPen, eraserTip,
                                    fromTouch, pointerId);
         bool consumed = UiGuard("PointerUp", () => Ui.PointerUp(e), false);
         _uiPointers.Remove(pointerId);
@@ -1117,17 +1117,17 @@ public partial class InkEngine
 
     // 自检钩子：直接走真实 UI 包装（含 FromTouch 标志），避免自检绕过它。
     internal bool UiPointerDownForTest(float logicalX, float logicalY, bool fromTouch, uint id)
-        => UiPointerDown(logicalX * UiUnit, logicalY * UiUnit, 0.5f, false, false, fromTouch, id);
+        => UiPointerDown(logicalX * MainUnit, logicalY * MainUnit, 0.5f, false, false, fromTouch, id);
     internal bool UiPointerMoveForTest(float logicalX, float logicalY, bool fromTouch, uint id)
-        => UiPointerMove(logicalX * UiUnit, logicalY * UiUnit, 0.5f, false, false, fromTouch, id);
+        => UiPointerMove(logicalX * MainUnit, logicalY * MainUnit, 0.5f, false, false, fromTouch, id);
     internal bool UiPointerUpForTest(float logicalX, float logicalY, bool fromTouch, uint id)
-        => UiPointerUp(logicalX * UiUnit, logicalY * UiUnit, 0.5f, false, false, fromTouch, id);
+        => UiPointerUp(logicalX * MainUnit, logicalY * MainUnit, 0.5f, false, false, fromTouch, id);
 
     private bool UiContains(float x, float y)
     {
         if (LibraryPlacementMode) return false;   // 工具栏已让位，整屏归画布
         if (!UiVisibleNow || CaptureActive || ColorPickActive) return false;
-        float unit = UiUnit;
+        float unit = MainUnit;
         return UiGuard("InputHitTest", () => Ui.InputHitTest(x / unit, y / unit), false);
     }
 
@@ -1347,7 +1347,15 @@ public partial class InkEngine
         Ui == null ? RectF.Empty : UiGuard("ChromeBounds", () => Ui.ChromeBounds, RectF.Empty);
     /// <summary>主条那一条（不含上带）。收藏弹窗默认位置用它的上沿。</summary>
     internal RectF UiBarBoundsNow() =>
-        Ui == null ? RectF.Empty : UiGuard("BarBounds", () => Ui.BarBounds, RectF.Empty);
+        Ui == null ? RectF.Empty : MainToOverall(UiGuard("BarBounds", () => Ui.BarBounds, RectF.Empty));
+
+    /// <summary>批注栏有自己的大小，收藏面板、插件这些还按「整体大小」排版：给它们的坐标先换过去。</summary>
+    private RectF MainToOverall(in RectF r)
+    {
+        float k = MainScale / UiScale;
+        return r.IsEmpty || k == 1f ? r
+            : new RectF { MinX = r.MinX * k, MinY = r.MinY * k, MaxX = r.MaxX * k, MaxY = r.MaxY * k };
+    }
 
     /// <summary>
     /// 这一点是不是落在"界面临时弹层"（分类下拉 / 动作菜单 / 调色盘）里。
@@ -1357,7 +1365,7 @@ public partial class InkEngine
     {
         if (LibraryPlacementMode) return false;   // 工具栏已让位
         if (!UiVisibleNow || CaptureActive || ColorPickActive) return false;
-        float dpi = UiUnit;
+        float dpi = MainUnit;
         float lx = x / dpi, ly = y / dpi;
         if (!UiGuard("InputHitTest", () => Ui.InputHitTest(lx, ly), false)) return false;
         var c = UiChromeBoundsNow();
@@ -1431,10 +1439,10 @@ public partial class InkEngine
         foreach (var r in _uiInputLocalRects)
         {
             if (r.IsEmpty) continue;
-            int l = (int)MathF.Floor(r.MinX * UiUnit);
-            int t = (int)MathF.Floor(r.MinY * UiUnit);
-            int rr = (int)MathF.Ceiling(r.MaxX * UiUnit);
-            int bb = (int)MathF.Ceiling(r.MaxY * UiUnit);
+            int l = (int)MathF.Floor(r.MinX * MainUnit);
+            int t = (int)MathF.Floor(r.MinY * MainUnit);
+            int rr = (int)MathF.Ceiling(r.MaxX * MainUnit);
+            int bb = (int)MathF.Ceiling(r.MaxY * MainUnit);
             if (rr <= l || bb <= t) continue;
             _uiInputPhysRectsNow.Add(new RectF { MinX = l, MinY = t, MaxX = rr, MaxY = bb });
         }
@@ -1722,8 +1730,8 @@ public partial class InkEngine
                 if (Ui == null) return IntPtr.Zero;
                 int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
                 Native.GetCursorPos(out var cursor);
-                bool consumed = UiGuard("Wheel",
-                    () => Ui.Wheel(cursor.X / UiUnit, cursor.Y / UiUnit, delta), false);
+                bool consumed = BarWheel(cursor.X, cursor.Y, delta) || UiGuard("Wheel",
+                    () => Ui.Wheel(cursor.X / MainUnit, cursor.Y / MainUnit, delta), false);
                 if (consumed) _dirty = true;
                 return IntPtr.Zero;
             }

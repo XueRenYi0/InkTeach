@@ -1042,6 +1042,7 @@ public sealed partial class FullUi : IOverlayUi
             _host.Commands.SetUiScale(ui.UiScale);
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyWindowOpacity, "windowOpacity"))
             _host.Commands.SetWindowOpacity(ui.WindowOpacity);
+        _host.Commands.AdoptBars();      // 整体大小 / 共用透明度都就位了：第一次启动时抄给四个条
         if (ShouldPushEngineUiPref(UiProfilePreferences.KeyBarOnlyPpt, "barOnlyPpt"))
             _host.Commands.SetBarIdleMode(ParseBarOnlyPptPref(ui.BarOnlyPpt));
         _host.Commands.SetCanvasTopmost(ui.CanvasTopmost);
@@ -1890,7 +1891,7 @@ public sealed partial class FullUi : IOverlayUi
         // 那会让默认位置把面板夹到屏幕左上角。
         var w = _host?.WorkArea ?? default;
         _work = (w.MaxX > w.MinX && w.MaxY > w.MinY) ? w : screen;
-        _pageHost?.SetWorkArea(_work);
+        _pageHost?.SetWorkArea(PanelWork);
         ClampSettingsScroll();
         _frameShiftValid = false;          // 屏幕/DPI 变了：旧的位移快照作废
         return QueryBounds();
@@ -2609,10 +2610,13 @@ public sealed partial class FullUi : IOverlayUi
     private const string MainBarXPref = "mainBarX";
     private const string MainBarYPref = "mainBarY";
 
+    /// <summary>批注栏自己的大小（1 = 标准）。</summary>
+    private float BarScale => _host?.State.Bars.Main.Scale ?? 0f;
+
     /// <summary>老师上次定下的主栏位置；没定过 / 读坏了 = null（回默认锚点）。</summary>
     private Vector2? SavedBarPlace()
     {
-        float k = _host?.UiScale ?? 0f;
+        float k = BarScale;
         if (!(k > 0f)
             || !float.TryParse(_host.GetPref(MainBarXPref), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out float x)
@@ -2627,11 +2631,14 @@ public sealed partial class FullUi : IOverlayUi
     private void SaveBarPlace()
     {
         if (_host == null || _anchor == null || IsDocCamMode) return;
-        var a = Anchor();
-        float k = _host.UiScale;
+        WriteBarPlace((Anchor() - new Vector2(_screen.MinX, _screen.MinY)) * BarScale);
+    }
+
+    private void WriteBarPlace(Vector2 offset)
+    {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        _host.SetPref(MainBarXPref, ((a.X - _screen.MinX) * k).ToString("F2", inv));
-        _host.SetPref(MainBarYPref, ((a.Y - _screen.MinY) * k).ToString("F2", inv));
+        _host.SetPref(MainBarXPref, offset.X.ToString("F2", inv));
+        _host.SetPref(MainBarYPref, offset.Y.ToString("F2", inv));
     }
 
     /// <summary>老师在设置里主动选了方向 / 默认位置 / 布局方案：旧位置作废，回新锚点。</summary>
@@ -2652,8 +2659,9 @@ public sealed partial class FullUi : IOverlayUi
         float top = BandAbove() ? a.Y - bandH : a.Y;
         float bottom = top + h;
 
-        float x = Math.Clamp(a.X, _screen.MinX + Tokens.DockGap,
-                                    _screen.MaxX - Tokens.DockGap - w);
+        // 屏幕比条还窄（小屏、或条调得很大）：钉在左边。上限小于下限时 Math.Clamp 会直接抛异常。
+        float minX = _screen.MinX + Tokens.DockGap;
+        float x = Math.Clamp(a.X, minX, MathF.Max(minX, _screen.MaxX - Tokens.DockGap - w));
         float y = a.Y;
         if (top < _screen.MinY + Tokens.DockGap) y += _screen.MinY + Tokens.DockGap - top;
         if (bottom > _screen.MaxY - Tokens.DockGap) y -= bottom - (_screen.MaxY - Tokens.DockGap);

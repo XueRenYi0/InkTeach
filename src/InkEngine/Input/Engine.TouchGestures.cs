@@ -990,7 +990,7 @@ public partial class InkEngine
         if (!_g2UiScroll && UiVisibleNow && Ui != null)
         {
             var begin = new UiTouchScrollEvent(UiTouchScrollPhase.Begin,
-                midScreen.X / UiUnit, midScreen.Y / UiUnit, 0f, 0f, NowMs);
+                midScreen.X / MainUnit, midScreen.Y / MainUnit, 0f, 0f, NowMs);
             if (Ui.TouchScroll(begin)) _g2UiScroll = true;
         }
         if (_g2UiScroll)
@@ -1030,17 +1030,17 @@ public partial class InkEngine
         if (!_g2UiScroll && UiVisibleNow && Ui != null)
         {
             var begin = new UiTouchScrollEvent(UiTouchScrollPhase.Begin,
-                midScreen.X / UiUnit, midScreen.Y / UiUnit, 0f, 0f, NowMs);
+                midScreen.X / MainUnit, midScreen.Y / MainUnit, 0f, 0f, NowMs);
             if (Ui.TouchScroll(begin)) _g2UiScroll = true;
         }
         if (_g2UiScroll)
         {
-            float uiDy = use * TouchScrollGain / UiUnit;
+            float uiDy = use * TouchScrollGain / MainUnit;
             float uiVy = uiDy / (float)dtMs;
             _g2UiVy = Math.Clamp(_g2UiVy * 0.70f + uiVy * 0.30f,
                                  -TouchFlingMax, TouchFlingMax);
             Ui?.TouchScroll(new UiTouchScrollEvent(UiTouchScrollPhase.Move,
-                midScreen.X / UiUnit, midScreen.Y / UiUnit, uiDy, _g2UiVy, NowMs));
+                midScreen.X / MainUnit, midScreen.Y / MainUnit, uiDy, _g2UiVy, NowMs));
             return;
         }
         float gain = DocView.IsOpen && !BoardOn ? 1f : TouchScrollGain;
@@ -1087,7 +1087,7 @@ public partial class InkEngine
         if (_g2UiScroll)
         {
             Ui?.TouchScroll(new UiTouchScrollEvent(UiTouchScrollPhase.End,
-                _g2LastMid.X / UiUnit, _g2LastMid.Y / UiUnit, 0f, _g2UiVy, NowMs));
+                _g2LastMid.X / MainUnit, _g2LastMid.Y / MainUnit, 0f, _g2UiVy, NowMs));
             _g2UiScroll = false;
             _g2UiVy = 0f;
             _g2Tap = false;

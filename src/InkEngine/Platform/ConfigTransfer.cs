@@ -443,6 +443,7 @@ public partial class InkEngine
     {
         LoadRadialPrefs();
         LoadPageBarPositionPref();
+        Bars.Load(GetUiPref);
         LoadTouchPrefs();
         _pageEdge.Enabled = GetUiPref("pageEdge") != "0";
         _pageEdge.EnabledExplicit = GetUiPref("pageEdge") != null;

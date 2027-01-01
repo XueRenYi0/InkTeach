@@ -504,20 +504,20 @@ public partial class InkEngine
     {
         if (!_pageEdge.SideActive(left)) return RectF.Empty;
         var o = PageEdgeOrigin(screen, left);
-        return PageEdge.GroupRectAt(o.X, o.Y, UiUnit);
+        return PageEdge.GroupRectAt(o.X, o.Y, SideUnit);
     }
 
     private RectF PageEdgeCellRectAt(in RectF screen, bool left, int index)
     {
         if (!_pageEdge.SideActive(left)) return RectF.Empty;
         var o = PageEdgeOrigin(screen, left);
-        return PageEdge.CellRectAt(o.X, o.Y, index, UiUnit);
+        return PageEdge.CellRectAt(o.X, o.Y, index, SideUnit);
     }
 
     private bool PageEdgeSideHit(float x, float y, in Vector2 origin, bool left)
     {
         if (!_pageEdge.SideActive(left)) return false;
-        var rect = PageEdge.GroupRectAt(origin.X, origin.Y, UiUnit);
+        var rect = PageEdge.GroupRectAt(origin.X, origin.Y, SideUnit);
         return !rect.IsEmpty && rect.Contains(x, y);
     }
 
@@ -531,7 +531,9 @@ public partial class InkEngine
     /// <summary>边缘翻页条组左上角（物理像素）：有 Profile 契约按锚点，否则旧默认几何。</summary>
     private Vector2 PageEdgeOrigin(in RectF screen, bool left)
     {
-        float dpi = UiUnit;
+        float dpi = SideUnit;
+        var own = Bars.SidePos[left ? 0 : 1];
+        if (!float.IsNaN(own.X)) return ClampSide(own * DpiScale + new Vector2(screen.MinX, screen.MinY), screen);
         var spec = ActivePageEdgeSpec();
         Vector2 pos;
         if (spec.Valid && UiBarLayout.TryPlacePageEdge(spec, screen, dpi, left, out var tl))
@@ -598,7 +600,9 @@ public partial class InkEngine
     private int SyncPageEdgeSideMask()
     {
         var pos = BarLayout.PageBarPosition;
-        if (pos == PageZoomBarPosition.Symmetric)
+        if (Bars.SideExplicit)      // 老师自己开关过：左右各听各的，和布局、和底部翻页条的开关都没关系
+            _pageEdge.ActiveSideMask = (Bars.LeftOn == true ? 1 : 0) | (Bars.RightOn == true ? 2 : 0);
+        else if (pos == PageZoomBarPosition.Symmetric)
         {
             bool fullOnRight = BarLayout.SymmetricFullOnRight(MainBarRectPhysical(), ScreenRectPhysical());
             _pageEdge.ActiveSideMask = fullOnRight ? 1 : 2;
@@ -615,17 +619,16 @@ public partial class InkEngine
     {
         get
         {
-            if (!BarLayout.PageBarEnabled) return false;
+            bool own = Bars.SideExplicit;
+            if (!own && !BarLayout.PageBarEnabled) return false;
             int mask = SyncPageEdgeSideMask();
             if (mask == 0) return false;
-            if (BarLayout.PreviewActive && UiOverlayOpen
-                && BarLayout.PageBarPosition == PageZoomBarPosition.Symmetric)
-                return true;
-            bool symmetric = BarLayout.PageBarPosition == PageZoomBarPosition.Symmetric;
+            bool symmetric = own || BarLayout.PageBarPosition == PageZoomBarPosition.Symmetric;
+            if (BarLayout.PreviewActive && UiOverlayOpen && symmetric) return true;
             bool modeOk = symmetric
                 ? (BoardOn || PptMode || DocView.IsOpen)
                 : (BoardOn || (PptMode && !DocView.IsOpen));
-            return _pageEdge.Enabled
+            return (own || _pageEdge.Enabled)
                 && modeOk
                 && !Replay.Active && !CaptureActive && !ColorPickActive
                 && !LibraryPlacementMode && !FeedbackQrVisible && !_textBoxEditing

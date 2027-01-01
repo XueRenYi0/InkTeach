@@ -316,21 +316,21 @@ public sealed partial class FullUi
     private RectF LangMenuRect()
     {
         var row = MoreRowRect(RowIndex(Row.Language));
-        float w = MathF.Min(LangMenuW, _screen.MaxX - _screen.MinX - 16f);
+        float w = MathF.Min(LangMenuW, PanelScreen.MaxX - PanelScreen.MinX - 16f);
         float h = LangMenuH;
         // 右边缘让开设置页滚动条 10px：否则下拉自己的细滚动条和蓝色页面滚动条挨在一起。
         float x = row.MaxX - 10f - w;
         float y = row.MaxY + 6f;
         const float m = 8f;
-        if (y + h > _screen.MaxY - m) y = row.MinY - 6f - h;
-        y = Math.Clamp(y, _screen.MinY + m, MathF.Max(_screen.MinY + m, _screen.MaxY - m - h));
+        if (y + h > PanelScreen.MaxY - m) y = row.MinY - 6f - h;
+        y = Math.Clamp(y, PanelScreen.MinY + m, MathF.Max(PanelScreen.MinY + m, PanelScreen.MaxY - m - h));
         // 翻到上方时会压住标题栏右侧的 ✕：整体左移一点，把关闭按钮让出来。
         if (y < MoreHeaderRect().MaxY)
         {
             float safeRight = MoreCloseRect().MinX - 8f;
             if (x + w > safeRight) x = safeRight - w;
         }
-        x = Math.Clamp(x, _screen.MinX + m, MathF.Max(_screen.MinX + m, _screen.MaxX - m - w));
+        x = Math.Clamp(x, PanelScreen.MinX + m, MathF.Max(PanelScreen.MinX + m, PanelScreen.MaxX - m - w));
         return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
     }
 
@@ -725,18 +725,21 @@ public sealed partial class FullUi
         UpdateMoreHeight();
 
         var scrim = _dark ? Tokens.ScrimDark : Tokens.ScrimLight;
-        ctx.FillRectangle(
-            new Vortice.RawRectF(_screen.MinX, _screen.MinY, _screen.MaxX, _screen.MaxY),
-            Brush(ctx, new Color4(scrim.R, scrim.G, scrim.B, QA(scrim.A * a))));
+        var shade = Brush(ctx, new Color4(scrim.R, scrim.G, scrim.B, QA(scrim.A * a)));
+        if (EditingBars) DrawScrimAroundBar(ctx, shade);      // 正在摆条：批注栏要看得清，不压暗
+        else ctx.FillRectangle(
+            new Vortice.RawRectF(_screen.MinX, _screen.MinY, _screen.MaxX, _screen.MaxY), shade);
 
-        var r = MoreRect();
+        // 面板（更多 / 设置 / 说明…）按「整体大小」排版，批注栏按自己的大小：这里换一次单位，里面照旧。
         var saved = ctx.Transform;
+        var panelSpace = Matrix3x2.CreateScale(PanelK) * saved;
+        var r = MoreRect();
         float k = 0.97f + 0.03f * a;
         var c = new Vector2((r.MinX + r.MaxX) * 0.5f, (r.MinY + r.MaxY) * 0.5f);
         ctx.Transform = Matrix3x2.CreateTranslation(-c.X, -c.Y)
                       * Matrix3x2.CreateScale(k, k)
                       * Matrix3x2.CreateTranslation(c.X, c.Y)
-                      * saved;
+                      * panelSpace;
         try { DrawMorePanelCore(ctx); }
         finally { ctx.Transform = saved; }
     }
@@ -1820,6 +1823,9 @@ public sealed partial class FullUi
         // 点面板外 = 关闭，而且这一下**不落墨**（消费掉；这也是自检要钉的一条）。
         if (_moreOpen)
         {
+            var bar = p;                       // 批注栏自己的单位（按住它拖位置时用）
+            var pe = ToPanel(e);
+            _pressPos = p = new Vector2(pe.X, pe.Y);
             // 录入快捷键时点面板别处：先退出录入态（点另一个胶囊会重新进入）。
             if (_morePage == MorePage.Settings && _hotkeyRecordIndex >= 0)
                 CancelHotkeyRecording();
@@ -1842,7 +1848,7 @@ public sealed partial class FullUi
                 CloseLangMenu();
                 return true;
             }
-            if (SettingsTouchDown(e, p)) return true;
+            if (SettingsTouchDown(pe, p)) return true;
 
             // **关闭判定加固**（2026-12-05 用户报"点叉号和空白关不掉、移鼠标才关"）。
             //
@@ -1861,10 +1867,11 @@ public sealed partial class FullUi
             {
                 if (_morePage == MorePage.Settings)
                 {
-                    if (BarRect().Contains(p.X, p.Y))
+                    if (BarGripPress(e)) return true;
+                    if (BarRect().Contains(bar.X, bar.Y))
                     {
                         _settingsBarDrag = true;
-                        _dragStart = p;
+                        _dragStart = bar;
                         _dragOrigin = Anchor();
                         _dragMoved = false;
                         return true;
@@ -1901,7 +1908,7 @@ public sealed partial class FullUi
             }
             if (_morePage == MorePage.Plugins && _pageHost?.Current is PluginsPage pluginsDown)
             {
-                pluginsDown.PointerDown(e);
+                pluginsDown.PointerDown(pe);
                 return true;
             }
             if (hit >= MoreHitSettingsNav && hit < MoreHitSettingsNav + SettingsCatNames.Length)
@@ -2119,6 +2126,123 @@ public sealed partial class FullUi
     }
 
     /// <summary>屏幕坐标 → "没有平移过的"布局坐标（贴边隐藏会整体平移一次）。</summary>
+    /// <summary>
+    /// 批注栏单位 → 面板单位：两者一个跟批注栏自己的大小、一个跟「整体大小」（2027-01-01 起各管各的）。
+    /// 没单独调过批注栏大小时就是 1，走的还是原来那套数。
+    /// </summary>
+    private float PanelK
+    {
+        get
+        {
+            float bar = _host?.State.Bars.Main.Scale ?? 0f, overall = _host?.UiScale ?? 0f;
+            return bar > 0f && overall > 0f ? overall / bar : 1f;
+        }
+    }
+
+    // ---- 设置页里摆批注栏：角上圆点 / 滚轮改大小（按住条身挪位置见 `_settingsBarDrag`）----
+
+    private readonly BarGrip _barGrip = new();
+
+    /// <summary>设置页正停在"四个条"那一段、批注栏也开着：画边框和圆点，滚轮归条。</summary>
+    private bool EditingBars => _moreOpen && _morePage == MorePage.Settings && BarsSectionShown()
+                                && !BandSuppressed && !IsDocCamMode;
+
+    private static RectF Times(in RectF r, float k)
+        => new() { MinX = r.MinX * k, MinY = r.MinY * k, MaxX = r.MaxX * k, MaxY = r.MaxY * k };
+
+    private bool BarGripPress(in UiPointerEvent e)
+    {
+        if (!EditingBars) return false;
+        // 手柄要跟着手指走，而手指拖的时候条自己的单位一直在变：一律换成 DPI 逻辑像素来算
+        var bar = Times(BarRect(), BarScale);
+        var at = BarGrip.HandleAt(bar, Times(_screen, BarScale));
+        if (Vector2.Distance(new Vector2(e.X, e.Y) * BarScale, at) > BarGrip.HitR) return false;
+        _barGrip.BeginResize(BarKind.Main, false, bar, at, BarScale);
+        return true;
+    }
+
+    /// <summary>批注栏改大小。贴边的那边还贴着、居中的还居中；没定过位置的照旧走默认位置。</summary>
+    private void ScaleBar(float scale, bool byGrip = false)
+    {
+        float k = BarScale, cap = BarScaleCap();
+        scale = BarSetup.SnapScale(scale > k ? MathF.Min(scale, MathF.Max(k, cap)) : scale);
+        if (_host == null || !(k > 0f) || MathF.Abs(scale - k) < 0.001f) return;
+        var bar = BarRect();
+        // 按老师放的地方算，不按眼下画的地方：结束放映的尾按钮会把条临时往左挤一点，
+        // 拿挤过的位置去存，放大再缩回来就回不到原处了。
+        var old = Times(bar, k);
+        if (!byGrip)
+        {
+            var push = (RawAnchor() - Anchor()) * k;
+            old = new RectF { MinX = old.MinX + push.X, MinY = old.MinY + push.Y, MaxX = old.MaxX + push.X, MaxY = old.MaxY + push.Y };
+        }
+        var now = new RectF { MaxX = (bar.MaxX - bar.MinX) * scale, MaxY = (bar.MaxY - bar.MinY) * scale };
+        var screen = Times(_screen, k);
+        if (byGrip || SavedBarPlace() != null)
+        {
+            var at = byGrip ? _barGrip.TopLeftFor(now) : BarGrip.KeepPlace(old, now,
+                Times(_screen, k).Inflate(-Tokens.DockGap * k), Times(_screen, k).Inflate(-Tokens.DockGap * scale));
+            var anchor = Anchor() - new Vector2(bar.MinX, bar.MinY);      // 存的是锚点，不一定是条的左上角
+            WriteBarPlace(at - new Vector2(screen.MinX, screen.MinY) + anchor * scale);
+        }
+        _host.Commands.SetBarScale(BarKind.Main, scale);
+        Layout(_host.Screen, _host.DpiScale);      // 单位变了，当场按新单位摆好，别等下一帧跳一下
+        Invalidate();
+    }
+
+    /// <summary>
+    /// 批注栏在这块屏幕上最多放到几倍：整条（工具多的时候很长）不许伸出屏幕；
+    /// 也得给贴着它弹出来的调色板、笔属性留下够用的高和宽（1.3 倍是老版本本来就有的档，一直放得下）。
+    /// </summary>
+    private float BarScaleCap()
+    {
+        float k = BarScale, w = (_screen.MaxX - _screen.MinX) * k, h = (_screen.MaxY - _screen.MinY) * k;
+        var bar = BarRect();
+        float gap = Tokens.DockGap * 2f + TailGap;       // 尾按钮（结束放映 / 退出白板）不管这会儿在不在，都先留好它的地方
+        bool vert = _barPlan.IsVertical;
+        float fit = MathF.Min(w / (bar.MaxX - bar.MinX + gap + (vert ? 0f : TailHorizontalWidth())),
+                              h / (bar.MaxY - bar.MinY + gap + (vert ? TailVerticalHeight() : 0f)));
+        float cap = MathF.Min(fit, MathF.Max(1.3f, MathF.Min(w / 1050f, h / 590f)));
+        return Math.Clamp(MathF.Floor(cap / BarSetup.Step + 0.001f) * BarSetup.Step, BarSetup.MinScale, BarSetup.MaxScale);
+    }
+
+    internal float BarScaleCapForTest => BarScaleCap();
+    internal void ScaleBarForTest(float scale) => ScaleBar(scale);
+
+    /// <summary>压暗整屏，唯独把批注栏那一块让出来，再给它描边、加改大小的圆点。</summary>
+    private void DrawScrimAroundBar(ID2D1DeviceContext ctx, ID2D1Brush shade)
+    {
+        var b = BarRect();
+        ctx.FillRectangle(new Vortice.RawRectF(_screen.MinX, _screen.MinY, _screen.MaxX, b.MinY), shade);
+        ctx.FillRectangle(new Vortice.RawRectF(_screen.MinX, b.MaxY, _screen.MaxX, _screen.MaxY), shade);
+        ctx.FillRectangle(new Vortice.RawRectF(_screen.MinX, b.MinY, b.MinX, b.MaxY), shade);
+        ctx.FillRectangle(new Vortice.RawRectF(b.MaxX, b.MinY, _screen.MaxX, b.MaxY), shade);
+
+        float u = 1f / BarScale;             // 手柄大小跟 DPI 走，不跟着条一起变大变小
+        var accent = Brush(ctx, Tokens.Accent);
+        var o = b.Inflate(3f * u);
+        ctx.DrawRoundedRectangle(new RoundedRectangle(new Vortice.RawRectF(o.MinX, o.MinY, o.MaxX, o.MaxY),
+            14f * u, 14f * u), accent, 1.5f * u);
+        var at = BarGrip.HandleAt(b, _screen);
+        float r = BarGrip.DotR * u;
+        ctx.FillEllipse(new Ellipse(at, r, r), accent);
+        bool down = (at.X > (b.MinX + b.MaxX) * 0.5f) == (at.Y > (b.MinY + b.MaxY) * 0.5f);
+        var d = new Vector2(0.45f * r, down ? 0.45f * r : -0.45f * r);
+        ctx.DrawLine(at - d, at + d, Brush(ctx, new Color4(1f, 1f, 1f, 1f)), 1.6f * u);
+    }
+
+    private RectF PanelScreen => ToPanel(_screen);
+    private RectF PanelWork => ToPanel(_work);
+
+    private RectF ToPanel(in RectF r)
+    {
+        float k = PanelK;
+        return new RectF { MinX = r.MinX / k, MinY = r.MinY / k, MaxX = r.MaxX / k, MaxY = r.MaxY / k };
+    }
+
+    private UiPointerEvent ToPanel(in UiPointerEvent e)
+        => new(e.X / PanelK, e.Y / PanelK, e.Pressure, e.FromPen, e.IsEraserTip, e.FromTouch, e.PointerId);
+
     private Vector2 Local(in UiPointerEvent e)
     {
         var s = Shift();
@@ -2138,6 +2262,11 @@ public sealed partial class FullUi
             if (_hover != -1) { _hover = -1; Invalidate(); }
             HideTip();
             return false;
+        }
+        if (_barGrip.Active)
+        {
+            ScaleBar(_barGrip.ScaleAt(new Vector2(e.X, e.Y) * BarScale), byGrip: true);
+            return true;
         }
         if (_settingsBarDrag)
         {
@@ -2176,6 +2305,8 @@ public sealed partial class FullUi
         // 「更多」面板开着时，指针只喂给面板：更新悬停、别再碰主条的悬停/拖动状态
         if (_moreOpen)
         {
+            var pe = ToPanel(e);
+            p = new Vector2(pe.X, pe.Y);
             if (_langMenuOpen)
             {
                 if (_langMenuPress >= MoreHitLangItem
@@ -2222,7 +2353,7 @@ public sealed partial class FullUi
                     return true;
                 }
             }
-            if (SettingsTouchMove(e, p)) return true;
+            if (SettingsTouchMove(pe, p)) return true;
             if (_morePage == MorePage.Pressure)
             {
                 PressurePointerMove(p.X, p.Y);
@@ -2235,7 +2366,7 @@ public sealed partial class FullUi
             }
             if (_morePage == MorePage.Plugins && _pageHost?.Current is PluginsPage pluginsMove)
             {
-                pluginsMove.PointerMove(e);
+                pluginsMove.PointerMove(pe);
                 return true;
             }
             if (_settingsScrollDrag && _morePage == MorePage.Settings)
@@ -2345,6 +2476,12 @@ public sealed partial class FullUi
             if (CardWheel(x - sh.X, y - sh.Y, delta)) return true;
         }
         if (!_moreOpen) return false;
+        if (EditingBars && BarRect().Contains(x, y) && !MoreRect().Contains(x / PanelK, y / PanelK))
+        {
+            ScaleBar(BarScale + (delta > 0 ? BarSetup.Step : -BarSetup.Step));
+            return true;
+        }
+        x /= PanelK; y /= PanelK;
         if (_langMenuOpen)
         {
             if (LangMenuRect().Contains(x, y))
@@ -2386,6 +2523,7 @@ public sealed partial class FullUi
         _dragging = false;
         _sliderDragging = false;
         _settingsBarDrag = false;
+        _barGrip.End();
         _settingsScrollDrag = false;
         _dragMoved = false;
         _penPickerDismissUp = false;
@@ -2487,6 +2625,13 @@ public sealed partial class FullUi
             CancelTipHold();
             return false;
         }
+        if (_barGrip.Active)
+        {
+            _barGrip.End();
+            SettingsTouchUp(e);
+            SaveBarPlace();
+            return true;
+        }
         if (_settingsBarDrag)
         {
             _settingsBarDrag = false;
@@ -2528,13 +2673,14 @@ public sealed partial class FullUi
         // 「更多」面板：按下和抬起落在**同一行**才算一次执行（和抽屉同一套手感）
         if (_moreOpen)
         {
+            var pe = ToPanel(e);
             // **触摸账本最先行销账**（2026-12-01 用户报：希沃触屏上拖一次图标后整块
             // 面板"卡死"——只能滑动、连 ✕ 都点不掉）。根因：宫格拖动那次抬起在
             // `_order.PressCell` 分支里提前 return，`SettingsTouchUp` 没跑到，
             // `_settingsTouches` 里留下"幽灵手指"；下一根手指按下就被当成"第二根"，
             // `SettingsTouchDown` 从此把**所有**点击都当双指手势吃掉，只剩滑动。
             // 所以销账必须放在所有分支之前，双指手势的抬起也不许再执行点击。
-            bool touchGestureUp = SettingsTouchUp(e);
+            bool touchGestureUp = SettingsTouchUp(pe);
             if (touchGestureUp)
             {
                 // 双指是滚页，不是排序：拖动中的宫格无条件作废，不换顺序也不钉住。
@@ -2549,7 +2695,7 @@ public sealed partial class FullUi
                 _langMenuPress = -1;
                 if (_langMenuOpen && !_langMenuDragged && langPressed >= 0)
                 {
-                    int lh = LangMenuHit(e.X, e.Y);
+                    int lh = LangMenuHit(pe.X, pe.Y);
                     if (lh == langPressed)
                     {
                         if (langPressed == MoreHitLangApply) ApplyLangMenu();
@@ -2565,11 +2711,11 @@ public sealed partial class FullUi
             // **绝不**走 CycleToolbarChipZone（以前一拖就被误当单击跳区，2026-12-27 修）。
             // **只认按下那根指针的抬起**：红外触摸屏会把另一根手指/手掌也报进来，
             // 别人的抬手不能替这次拖动"松手"（2026-12-01 希沃触屏报障）。
-            if (_order.PressCell > 0 && e.PointerId == _order.PressId)
+            if (_order.PressCell > 0 && pe.PointerId == _order.PressId)
             {
                 int cell = _order.PressCell;
                 bool moved = _order.Moved || _order.Dragging
-                             || Vector2.Distance(Local(e), _order.PressPos) > Tokens.DragThreshold;
+                             || Vector2.Distance(Local(pe), _order.PressPos) > Tokens.DragThreshold;
                 int drop = _order.Drop;
                 _order.PressCell = -1;
                 _order.PressId = 0;
@@ -2594,7 +2740,7 @@ public sealed partial class FullUi
             if (_morePage == MorePage.Plugins && _pageHost?.Current is PluginsPage pluginsUp)
             {
                 _morePress = -1;
-                pluginsUp.PointerUp(e);
+                pluginsUp.PointerUp(pe);
                 return true;
             }
             if (_settingsScrollDrag)
@@ -2613,7 +2759,7 @@ public sealed partial class FullUi
                 Invalidate();
                 return true;
             }
-            int hit = MoreHitAt(e.X, e.Y);
+            int hit = MoreHitAt(pe.X, pe.Y);
             int pressed = _morePress;
             _morePress = -1;
             if (pressed == MoreHitResetOrder)

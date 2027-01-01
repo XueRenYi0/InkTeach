@@ -45,6 +45,8 @@ public sealed partial class FullUi
         try
         {
             RenderCore(ctx);
+            if (_tipTarget >= 1000 && PanelK != 1f)
+                ctx.Transform = Matrix3x2.CreateScale(PanelK) * ctx.Transform;
             DrawTip(ctx);               // 悬停提示画在最上面（主条/带子/「更多」面板之上）
         }
         finally
@@ -398,7 +400,7 @@ public sealed partial class FullUi
 
 
     /// <summary>悬浮批注栏外框透明度（0..1）：只影响卡片外框，不影响笔迹/图标/文字。</summary>
-    private float BarFrameOpacity => _host != null ? Math.Clamp(_host.State.WindowOpacity, 0f, 1f) : 1f;
+    private float BarFrameOpacity => _host != null ? Math.Clamp(_host.State.Bars.Main.Opacity, 0f, 1f) : 1f;
 
     /// <summary>低透明度下图标/文字的对比度光晕强度（默认 100% 外框时为 0，零额外绘制）。</summary>
     private float HaloStrength => WindowOpacityPresets.HaloStrength(BarFrameOpacity);
@@ -1600,6 +1602,7 @@ public sealed partial class FullUi
         var (title, key, note) = TipContent(_tipTarget);
         if (title == null) return RectF.Empty;
         var anchor = TipAnchor(_tipTarget);
+        var screen = _tipTarget >= 1000 ? PanelScreen : _screen;   // 面板里的提示按面板的单位摆
         if (anchor.IsEmpty) return RectF.Empty;
 
         float titleOnly = _widgets.Measure(title, Tokens.TipTitleSize);
@@ -1607,7 +1610,7 @@ public sealed partial class FullUi
                                   : 12f + _widgets.Measure(key, Tokens.TipTitleSize));
         float noteW = note.Length == 0 ? 0f : _widgets.Measure(note, Tokens.TipNoteSize);
         // 完整路径可能很长：卡最宽只到屏幕内（多出来的由 DrawTip 用省略号收口）。
-        float maxW = MathF.Max(120f, _screen.MaxX - _screen.MinX - 8f);
+        float maxW = MathF.Max(120f, screen.MaxX - screen.MinX - 8f);
         float w = MathF.Min(MathF.Max(titleW, noteW) + Tokens.TipPadX * 2f, maxW);
         float h = note.Length == 0
             ? Tokens.TipTitleSize + Tokens.TipPadY * 2f + 4f
@@ -1615,7 +1618,7 @@ public sealed partial class FullUi
 
         float cx = (anchor.MinX + anchor.MaxX) * 0.5f;
         float x0 = cx - w * 0.5f, x1 = cx + w * 0.5f;
-        float lo = _screen.MinX + 4f, hi = _screen.MaxX - 4f;
+        float lo = screen.MinX + 4f, hi = screen.MaxX - 4f;
         if (x0 < lo) { x1 += lo - x0; x0 = lo; }
         if (x1 > hi) { x0 -= x1 - hi; x1 = hi; }
 
@@ -1625,15 +1628,15 @@ public sealed partial class FullUi
         {
             // 「更多」面板里的行（最近文档）：贴着**那一行**，不是贴着工具条。
             top = anchor.MinY - gap - h;
-            if (top < _screen.MinY + 4f) top = anchor.MaxY + gap;
+            if (top < screen.MinY + 4f) top = anchor.MaxY + gap;
         }
         else
         {
             var panel = PanelRect();
             top = panel.MinY - gap - h;
-            if (top < _screen.MinY + 4f) top = panel.MaxY + gap;
+            if (top < screen.MinY + 4f) top = panel.MaxY + gap;
         }
-        if (top + h > _screen.MaxY - 4f) top = MathF.Max(_screen.MinY + 4f, _screen.MaxY - 4f - h);
+        if (top + h > screen.MaxY - 4f) top = MathF.Max(screen.MinY + 4f, screen.MaxY - 4f - h);
         return new RectF { MinX = x0, MinY = top, MaxX = x1, MaxY = top + h };
     }
 
@@ -2041,7 +2044,7 @@ public sealed partial class FullUi
         _work = screen;
         _moreOpen = true;
         EnsurePageHost();
-        _pageHost?.SetWorkArea(_work);
+        _pageHost?.SetWorkArea(PanelWork);
         SetMorePage(MorePage.Home, push: false);
         SetMorePage(MorePage.Settings, push: true);
         _settingsCat = SettingsCategory.Toolbar;
@@ -2582,7 +2585,7 @@ public sealed partial class FullUi
     /// </summary>
     private int RecentPageFitRows()
     {
-        float avail = (_work.MaxY - _work.MinY) - 24f
+        float avail = (PanelWork.MaxY - PanelWork.MinY) - 24f
                       - (MorePad * 2 + MoreHeaderH + 10f)
                       - RecentPageGroups * MoreGroupHeadH
                       - (RecentPageGroups - 1) * RecentPageGroupGap;

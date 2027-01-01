@@ -2066,8 +2066,8 @@ public sealed partial class FullUi
         {
             var row = MoreRowRect(RowIndex(Row.Language));
             float overhead = LangMenuPad * 2 + LangMenuHeadH + LangMenuFootH;
-            float below = _screen.MaxY - 8f - (row.MaxY + 6f);
-            float above = row.MinY - 6f - (_screen.MinY + 8f);
+            float below = PanelScreen.MaxY - 8f - (row.MaxY + 6f);
+            float above = row.MinY - 6f - (PanelScreen.MinY + 8f);
             float avail = MathF.Max(below, above);
             int n = (int)MathF.Floor((avail - overhead) / LangMenuItemH);
             return Math.Clamp(n, 4, Math.Min(LangMenuCount, 11));
@@ -2086,7 +2086,7 @@ public sealed partial class FullUi
     /// </summary>
     private float MoreWidth()
     {
-        float workW = _work.MaxX - _work.MinX;
+        float workW = PanelWork.MaxX - PanelWork.MinX;
         if (_morePage == MorePage.Home)
             return workW > 0f ? Math.Clamp(workW * 0.44f, 540f, 640f) : 640f;
         return Math.Clamp(workW * 0.55f, 560f, 980f);
@@ -2125,7 +2125,7 @@ public sealed partial class FullUi
             MaxHeightMargin = 24f,
         }, () => _host?.NowMs ?? 0d);
         if (_host != null) _pageHost.Bind(_host);
-        _pageHost.SetWorkArea(_work);
+        _pageHost.SetWorkArea(PanelWork);
     }
 
     private static string LegacyPageId(MorePage page) => page switch
@@ -2500,15 +2500,16 @@ public sealed partial class FullUi
     /// <summary>设置页只在翻页位置卡片进入当前可见视口时显示翻页/缩放条实时预览；离开或关面板立刻收起。</summary>
     private void SyncPageBarPreview()
     {
-        bool on = false;
-        if (_moreOpen && _morePage == MorePage.Settings
-            && _settingsCat == SettingsCategory.Courseware)
-        {
-            var card = RectFromUi(EnsureCoursewarePageBarGeometry().Card);
-            on = card.MaxY > SettingsViewportTop() + 8f
-                 && card.MinY < SettingsViewportBottom() - 8f;
-        }
-        _host?.Commands.SetPageBarPreview(on);
+        _host?.Commands.SetPageBarPreview(_moreOpen && _morePage == MorePage.Settings && BarsSectionShown());
+    }
+
+    /// <summary>摆条的那一段卡片这会儿看得见（离开就不再预览，也不再能拖）。</summary>
+    private bool BarsSectionShown()
+    {
+        if (_settingsCat != SettingsCategory.Courseware) return false;
+        var card = RectFromUi(EnsureCoursewarePageBarGeometry().Card);
+        return card.MaxY > SettingsViewportTop() + 8f
+               && card.MinY < SettingsViewportBottom() - 8f;
     }
 
     /// <summary>设置页「快捷呼出」分类显示实时呼出盘预览；离开或关面板立刻收起。</summary>
@@ -2570,9 +2571,11 @@ public sealed partial class FullUi
     /// 双指纵滑（2026-11-07）：设置页是"整页连续滚动"，交给它接住；
     /// 其它界面不消费，继续走画布的双指漫游。
     /// </summary>
-    public bool TouchScroll(in UiTouchScrollEvent e)
+    public bool TouchScroll(in UiTouchScrollEvent raw)
     {
         if (!_moreOpen) return false;
+        float k = PanelK;
+        var e = new UiTouchScrollEvent(raw.Phase, raw.X / k, raw.Y / k, raw.Dy / k, raw.Vy / k, raw.NowMs);
         if (e.Phase == UiTouchScrollPhase.Cancel)
         {
             StopSettingsFling();
@@ -2784,20 +2787,20 @@ public sealed partial class FullUi
     private RectF MoreRect()
     {
         float h = MathF.Min(_moreH.Value <= 0f ? MoreTargetH() : _moreH.Value,
-                            MathF.Max(200f, (_work.MaxY - _work.MinY) - 16f));
-        float w = MathF.Min(MoreWidth(), MathF.Max(240f, (_work.MaxX - _work.MinX) - 16f));
-        float cx = (_work.MinX + _work.MaxX) * 0.5f;
-        float cy = (_work.MinY + _work.MaxY) * 0.5f;
+                            MathF.Max(200f, (PanelWork.MaxY - PanelWork.MinY) - 16f));
+        float w = MathF.Min(MoreWidth(), MathF.Max(240f, (PanelWork.MaxX - PanelWork.MinX) - 16f));
+        float cx = (PanelWork.MinX + PanelWork.MaxX) * 0.5f;
+        float cy = (PanelWork.MinY + PanelWork.MaxY) * 0.5f;
         var r = new RectF
         {
             MinX = cx - w * 0.5f, MinY = cy - h * 0.5f,
             MaxX = cx + w * 0.5f, MaxY = cy + h * 0.5f,
         };
         const float m = 8f;
-        if (r.MinX < _screen.MinX + m) { r.MaxX += _screen.MinX + m - r.MinX; r.MinX = _screen.MinX + m; }
-        if (r.MaxX > _screen.MaxX - m) { r.MinX -= r.MaxX - (_screen.MaxX - m); r.MaxX = _screen.MaxX - m; }
-        if (r.MinY < _screen.MinY + m) { r.MaxY += _screen.MinY + m - r.MinY; r.MinY = _screen.MinY + m; }
-        if (r.MaxY > _screen.MaxY - m) { r.MinY -= r.MaxY - (_screen.MaxY - m); r.MaxY = _screen.MaxY - m; }
+        if (r.MinX < PanelScreen.MinX + m) { r.MaxX += PanelScreen.MinX + m - r.MinX; r.MinX = PanelScreen.MinX + m; }
+        if (r.MaxX > PanelScreen.MaxX - m) { r.MinX -= r.MaxX - (PanelScreen.MaxX - m); r.MaxX = PanelScreen.MaxX - m; }
+        if (r.MinY < PanelScreen.MinY + m) { r.MaxY += PanelScreen.MinY + m - r.MinY; r.MinY = PanelScreen.MinY + m; }
+        if (r.MaxY > PanelScreen.MaxY - m) { r.MinY -= r.MaxY - (PanelScreen.MaxY - m); r.MaxY = PanelScreen.MaxY - m; }
         return r;
     }
 
