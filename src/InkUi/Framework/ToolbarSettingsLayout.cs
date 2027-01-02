@@ -66,6 +66,7 @@ internal sealed class ToolbarSettingsGeometry
     public readonly UiRect[] LayoutPresets = new UiRect[5];
     public int ActiveLayoutPreset = -1;
     public readonly UiRect[] Profiles = new UiRect[3];
+    public UiRect ProfileLabel, ProfileTrack;
     public UiRect ControlCard;
     public readonly UiRect[] ControlRows = new UiRect[2];
     public readonly UiRect[] ControlSwitches = new UiRect[2];
@@ -85,8 +86,6 @@ internal sealed class ToolbarSettingsGeometry
 /// <summary>原生设置工具栏页的纯布局与位置联动规则（无 D2D / 无窗口依赖）。</summary>
 internal static class ToolbarSettingsLayout
 {
-    public const float PresetH = 34f;
-    public const float PresetGap = 8f;
     public const float LayoutPresetCardH = 80f;
     public const float LayoutPresetTitleH = 18f;
     public const float LayoutPresetTitleGap = 8f;
@@ -95,6 +94,10 @@ internal static class ToolbarSettingsLayout
     public const float ControlRowH = 38f;
     public const float ControlCardPadX = 12f;
     public const float ControlCardPadY = 6f;
+    public const float ProfileTrackH = 28f;
+    public const float ProfileTrackW = 192f;
+    public const float ProfileTrackInset = 3f;
+    public const float ProfileTrackGap = 2f;
     public const float ControlSectionGap = 8f;
     public const float SwitchW = 44f;
     public const float SwitchH = 26f;
@@ -274,13 +277,13 @@ internal static class ToolbarSettingsLayout
     public static float CardHeight(int count, int columns)
         => CardChromeH + CardBodyHeight(count, columns);
 
-    public static float ControlCardHeight => ControlCardPadY * 2f + ControlRowH * 2f;
+    public static float ControlCardHeight => ControlCardPadY * 2f + ControlRowH * 3f;
 
     /// <summary>工具栏段合计高度（控制卡 + 提示 + 2/3 张分组卡 + 底距；不含组头，用于测试与滚动）。</summary>
     public static float EstimatedSectionHeight(ToolbarGroupPlan groups, float width, bool secondaryEnabled)
     {
         int cols = ChipColumns(width);
-        float h = LayoutPresetCardH + CardGap + PresetH + PresetGap + ControlCardHeight + ControlSectionGap
+        float h = LayoutPresetCardH + CardGap + ControlCardHeight + ControlSectionGap
                   + HintH + HintGap;
         h += CardHeight(groups.Count(ToolbarSettingsZone.Main), cols) + CardGap;
         if (secondaryEnabled)
@@ -325,18 +328,31 @@ internal static class ToolbarSettingsLayout
                 lpButtonTop, lpButtonW, LayoutPresetButtonH);
         y += LayoutPresetCardH + CardGap;
 
-        float presetW = MathF.Max(1f, (width - PresetGap * 2f) / 3f);
-        for (int i = 0; i < 3; i++)
-            g.Profiles[i] = UiRect.FromXYWH(left + i * (presetW + PresetGap), y, presetW, PresetH);
-        y += PresetH + PresetGap;
-
         float cardTop = y;
         g.ControlCard = UiRect.FromXYWH(left, cardTop, width, ControlCardHeight);
         float innerLeft = left + ControlCardPadX;
         float innerW = MathF.Max(1f, width - ControlCardPadX * 2f);
+
+        // 第 0 行：左侧「按钮数量」标签 + 右侧轻量三段轨道（精简 / 自定义 / 全部）。
+        float profileRowY = cardTop + ControlCardPadY;
+        float trackW = MathF.Min(ProfileTrackW, MathF.Max(1f, innerW - 80f));
+        float trackH = MathF.Min(ProfileTrackH, ControlRowH);
+        float trackX = innerLeft + innerW - trackW;
+        float trackY = profileRowY + (ControlRowH - trackH) * 0.5f;
+        g.ProfileTrack = UiRect.FromXYWH(trackX, trackY, trackW, trackH);
+        g.ProfileLabel = UiRect.FromXYWH(innerLeft, profileRowY,
+            MathF.Max(1f, trackX - 10f - innerLeft), ControlRowH);
+        float profileW = MathF.Max(1f, (trackW - ProfileTrackInset * 2f - ProfileTrackGap * 2f) / 3f);
+        float profileH = MathF.Max(1f, trackH - ProfileTrackInset * 2f);
+        for (int i = 0; i < 3; i++)
+            g.Profiles[i] = UiRect.FromXYWH(
+                trackX + ProfileTrackInset + i * (profileW + ProfileTrackGap),
+                trackY + ProfileTrackInset, profileW, profileH);
+
+        // 第 1、2 行：显示文字 / 二级栏开关。
         for (int r = 0; r < g.ControlRows.Length; r++)
         {
-            float rowY = cardTop + ControlCardPadY + r * ControlRowH;
+            float rowY = cardTop + ControlCardPadY + (r + 1) * ControlRowH;
             g.ControlRows[r] = UiRect.FromXYWH(innerLeft, rowY, innerW, ControlRowH);
             g.ControlSwitches[r] = UiRect.FromXYWH(innerLeft + innerW - SwitchW,
                 rowY + (ControlRowH - SwitchH) * 0.5f, SwitchW, SwitchH);

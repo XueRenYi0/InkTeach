@@ -3691,6 +3691,9 @@ public sealed partial class FullUi
                 return part >= 0 ? MoreHitBars + part : MoreHitNone;
             }
             var g = EnsureToolbarSettingsGeometry();
+            for (int i = 0; i < 3; i++)
+                if (!g.Profiles[i].IsEmpty && g.Profiles[i].Contains(x, y))
+                    return MoreHitProfile + i;
             if (g.ControlRows[0].Contains(x, y)) return MoreHitToolbarLabels;
             if (g.ControlRows[1].Contains(x, y)) return MoreHitToolbarSecondary;
             if (g.ActiveLayoutPreset >= 0 && !g.LayoutPresetReset.IsEmpty
@@ -3814,7 +3817,6 @@ public sealed partial class FullUi
     {
         var g = EnsureToolbarSettingsGeometry();
         DrawToolbarLayoutPresetCard(ctx, g);
-        DrawToolbarProfileSegments(ctx, g);
         DrawToolbarControls(ctx, g);
         DrawToolbarHint(ctx, g);
         DrawToolbarZoneCards(ctx, g);
@@ -3867,26 +3869,38 @@ public sealed partial class FullUi
     private void DrawToolbarSoftCard(ID2D1DeviceContext ctx, RectF card)
         => DrawSettingsCard(ctx, card);
 
-    private void DrawToolbarProfileSegments(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
+    /// <summary>与 DrawSegmentPair 同款浅灰圆角轨道 + 白色浮起选中胶囊 + 蓝色高亮文字；3 档：精简 / 自定义 / 全部。</summary>
+    private void DrawToolbarProfileTrack(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
     {
-        for (int i = 0; i < 3; i++)
+        var track = RectFromUi(g.ProfileTrack);
+        if (!track.IsEmpty)
+        {
+            var tr = new RoundedRectangle(new Vortice.RawRectF(track.MinX, track.MinY, track.MaxX, track.MaxY), 9f, 9f);
+            ctx.FillRoundedRectangle(tr, Brush(ctx, _dark ? new Color4(1f, 1f, 1f, 0.06f) : new Color4(0f, 0f, 0f, 0.045f)));
+            ctx.DrawRoundedRectangle(tr, Brush(ctx, new Color4(BorderCol.R, BorderCol.G, BorderCol.B, 0.55f)), 1f);
+        }
+        for (int i = 0; i < 3 && i < g.Profiles.Length; i++)
         {
             var r = RectFromUi(g.Profiles[i]);
             if (r.IsEmpty) continue;
             bool active = ProfileIndex() == i;
             bool hot = _moreHover == MoreHitProfile + i;
-            var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 9f, 9f);
-            if (active) ctx.FillRoundedRectangle(rr, Brush(ctx, Tokens.Accent));
-            else ctx.FillRoundedRectangle(rr, Brush(ctx, ToolbarSoftFill(hot)));
-            ctx.DrawRoundedRectangle(rr, Brush(ctx, active ? Tokens.Accent : BorderCol), 1f);
-            _widgets.Text(ctx, ProfileName(i), r, 12.5f,
-                Brush(ctx, active ? Tokens.AccentInk : InkCol));
+            var rr = new RoundedRectangle(new Vortice.RawRectF(r.MinX, r.MinY, r.MaxX, r.MaxY), 7f, 7f);
+            if (active)
+                ctx.FillRoundedRectangle(rr, Brush(ctx, _dark ? new Color4(1f, 1f, 1f, 0.14f)
+                                                               : new Color4(1f, 1f, 1f, 0.95f)));
+            else if (hot) ctx.FillRoundedRectangle(rr, Brush(ctx, HoverCol));
+            if (active)
+                ctx.DrawRoundedRectangle(rr, Brush(ctx, new Color4(Tokens.Accent.R, Tokens.Accent.G, Tokens.Accent.B, 0.38f)), 1f);
+            _widgets.Text(ctx, ProfileName(i), r, 12f, Brush(ctx, active ? ToolbarAccentText : InkCol));
         }
     }
 
     private void DrawToolbarControls(ID2D1DeviceContext ctx, ToolbarSettingsGeometry g)
     {
         DrawToolbarSoftCard(ctx, RectFromUi(g.ControlCard));
+        _widgets.TextLeftMiddle(ctx, "按钮数量", RectFromUi(g.ProfileLabel), 12.5f, Brush(ctx, InkCol));
+        DrawToolbarProfileTrack(ctx, g);
         for (int row = 0; row < g.ControlRows.Length; row++)
         {
             var r = RectFromUi(g.ControlRows[row]);
@@ -4532,6 +4546,12 @@ public sealed partial class FullUi
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlSwitches[1]);
     internal RectF ToolbarControlCardRectForTest
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlCard);
+    internal RectF ToolbarControlRowRectForTest(int i)
+        => RectFromUi(EnsureToolbarSettingsGeometry().ControlRows[Math.Clamp(i, 0, 1)]);
+    internal RectF ToolbarProfileLabelRectForTest
+        => RectFromUi(EnsureToolbarSettingsGeometry().ProfileLabel);
+    internal RectF ToolbarProfileTrackRectForTest
+        => RectFromUi(EnsureToolbarSettingsGeometry().ProfileTrack);
     internal RectF ToolbarLayoutPresetRectForTest(int i)
         => RectFromUi(EnsureToolbarSettingsGeometry().LayoutPresets[Math.Clamp(i, 0, 4)]);
     internal RectF ToolbarPresetResetRectForTest

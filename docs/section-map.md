@@ -157,7 +157,7 @@
 | 661 | 点名名单（Names.txt） |
 | 699 | 自检钩子（开发期用） |
 
-## src/InkEngine/Core/Engine.cs（3,477 行）
+## src/InkEngine/Core/Engine.cs（3,492 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -165,11 +165,11 @@
 | 28 | `internal enum PassThroughMode` |
 | 45 | `public partial class InkEngine` |
 | 683 | `internal enum CaptureDrag { None, Move, L, R, T, B, TL, TR, BL, BR }` |
-| 2693 | `internal enum VertexReadoutKind` |
-| 2889 | `internal enum AlignSnapKind` |
-| 2898 | `private enum AlignLineRole` |
-| 2905 | `private struct AlignAxisCandidate` |
-| 3010 | `private enum FrameDrive` |
+| 2708 | `internal enum VertexReadoutKind` |
+| 2904 | `internal enum AlignSnapKind` |
+| 2913 | `private enum AlignLineRole` |
+| 2920 | `private struct AlignAxisCandidate` |
+| 3025 | `private enum FrameDrive` |
 
 | 行 | 段落 |
 | --- | --- |
@@ -188,17 +188,17 @@
 | 1728 | 自绘预测尾（2026-10-15 接入：线性预测，Chromium 同族） |
 | 1816 | 长度限速（在"像素"上做，治"跳跃的笔头"） |
 | 2078 | 文档缩放（只缩文档，50/75/100/125/150/200/300） |
-| 2420 | 交互矢量图的参数滑杆（v2.1） |
-| 2468 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
-| 2878 | 对象吸附（2026-10-18） |
-| 3036 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
-| 3059 | 书写期间的分配 / GC 仪表（低配机排查用） |
-| 3144 | perf accounting |
-| 3157 | 界面接入口 |
-| 3180 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
-| 3211 | 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8） |
-| 3235 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
-| 3323 | 延时探针（见 Latency.cs） |
+| 2435 | 交互矢量图的参数滑杆（v2.1） |
+| 2483 | 图形定义元素编辑（直线 / 箭头 / 圆 / 椭圆）：和"拖对象"同一条快路 |
+| 2893 | 对象吸附（2026-10-18） |
+| 3051 | 压感采集与笔迹预测（实现见 Input/PenInput.cs、Prediction/InkPredictorLinear.cs） |
+| 3074 | 书写期间的分配 / GC 仪表（低配机排查用） |
+| 3159 | perf accounting |
+| 3172 | 界面接入口 |
+| 3195 | 工具带色位 / 最近颜色（2026-10-23 起；2026-10-28 扩成 8 个可改色位） |
+| 3226 | 荧光笔的 8 个色位 / 5 档浓度（2026-12-09：5→8） |
+| 3250 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
+| 3338 | 延时探针（见 Latency.cs） |
 
 ## src/InkEngine/Core/Engine.Host.cs（4,400 行）
 
@@ -879,7 +879,7 @@
 | 19 | 来龙去脉：《调研-笔键方案.md》附录 C/D（键盘呼出版；笔身键版留待真机实测硬件）。 |
 | 535 | 呼出盘自检钩子（--radialtest / --radialshow） |
 
-## src/InkEngine/Platform/Engine.Update.cs（1,869 行）
+## src/InkEngine/Platform/Engine.Update.cs（1,882 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -891,8 +891,8 @@
 | 21 | 分工：**网络全在后台线程**，主线程只做两件事——把结果变成状态文字、 |
 | 1165 | 面板的"接输入小窗"（方案 B） |
 | 1167 | 界面回调的统一入口：**都是防弹的** |
-| 1742 | 快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子 |
-| 1744 | 问题（2026-12-28）：主覆盖层与 _uiInputHwnd 都带 WS_EX_NOACTIVATE；穿透态 / 焦点在 |
+| 1755 | 快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子 |
+| 1757 | 问题（2026-12-28）：主覆盖层与 _uiInputHwnd 都带 WS_EX_NOACTIVATE；穿透态 / 焦点在 |
 
 ## src/InkEngine/Platform/KeyBindings.cs（672 行）
 
@@ -1390,7 +1390,7 @@
 | --- | --- |
 | 471 | 解析式格式化 |
 
-## src/InkEngine/Shapes/Engine.Library.cs（1,139 行）
+## src/InkEngine/Shapes/Engine.Library.cs（1,138 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1404,7 +1404,7 @@
 | 206 | 触摸上下滚动（单指拖卡片区；点一下仍是选中） |
 | 215 | 页签拖动 / 滚动 |
 
-## src/InkEngine/Shapes/Engine.Library.Input.cs（1,054 行）
+## src/InkEngine/Shapes/Engine.Library.Input.cs（1,051 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1412,14 +1412,14 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 491 | 整理模式 |
-| 528 | 回收站（使用态） |
-| 636 | 指针移动 / 抬起（整理、页签、滚动条） |
-| 818 | 页签拖动 / 点击 |
-| 886 | 整理模式：点击 / 框选 |
-| 947 | 整理模式：拖把手排序 |
+| 488 | 整理模式 |
+| 525 | 回收站（使用态） |
+| 633 | 指针移动 / 抬起（整理、页签、滚动条） |
+| 815 | 页签拖动 / 点击 |
+| 883 | 整理模式：点击 / 框选 |
+| 944 | 整理模式：拖把手排序 |
 
-## src/InkEngine/Shapes/Engine.Library.Layout.cs（600 行）
+## src/InkEngine/Shapes/Engine.Library.Layout.cs（630 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2770,7 +2770,7 @@
 | 428 | 画笔属性卡精调区（展开/收起 + 两行滑条 + 实时笔槽预览） |
 | 660 | 自检钩子 |
 
-## src/InkUi/Panels/FullUi.Settings.cs（5,121 行）
+## src/InkUi/Panels/FullUi.Settings.cs（5,141 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2798,11 +2798,11 @@
 | 2256 | 日志与反馈页 |
 | 2725 | 设置页双指纵滑（UI 自己记两根手指；见字段注释） |
 | 2913 | 原生「设置 → 工具栏」：状态 / 布局缓存 / 交互 / 绘制 |
-| 3741 | 统一分组卡片视觉（浅色 / 深色双适配，2026-12-29 方案 B） |
-| 4304 | 设置 → 手势与滚轮（2026-12-29） |
-| 4506 | 自检钩子 |
-| 4570 | 设置 → 快捷键（可视化自定义 + 实时双层冲突检测 + 录入态） |
-| 5070 | 设置 → 手势与滚轮：自检钩子（2026-12-29） |
+| 3744 | 统一分组卡片视觉（浅色 / 深色双适配，2026-12-29 方案 B） |
+| 4318 | 设置 → 手势与滚轮（2026-12-29） |
+| 4520 | 自检钩子 |
+| 4590 | 设置 → 快捷键（可视化自定义 + 实时双层冲突检测 + 录入态） |
+| 5090 | 设置 → 手势与滚轮：自检钩子（2026-12-29） |
 
 ## src/InkUi/Panels/FullUi.Settings.PenPicker.cs（700 行）
 

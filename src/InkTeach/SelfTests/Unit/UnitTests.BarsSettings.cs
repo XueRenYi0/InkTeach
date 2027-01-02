@@ -184,7 +184,7 @@ internal static class UnitTestsBarsSettings
         Open(ui);
         ui.CloseMoreForTest();
         Check.True(!e.BarLayout.PreviewActive && !e.BarsMovable, "关了设置就锁住");
-        Check.Equal(ToolbarSettingsLayout.ControlCardPadY * 2f + ToolbarSettingsLayout.ControlRowH * 2f, ToolbarSettingsLayout.ControlCardHeight);
+        Check.Equal(ToolbarSettingsLayout.ControlCardPadY * 2f + ToolbarSettingsLayout.ControlRowH * 3f, ToolbarSettingsLayout.ControlCardHeight);
     }
 
     /// <summary>字号收缩：放得下不动，放不下收到刚好进格子，不许比格子宽。</summary>

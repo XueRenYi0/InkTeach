@@ -319,6 +319,8 @@
     "恢复本方案默认": "Restaurar este perfil",
     "未操作翻页与缩放条时整条自动变淡（含图标与页码），移入或点击立刻变实；与「浮动条布局」中的外框不透明度可叠加": "Em repouso, as barras de páginas e zoom ficam translúcidas por inteiro (incluindo ícones e número da página); passar o cursor ou clicar deixa-as sólidas na hora; combina com a opacidade do contorno em «Barras flutuantes»",
     "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）": "Perfil atual: {0} · Arraste uma barra para movê-la, use o ponto ou a roda do mouse para redimensionar; a opacidade ajusta apenas o contorno (o esmaecimento em repouso fica em «Materiais didáticos e lousa»)",
-    "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Restaura apenas a aparência padrão do perfil de ensino atual; os outros perfis e as configurações globais não são alterados"
+    "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Restaura apenas a aparência padrão do perfil de ensino atual; os outros perfis e as configurações globais não são alterados",
+    "按钮数量": "Quantidade de botões",
+    "精简": "Compacto"
   }
 }

@@ -22,6 +22,10 @@ internal static class SettingsPaginationAudit
         var profiles = new RectF[3];
         for (int i = 0; i < profiles.Length; i++) profiles[i] = ui.ProfileRectForTest(i);
         var controlCard = ui.ToolbarControlCardRectForTest;
+        var profileLabel = ui.ToolbarProfileLabelRectForTest;
+        var profileTrack = ui.ToolbarProfileTrackRectForTest;
+        var controlRows = new RectF[2];
+        for (int i = 0; i < controlRows.Length; i++) controlRows[i] = ui.ToolbarControlRowRectForTest(i);
         var labelsSwitch = ui.ToolbarLabelsSwitchRectForTest;
         var secondarySwitch = ui.ToolbarSecondarySwitchRectForTest;
         int autoHideIdx = ui.SettingsRowIndexOfLabelForTest("贴边隐藏");
@@ -47,8 +51,17 @@ internal static class SettingsPaginationAudit
         }
         for (int i = 0; i < profiles.Length; i++)
         {
-            if (profiles[i].IsEmpty) continue;
-            if (Overlap(profiles[i], track) || Overlap(profiles[i], controlCard)) overlap = true;
+            if (profiles[i].IsEmpty) { overlap = true; continue; }
+            if (Overlap(profiles[i], track) || !Inside(profiles[i], controlCard)
+                || !Inside(profiles[i], profileTrack)) overlap = true;
+            if (!Inside(profileLabel, controlCard) || !Inside(profileTrack, controlCard)
+                || Overlap(profileLabel, profileTrack)) overlap = true;
+            if (Overlap(profiles[i], profileLabel)) overlap = true;
+            for (int r = 0; r < controlRows.Length; r++)
+                if (Overlap(profiles[i], controlRows[r]) || Overlap(profileTrack, controlRows[r])
+                    || Overlap(profileLabel, controlRows[r])) overlap = true;
+            for (int j = 0; j < presets.Length; j++)
+                if (!presets[j].IsEmpty && Overlap(profiles[i], presets[j])) overlap = true;
             for (int j = i + 1; j < profiles.Length; j++)
                 if (!profiles[j].IsEmpty && Overlap(profiles[i], profiles[j])) overlap = true;
         }
@@ -62,6 +75,23 @@ internal static class SettingsPaginationAudit
               !overlap && !track.IsEmpty && !sub0.IsEmpty && !sub1.IsEmpty
               && !firstRow.IsEmpty && ui.ToolbarSubTabForTest == 0,
               $"track={track.MinY:F0}..{track.MaxY:F0} firstRow={firstRow.MinY:F0}..{firstRow.MaxY:F0}");
+        int profileHitBad = 0;
+        string profileHitDetail = "";
+        for (int i = 0; i < profiles.Length; i++)
+        {
+            float px = (profiles[i].MinX + profiles[i].MaxX) * 0.5f;
+            float py = (profiles[i].MinY + profiles[i].MaxY) * 0.5f;
+            int hit = ui.MoreHitAtForTest(px, py);
+            var target = ui.MoreHitTargetAtForTest(px, py);
+            if (hit != 20 + i || target.Kind != HitKind.SettingsProfile
+                || target.ActionId != $"settings.toolbar.profile{i}")
+            {
+                profileHitBad++;
+                profileHitDetail += $"{i}:hit={hit}/{target.Kind}/{target.ActionId} ";
+            }
+        }
+        Check("按钮数量三段胶囊 [精简 | 自定义 | 全部] 命中 20..22",
+              profileHitBad == 0, profileHitDetail);
         ui.SettingsScrollToForTest(0f);
         Check("工具栏 → 按钮配置离屏绘制", SettingsAudit.RenderSettingsPng(ui, "settings-toolbar.png"),
               "reports/settings-toolbar.png");

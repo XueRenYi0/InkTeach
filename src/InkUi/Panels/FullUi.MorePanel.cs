@@ -844,7 +844,7 @@ public sealed partial class FullUi
         _ => _hideEnabled,
     };
 
-    private static string ProfileName(int i) => i switch { 0 => "极简", 1 => "自定义", _ => "完整" };
+    private static string ProfileName(int i) => i switch { 0 => "精简", 1 => "自定义", _ => "全部" };
 
     /// <summary>开关：打开的用强调色，关的是浅底 + 描边；滑钮在右/左。</summary>
     private void DrawSwitch(ID2D1DeviceContext ctx, RectF r, bool on)

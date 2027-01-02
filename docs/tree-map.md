@@ -42,8 +42,9 @@
 
     **InkEngine/Core/**
       - `BackgroundSaver.cs` 221 行
+      - `BarClearance.cs` 58 行 — 工具条占着屏幕哪一边、给面板留下哪一块地方：横条、竖条、收起的小球共用这一份判断。
       - `BoardHistory.cs` 189 行
-      - `Engine.cs` 3,477 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
+      - `Engine.cs` 3,492 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
       - `Engine.Host.cs` 4,400 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 796 行 — 选择手势 / 统一上下文面板交互（开关、下拉、更多溢出、立体面板动作与撤销）。
@@ -92,7 +93,7 @@
       - `DocPages.cs` 690 行 — 文档页底层：页配方、惰性生成、视口窗口回收；缩放只记相机倍率（页位图恒 1×）。
       - `DocPanFling.cs` 167 行 — PDF 手模式下拖动松手后的滑动惯性（12 槽采样 + 指数衰减，参数对齐 UiTouchFling）。
       - `DocPatch.cs` 796 行 — PDF 页的**视口高清补丁**：1× 整页底图之上，只为可见区域渲一块设备分辨率小图（单 worker、单在飞、落稳 120ms）。
-      - `DocResume.cs` 342 行 — 文档「上次看到第 N 页」恢复提示：读写位置、卡片命中、继续/从头、落盘节流。
+      - `DocResume.cs` 345 行 — 文档「上次看到第 N 页」恢复提示：读写位置、卡片命中、继续/从头、落盘节流。
       - `DocResumeLayout.cs` 97 行 — 文档恢复提示卡的几何：卡片 / 两行字 / 两个按钮的矩形（画与命中同一份）。
       - `DocResumeStore.cs` 134 行 — 文档「上次看到第几页」的落盘：一文档一目录一小文本文件（跨会话恢复用）。
       - `DocStore.cs` 258 行
@@ -164,7 +165,7 @@
       - `Engine.Hotkey.cs` 759 行 — 热键处理：WM_HOTKEY → 动作。
       - `Engine.Keyboard.cs` 766 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 799 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
-      - `Engine.Update.cs` 1,869 行 — 自动更新：检查/下载/换壳。
+      - `Engine.Update.cs` 1,882 行 — 自动更新：检查/下载/换壳。
       - `EraserTelemetry.cs` 329 行
       - `FileOpenWith.cs` 139 行 — 把 InkTeach 注册到当前用户的“打开方式”和 PDF/PPT 右键菜单（不抢默认关联）。
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
@@ -290,10 +291,10 @@
       - `ElemFuncTransform.Format.cs` 311 行 — 函数图像变换展示层（ElemFuncTransform 的 format 半部）：平移/竖直步长档位、三角 π/12 分数约分、方向文案、数…
       - `ElemFuncTrig.cs` 429 行 — 正弦 / 余弦 / 正切（StrokeKind.Sine/Cosine/Tangent）纯数学：四向窗口参数有效值、周期 / 正切多支精确采…
       - `ElemFuncWave.cs` 485 行 — 正弦型函数 y = A sin(ωx + φ) + B（StrokeKind.Wave）纯数学：参数有效值、四向窗口加密采样与上下精确裁剪、…
-      - `Engine.Library.cs` 1,139 行 — 收藏库：面板开合/页签/分类/选择/落盘。
-      - `Engine.Library.Input.cs` 1,054 行 — 收藏库指针输入：拖拽/整理/排序/页签拖动。
-      - `Engine.Library.Layout.cs` 600 行 — 收藏面板插入/几何/尺寸/拖拽落位。
-      - `Engine.Library.Menu.cs` 431 行 — 收藏库 ⋯ 菜单、过滤、滚动。
+      - `Engine.Library.cs` 1,138 行 — 收藏库：面板开合/页签/分类/选择/落盘。
+      - `Engine.Library.Input.cs` 1,051 行 — 收藏库指针输入：拖拽/整理/排序/页签拖动。
+      - `Engine.Library.Layout.cs` 630 行 — 收藏面板插入/几何/尺寸/拖拽落位。
+      - `Engine.Library.Menu.cs` 424 行 — 收藏库 ⋯ 菜单、过滤、滚动。
       - `Engine.Library.Pair.cs` 642 行 — 收藏库杂项：双支配对/隐藏配对/结束笔画。
       - `Engine.ShapeTools.cs` 2,177 行 — 图形工具：直线/矩形/椭圆/箭头/曲线绘制。
       - `FavoriteTransfer.cs` 149 行
@@ -452,7 +453,7 @@
         - `SelfTestTemp.cs` 43 行 — 自检专用临时目录：转调 InkEngine.TempRoot（%TEMP% 不可写时自动退到可写目录）。
         - `SelMenuTest.cs` 341 行
         - `SettingsAudit.cs` 776 行 — 设置页后台自检：分类/行/宫格/重置顺序的几何与命中（不建窗口、不抢前台）。
-        - `SettingsPaginationAudit.cs` 212 行 — 设置页「方案 B」分页自检块：8 分类收敛 / 切换分页 scroll 归零 / 短页无滚动条 / 跨分类不误命中 / AI 行始终可见。
+        - `SettingsPaginationAudit.cs` 242 行 — 设置页「方案 B」分页自检块：8 分类收敛 / 切换分页 scroll 归零 / 短页无滚动条 / 跨分类不误命中 / AI 行始终可见。
         - `ShapeAudit.cs` 561 行
         - `ShapeConicVerify.cs` 755 行 — 2026-12-23 第二轮实机复测：圆锥曲线拖动回归（双曲线 a/b 手柄配套、椭圆演示拖 P 本体可见）+ 逐帧录屏验证。
         - `ShapeConicVerify.HighSchool.cs` 323 行 — 2026-12-23 第五轮：抛物线 M 控开口 / 常驻 P、双曲线焦点 c / 渐近线 θ 与辅助线配套的 E2E。
@@ -497,6 +498,7 @@
         - `UnitTests.AreaEraserAudit.cs` 268 行 — 面积擦全量 StrokeKind 审计辅助：保护 / 熔墨 / 轮廓断点 / 扇形精确采样。
         - `UnitTests.Args.cs` 288 行 — 启动参数解析的零窗口单测：mode 判定 / 开关白名单 / --lang / --startup / --nosettings。
         - `UnitTests.Axis2.cs` 409 行
+        - `UnitTests.BarClearance.cs` 238 行 — 工具条放在屏幕任何一边，图形 / 收藏面板都要看得见内容、不压工具条、不出屏。
         - `UnitTests.BarLayout.cs` 251 行 — 浮动条中性布局契约（锚点/items 映射/旧默认等价/缓存）L1 纯逻辑单测。
         - `UnitTests.BarPlace.cs` 234 行 — 四个浮动条"老师定过的位置必须原样留着"的单测：重开 PPT、重启软件、开设置预览都不许挪。
         - `UnitTests.BarSetup.cs` 373 行 — 四个浮动条各自的大小 / 透明度 / 开关 / 位置（BarSetup）的单测：互不影响、老设置带过来、贴边的条放大后还贴边。
@@ -543,7 +545,7 @@
         - `UnitTests.SubjectProfiles.cs` 445 行 — 5 套学科/教学方案独立可配置单测：方案间工具栏/浮动条/呼出盘 100% 隔离、单方案恢复默认、冲突 1/3 回归、全局共享不串扰、leg…
         - `UnitTests.TangentAndCubic.cs` 797 行 — P0-3 通用切线 + 三次函数纯逻辑回归：12 类函数解析求导与定义域防护、四向窗口裁剪/默认切点/读数、三次函数采样/极值/拐点/手柄反…
         - `UnitTests.TangentAndCubic.Panel.cs` 110 行 — P0-3 通用切线 + 三次函数面板/卡片/切换闭环纯逻辑回归（12 类溢出含切线、卡片顺序、开关撤销）。
-        - `UnitTests.ToolbarSettings.cs` 489 行 — 原生「设置 → 工具栏」纯逻辑单测：三区分组、锁定项、横竖位置联动、几何高度/越界/重叠。
+        - `UnitTests.ToolbarSettings.cs` 524 行 — 原生「设置 → 工具栏」纯逻辑单测：三区分组、锁定项、横竖位置联动、几何高度/越界/重叠。
         - `UnitTests.TouchGhost.cs` 66 行
         - `UnitTests.TrigOptimization.cs` 576 行 — 第三批优化·阶段 1（重构后）：正弦 / 余弦 / 正切统一四向窗口架构的 L1 回归：默认视野、左右独立拉轴、奇偶性、波峰 / 波谷手柄 …
         - `UnitTests.UiLayoutS1.cs` 188 行 — S1 布局精修单测：竖条尺寸/文字默认、副栏纯图标紧凑与条目收紧、竖条跟随贴边。
@@ -572,7 +574,7 @@
       - `PageHost.cs` 351 行
       - `PopupStack.cs` 134 行
       - `QuickRadialSettingsLayout.cs` 149 行 — 「设置 → 快捷呼出」纯几何布局：小白点卡、双区 8 扇区 + 19 项功能池。
-      - `ToolbarSettingsLayout.cs` 483 行 — 原生「设置 → 工具栏」纯布局/分组计算：三区分配、控制卡、单/双条高度、横竖位置联动归一化。
+      - `ToolbarSettingsLayout.cs` 499 行 — 原生「设置 → 工具栏」纯布局/分组计算：三区分配、控制卡、单/双条高度、横竖位置联动归一化。
       - `UiAction.cs` 59 行
       - `UiActions.cs` 230 行 — 界面动作注册表（ActionId 稳定身份/标签/类型/作用域）—— 界面强自定义 P1 纯逻辑原型。
       - `UiActionTable.cs` 45 行
@@ -597,7 +599,7 @@
       - `FullUi.MorePanel.cs` 3,770 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
       - `FullUi.Pages.cs` 671 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
       - `FullUi.PenShelf.cs` 680 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
-      - `FullUi.Settings.cs` 5,121 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
+      - `FullUi.Settings.cs` 5,141 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
       - `FullUi.Settings.PenPicker.cs` 700 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 378 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。

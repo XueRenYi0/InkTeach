@@ -317,6 +317,8 @@
     "恢复本方案默认": "Reset this scheme",
     "未操作翻页与缩放条时整条自动变淡（含图标与页码），移入或点击立刻变实；与「浮动条布局」中的外框不透明度可叠加": "When idle, the page and zoom bars fade as a whole (icons and page number included); hover or click makes them solid immediately; stacks with frame opacity in Floating bars",
     "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）": "Current scheme: {0} · Drag a bar to move it, use its dot or scroll to resize; opacity only changes the frame (idle fading is in Courseware & whiteboard)",
-    "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Restores only the current teaching scheme to its default look; other schemes and global settings are unaffected"
+    "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Restores only the current teaching scheme to its default look; other schemes and global settings are unaffected",
+    "按钮数量": "Button count",
+    "精简": "Compact"
   }
 }

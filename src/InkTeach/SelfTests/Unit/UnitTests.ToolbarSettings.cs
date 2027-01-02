@@ -39,6 +39,14 @@ internal static class UnitTestsToolbarSettings
         "panel.shapes", "panel.library", "action.redo", "page.clear", "freeze.toggle",
     };
 
+    private static bool Inside(UiRect inner, UiRect outer)
+        => inner.MinX >= outer.MinX - 0.01f && inner.MaxX <= outer.MaxX + 0.01f
+           && inner.MinY >= outer.MinY - 0.01f && inner.MaxY <= outer.MaxY + 0.01f;
+
+    private static bool Overlaps(UiRect a, UiRect b)
+        => a.MinX < b.MaxX - 0.01f && a.MaxX > b.MinX + 0.01f
+           && a.MinY < b.MaxY - 0.01f && a.MaxY > b.MinY + 0.01f;
+
     private static bool AllDistinctAndCounted(ToolbarGroupPlan plan)
     {
         var seen = new HashSet<int>();
@@ -223,6 +231,8 @@ internal static class UnitTestsToolbarSettings
         Check.Equal(4, ToolbarSettingsLayout.ChipColumns(336f));
         Check.True(!single.ControlCard.IsEmpty, "控制项应装进统一圆角控制卡");
         Check.Near(ToolbarSettingsLayout.ControlCardHeight, single.ControlCard.Height, 0.01f);
+        Check.True(!single.ProfileLabel.IsEmpty && !single.ProfileTrack.IsEmpty, "按钮数量标签与三段轨道应存在");
+        Check.Near(ToolbarSettingsLayout.ProfileTrackH, single.ProfileTrack.Height, 0.01f);
         for (int r = 0; r < single.ControlRows.Length; r++)
         {
             Check.True(!single.ControlRows[r].IsEmpty, $"控制行 {r} 不应为空");
@@ -252,11 +262,36 @@ internal static class UnitTestsToolbarSettings
             float bottom = geometry.ContentHeight;
             var leaf = new List<UiRect>();
             for (int i = 0; i < geometry.LayoutPresets.Length; i++) leaf.Add(geometry.LayoutPresets[i]);
+            leaf.Add(geometry.ProfileLabel);
             for (int i = 0; i < 3; i++) leaf.Add(geometry.Profiles[i]);
             for (int i = 0; i < 2; i++) leaf.Add(geometry.ControlSwitches[i]);
             leaf.Add(geometry.Hint);
             for (int i = 0; i < geometry.HasChip.Length; i++)
                 if (geometry.HasChip[i]) leaf.Add(geometry.Chips[i]);
+            Check.True(Inside(geometry.ProfileLabel, geometry.ControlCard)
+                       && Inside(geometry.ProfileTrack, geometry.ControlCard),
+                "按钮数量标签与三段轨道应落在控制卡内");
+            Check.True(!Overlaps(geometry.ProfileLabel, geometry.ProfileTrack),
+                "按钮数量标签不应压到三段轨道");
+            for (int r = 0; r < 2; r++)
+            {
+                Check.True(!Overlaps(geometry.ProfileLabel, geometry.ControlRows[r]),
+                    $"按钮数量标签不应压到控制行 {r}");
+                Check.True(!Overlaps(geometry.ProfileTrack, geometry.ControlRows[r]),
+                    $"三段轨道不应压到控制行 {r}");
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                var p = geometry.Profiles[i];
+                Check.True(!p.IsEmpty && Inside(p, geometry.ControlCard), $"档位胶囊 {i} 应落在控制卡内");
+                Check.True(Inside(p, geometry.ProfileTrack), $"档位胶囊 {i} 应落在三段轨道内");
+                Check.True(!Overlaps(p, geometry.ProfileLabel), $"档位胶囊 {i} 不应压到「按钮数量」标签");
+                for (int r = 0; r < 2; r++)
+                    Check.True(!Overlaps(p, geometry.ControlRows[r]),
+                        $"档位胶囊 {i} 不应压到控制行 {r}");
+                for (int j = i + 1; j < 3; j++)
+                    Check.True(!Overlaps(p, geometry.Profiles[j]), $"档位胶囊 {i} 与 {j} 不应重叠");
+            }
             foreach (var r in leaf)
             {
                 Check.True(!r.IsEmpty, "控件/芯片矩形不应为空");
