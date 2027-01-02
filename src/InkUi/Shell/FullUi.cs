@@ -645,11 +645,11 @@ public sealed partial class FullUi : IOverlayUi
         (Row.AiApi, "AI 识别 API…", false, false,
          "配置板书识别用的服务地址 / API Key / 模型；可添加多个服务商，选中一个作为当前使用"),
         // 墨迹三条偏好（原本在「墨迹」页，2026-10-02 启动器改版后搬进设置子页）。
-        (Row.RestoreInk, "自动恢复上次板书", false, false, "下次启动接上这次的板书"),
+        (Row.RestoreInk, "自动恢复上次板书", false, false, "下次启动或打开 PPT 时自动恢复上次的墨迹"),
         // ⚠ 名称 2026-10-10 改：这个开关**不只管 PPT**——文档（PDF/图片）批注的按页
         //   自动保存 / 装载也走它（DocImport 三处判 NotesAutoSaveOn）。叫"课件"最贴：
         //   PPT 和文档都是老师的课件（"文档"在我们界面语汇里专指 PDF/图片那类）。
-        (Row.PptAutoSave, "课件墨迹自动保存", false, false, "PPT 放映 / 文档打开时，批注按页自动保存、下次自动装载"),
+        (Row.PptAutoSave, "课件墨迹自动保存", false, false, "PPT 放映 / 文档打开时，批注按页自动保存到本地"),
         (Row.HistoryDays, "历史清理", false, false, "自动清理过期 PPT/PDF 缓存、历史板书与临时备份（默认 1 年），不动当前板书与收藏"),
         // 全局备份（2026-10-25）：只放这里，不在「更多」首页重复。
         // 备份 = 收藏 / 历史板书 / 设置 / 课件批注；不含 PDF / PPT 原文件。

@@ -1,4 +1,4 @@
-﻿{
+{
   "strings": {
     "按钮配置": "Botões",
     "浮动条布局": "Barras flutuantes",
@@ -305,8 +305,7 @@
     "美化": "Melhorar",
     "参数：{0}": "Parâmetros: {0}",
     "界面配置编辑器…": "Editor de perfis de interface…",
-    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Abrir o editor autônomo de perfis de interface para editar a barra principal / barra secundária / menu radial e as preferências; as alterações são salvas na pasta profiles do aplicativo"
-,
+    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Abrir o editor autônomo de perfis de interface para editar a barra principal / barra secundária / menu radial e as preferências; as alterações são salvas na pasta profiles do aplicativo",
     "显示翻页条": "Mostrar barra de páginas",
     "显示缩放条": "Mostrar barra de zoom",
     "翻页条待机半透明": "Barra de páginas translúcida em repouso",
@@ -321,6 +320,8 @@
     "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）": "Perfil atual: {0} · Arraste uma barra para movê-la, use o ponto ou a roda do mouse para redimensionar; a opacidade ajusta apenas o contorno (o esmaecimento em repouso fica em «Materiais didáticos e lousa»)",
     "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Restaura apenas a aparência padrão do perfil de ensino atual; os outros perfis e as configurações globais não são alterados",
     "按钮数量": "Quantidade de botões",
-    "精简": "Compacto"
+    "精简": "Compacto",
+    "下次启动或打开 PPT 时自动恢复上次的墨迹": "Restaurar automaticamente a tinta anterior ao iniciar ou abrir um PPT",
+    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Salvar automaticamente anotações por página localmente no modo PPT / documento"
   }
 }

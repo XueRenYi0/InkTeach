@@ -1,4 +1,4 @@
-﻿{
+{
   "strings": {
     "按钮配置": "Buttons",
     "浮动条布局": "Floating bars",
@@ -305,8 +305,7 @@
     "美化": "Enhance",
     "参数：{0}": "Parameters: {0}",
     "界面配置编辑器…": "Interface profile editor…",
-    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Open the standalone interface profile editor to edit the main bar / secondary bar / radial menu and preferences; changes are saved in the app's profiles folder"
-,
+    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Open the standalone interface profile editor to edit the main bar / secondary bar / radial menu and preferences; changes are saved in the app's profiles folder",
     "翻页条待机半透明": "Page bar idle translucency",
     "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Page and zoom bars fade to translucent when idle so underlying text stays readable; hover or click makes them solid instantly, and the first click flips pages",
     "通用": "General",
@@ -319,6 +318,8 @@
     "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）": "Current scheme: {0} · Drag a bar to move it, use its dot or scroll to resize; opacity only changes the frame (idle fading is in Courseware & whiteboard)",
     "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Restores only the current teaching scheme to its default look; other schemes and global settings are unaffected",
     "按钮数量": "Button count",
-    "精简": "Compact"
+    "精简": "Compact",
+    "下次启动或打开 PPT 时自动恢复上次的墨迹": "Auto-restore previous ink on next launch or PPT open",
+    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Auto-save annotations per page locally during PPT / document view"
   }
 }

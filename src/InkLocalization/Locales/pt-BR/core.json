@@ -553,6 +553,9 @@
     "自习修仙新增古风五声音阶音效，警戒音与特效音双开关独立记忆": "Adicionados efeitos pentatônicos ao Study Xianxia, com chaves separadas e salvas para alerta e efeitos",
     "课件改字保存保留旧批注，损坏或被占用批注文件自动保护；修复 -x² 作图、PPT 定时保存与关机前落盘": "Preserva anotações após pequenas edições em slides/PDF, protege arquivos ilegíveis ou bloqueados e corrige -x², salvamento automático de PPT e ao desligar",
     "新增分贝监测 / 自习修仙系统，以及自定义函数公式编辑器与导数可视化三件套": "Adicionados monitor dB flutuante / sistema Study Xianxia, editor de fórmulas de funções e kit visual de derivadas",
-    "AI 教学引擎全面重构：纯 D2D 矢量公式减重 13.4 MB，新增拆分按钮、AI 作图直出原生图形、自动裁图与变式题/分步讲题": "Reformulação completa do motor de IA: fórmulas vetoriais D2D puras (-13,4 MB), botão dividido, gráficos IA nativos, recorte automático, variantes e dicas passo a passo"
+    "AI 教学引擎全面重构：纯 D2D 矢量公式减重 13.4 MB，新增拆分按钮、AI 作图直出原生图形、自动裁图与变式题/分步讲题": "Reformulação completa do motor de IA: fórmulas vetoriais D2D puras (-13,4 MB), botão dividido, gráficos IA nativos, recorte automático, variantes e dicas passo a passo",
+    "历史墨迹…": "Histórico de tinta…",
+    "历史墨迹": "Histórico de tinta",
+    "暂无历史墨迹": "Sem histórico de tinta"
   }
 }

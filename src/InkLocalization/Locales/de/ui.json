@@ -1,4 +1,4 @@
-﻿{
+{
   "strings": {
     "按钮配置": "Schaltflächen",
     "浮动条布局": "Schwebende Leisten",
@@ -305,8 +305,7 @@
     "美化": "Verbessern",
     "参数：{0}": "Parameter: {0}",
     "界面配置编辑器…": "Oberflächenprofil-Editor…",
-    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Eigenständigen Oberflächenprofil-Editor öffnen, um Hauptleiste / Sekundärleiste / Radialmenü und Einstellungen zu bearbeiten; Änderungen werden im profiles-Ordner der App gespeichert"
-,
+    "打开独立的界面配置编辑器，编辑主条 / 副栏 / 圆盘和偏好；修改保存在产品的 profiles 目录": "Eigenständigen Oberflächenprofil-Editor öffnen, um Hauptleiste / Sekundärleiste / Radialmenü und Einstellungen zu bearbeiten; Änderungen werden im profiles-Ordner der App gespeichert",
     "显示翻页条": "Seitenleiste anzeigen",
     "显示缩放条": "Zoomleiste anzeigen",
     "翻页条待机半透明": "Seitenleisten im Leerlauf halbtransparent",
@@ -321,6 +320,8 @@
     "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）": "Aktuelles Profil: {0} · Leiste zum Verschieben ziehen, am Punkt oder mit dem Mausrad skalieren; Deckkraft betrifft nur den Rahmen (automatisches Abblenden im Leerlauf unter „Unterrichtsmaterial & Whiteboard“)",
     "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Setzt nur das aktuelle Unterrichtsprofil auf das Standardaussehen zurück; andere Profile und globale Einstellungen bleiben unberührt",
     "按钮数量": "Tastenanzahl",
-    "精简": "Kompakt"
+    "精简": "Kompakt",
+    "下次启动或打开 PPT 时自动恢复上次的墨迹": "Vorherige Tinte beim Start oder Öffnen einer PPT automatisch wiederherstellen",
+    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Anmerkungen bei PPT-Präsentationen / Dokumenten seitenweise lokal speichern"
   }
 }

@@ -2,6 +2,7 @@
 // [测试] --ppttest / --pptshow --boardbg
 
 using System.Numerics;
+using InkLocalization;
 using Vortice.DCommon;
 using Vortice.Direct2D1;
 using Vortice.Mathematics;
@@ -112,4 +113,58 @@ internal sealed partial class OverlayWindow
                           _scratch);
         }
     }
+
+    /// <summary>PPT ☰ →「历史墨迹…」二级浮层：按时间倒序列出可手动加载的历次板书。</summary>
+    private void DrawPptHistoryFlyout(InkEngine app)
+    {
+        float dpi = app.BarUnit;
+        var theme = app.FloatingTheme;
+        app.PptHistoryRect(out var panel);
+        DrawPanelCard(app, panel, theme.CornerRadius * dpi);
+
+        var fmt = ReadoutFormatSmall(dpi);
+        float pad = 10f * dpi;
+        _scratch.Color = theme.TextMuted;
+        _ctx.DrawText(Loc.Tr("历史墨迹"), fmt,
+                      new Rect(panel.MinX + pad, panel.MinY + 6f * dpi,
+                               panel.MaxX - panel.MinX - pad * 2f, 20f * dpi),
+                      _scratch);
+
+        int count = app.PptHistoryVisibleCount;
+        if (count == 0)
+        {
+            app.PptHistoryItemRectAt(0, out var row);
+            _scratch.Color = theme.TextMuted;
+            _ctx.DrawText(Loc.Tr("暂无历史墨迹"), fmt,
+                          new Rect(row.MinX + pad, row.MinY, row.MaxX - row.MinX - pad * 2f, row.MaxY - row.MinY),
+                          _scratch);
+            return;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            var info = app.PptHistorySessionAt(i);
+            if (info == null) continue;
+            app.PptHistoryItemRectAt(i, out var row);
+            if (app.PptBarHover == 400 + i)
+            {
+                var bg = new Vortice.RawRectF(row.MinX + 2f * dpi, row.MinY + 2f * dpi,
+                                              row.MaxX - 2f * dpi, row.MaxY - 2f * dpi);
+                _scratch.Color = theme.Hover;
+                _ctx.FillRoundedRectangle(new RoundedRectangle(bg, 6f * dpi, 6f * dpi), _scratch);
+            }
+            string left = info.TimeLabel;
+            string right = info.DetailLabel;
+            float rw = MeasureTextWidth(right, fmt);
+            _scratch.Color = theme.Text;
+            _ctx.DrawText(left, fmt,
+                          new Rect(row.MinX + pad, row.MinY, row.MaxX - row.MinX - pad * 2f - rw, row.MaxY - row.MinY),
+                          _scratch);
+            _scratch.Color = theme.TextMuted;
+            _ctx.DrawText(right, fmt,
+                          new Rect(row.MaxX - pad - rw, row.MinY, rw, row.MaxY - row.MinY),
+                          _scratch);
+        }
+    }
+
 }

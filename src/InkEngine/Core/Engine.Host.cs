@@ -3841,7 +3841,7 @@ public partial class InkEngine
         || _docZoomBar.Pressed || _docZoomBar.Dragging
         || _pptPressed || _pptZoomPressed
         || _pageEdge.HoverCell >= 0 || _pageEdge.Capturing
-        || PptMenuOpen || PptBoardBgOpen || PptPagePanelOpen || PptZoomMenuOpen
+        || PptMenuOpen || PptBoardBgOpen || PptHistoryOpen || PptPagePanelOpen || PptZoomMenuOpen
         || PageBarPreviewActive || UiOverlayOpen;
 
     /// <summary>待机半透明这一刻是否真的生效（条可见且在允许的模式下）。</summary>

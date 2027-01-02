@@ -1,4 +1,4 @@
-﻿// [职责] PPT 批注：放映联动、按页落盘、翻页。
+// [职责] PPT 批注：放映联动、按页落盘、翻页。
 // [测试] --ppttest
 
 using System.Globalization;
@@ -883,8 +883,11 @@ public partial class InkEngine
         }
         SaveAllPptPages();              // 只写旧稿自己的 PPT 页；PDF/白板/展台不归它
         _pptKey = s.Key ?? "";
+        _pptFullName = s.FullName ?? "";
+        _pptSlideMap.Clear();
         PptSlide = s.Slide;
         PptTotal = s.Total;
+        RecordPptSlideMap(s);
         bool identityChanged = PptKeyOnDisk && PptStore.Prepare(_pptKey, s.FullName);
         PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页；其它页翻到再读
         CarryBlindInk(blindInk, PageKeyOf(s));
@@ -938,6 +941,8 @@ public partial class InkEngine
             }
 
             int want = PageKeyOf(s);
+            RecordPptSlideMap(s);
+            if (!string.IsNullOrEmpty(s.FullName)) _pptFullName = s.FullName;
 
             // 白板是独立纸：PPT 遥控器翻页只更新背景页码，不切 `Doc`、不关白板、
             // 不把白板笔迹误存成 PPT 页；关白板时再按当前 PPT 键回去。
@@ -1011,10 +1016,13 @@ public partial class InkEngine
         PptZoomMenuOpen = false;        // 文档模式的缩放浮层不许跨模式残留（PPT 条没有缩放组）
         SyncModeHotkeys();              // 放映临时全局键：挂上（穿透开着则不挂，见 Engine.PptHotkeys）
         _pptKey = s.Key ?? "";
+        _pptFullName = s.FullName ?? "";
+        _pptSlideMap.Clear();
         PptSlide = s.Slide;
         PptTotal = s.Total;
+        RecordPptSlideMap(s);
 
-        // 开关：每次进放映读一次（默认开）——"关"时下面的读盘 / 写盘全跳过。
+        // 开关：每次进放映读一次——自动保存(pptAutoSave)与自动恢复(restoreInk)职责独立。
         NotesAutoSaveOn = GetUiPref(NotesAutoSavePref) != "0";
         PptClearConfirm = false;
         bool identityChanged = PptKeyOnDisk && PptStore.Prepare(_pptKey, s.FullName);
@@ -1065,6 +1073,7 @@ public partial class InkEngine
         // 条的状态跟着收场：菜单/页号面板还开着、或者正被拿在手里的话，退出放映后
         // 它们就成了"看不见却还在吃输入"的孤儿（和界面"收起不清临时状态"是同一个坑）。
         PptMenuOpen = false;
+        PptHistoryOpen = false;
         PptPagePanelOpen = false;
         PptZoomMenuOpen = false;
         PptClearConfirm = false;
@@ -1150,9 +1159,24 @@ public partial class InkEngine
     private void PreparePptPagesForEntry(int currentKey)
     {
         ClearPptPageSlots();
-        if (!NotesAutoSaveOn)
+        var policy = PptSessionStore.ResolveEntryPolicy(NotesAutoSaveOn, RestoreInkOnStartup);
+        _pptAutoRestoreThisSession = policy.ShouldAutoRestore;
+        _pptSessionId = null;
+        if (PptKeyOnDisk)
         {
-            Console.WriteLine("[PPT] 自动保存关着：这次不读盘上的墨迹（盘上原样留着）");
+            foreach (var kv in PptSessionStore.LoadSlideMap(_pptKey))
+                _pptSlideMap.TryAdd(kv.Key, kv.Value);
+        }
+        if (policy.ShouldArchiveAndClearRoot && PptKeyOnDisk)
+        {
+            // 关闭自动恢复但开启自动保存：把之前的活动墨迹归档为独立历史场次后再开空白页，
+            // 既不自动铺回旧墨迹，也不覆盖丢失历史板书。
+            PptSessionStore.ArchiveActiveRootIfNeeded(_pptKey, _pptSlideMap, clearRoot: true);
+        }
+        if (!_pptAutoRestoreThisSession)
+        {
+            Console.WriteLine("[PPT] 自动恢复上次板书关着：不自动加载旧墨迹（历史板书已保留，可从菜单手动调取）");
+            return;
         }
         LoadPptPage(currentKey);
     }
@@ -1162,10 +1186,9 @@ public partial class InkEngine
     {
         if (!PptKeyOnDisk || !InkDocument.IsPptPageKey(key)) return;
         if (_pptLoadedPages.Contains(key)) return;
-        if (!NotesAutoSaveOn)
+        if (!_pptAutoRestoreThisSession)
         {
-            // 不读，但记住盘上有：放映中途再打开开关时，空页不许把它顶掉。
-            if (PptStore.HasPageFile(_pptKey, key)) PptStore.MarkUnreadable(_pptKey, key);
+            // 本次关闭自动恢复：不自动加载旧页（需要时由老师从「历史墨迹…」手动加载）。
             return;
         }
         // 还没读过、内存里却已经有内容（上次没读进来，老师又写了新的）：不再读，免得盖掉。
@@ -1247,8 +1270,43 @@ public partial class InkEngine
             SavePageToDisk(key);
             saved++;
         }
+        if (NotesAutoSaveOn)
+        {
+            PptSessionStore.SaveSlideMap(_pptKey, _pptSlideMap);
+            SaveCurrentPptSessionSnapshot();
+        }
         try { PptStore.SavePosition(_pptKey, PptSlide); } catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
         if (saved > 0) Console.WriteLine($"[PPT] 已保存 {saved} 页批注");
+    }
+
+    private void RecordPptSlideMap(in PptSnapshot s)
+    {
+        if (s.Slide > 0) _pptSlideMap[PageKeyOf(s)] = s.Slide;
+    }
+
+    private void SaveCurrentPptSessionSnapshot()
+    {
+        if (!PptKeyOnDisk || !NotesAutoSaveOn) return;
+        var pages = new Dictionary<int, byte[]>();
+        foreach (int key in Doc.PageKeys())
+        {
+            if (!InkDocument.IsPptPageKey(key)) continue;
+            var strokes = Doc.StrokesOf(key);
+            if (strokes is { Count: > 0 })
+                pages[key] = InkSerializer.SaveStrokes(strokes);
+        }
+        if (_pptAutoRestoreThisSession)
+        {
+            // 自动恢复开启时，懒加载未翻到的旧页仍在活动目录，一并纳入完整快照
+            foreach (int key in PptStore.ListPageKeys(_pptKey))
+            {
+                if (pages.ContainsKey(key) || _pptLoadedPages.Contains(key)) continue;
+                byte[] blob = PptStore.LoadPage(_pptKey, key);
+                if (blob is { Length: > 0 }) pages[key] = blob;
+            }
+        }
+        if (pages.Count > 0)
+            _pptSessionId = PptSessionStore.SaveSessionSnapshot(_pptKey, pages, _pptSlideMap, _pptSessionId);
     }
 
     /// <summary>
@@ -1375,6 +1433,7 @@ public partial class InkEngine
     {
         PptMenuOpen = false;
         PptBoardBgOpen = false;
+        PptHistoryOpen = false;
         PptPagePanelOpen = false;
         PptZoomMenuOpen = false;
         PptClearConfirm = false;
@@ -1388,6 +1447,19 @@ public partial class InkEngine
 
     /// <summary>白板 ☰ 里的「白板背景…」二级浮层开着吗（只会在 <see cref="PptMenuOpen"/> 时有效）。</summary>
     internal bool PptBoardBgOpen { get; private set; }
+
+    /// <summary>PPT ☰ 里的「历史墨迹…」二级浮层开着吗（用于关闭自动恢复后手动选择历史场次）。</summary>
+    internal bool PptHistoryOpen { get; private set; }
+
+    private string _pptFullName = "";
+    private readonly Dictionary<int, int> _pptSlideMap = new();
+    private string _pptSessionId;
+    private bool _pptAutoRestoreThisSession;
+    private List<PptSessionStore.SessionInfo> _pptSessions = new();
+
+    internal int PptHistoryVisibleCount => Math.Min(8, _pptSessions.Count);
+    internal PptSessionStore.SessionInfo PptHistorySessionAt(int index)
+        => index >= 0 && index < _pptSessions.Count ? _pptSessions[index] : null;
 
     /// <summary>缩放档位浮层开着的（点百分比格开 / 收；三层浮层互不并存）。</summary>
     internal bool PptZoomMenuOpen { get; private set; }
@@ -1664,7 +1736,7 @@ public partial class InkEngine
     /// 和橡皮带那个按钮、文档模式那一项统一成一个名字、一个动作（见 ClearAllPptMarks）。
     /// </summary>
     private static readonly string[] PptMenuItems =
-        { "自动保存墨迹", "回放本页墨迹", "清除全部墨迹", "结束本次放映" };
+        { "自动保存墨迹", "回放本页墨迹", "历史墨迹…", "清除全部墨迹", "结束本次放映" };
 
     /// <summary>
     /// 白板打开时底部页码条的菜单。和 PPT/文档菜单共用同一个壳（同一份分隔规则），
@@ -1784,13 +1856,13 @@ public partial class InkEngine
         if (BoardOn) return i is 1 or 3 or 4;   // [背景] | [播放/清空] | [历史] | [退出]
         bool doc = !BoardOn && !PptMode && DocView.IsOpen;
         if (doc) return DocMenuHasPdfExport ? i is 2 or 4 or 5 : i is 3 or 4;
-        return i is 2 or 3;
+        return i is 3 or 4;
     }
 
-    /// <summary>"清除全部墨迹"是第几项（文档多一项「深色护眼」，所以是 3；白板是 1、PPT 是 2）。
-    /// 写成属性而不是散在几处 `i == 3`，改名单时只改这里。</summary>
+    /// <summary>"清除全部墨迹"是第几项（文档多一项「深色护眼」，白板是 2，PPT 是 3）。
+    /// 写成属性而不是散在几处，改名单时只改这里。</summary>
     internal int PptMenuDangerIndex
-        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? DocMenuClearIndex : 2);
+        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? DocMenuClearIndex : 3);
 
     /// <summary>这一项是危险动作吗（"清除全部墨迹"）——绘制据此上强调色（等确认时也用它）。</summary>
     internal bool PptMenuItemDanger(int i) => i == PptMenuDangerIndex;
@@ -1819,6 +1891,7 @@ public partial class InkEngine
             };
         return i == 0 ? (NotesAutoSaveOn ? "开" : "关")
              : i == 1 ? $"{Doc.Strokes.Count} 笔"
+             : i == 2 ? $"{_pptSessions.Count} 次"
              : null;
     }
 
@@ -1845,7 +1918,9 @@ public partial class InkEngine
             if (i == 3 && DocMenuHasPdfExport) return !_pdfExporting && DocView.Count > 0;
             return i != 2 || Doc.Strokes.Count > 0;
         }
-        return i != 1 || Doc.Strokes.Count > 0;
+        if (i == 1) return Doc.Strokes.Count > 0;
+        if (i == 2) return PptKeyOnDisk && _pptSessions.Count > 0;
+        return true;
     }
 
     /// <summary>虚拟桌面矩形（物理像素）。</summary>
@@ -2268,6 +2343,8 @@ public partial class InkEngine
         { PptMenuRect(out var pm); cur.Add(pm.MinX, pm.MinY); cur.Add(pm.MaxX, pm.MaxY); }
         if (PptMenuOpen && PptBoardBgOpen)
         { PptBoardBgRect(out var bg); cur.Add(bg.MinX, bg.MinY); cur.Add(bg.MaxX, bg.MaxY); }
+        if (PptMenuOpen && PptHistoryOpen)
+        { PptHistoryRect(out var hr); cur.Add(hr.MinX, hr.MinY); cur.Add(hr.MaxX, hr.MaxY); }
         if (PptZoomMenuOpen)
         { PptZoomMenuRect(out var zm); cur.Add(zm.MinX, zm.MinY); cur.Add(zm.MaxX, zm.MaxY); }
         return cur;
@@ -2472,6 +2549,114 @@ public partial class InkEngine
 
     /// <summary>这一块归不归底部那两条（**穿透豁免**与命中都要用同一份判据——
     /// "看得见的一块"和"点得到的一块"必须是同一个）。PPT 放映 / 白板 / 文档共用这一条。</summary>
+    // ---- PPT 历史墨迹二级浮层 -----------------------------------------------
+
+    private const float PptHistoryW = 228f;
+    private const float PptHistoryHeaderH = 30f;
+    private const float PptHistoryRowH = 34f;
+    private const float PptHistoryPad = 8f;
+
+    internal void PptHistoryRect(out RectF rect)
+    {
+        PptMenuRect(out var menu);
+        float dpi = PageUnit;
+        int rows = Math.Max(1, PptHistoryVisibleCount);
+        float w = PptHistoryW * dpi;
+        float h = (PptHistoryHeaderH + rows * PptHistoryRowH + PptHistoryPad) * dpi;
+        float gap = BoardBgGap * dpi;
+        var screen = ScreenRectPhysical();
+        bool menuInRightHalf = (menu.MinX + menu.MaxX) * 0.5f > (screen.MinX + screen.MaxX) * 0.5f;
+        float x = menuInRightHalf ? menu.MinX - gap - w : menu.MaxX + gap;
+        float y = menu.MaxY - h;
+        float m = PptBar.MenuMargin * dpi;
+        float minX = screen.MinX + m, maxX = Math.Max(minX, screen.MaxX - m - w);
+        float minY = screen.MinY + m, maxY = Math.Max(minY, screen.MaxY - m - h);
+        rect = new RectF
+        {
+            MinX = Math.Clamp(x, minX, maxX),
+            MinY = Math.Clamp(y, minY, maxY),
+            MaxX = Math.Clamp(x, minX, maxX) + w,
+            MaxY = Math.Clamp(y, minY, maxY) + h,
+        };
+    }
+
+    internal void PptHistoryItemRectAt(int index, out RectF rect)
+    {
+        PptHistoryRect(out var panel);
+        float dpi = PageUnit;
+        float y = panel.MinY + PptHistoryHeaderH * dpi + index * PptHistoryRowH * dpi;
+        rect = new RectF
+        {
+            MinX = panel.MinX + 4f * dpi,
+            MinY = y,
+            MaxX = panel.MaxX - 4f * dpi,
+            MaxY = y + PptHistoryRowH * dpi,
+        };
+    }
+
+    private bool PptHistoryPress(float x, float y)
+    {
+        PptHistoryRect(out var panel);
+        if (!panel.Contains(x, y)) return false;
+        int count = PptHistoryVisibleCount;
+        for (int i = 0; i < count; i++)
+        {
+            PptHistoryItemRectAt(i, out var row);
+            if (!row.Contains(x, y)) continue;
+            var info = PptHistorySessionAt(i);
+            if (info != null) LoadPptHistorySession(info);
+            PptHistoryOpen = false;
+            PptMenuOpen = false;
+            PptClearConfirm = false;
+            _dirty = true;
+            return true;
+        }
+        return true;
+    }
+
+    private void RefreshPptHistoryList()
+    {
+        if (!PptMode || !PptKeyOnDisk) { _pptSessions = new List<PptSessionStore.SessionInfo>(); return; }
+        // 若活动目录有尚未归档的历史墨迹（例如之前版本保存的），归档但不清根目录，让列表中能直接看到
+        if (!_pptAutoRestoreThisSession)
+            PptSessionStore.ArchiveActiveRootIfNeeded(_pptKey, _pptSlideMap, clearRoot: false);
+        _pptSessions = PptSessionStore.ListSessions(_pptKey);
+    }
+
+    /// <summary>手动加载某一次历史墨迹场次到当前 PPT 各页槽（仅在老师主动选择时触发）。</summary>
+    internal bool LoadPptHistorySession(PptSessionStore.SessionInfo info)
+    {
+        if (info == null || !PptKeyOnDisk) return false;
+        var pages = PptSessionStore.LoadSessionPages(_pptKey, info.Id);
+        if (pages.Count == 0)
+        {
+            ShowToast("该次历史墨迹为空或已失效", 3000);
+            return false;
+        }
+        ClearPptPageSlots();
+        int loadedPages = 0;
+        foreach (var kv in pages)
+        {
+            if (!InkDocument.IsPptPageKey(kv.Key)) continue;
+            try
+            {
+                var strokes = InkSerializer.LoadStrokes(kv.Value, out int maxId);
+                Doc.LoadPageContent(kv.Key, strokes, maxId);
+                _pptLoadedPages.Add(kv.Key);
+                loadedPages++;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[PPT 历史] 读取页 {kv.Key} 失败：{ex.Message}");
+            }
+        }
+        Doc.InvalidateAll();
+        _dirty = true;
+        ShowToast($"已加载历史墨迹（{info.TimeLabel}，{loadedPages} 页）", 3500);
+        Console.WriteLine($"[PPT 历史] 手动加载场次 {info.Id}：{loadedPages} 页");
+        return loadedPages > 0;
+    }
+
     internal bool PptBarContains(float x, float y)
     {
         if (!AnyPageBarVisible) return false;
@@ -2479,6 +2664,7 @@ public partial class InkEngine
         if (DocZoomBar && DocZoomBarRect().Contains(x, y)) return true;
         if (PptMenuOpen) { PptMenuRect(out var menu); if (menu.Contains(x, y)) return true; }
         if (PptMenuOpen && PptBoardBgOpen) { PptBoardBgRect(out var bg); if (bg.Contains(x, y)) return true; }
+        if (PptMenuOpen && PptHistoryOpen) { PptHistoryRect(out var hr); if (hr.Contains(x, y)) return true; }
         if (PptPagePanelOpen) { PptPanelRect(out var panel); if (panel.Contains(x, y)) return true; }
         if (PptZoomMenuOpen) { PptZoomMenuRect(out var zm); if (zm.Contains(x, y)) return true; }
         return false;
@@ -2522,6 +2708,7 @@ public partial class InkEngine
         }
         if (PptZoomMenuOpen && ZoomMenuPress(x, y)) return true;
         if (PptMenuOpen && PptBoardBgOpen && PptBoardBgPress(x, y)) return true;
+        if (PptMenuOpen && PptHistoryOpen && PptHistoryPress(x, y)) return true;
         if (PptMenuOpen && MainMenuPress(x, y)) return true;
         if (PptPagePanelOpen && PagePanelPress(x, y)) return true;
         if (DocBarPress(x, y)) return true;
@@ -2558,6 +2745,7 @@ public partial class InkEngine
             return true;
         }
         PptMenuOpen = false;
+        PptHistoryOpen = false;
         PptClearConfirm = false;               // 菜单关了，"等确认"也一起放掉
         _dirty = true;
         // 点回页码格 / ☰ = "再点一次收起"：吃掉它，别再打开（不收就成了点不掉的鬼打墙）。
@@ -2608,6 +2796,8 @@ public partial class InkEngine
             // 三层浮层**不并存**：开菜单就把另外两层收掉（每颗键各管一层）。
             PptMenuOpen = true;
             PptBoardBgOpen = false;      // 新开菜单 = 二级浮层先收起
+            PptHistoryOpen = false;
+            if (PptMode && !BoardOn) RefreshPptHistoryList();
             PptPagePanelOpen = false;
             PptZoomMenuOpen = false;
             PptClearConfirm = false;
@@ -2705,6 +2895,14 @@ public partial class InkEngine
             {
                 PptZoomMenuItemRectAt(i, out var item);
                 if (item.Contains(x, y)) { hover = 300 + i; break; }
+            }
+        }
+        if (hover < 0 && PptMenuOpen && PptHistoryOpen)
+        {
+            for (int i = 0; i < PptHistoryVisibleCount; i++)
+            {
+                PptHistoryItemRectAt(i, out var row);
+                if (row.Contains(x, y)) { hover = 400 + i; break; }
             }
         }
         if (hover < 0 && PptMenuOpen)
@@ -2951,6 +3149,7 @@ public partial class InkEngine
             var box = RectF.Empty;
             box.Add(PptBarRect());
             if (PptMenuOpen) { PptMenuRect(out var menu); box.Add(menu); }
+            if (PptMenuOpen && PptHistoryOpen) { PptHistoryRect(out var hr); box.Add(hr); }
             if (PptPagePanelOpen) { PptPanelRect(out var panel); box.Add(panel); }
             if (PptZoomMenuOpen && !DocZoomBar) { PptZoomMenuRect(out var zm); box.Add(zm); }
 
@@ -3255,11 +3454,18 @@ public partial class InkEngine
                 return;                              // 菜单留着，让老师看见"开 → 关"
             case 1:                                  // 回放本页墨迹（收起菜单，起当前页回放）
                 PptMenuOpen = false;
+                PptHistoryOpen = false;
                 PptClearConfirm = false;             // 菜单关了，"等确认"一起放掉
                 _dirty = true;
                 StartReplay();                       // 与中央面板「墨迹回放」同一个入口
                 return;
-            case 2:                                  // 墨迹清空（两段确认）
+            case 2:                                  // 历史墨迹（二级浮层：手动选择历史场次）
+                RefreshPptHistoryList();
+                PptHistoryOpen = !PptHistoryOpen;
+                PptClearConfirm = false;
+                _dirty = true;
+                return;
+            case 3:                                  // 墨迹清空（两段确认）
                 if (!PptClearConfirm)
                 {
                     PptClearConfirm = true;
@@ -3270,10 +3476,12 @@ public partial class InkEngine
                 }
                 PptClearConfirm = false;
                 ClearAllPptMarks();
+                PptHistoryOpen = false;
                 PptMenuOpen = false;
                 _dirty = true;
                 return;
-            case 3:                                  // 结束放映
+            case 4:                                  // 结束放映
+                PptHistoryOpen = false;
                 PptMenuOpen = false;
                 PptExitFromUi();
                 return;
