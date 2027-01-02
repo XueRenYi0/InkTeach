@@ -145,7 +145,7 @@ public partial class InkEngine
             return;
         }
         _nextUpdateCheckAtMs = NowMs + UpdateCheckRepeatMs;
-        CheckUpdateFromUi(latest: false);
+        CheckUpdateFromUi(latest: true);
     }
 
     /// <summary>

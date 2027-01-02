@@ -1,4 +1,4 @@
-﻿<#
+<#
   一条命令发一版（2026-11-17 加）
 
   以前发一版要手工走七八步（publish → 改 update.json → 提交 → tag → 推两个仓库 →
@@ -117,6 +117,8 @@ try {
     # 这里显式归零，避免"发版成功却报失败"。
     $global:LASTEXITCODE = 0
     Run { git push upstream main }
+    # 推送完新 update.json 后再 purge jsDelivr（publish.ps1 在推送前 purge 时 GitHub 上还是旧文件）
+    try { curl.exe -s -o NUL --max-time 20 "https://purge.jsdelivr.net/gh/$ghOwner/$ghRepo@main/update.json" | Out-Null } catch { }
     $hasTag = git tag --list $tag
     if (-not $hasTag) { Run { git tag $tag } }
     Run { git push upstream $tag }

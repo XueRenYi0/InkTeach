@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 
 namespace InkEngine;
@@ -184,28 +185,13 @@ internal static class UpdateFeed
 
         var errs = new List<string>();
         var answered = new List<Probe>();
-        long firstNewAt = 0;                    // 收到第一个"确实有新版本"的时刻
 
-        // 2026-12-14：**收到第一个新版后别立刻收工**。镜像 / CDN 的清单有滞后，
-        // 落后好几个版本的用户会先被带到中间版本（用户实测：更新两次才到最新）。
-        // 再等一小会儿（最多 2.5 秒，或者等所有源都答完）把所有应答收齐，取最高版本。
-        const int SettleMs = 2500;
+        // 等所有并发探测都收齐（单条已受 ManifestTimeout=8s 封顶，总耗时不会超过 8s）：
+        // 落后多版本时，快但滞后的 CDN 会率先返回中间版本；不能提前截断，否则慢一点的
+        // 最新源还没答完就被放弃，导致用户被迫逐版本递增更新。
         while (pending.Count > 0)
         {
-            Task<Probe> t;
-            if (firstNewAt == 0)
-            {
-                t = Task.WhenAny(pending).GetAwaiter().GetResult();
-            }
-            else
-            {
-                long left = SettleMs - (Environment.TickCount64 - firstNewAt);
-                if (left <= 0) break;
-                var any = Task.WhenAny(pending);
-                if (!any.Wait((int)left)) break;   // 等超时就不再为慢源拖时间
-                t = any.Result;
-            }
-
+            Task<Probe> t = Task.WhenAny(pending).GetAwaiter().GetResult();
             pending.Remove(t);
             Probe p;
             try { p = t.GetAwaiter().GetResult(); }
@@ -214,8 +200,6 @@ internal static class UpdateFeed
             if (p.Manifest == null) { errs.Add(p.Error); continue; }
 
             answered.Add(p);
-            if (firstNewAt == 0 && CompareVersions(p.Manifest.Version, currentVersion) > 0)
-                firstNewAt = Environment.TickCount64;
         }
 
         // 取**所有应答里版本最高**的那份；只有"没有更高版本"才回退到最快的那份（已是最新）。
@@ -276,16 +260,21 @@ internal static class UpdateFeed
         public string Error;
     }
 
+    /// <summary>构造清单探测 URL：加速站必须拼上 Prefix，否则会退化成直连上游。</summary>
+    internal static string BuildProbeUrl((string Prefix, string Url, bool NoProxy) s)
+        => string.IsNullOrEmpty(s.Prefix) ? s.Url : s.Prefix + s.Url;
+
     /// <summary>探测一条源；错误文案带上"直连/走系统代理"，日志一眼能看懂。</summary>
     private static Probe ProbeSource((string Prefix, string Url, bool NoProxy) s)
     {
         bool noProxy = s.NoProxy || s.Prefix.Length > 0;
-        var m = Fetch(s.Url, out string e, useProxy: !noProxy);
+        string probeUrl = BuildProbeUrl(s);
+        var m = Fetch(probeUrl, out string e, useProxy: !noProxy);
         return new Probe
         {
             Source = s,
             Manifest = m,
-            Error = $"{HostOf(s.Url)}（{(noProxy ? "直连" : "走系统代理")}）：{e}",
+            Error = $"{HostOf(probeUrl)}（{(noProxy ? "直连" : "走系统代理")}）：{e}",
         };
     }
 
@@ -712,12 +701,10 @@ internal static class UpdateFeed
             else
             {
                 using var http = NewHttp(ManifestTimeout, useProxy);
-                // **清单一定要"新鲜"的**：GitHub 的 release 附件走 CDN，刚发新版时
-                // 会有一段时间仍然返回旧清单（2026-09-29 实测：附件 digest 已经换了，
-                // 取回来还是旧的）。加一个每次都不同的查询串逼它回源——
-                // 清单只有几百字节，不值得省这一次请求；zip 那边照旧吃缓存（好事）。
-                string fresh = url + (url.Contains('?') ? "&" : "?") + "t=" + DateTime.UtcNow.Ticks;
-                text = http.GetStringAsync(fresh).GetAwaiter().GetResult();
+                using var req = BuildManifestRequest(url);
+                using var resp = http.SendAsync(req).GetAwaiter().GetResult();
+                resp.EnsureSuccessStatusCode();
+                text = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             }
         }
         catch (Exception ex)
@@ -730,6 +717,24 @@ internal static class UpdateFeed
         if (m == null) { error = "清单格式不对（要 {\"version\":\"…\",\"url\":\"…\",\"sha256\":\"…\"}）"; return null; }
         if (m.Version.Length == 0) { error = "清单里没有 version"; return null; }
         return m;
+    }
+
+    /// <summary>
+    /// 构造带防缓存查询串与 no-cache 请求头的清单 GET 请求：
+    /// 清单只有几百字节，必须尽量绕过代理/边缘缓存，确保各设备及时拿到最新版。
+    /// </summary>
+    internal static HttpRequestMessage BuildManifestRequest(string url)
+    {
+        string fresh = url + (url.Contains('?') ? "&" : "?") + "t=" + DateTime.UtcNow.Ticks;
+        var req = new HttpRequestMessage(HttpMethod.Get, fresh);
+        req.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true,
+            NoStore = true,
+            MaxAge = TimeSpan.Zero,
+        };
+        req.Headers.Pragma.ParseAdd("no-cache");
+        return req;
     }
 
     private static bool IsLocal(string url, out string path)
