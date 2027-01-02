@@ -701,6 +701,8 @@ internal sealed partial class App
         {
             var err = OpenDocuments(new[] { pdf });
             if (err != null) { why = $"第 {i + 1} 轮打开失败：{err}"; break; }
+            // 上一轮 CloseDocument 默认回穿透；产品「打开文档」会退穿透，这里同样补齐。
+            if (PassThrough) SetPassThrough(false, restoreBoard: false);
             SetDocZoomFromUi(2f);
 
             // 固定起点：视口贴第 1 页页顶（不依赖上一轮把相机丢在哪）

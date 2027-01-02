@@ -338,7 +338,10 @@ internal static class FloatingLayers
     /// <summary>文档恢复提示卡。</summary>
     private static void DocResumeCard(InkEngine app, OverlayWindow w, FloatingRects r)
     {
-        if (app.DocResumeVisible && app.DocView.IsOpen) AddScreenCard(app, w, r, app.DocResumeCardRect());
+        if (app.DocSync.PromptVisible && app.DocView.IsOpen)
+            AddScreenCard(app, w, r, app.DocSyncCardRect());
+        else if (app.DocResumeVisible && app.DocView.IsOpen)
+            AddScreenCard(app, w, r, app.DocResumeCardRect());
     }
 
     private static void DocOverviewSidebar(InkEngine app, OverlayWindow w, FloatingRects r)

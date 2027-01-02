@@ -50,6 +50,8 @@ internal static class PdfNotePackage
         public string SourceName = "";
         public int SourcePages;
         public int Dpi;
+        /// <summary>导出时刻（UTC）；解析可选 "created" 字段，向后兼容老清单。</summary>
+        public DateTime? CreatedUtc;
         public readonly List<PageEntry> Pages = new();
     }
 
@@ -61,7 +63,9 @@ internal static class PdfNotePackage
             w.WriteStartObject();
             w.WriteNumber("v", m.Version);
             w.WriteString("app", "InkTeach");
-            w.WriteString("created", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+            DateTime created = m.CreatedUtc?.ToUniversalTime() ?? DateTime.UtcNow;
+            m.CreatedUtc = created;
+            w.WriteString("created", created.ToString("o", CultureInfo.InvariantCulture));
             w.WriteNumber("dpi", m.Dpi);
             w.WriteStartObject("source");
             w.WriteString("name", m.SourceName ?? "");
@@ -117,6 +121,10 @@ internal static class PdfNotePackage
                     && src2.TryGetProperty("pages", out var pc) ? pc.GetInt32() : 0,
                 Dpi = root.TryGetProperty("dpi", out var dp) ? dp.GetInt32() : 200,
             };
+            if (root.TryGetProperty("created", out var cr) && cr.ValueKind == JsonValueKind.String
+                && DateTime.TryParse(cr.GetString(), CultureInfo.InvariantCulture,
+                                     DateTimeStyles.RoundtripKind, out var created))
+                result.CreatedUtc = created.ToUniversalTime();
             if (!root.TryGetProperty("pages", out var pages) || pages.ValueKind != JsonValueKind.Array)
                 return false;
 

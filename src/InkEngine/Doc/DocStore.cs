@@ -57,6 +57,9 @@ internal static class DocStore
     /// <summary>整份文档的墨迹就一个文件。</summary>
     private const string Name = "0";
 
+    /// <summary>这份文档的落盘目录（批注、pages.meta、孤儿页、历史场次都在下面）。</summary>
+    public static string DirOf(string key) => Store.DirOf(key);
+
     /// <summary>打开前核对源文件。返回 true = 同路径换了一份文件，旧笔记已归档，本次从空白开始。</summary>
     public static bool Prepare(string key, IReadOnlyList<string> sourcePaths) => Store.Prepare(key, sourcePaths);
 

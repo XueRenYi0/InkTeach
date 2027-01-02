@@ -49,6 +49,9 @@ public partial class InkEngine
     /// </summary>
     internal string DocStoreKey = "";
 
+    /// <summary>文档热同步 / 页指纹 / 提示卡状态（独立状态类；本文件只挂这一个字段）。</summary>
+    internal readonly DocSyncState DocSync = new();
+
     /// <summary>这次打开文档从 PDF 内嵌数据恢复的可编辑对象数（0 = 没有/未恢复；状态行用）。</summary>
     internal int DocEmbeddedRestoredCount;
 
@@ -283,6 +286,16 @@ public partial class InkEngine
 
             if (policy.ShouldAutoRestore)
             {
+                if (DocSync.PendingLoadStrokes != null)
+                {
+                    var pending = DocSync.PendingLoadStrokes;
+                    int pendingMax = DocSync.PendingLoadMaxId;
+                    DocSync.PendingLoadStrokes = null;
+                    DocSync.PendingLoadMaxId = 0;
+                    Doc.LoadPageContent(slot, pending, pendingMax);
+                    Console.WriteLine($"[文档] 载入已对齐的改版批注 {pending.Count} 个对象");
+                    return;
+                }
                 var read = DocStore.Read(storeKey, out var blob);
                 if (read == NoteRead.Loaded)
                 {
@@ -310,6 +323,7 @@ public partial class InkEngine
             }
             else
             {
+                DocSync.PendingLoadStrokes = null;
                 Console.WriteLine(NotesAutoSaveOn
                     ? "[文档] 自动恢复上次板书关着：不自动加载旧墨迹（历史板书已保留，可从菜单手动调取）"
                     : "[文档] 自动保存关着：不读本机侧车");
@@ -353,17 +367,271 @@ public partial class InkEngine
             // 白板盖在 PDF 上 / PPT 放映中时，当前页并不归这份文档；用它保存就是把
             // 白板或幻灯片写进 PDF。`StrokesOf` 没有该槽时按“空文档”处理。
             var strokes = Doc.StrokesOf(CurrentDocSlot) ?? new List<Stroke>();
+            bool savedInk = false, clearedInk = false;
             if (strokes.Count > 0)
             {
                 DocStore.Save(DocStoreKey, InkSerializer.SaveStrokes(strokes));
                 _docSessionId = DocSessionStore.SaveSessionSnapshot(DocStoreKey, strokes, _docSessionId);
+                savedInk = true;
             }
             // 没读进来的旧批注：内存里空着不等于老师清空了，只有明确清空（force）才动它。
             else if (force || (_docAutoRestoreThisSession && !DocStore.IsUnreadable(DocStoreKey)))
+            {
                 DocStore.Delete(DocStoreKey);
+                clearedInk = true;
+            }
+            if (_pdfDoc != null) SaveDocPageMeta(strokes);
+            if (savedInk) UpdatePdfLineageIndex(true);
+            else if (clearedInk) UpdatePdfLineageIndex(false);
             _docSavedVersion = Doc.Version;
         }
         catch (Exception ex) { Console.WriteLine("[文档] 批注写盘失败：" + ex.Message); }
+    }
+
+    // ---- 跨路径血缘：改名/移动自动承接 + 复制副本候选 -----------------------
+
+    private List<DocPageFp> EnsureDocPageFps()
+    {
+        var fps = DocSync.CurrentPageFps;
+        if (_pdfDoc == null || DocView.Count == 0) return fps ?? new List<DocPageFp>();
+        if (fps == null || fps.Count != DocView.Count)
+        {
+            fps = DocPageFingerprint.ComputeForPdf(_pdfDoc);
+            DocSync.CurrentPageFps = fps;
+        }
+        return fps;
+    }
+
+    /// <summary>把当前 PDF 的路径无关内容指纹 / 血缘写进索引（清空时 HasInk=false）。</summary>
+    internal void UpdatePdfLineageIndex(bool hasInk, bool force = false)
+    {
+        if (_pdfDoc == null || string.IsNullOrEmpty(DocStoreKey) || string.IsNullOrEmpty(DocPath)) return;
+        if (!string.Equals(Path.GetExtension(DocPath), ".pdf", StringComparison.OrdinalIgnoreCase)) return;
+        if (!force && DocSync.IndexedKey == DocStoreKey && DocSync.IndexedPath == DocPath
+            && DocSync.IndexedHasInk == hasInk) return;
+        try
+        {
+            var fi = new FileInfo(DocPath);
+            var fps = DocSync.CurrentPageFps;
+            if (hasInk && (fps == null || fps.Count != DocView.Count)) fps = EnsureDocPageFps();
+            var entry = new NoteLineageIndex.Entry
+            {
+                Key = DocStoreKey,
+                SourcePath = DocPath,
+                FileName = Path.GetFileName(DocPath),
+                FileSize = fi.Exists ? fi.Length : 0,
+                QuickHash = NoteLineageIndex.ContentFingerprintOf(DocPath),
+                Lineage = NoteLineageIndex.BuildPdfLineage(DocPath, fps),
+                PageCount = DocView.Count,
+                UpdatedUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                HasInk = hasInk,
+            };
+            if (!NoteLineageIndex.Upsert(DocStore.Root, entry)) return;
+            DocSync.IndexedKey = DocStoreKey;
+            DocSync.IndexedPath = DocPath;
+            DocSync.IndexedHasInk = hasInk;
+        }
+        catch (Exception ex) { Console.WriteLine("[文档] 更新文档血缘索引失败：" + ex.Message); }
+    }
+
+    private static bool PdfKeyHasInk(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return false;
+        try
+        {
+            if (File.Exists(Path.Combine(DocStore.DirOf(key), "0.inkb"))) return true;
+            return DocSessionStore.ListSessions(key).Count > 0;
+        }
+        catch { return false; /* 读不到按没有板书处理 */ }
+    }
+
+    /// <summary>StartDocView 排好页后：当前键盘上无 0.inkb 时，查血缘索引决定自动承接或显示复制候选提示。</summary>
+    private void TryAutoAssociatePdfInk(string storeKey, IReadOnlyList<string> sourcePaths)
+    {
+        if (_pdfDoc == null || string.IsNullOrEmpty(storeKey) || string.IsNullOrEmpty(DocPath)) return;
+        if (sourcePaths == null || sourcePaths.Count != 1) return;
+        if (!string.Equals(Path.GetExtension(DocPath), ".pdf", StringComparison.OrdinalIgnoreCase)) return;
+        if (PdfKeyHasInk(storeKey)) return;
+        if (!NoteLineageIndex.HasIndex(DocStore.Root)) return;
+
+        string contentFp = NoteLineageIndex.ContentFingerprintOf(DocPath);
+        var match = NoteLineageIndex.FindBestCandidate(DocStore.Root, storeKey, DocPath,
+            contentFp, NoteLineageIndex.BuildPdfLineage(DocPath, null), null, PdfKeyHasInk);
+        if (match == null)
+        {
+            // 跨路径第二梯队只需前 16 页指纹（与索引里保存的口径一致），避免超长 PDF 全页渲染卡顿。
+            var fps16 = DocPageFingerprint.ComputeForPdf(_pdfDoc, maxPages: 16);
+            match = NoteLineageIndex.FindBestCandidate(DocStore.Root, storeKey, DocPath,
+                contentFp, NoteLineageIndex.BuildPdfLineage(DocPath, fps16), fps16, PdfKeyHasInk);
+        }
+        if (match == null) return;
+        if (!match.OldStillExists) AutoAssociatePdfFromOldKey(storeKey, sourcePaths, match);
+        else ShowDocCopyCandidatePrompt(match);
+    }
+
+    private static List<Stroke> LoadPdfStrokesForCandidate(string key, out List<DocPageMetaEntry> oldMeta)
+    {
+        oldMeta = DocPageMetaStore.LoadMeta(key);
+        if (string.IsNullOrEmpty(key)) return null;
+        try
+        {
+            if (DocStore.Read(key, out var blob) == NoteRead.Loaded && blob != null)
+            {
+                var strokes = InkSerializer.LoadStrokes(blob, out _);
+                if (strokes != null && strokes.Count > 0) return strokes;
+            }
+        }
+        catch (Exception ex) { Console.WriteLine($"[文档] 读取原件板书失败（源键 {key}）：{ex.Message}"); }
+        try
+        {
+            var sessions = DocSessionStore.ListSessions(key);
+            foreach (var sess in sessions)
+            {
+                var strokes = DocSessionStore.LoadSessionStrokes(key, sess.Id, out _);
+                if (strokes.Count > 0) return strokes;
+            }
+        }
+        catch (Exception ex) { Console.WriteLine($"[文档] 读取原件历史板书失败（源键 {key}）：" + ex.Message); }
+        return null;
+    }
+
+    private List<Stroke> MapPdfStrokesToCurrent(string targetKey, List<Stroke> oldStrokes,
+        List<DocPageMetaEntry> oldMeta, out List<DocPageMetaEntry> newMeta)
+    {
+        newMeta = new List<DocPageMetaEntry>();
+        var fps = EnsureDocPageFps();
+        var newPages = new List<NewPageInfo>();
+        TryBuildNewPages(CurrentDocPageRects(), fps, out newPages);
+        if (newPages.Count == 0) return new List<Stroke>();
+        List<Stroke> mapped;
+        if (oldMeta != null && oldMeta.Count > 0)
+        {
+            var oldPages = BuildOldPages(oldMeta);
+            var align = DocPageAligner.Align(oldPages, newPages);
+            if (align.IsSameDocument)
+            {
+                var remap = DocPageAligner.RemapStrokes(oldPages, newPages, align, oldStrokes);
+                foreach (var orphan in remap.Orphans) DocPageMetaStore.SaveOrphan(targetKey, orphan);
+                mapped = remap.MappedStrokes;
+            }
+            else
+            {
+                mapped = oldStrokes;
+            }
+        }
+        else
+        {
+            mapped = oldStrokes;
+        }
+        var rects = new List<RectF>(newPages.Count);
+        foreach (var np in newPages) rects.Add(np.Rect);
+        var counts = DocPageAligner.CountStrokesPerPage(rects, mapped);
+        newMeta = new List<DocPageMetaEntry>(newPages.Count);
+        for (int i = 0; i < newPages.Count; i++)
+        {
+            newMeta.Add(new DocPageMetaEntry
+            {
+                Index = i,
+                Rect = newPages[i].Rect,
+                StrokeCount = i < counts.Length ? counts[i] : 0,
+                Fp = newPages[i].Fp,
+            });
+        }
+        DocPageMetaStore.SaveMeta(targetKey, newMeta);
+        return mapped;
+    }
+
+    private void AutoAssociatePdfFromOldKey(string storeKey, IReadOnlyList<string> sourcePaths,
+                                            NoteLineageIndex.CandidateMatch match)
+    {
+        var oldStrokes = LoadPdfStrokesForCandidate(match.Entry.Key, out var oldMeta);
+        if (oldStrokes == null || oldStrokes.Count == 0)
+        {
+            Console.WriteLine($"[文档] 源文件已改名/移动，但原《{match.Entry.FileName}》的板书为空或不可读");
+            return;
+        }
+        var mapped = MapPdfStrokesToCurrent(storeKey, oldStrokes, oldMeta, out _);
+        if (mapped.Count == 0) return;
+        try
+        {
+            Directory.CreateDirectory(DocStore.DirOf(storeKey));
+            DocStore.Save(storeKey, InkSerializer.SaveStrokes(mapped));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[文档] 自动承接旧板书写入失败：" + ex.Message);
+            return;
+        }
+        RebindDocSource(storeKey, sourcePaths);
+        UpdatePdfLineageIndex(true);
+        if (RestoreInkOnStartup)
+        {
+            DocSync.PendingLoadStrokes = mapped;
+            DocSync.PendingLoadMaxId = MaxStrokeId(mapped);
+            ShowToast($"已自动关联原文件《{match.Entry.FileName}》的板书", 4000);
+            Console.WriteLine($"[文档] 已自动关联原文件《{match.Entry.FileName}》的板书（旧键 {match.Entry.Key} → 新键 {storeKey}）");
+        }
+        else
+        {
+            DocSessionStore.ArchiveActiveIfNeeded(storeKey, clearActive: false);
+            Console.WriteLine($"[文档] 已自动关联原文件《{match.Entry.FileName}》的板书（自动恢复关着：已收进历史墨迹）");
+        }
+    }
+
+    private void ShowDocCopyCandidatePrompt(NoteLineageIndex.CandidateMatch match)
+    {
+        var s = DocSync;
+        s.CopyCandidateKey = match.Entry.Key;
+        s.CopyCandidateName = match.Entry.FileName;
+        s.CopyCandidatePath = match.Entry.SourcePath;
+        s.PromptKind = DocSyncPromptKind.CopyCandidate;
+        s.PromptLine1 = $"检测到原件《{match.Entry.FileName}》有板书";
+        s.PromptLine2 = "复制导入后与原件独立，互不影响";
+        s.PromptPrimaryLabel = "导入板书";
+        s.PromptSecondaryLabel = "保持空白";
+        s.Hover = s.Pressed = 0;
+        if (DocResumeVisible) DismissDocResume("复制候选提示");
+        _dirty = true;
+        NotifyUiStateChanged();
+        Console.WriteLine($"[文档] 检测到原件《{match.Entry.FileName}》有板书（副本默认空白，等待选择）");
+    }
+
+    /// <summary>点「导入板书」：把原件板书对齐到当前副本页矩形并独立写入当前键，绝不改原件目录。</summary>
+    internal bool ImportCopyCandidateInk()
+    {
+        if (!DocView.IsOpen || _pdfDoc == null || DocStoreKey.Length == 0
+            || string.IsNullOrEmpty(DocSync.CopyCandidateKey))
+        {
+            DismissDocSyncPrompt("导入板书");
+            return false;
+        }
+        string sourceKey = DocSync.CopyCandidateKey;
+        string name = DocSync.CopyCandidateName;
+        var oldStrokes = LoadPdfStrokesForCandidate(sourceKey, out var oldMeta);
+        if (oldStrokes == null || oldStrokes.Count == 0)
+        {
+            DismissDocSyncPrompt("导入失败");
+            ShowToast("原件板书为空或已失效", 3000);
+            return false;
+        }
+        var mapped = MapPdfStrokesToCurrent(DocStoreKey, oldStrokes, oldMeta, out _);
+        DismissDocSyncPrompt("导入板书");
+        if (mapped.Count == 0)
+        {
+            ShowToast("原件板书为空或已失效", 3000);
+            return false;
+        }
+        Doc.LoadPageContent(CurrentDocSlot, mapped, MaxStrokeId(mapped));
+        Doc.InvalidateAll();
+        _dirty = true;
+        SaveDocInk(force: true);
+        RebindDocSource(DocStoreKey, new[] { DocPath });
+        _docSavedVersion = Doc.Version;
+        ShowToast(string.IsNullOrEmpty(name)
+            ? "已从原件导入板书（与原件独立）"
+            : $"已从《{name}》导入板书（与原件独立）", 4000);
+        Console.WriteLine($"[文档] 已从《{name}》导入原件板书（独立副本，源键 {sourceKey}）");
+        return true;
     }
 
     /// <summary>
@@ -396,8 +664,10 @@ public partial class InkEngine
         }
         int n = Doc.Strokes.Count;
         Doc.Clear();
+        DocPageMetaStore.DeleteAllOrphans(DocStoreKey);
         DocStore.Delete(DocStoreKey);
         DocSessionStore.DeleteAllSessions(DocStoreKey);
+        UpdatePdfLineageIndex(false);
         _docSessionId = null;
         _docSessions = new List<PptSessionStore.SessionInfo>();
         _docSavedVersion = Doc.Version;
@@ -415,11 +685,27 @@ public partial class InkEngine
         if (!_docAutoRestoreThisSession)
             DocSessionStore.ArchiveActiveIfNeeded(DocStoreKey, clearActive: false);
         _docSessions = DocSessionStore.ListSessions(DocStoreKey);
+        var orphans = DocPageMetaStore.ListOrphans(DocStoreKey);
+        foreach (var o in orphans)
+        {
+            _docSessions.Add(new PptSessionStore.SessionInfo
+            {
+                Id = "orphan:" + o.Id,
+                Dir = Path.Combine(DocStore.DirOf(DocStoreKey), "orphans", o.Id + ".inkb"),
+                CreatedUtc = o.SavedAtUtc.ToUniversalTime(),
+                PageCount = 1,
+                StrokeCount = o.StrokeCount,
+                TimeOverride = $"未归属·原第{o.OldPage}页",
+                DetailOverride = $"{o.StrokeCount}笔·贴到当前页",
+            });
+        }
     }
 
     internal bool LoadDocHistorySession(PptSessionStore.SessionInfo info)
     {
         if (info == null || !DocView.IsOpen || DocStoreKey.Length == 0) return false;
+        if (info.Id.StartsWith("orphan:", StringComparison.Ordinal))
+            return PasteOrphanHistorySession(info);
         var strokes = DocSessionStore.LoadSessionStrokes(DocStoreKey, info.Id, out int maxId);
         if (strokes.Count == 0)
         {
@@ -430,6 +716,35 @@ public partial class InkEngine
         Doc.InvalidateAll();
         _dirty = true;
         ShowToast($"已加载历史墨迹（{info.TimeLabel}，{strokes.Count} 笔）", 3500);
+        return true;
+    }
+
+    /// <summary>翻页条菜单里点一条「未归属·原第N页」：把孤儿页仿射贴到当前视口所在页（追加、可撤销、立即保存）。</summary>
+    private bool PasteOrphanHistorySession(PptSessionStore.SessionInfo info)
+    {
+        if (!IsOnDocumentPage || DocView.Count == 0)
+        {
+            ShowToast("请先回到文档页再贴入未归属板书", 3000);
+            return false;
+        }
+        var vp = ViewportCanvas;
+        int idx = DocView.CurrentIndex(vp.MinY, vp.MaxY);
+        if (idx < 0) idx = DocView.FirstAtOrAfter(vp.MinY);
+        idx = Math.Clamp(idx, 0, Math.Max(0, DocView.Count - 1));
+        var page = DocView.At(idx);
+        if (page == null) return false;
+        var strokes = DocPageMetaStore.LoadOrphanStrokes(DocStoreKey, info.Id, page.Rect,
+                                                         out int oldPage, out int count);
+        if (strokes.Count == 0)
+        {
+            ShowToast("该未归属板书为空或已失效", 3000);
+            return false;
+        }
+        Doc.AddStrokes(strokes);
+        Doc.InvalidateAll();
+        _dirty = true;
+        SaveDocInk(force: true);
+        ShowToast($"已将原第 {oldPage} 页板书（{strokes.Count} 笔）贴到当前第 {idx + 1} 页", 4000);
         return true;
     }
 
@@ -707,7 +1022,12 @@ public partial class InkEngine
     /// <summary>打开结束：成功就收掉提示；失败把提示换成原因（2 秒后自己消失）。</summary>
     private void FinishBusyHint(string error)
     {
-        if (string.IsNullOrEmpty(error)) { ClearToast(); return; }
+        if (string.IsNullOrEmpty(error))
+        {
+            ClearToast();
+            FlushPendingDocOpenToast();
+            return;
+        }
         ShowToast(error.StartsWith("打开", StringComparison.Ordinal) ? error : "打开失败：" + error);
     }
 
@@ -783,7 +1103,7 @@ public partial class InkEngine
         string baseTemp = null;
         string baseWhy = null;
         PdfNoteLoadReason = null;
-        if (PdfCleanBase.TryPrepare(doc, out var cleanDoc, out baseTemp, out baseWhy))
+        if (PdfCleanBase.TryPrepare(doc, out var cleanDoc, out baseTemp, out baseWhy, path))
         {
             renderDoc = cleanDoc;
             noteDoc = doc;
@@ -794,7 +1114,39 @@ public partial class InkEngine
             Console.WriteLine("[文档] " + baseWhy);
         }
 
-        var specs = new List<DocPages.Spec>();
+        if (!TryBuildPdfSpecs(renderDoc, baseTemp, path, out var specs, out string specErr))
+        {
+            doc.Dispose();
+            if (!ReferenceEquals(renderDoc, doc)) renderDoc.Dispose();
+            noteDoc?.Dispose();
+            if (!string.IsNullOrEmpty(baseTemp)) try { File.Delete(baseTemp); } catch { /* 删除失败不影响主流程 */ }
+            EnsureDocPatch();
+            return specErr;
+        }
+
+        // 新 PDF 已经读成功，现在才结束旧文档：保存旧批注 → 释放旧页位图/PDF →
+        // 切回桌面，然后 `StartDocView` 再进新文档页槽。失败路径完全不动旧文档。
+        if (DocView.IsOpen || _pdfDoc != null) CloseDocument(enterPassThrough: false);
+        _pdfDoc?.Dispose();            // 旧文档这时才放：它上面已经没有 worker 了（CloseDocument 正常已置空）
+        _pdfNoteDoc?.Dispose();
+        _pdfNoteDoc = null;
+        _pdfDoc = renderDoc;
+        _pdfNoteDoc = noteDoc;
+        _pdfBaseTempPath = baseTemp;
+        PdfRenderIsCleanBase = noteDoc != null;
+        DocPath = path;
+
+        StartDocView(specs, System.IO.Path.GetFileName(path), DocStore.KeyOf(new[] { path }), new[] { path });
+        RecordRecentDoc(new[] { path });   // 最近文档：PDF 一份
+        return null;
+    }
+
+    /// <summary>按主屏宽排 PDF 页配方（打开 / 热同步共用）；失败返回给用户看的提示。</summary>
+    private bool TryBuildPdfSpecs(PdfiumDoc renderDoc, string baseTemp, string path,
+                                 out List<DocPages.Spec> specs, out string error)
+    {
+        specs = new List<DocPages.Spec>();
+        error = null;
         try
         {
             int primaryW = Native.GetSystemMetrics(0);       // 页锚在主屏中心 → 按主屏宽渲染
@@ -804,13 +1156,12 @@ public partial class InkEngine
             for (int i = 0; i < renderDoc.PageCount; i++)
             {
                 var (pw, ph) = renderDoc.Size(i);
-                // 显示宽 = 主屏宽（页仍铺满屏）；渲染宽 = 档位上限（省内存靠它，不缩页面）。
                 int displayW = Math.Max(1, primaryW);
                 int displayH = Math.Max(1, (int)MathF.Round(ph * (displayW / pw)));
                 int renderW = Math.Max(1, layoutW);
                 int renderH = Math.Max(1, (int)MathF.Round(ph * (renderW / pw)));
                 long px = (long)renderW * renderH;
-                if (px > maxPx)                                     // 极端长页/超大幅面：按像素预算缩
+                if (px > maxPx)
                 {
                     float k = MathF.Sqrt((float)maxPx / px);
                     renderW = Math.Max(1, (int)MathF.Round(renderW * k));
@@ -830,32 +1181,13 @@ public partial class InkEngine
             Console.WriteLine($"[文档] PDF 渲染：主屏 {primaryW}px → 显示 {primaryW}px / 位图 ≤{layoutW}px"
                 + $"（{DocMemory.Name}档；静止缓存 1 页；翻页 {DocMemory.FlipMs:F0}ms）");
             DiagLog.PdfNote = DocMemory.Note;
+            return specs.Count > 0;
         }
         catch (Exception ex)
         {
-            doc.Dispose();
-            if (!ReferenceEquals(renderDoc, doc)) renderDoc.Dispose();
-            noteDoc?.Dispose();
-            if (!string.IsNullOrEmpty(baseTemp)) try { File.Delete(baseTemp); } catch { /* 删除失败不影响主流程 */ }
-            EnsureDocPatch();          // 同上：新文档没成，旧文档的补丁补回来
-            return "读取 PDF 页面尺寸失败：" + ex.Message;
+            error = "读取 PDF 页面尺寸失败：" + ex.Message;
+            return false;
         }
-
-        // 新 PDF 已经读成功，现在才结束旧文档：保存旧批注 → 释放旧页位图/PDF →
-        // 切回桌面，然后 `StartDocView` 再进新文档页槽。失败路径完全不动旧文档。
-        if (DocView.IsOpen || _pdfDoc != null) CloseDocument(enterPassThrough: false);
-        _pdfDoc?.Dispose();            // 旧文档这时才放：它上面已经没有 worker 了（CloseDocument 正常已置空）
-        _pdfNoteDoc?.Dispose();
-        _pdfNoteDoc = null;
-        _pdfDoc = renderDoc;
-        _pdfNoteDoc = noteDoc;
-        _pdfBaseTempPath = baseTemp;
-        PdfRenderIsCleanBase = noteDoc != null;
-        DocPath = path;
-
-        StartDocView(specs, System.IO.Path.GetFileName(path), DocStore.KeyOf(new[] { path }), new[] { path });
-        RecordRecentDoc(new[] { path });   // 最近文档：PDF 一份
-        return null;
     }
 
     /// <summary>
@@ -889,20 +1221,23 @@ public partial class InkEngine
         //    不然新打开的文档会被盖在白板底下看不见（用户要的是"先看见文档"）。
         if (BoardOn) SetBoardFromUi(false); BarTempShown = false;
 
+        // 新文档打开：重置热同步状态（PDF 记下当前磁盘快照；首次保存才惰性算页指纹）。
+        ResetDocSyncForOpen(_pdfDoc != null ? DocPath : "", NowMs);
+
         // 先进页空间（切槽 + 相机就位），再排页——页的锚点是固定的，不依赖当时视口。
         DocStoreKey = storeKey;
         EnterDocPageSpace(storeKey);
         LoadBarPositions();               // 翻页条 / 缩放条位置：老师上次放哪儿还在哪儿
 
-        // **同路径换文件**：路径键相同但源文件身份变了 → 旧笔记已归档，不读。
-        // 必须在 LoadDocInk / LoadDocResumePrompt 之前；旧阅读位置也不属于新文件。
-        bool identityChanged = sourcePaths != null && sourcePaths.Count > 0
-                            && DocStore.Prepare(storeKey, sourcePaths);
-        if (identityChanged) DocResumeStore.Delete(storeKey);
-
         float gap = 24f * DpiScale;                       // 页缝 = 24 逻辑像素（和白板页界线同语言）
         DocView.Open(specs, title, PrimaryScreenCenterX(), 0f, gap);
         DocView.SetViewScale(1f);
+
+        // **同路径换文件 / 改版 / 跨分辨率**：PDF 走页指纹+页矩形对齐，真换成无关文件才归档。
+        // 必须在 LoadDocInk / LoadDocResumePrompt 之前；旧阅读位置也不属于新文件。
+        bool identityChanged = sourcePaths != null && sourcePaths.Count > 0
+                            && ReconcilePdfOpen(storeKey, sourcePaths);
+        if (identityChanged) DocResumeStore.Delete(storeKey);
 
         // 高清补丁：**只有 PDF**（图片页源像素就那么多，放大重渲只是白花内存）。
         // 它在后台按"可见区 + 256 设备像素"渲一块设备分辨率小图，底图永远 1×。
@@ -915,6 +1250,7 @@ public partial class InkEngine
             BindDocOverviewThumbs();
         }
 
+        TryAutoAssociatePdfInk(storeKey, sourcePaths);
         LoadDocInk(storeKey);
         ClampViewOffset();
         LoadDocResumePrompt(storeKey);   // 只在跨会话、且位置不是"第 1 页页顶"时弹卡（不自动跳）
@@ -926,9 +1262,11 @@ public partial class InkEngine
         SyncModeHotkeys();          // 进入文档：桌面导航键让路
         SetInkStatus($"文档：{title}（{DocView.Count} 页）"
                    + (DocEmbeddedRestoredCount > 0 ? $"，内嵌可回编 {DocEmbeddedRestoredCount} 笔" : "")
-                   + (identityChanged ? "；同名文件已更换，旧笔记未加载" : ""));
+                   + (identityChanged ? "；同名文件已更换，旧笔记未加载"
+                                      : DocSync.OpenNotice.Length > 0 ? "；" + DocSync.OpenNotice : ""));
         Console.WriteLine($"[文档] 已打开 {title}：{DocView.Count} 页（页图惰性生成）"
-                        + (identityChanged ? "（源文件已更换，旧笔记归档未加载）" : ""));
+                        + (identityChanged ? "（源文件已更换，旧笔记归档未加载）"
+                                           : DocSync.OpenNotice.Length > 0 ? "（" + DocSync.OpenNotice + "）" : ""));
     }
 
     /// <summary>
@@ -1046,6 +1384,10 @@ public partial class InkEngine
         }
         PdfRenderIsCleanBase = false;
         DocPath = "";
+        DocSync.PromptKind = DocSyncPromptKind.None;
+        DocSync.PendingLoadStrokes = null;
+        DocSync.CurrentPageFps = null;
+        DocSync.WatchedPath = "";
         DiagLog.PdfNote = "";
 
         // 缩放在文档关闭时复位（相机先回 100%，再回桌面槽——桌面槽的偏移是

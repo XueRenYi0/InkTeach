@@ -550,70 +550,53 @@ public partial class InkEngine
         //（这一句是 `force`：改样式刚把光标恢复成箭头，而缓存里的值已经不成立了）。
         ApplyCursor(force: true);
 
-        if (!on)
-        {
-            // **恢复板态**（只挂"开关退出"）：进穿透前板是开的、现在被我们一起关着 → 开回来。
-            // 恢复要跟 SetBoardFromUi 一样整层作废（底色是烘进分块缓存的）。
-            if (restoreBoard && _boardBeforePassThrough && !BoardOn)
-            {
-                BoardOn = true;
-                Doc.InvalidateAll();
-                NotifyUiStateChanged();
-                _dirty = true;
-                Console.WriteLine("退出穿透：白板恢复到进穿透之前（开着）");
-            }
-            _boardBeforePassThrough = false;   // 快照只服务相邻这几次穿透，用完即清
-
-            // **不留"人还在白板槽、板却没开"的混合态**（用户 2026-10-16 报）：
-            // 写了板书 → 开穿透 → 经「换工具/呼出盘」这类"我就要写"的路退穿透
-            // （restoreBoard=false）→ 板盖不恢复，但人还站在板槽上——屏幕上就是
-            // "白板看不见、板槽的墨迹却浮着"，接着写还会**悄悄写进白板槽**。
-            // 让过位的板只有两种正当结局：① 穿透开关退出 = 恢复原样（上面那支）；
-            // ② 不恢复 = **人退回来处**——和 SetBoardFromUi 关板同一条路（相机按槽记忆）。
-            if (!BoardOn && Doc.PageKey == InkDocument.BoardPageKey)
-            {
-                LeaveBoardSlot();
-                Doc.InvalidateAll();
-                _dirty = true;
-                NotifyUiStateChanged();
-                Console.WriteLine("退出穿透：白板未恢复 → 人退回来处（清了'板槽没板'的混合态）");
-            }
-
-            // **穿透关掉 = 回到"能批注"的状态 → 必须把键盘/前台要回来**。
-            // 用户 2026-09-30 复现的真 bug：穿透开开关关几次之后，Ctrl+P 这些应用内快捷键
-            // 就彻底死了——因为穿透期间我们的窗口不是前台（样式里也不让它被激活），
-            // 关掉穿透时只恢复了样式、**没人把前台还给我们**，于是按键全被别的窗口收走。
-            // `SetKeyboardMode` 里那句 SetForegroundWindow 正是干这个的（幂等，重复调没副作用）。
-            // ⚠ 和"退出放映要把前台要回来"是同一类补丁，见 Ppt.ExitPptMode——以后凡是
-            //   "从别的状态切回批注态"的地方都要做这一步。
-            //
-            // 开机自启的后台待命态之前刻意把 KeyboardMode 关了（不抢登录后的前台）；
-            // 用户第一次用小球/工具/快捷键退出穿透时，在这里把键盘模式补回来。
-            // PPT 联动从启动时就接（不然「仅 PPT 显示」会把穿透锁死、永远等不到这一步），
-            // 这里的 StartPptLink 只是幂等兜底。
-            if (_startupPassive) KeyboardMode = true;
-            if (StartupMode && !_pptLinkStarted) StartPptLink();
-            if (_windows.Count > 0) SetKeyboardMode(KeyboardMode);
-
-            // 第一次退出穿透 = 用户开始用了：后台待命的小球展开成完整条。
-            // 只做一次，之后用户自己收起就尊重他的选择。
-            if (_startupPassive)
-            {
-                _startupPassive = false;
-                if (Ui != null) UiGuard("Activate", () => Ui.Activate());
-            }
-
-            // **用户主动退出穿透 = 直接回到画笔**（2026-10-24 用户定）。
-            // 以前退出后保留上一次的工具，老师常常接着一写发现自己还在橡皮/荧光笔上；
-            // 画笔用得最多，退回来就给笔，省一次点格。
-            // 只有"面板穿透格 / 全局 Ctrl+Alt+Shift+T"这两条用户开关路径传 toPen；
-            // 换工具、打开文档、教室卡片自动收放这些内部路径不动（各有各的工具语义）。
-            if (toPen && Tool != Tool.Pen) SwitchTool(Tool.Pen);
-        }
+        if (!on) ApplyPassThroughExit(restoreBoard, toPen);
 
         // 进/出穿透立刻同步 Z 序与 Shell 全屏属性标记（NonRudeHWND=1 / 0）。
+        if (!on && DocView.IsOpen) CheckDocSourceChanged();
         SyncOverlayZOrder();
         Console.WriteLine($"pass-through = {on} (mode {PassMode})");
+    }
+
+    /// <summary>退出穿透时的板态/前台/工具收尾（从 SetPassThrough 抽出，控制单方法行数）。</summary>
+    private void ApplyPassThroughExit(bool restoreBoard, bool toPen)
+    {
+        // **恢复板态**（只挂"开关退出"）：进穿透前板是开的、现在被我们一起关着 → 开回来。
+        // 恢复要跟 SetBoardFromUi 一样整层作废（底色是烘进分块缓存的）。
+        if (restoreBoard && _boardBeforePassThrough && !BoardOn)
+        {
+            BoardOn = true;
+            Doc.InvalidateAll();
+            NotifyUiStateChanged();
+            _dirty = true;
+            Console.WriteLine("退出穿透：白板恢复到进穿透之前（开着）");
+        }
+        _boardBeforePassThrough = false;   // 快照只服务相邻这几次穿透，用完即清
+
+        // 不留"人还在白板槽、板却没开"的混合态（用户 2026-10-16 报）。
+        if (!BoardOn && Doc.PageKey == InkDocument.BoardPageKey)
+        {
+            LeaveBoardSlot();
+            Doc.InvalidateAll();
+            _dirty = true;
+            NotifyUiStateChanged();
+            Console.WriteLine("退出穿透：白板未恢复 → 人退回来处（清了'板槽没板'的混合态）");
+        }
+
+        // 穿透关掉 = 回到"能批注"的状态 → 把键盘/前台要回来（幂等）。
+        if (_startupPassive) KeyboardMode = true;
+        if (StartupMode && !_pptLinkStarted) StartPptLink();
+        if (_windows.Count > 0) SetKeyboardMode(KeyboardMode);
+
+        // 第一次退出穿透 = 用户开始用了：后台待命的小球展开成完整条。
+        if (_startupPassive)
+        {
+            _startupPassive = false;
+            if (Ui != null) UiGuard("Activate", () => Ui.Activate());
+        }
+
+        // 用户主动退出穿透 = 直接回到画笔（只有开关路径传 toPen）。
+        if (toPen && Tool != Tool.Pen) SwitchTool(Tool.Pen);
     }
 
 

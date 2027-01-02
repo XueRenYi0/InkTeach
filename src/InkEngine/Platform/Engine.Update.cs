@@ -918,6 +918,7 @@ public partial class InkEngine
         }
         Doc.InvalidateAll();
         _dirty = true;
+        if (!on && DocView.IsOpen) CheckDocSourceChanged();
         SyncOverlayZOrder();
         SyncModeHotkeys();            // 白板 / 桌面切换时同步桌面导航键全局接管
         NotifyUiStateChanged();

@@ -51,9 +51,14 @@ internal static class PptSessionStore
         public string Fingerprint = "";
         public Dictionary<int, int> SlideMap = new();
 
+        public string TimeOverride = "";
+        public string DetailOverride = "";
+
         public DateTime CreatedLocal => CreatedUtc.ToLocalTime();
-        public string TimeLabel => CreatedLocal.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
-        public string DetailLabel => $"{PageCount}页 · {StrokeCount}笔";
+        public string TimeLabel => string.IsNullOrEmpty(TimeOverride)
+            ? CreatedLocal.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture) : TimeOverride;
+        public string DetailLabel => string.IsNullOrEmpty(DetailOverride)
+            ? $"{PageCount}页 · {StrokeCount}笔" : DetailOverride;
     }
 
     internal static string DeckDir(string key) => Path.Combine(PptStore.Root, key);
@@ -433,4 +438,11 @@ internal sealed class PptSessionState
     public List<PptSessionStore.SessionInfo> Sessions = new();
     public volatile bool Exporting;
     public bool HistoryOpen;
+    public string CopyCandidateKey = "";
+    public string CopyCandidateName = "";
+
+    // 血缘索引 O(1) 缓存：同一键/路径/HasInk 时不重复读 128KB 哈希与解压整份 .pptx。
+    public string IndexedKey = "";
+    public string IndexedPath = "";
+    public bool IndexedHasInk;
 }

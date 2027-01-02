@@ -1514,31 +1514,36 @@ internal sealed partial class OverlayWindow
 
     private void DrawDocResumeCard(InkEngine app)
     {
-        if (!app.DocResumeVisible || !app.DocView.IsOpen) return;
+        if (!app.DocView.IsOpen) return;
+        bool sync = app.DocSync.PromptVisible;
+        if (!sync && !app.DocResumeVisible) return;
         float dpi = app.UiUnit;
         var th = app.FloatingTheme;
-        var r = app.DocResumeRectsNow();
+        var r = sync ? app.DocSyncRectsNow() : app.DocResumeRectsNow();
         DrawPanelCard(app, r.Card, th.CornerRadius * dpi, dpi);
 
         EnsureDocResumeFormats(dpi);
+        string line1 = sync ? app.DocSync.PromptLine1 : app.DocResumePageText();
+        string line2 = sync ? app.DocSync.PromptLine2 : app.DocResumeTimeText();
         _scratch.Color = th.Text;
-        _ctx.DrawText(app.DocResumePageText(), _docResumeTitleFmt,
+        _ctx.DrawText(line1, _docResumeTitleFmt,
                       new Rect(r.Line1.MinX, r.Line1.MinY, r.Line1.MaxX - r.Line1.MinX,
                                r.Line1.MaxY - r.Line1.MinY), _scratch);
 
-        string time = app.DocResumeTimeText();
-        if (time.Length > 0)
+        if (!string.IsNullOrEmpty(line2))
         {
             _scratch.Color = th.TextMuted;
-            _ctx.DrawText(time, _docResumeSubFmt,
+            _ctx.DrawText(line2, _docResumeSubFmt,
                           new Rect(r.Line2.MinX, r.Line2.MinY, r.Line2.MaxX - r.Line2.MinX,
                                    r.Line2.MaxY - r.Line2.MinY), _scratch);
         }
 
-        DrawDocResumeButton(r.Continue, "继续", true, app.DocResumeHover == 1,
-                            app.DocResumePressed == 1, th, dpi);
-        DrawDocResumeButton(r.StartOver, "从头", false, app.DocResumeHover == 2,
-                            app.DocResumePressed == 2, th, dpi);
+        int hover = sync ? app.DocSync.Hover : app.DocResumeHover;
+        int pressed = sync ? app.DocSync.Pressed : app.DocResumePressed;
+        string primaryLabel = sync ? app.DocSync.PromptPrimaryLabel : "继续";
+        string secondaryLabel = sync ? app.DocSync.PromptSecondaryLabel : "从头";
+        DrawDocResumeButton(r.Continue, primaryLabel, true, hover == 1, pressed == 1, th, dpi);
+        DrawDocResumeButton(r.StartOver, secondaryLabel, false, hover == 2, pressed == 2, th, dpi);
     }
 
     /// <summary>

@@ -1233,6 +1233,7 @@ internal sealed partial class App
 
             // **上课时拖不动**（2027-01-01 学校反馈：点页码手一滑就把条拖跑了）
             {
+                SetBarsLockedInClassFromUi(true);
                 var still = PptBarRect();
                 var pc = PptBar.MergedPageCell(still, DpiScale, PptBarVertical);
                 float px = (pc.MinX + pc.MaxX) * 0.5f, py = (pc.MinY + pc.MaxY) * 0.5f;
@@ -1244,6 +1245,7 @@ internal sealed partial class App
                       !moving && !PptPagePanelOpen && !PptMenuOpen
                       && MathF.Abs(PptBarRect().MinX - still.MinX) < 0.01f,
                       $"拖动={moving}，面板={PptPagePanelOpen}，x {still.MinX:F0} → {PptBarRect().MinX:F0}");
+                SetBarsLockedInClassFromUi(false);
             }
 
             // 设置页里摆条：**按下就移** → 直接拖动，不用长按

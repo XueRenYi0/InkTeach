@@ -1,3 +1,6 @@
+// [职责] PDFium 最小接入：无锁内存快照打开/渲染/附件/元信息读取与文档生命周期。
+// [测试] --doctest / --pdftest / --unittest DocPageSync
+
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -57,6 +60,15 @@ internal static class Pdfium
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr FPDF_LoadDocument(byte[] filePathUtf8, byte[] passwordUtf8);
+
+    /// <summary>从内存缓冲加载 PDF（缓冲必须保持固定到 FPDF_CloseDocument；见 PdfiumDoc 持有）。</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr FPDF_LoadMemDocument(IntPtr dataBuf, int size, byte[] passwordUtf8);
+
+    /// <summary>读 PDF 文档元信息（tag 为 ASCII；返回 UTF-16LE 所需字节数，含结尾 0）。</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint FPDF_GetMetaText(IntPtr document, byte[] tagAsciiZ,
+                                               byte[] bufferUtf16, uint buflen);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     private static extern void FPDF_CloseDocument(IntPtr document);
@@ -289,6 +301,49 @@ internal static class Pdfium
     //  文档
     // ======================================================================
 
+    /// <summary>内存快照上限：64MB 以内的 PDF 一次性无锁读入内存，打开期间不锁原文件。</summary>
+    private const long MaxMemSnapshotBytes = 64L * 1024 * 1024;
+
+    private static bool TryLoadSnapshot(string path, out byte[] bytes)
+    {
+        bytes = null;
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists || fi.Length <= 0 || fi.Length > MaxMemSnapshotBytes) return false;
+            var buf = new byte[(int)fi.Length];
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
+                                           FileShare.ReadWrite | FileShare.Delete))
+            {
+                int read = 0;
+                while (read < buf.Length)
+                {
+                    int got = fs.Read(buf, read, buf.Length - read);
+                    if (got <= 0) break;
+                    read += got;
+                }
+                if (read != buf.Length) return false;
+            }
+            bytes = buf;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[文档] PDF 内存快照读取失败，回退直接加载：" + ex.Message);
+            return false;
+        }
+    }
+
+    private static string DescribeOpenError(uint code)
+        => code switch
+        {
+            1 => "文件读不了（不存在或没权限）",
+            2 => "不是有效的 PDF 文件",
+            3 => "PDF 文件损坏",
+            4 => "PDF 有密码，暂不支持",
+            _ => $"打开 PDF 失败（错误码 {code}）",
+        };
+
     /// <summary>打开一份 PDF。失败时 <paramref name="error"/> 是一句提示（加密 / 损坏都走这里）。</summary>
     public static bool Open(string path, out PdfiumDoc doc, out string error)
     {
@@ -296,23 +351,38 @@ internal static class Pdfium
         error = null;
         if (!EnsureLoaded(out error)) return false;
 
+        // 64MB 以内：读一份内存快照交给 PDFium（FPDF_LoadMemDocument）。
+        // 目的：打开期间**不锁原文件句柄**，老师可在 Word/WPS/Acrobat 里原地覆写保存，
+        // 也不会读到写了一半的残缺页；GCHandle 由 PdfiumDoc 持有到 CloseDocument 之后才释放。
+        bool hasSnapshot = TryLoadSnapshot(path, out var bytes);
+        GCHandle pin = default;
+
         lock (Gate)
         {
             IntPtr handle = IntPtr.Zero;
-            try { handle = FPDF_LoadDocument(Utf8Z(path), null); }
-            catch (Exception ex) { error = "打开 PDF 失败：" + ex.Message; return false; }
+            try
+            {
+                if (hasSnapshot)
+                {
+                    pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+                    handle = FPDF_LoadMemDocument(pin.AddrOfPinnedObject(), bytes.Length, null);
+                }
+                else
+                {
+                    handle = FPDF_LoadDocument(Utf8Z(path), null);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (hasSnapshot && pin.IsAllocated) pin.Free();
+                error = "打开 PDF 失败：" + ex.Message;
+                return false;
+            }
 
             if (handle == IntPtr.Zero)
             {
-                uint code = FPDF_GetLastError();
-                error = code switch
-                {
-                    1 => "文件读不了（不存在或没权限）",
-                    2 => "不是有效的 PDF 文件",
-                    3 => "PDF 文件损坏",
-                    4 => "PDF 有密码，暂不支持",
-                    _ => $"打开 PDF 失败（错误码 {code}）",
-                };
+                if (hasSnapshot && pin.IsAllocated) pin.Free();
+                error = DescribeOpenError(FPDF_GetLastError());
                 return false;
             }
 
@@ -320,11 +390,13 @@ internal static class Pdfium
             if (count <= 0)
             {
                 FPDF_CloseDocument(handle);
+                if (hasSnapshot && pin.IsAllocated) pin.Free();
                 error = "这份 PDF 一页都没有";
                 return false;
             }
 
-            doc = new PdfiumDoc(handle, count);
+            doc = new PdfiumDoc(handle, count, hasSnapshot ? bytes : null,
+                                hasSnapshot ? pin : default);
             return true;
         }
     }
@@ -385,6 +457,33 @@ internal static class Pdfium
                 return true;
             }
             return false;
+        }
+    }
+
+    /// <summary>
+    /// 读一个 PDF 元信息字段（Creator / Producer / ModDate 等）。没有/读不出来返回 false。
+    /// </summary>
+    internal static bool ReadMetaText(PdfiumDoc owner, string tag, out string value)
+    {
+        value = "";
+        if (owner == null || string.IsNullOrEmpty(tag)) return false;
+        lock (Gate)
+        {
+            IntPtr doc = owner.Handle;
+            if (doc == IntPtr.Zero) return false;
+            byte[] tagBytes = Encoding.ASCII.GetBytes(tag);
+            var tagZ = new byte[tagBytes.Length + 1];
+            Array.Copy(tagBytes, tagZ, tagBytes.Length);
+
+            uint need = FPDF_GetMetaText(doc, tagZ, null, 0);
+            if (need < 2 || need > 64 * 1024) return false;
+            var buf = new byte[need];
+            uint got = FPDF_GetMetaText(doc, tagZ, buf, need);
+            if (got < 2 || got > need) return false;
+            int len = (int)Math.Min(got, need) - 2;      // 去掉结尾 UTF-16 NUL
+            if (len <= 0) return false;
+            value = Encoding.Unicode.GetString(buf, 0, len).TrimEnd('\0');
+            return value.Length > 0;
         }
     }
 
@@ -495,15 +594,20 @@ internal sealed class PdfiumDoc : IDisposable
 {
     private IntPtr _doc;
     private readonly float[] _w, _h;
+    private byte[] _snapshotBytes;
+    private GCHandle _snapshotPin;
 
     public int PageCount { get; }
 
-    internal PdfiumDoc(IntPtr doc, int pageCount)
+    internal PdfiumDoc(IntPtr doc, int pageCount, byte[] snapshotBytes = null,
+                       GCHandle snapshotPin = default)
     {
         _doc = doc;
         PageCount = pageCount;
         _w = new float[pageCount];
         _h = new float[pageCount];
+        _snapshotBytes = snapshotBytes;
+        _snapshotPin = snapshotPin;
     }
 
     /// <summary>
@@ -535,6 +639,10 @@ internal sealed class PdfiumDoc : IDisposable
     public bool TryReadAttachment(string name, out byte[] data)
         => Pdfium.ReadAttachment(this, name, out data);
 
+    /// <summary>读一份 PDF 文档元信息（Creator / Producer / ModDate…）。读不到返回 false。</summary>
+    public bool TryGetMetaText(string tag, out string value)
+        => Pdfium.ReadMetaText(this, tag, out value);
+
     /// <summary>
     /// 渲第 <paramref name="index"/> 页的一块区域（设备像素；见 <see cref="Pdfium.RenderRegion"/>）。
     /// 高清补丁只走这一条——整页 200% 重渲是 143MB，而这里通常只有一块屏。
@@ -551,13 +659,19 @@ internal sealed class PdfiumDoc : IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (_doc == IntPtr.Zero) return;
         IntPtr doc;
+        GCHandle pin;
         lock (Pdfium.Gate)
         {
+            if (_doc == IntPtr.Zero) return;
             doc = _doc;
             _doc = IntPtr.Zero;
+            pin = _snapshotPin;
+            _snapshotPin = default;
         }
+        // 顺序硬约束：PDFium 必须先释放文档句柄，之后才允许解除内存缓冲的固定。
         Pdfium.CloseDoc(doc);
+        if (pin.IsAllocated) pin.Free();
+        if (_snapshotBytes != null) _snapshotBytes = null;
     }
 }

@@ -4,7 +4,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using InkEngine;
-
 namespace InkTeach;
 
 /// <summary>
@@ -740,13 +739,15 @@ internal static class UnitTestRunner
         (nameof(UnitTestsPptInkExport.PptInkExport_MergeIntoPptx_PreservesOriginalAndAddsTopmostVectorInk), UnitTestsPptInkExport.PptInkExport_MergeIntoPptx_PreservesOriginalAndAddsTopmostVectorInk), (nameof(UnitTestsPptInkExport.PptInkExport_SuggestedFileNameAndExtensionGuard), UnitTestsPptInkExport.PptInkExport_SuggestedFileNameAndExtensionGuard), (nameof(UnitTestsPptInkExport.DocSessionStore_ArchiveAndCollectAllHistoricalStrokesDeduplicatesChronologically), UnitTestsPptInkExport.DocSessionStore_ArchiveAndCollectAllHistoricalStrokesDeduplicatesChronologically), (nameof(UnitTestsPptInkExport.SlideImageExport_AlphaOverBgraAndSuggestedNames), UnitTestsPptInkExport.SlideImageExport_AlphaOverBgraAndSuggestedNames), (nameof(UnitTestsDocSecondaryScreen.DocOverview_HitTestCloseDockScreenAndRightEdge), UnitTestsDocSecondaryScreen.DocOverview_HitTestCloseDockScreenAndRightEdge),
         (nameof(UnitTestsPptInkExport.PptInkExport_CoordinateMapping_DualMonitorOriginAndBounds), UnitTestsPptInkExport.PptInkExport_CoordinateMapping_DualMonitorOriginAndBounds), (nameof(UnitTestsPptInkExport.PptInkExport_MergeIntoPptx_SucceedsWhileSourceHeldOpenReadWrite), UnitTestsPptInkExport.PptInkExport_MergeIntoPptx_SucceedsWhileSourceHeldOpenReadWrite),
     };
-
     public static int Run(string[] args)
     {
         string filter = args.Length > 1 ? args[1] : "";
         ApplyIsolation();
+        var cases = new List<(string Name, Action Body)>(Tests);
+        UnitTestsDocPageSync.Register(cases);
+        UnitTestsNoteLineageAndPptMap.Register(cases);
         var selected = new List<(string Name, Action Body)>();
-        foreach (var t in Tests)
+        foreach (var t in cases)
             if (filter.Length == 0
                 || t.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
                 selected.Add(t);

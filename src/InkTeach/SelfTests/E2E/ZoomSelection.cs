@@ -259,7 +259,7 @@ internal sealed partial class App
               $"({rect.MinX:F1},{rect.MinY:F1})");
 
         // 用户拖动落盘后：再换 Profile 锚点也不许把条挪走（拖动覆盖锚点）。
-        var pc = PptBar.MergedZoomPctCell(rect, UiUnit, PptBarVertical);
+        var pc = PptBar.MergedPageCell(rect, UiUnit, PptBarVertical);
         float px = (pc.MinX + pc.MaxX) * 0.5f, py = (rect.MinY + rect.MaxY) * 0.5f;
         EditBarsForTest(true);
         PptBarPointerDown(px, py);
@@ -281,8 +281,10 @@ internal sealed partial class App
               && dragged.MinX > rect.MinX + 100f,
               $"拖到 ({dragged.MinX:F0},{dragged.MinY:F0})，换锚点后 ({after.MinX:F0},{after.MinY:F0})");
 
-        // 清理：回到无 Profile 契约的默认左下合并条几何，供后面的档位浮层 / 截图组使用。
+        // 清理：清拆条状态 / 位置偏好，回到无 Profile 契约的默认左下合并条几何，供后面的档位浮层 / 截图组使用。
         SetUiPref("pptBarX", null); SetUiPref("pptBarY", null);
+        SetUiPref("docZoomBarX", null); SetUiPref("docZoomBarY", null);
+        DropOwnLayout(PageZoomBarPosition.BottomLeft);
         ApplyBarLayoutFromUi(new UiBarLayoutProfile());
         ResetPptBarPosForTest();
         ResetDocZoomBarPosForTest();

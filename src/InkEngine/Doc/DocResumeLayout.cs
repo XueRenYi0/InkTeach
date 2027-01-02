@@ -31,15 +31,18 @@ internal static class DocResumeLayout
     public const float HeightLogical = 64f;
 
     /// <summary>按屏幕矩形（物理像素）、当前界面单位、两行文案算各块矩形。</summary>
-    public static DocResumeCardRects Compute(in RectF screen, float unit, string line1, string line2)
+    public static DocResumeCardRects Compute(in RectF screen, float unit, string line1, string line2,
+                                             string primaryLabel = "继续", string secondaryLabel = "从头")
     {
         if (unit <= 0f) unit = 1f;
+        if (string.IsNullOrEmpty(primaryLabel)) primaryLabel = "继续";
+        if (string.IsNullOrEmpty(secondaryLabel)) secondaryLabel = "从头";
         float pad = 16f * unit;
         float btnGap = 8f * unit;
         float textGap = 16f * unit;
 
-        float contW = ButtonWidth("继续", unit);
-        float overW = ButtonWidth("从头", unit);
+        float contW = ButtonWidth(primaryLabel, unit);
+        float overW = ButtonWidth(secondaryLabel, unit);
         float textW = MathF.Max(EstimateTextWidth(line1, 14f) * unit,
                                 EstimateTextWidth(line2, 11f) * unit);
         float width = MathF.Max(MinWidthLogical * unit, pad * 2f + textW + textGap + contW + btnGap + overW);

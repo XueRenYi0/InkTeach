@@ -422,12 +422,12 @@ internal sealed partial class App
         PptBarPointerDown((menu.MinX + menu.MaxX) * 0.5f, midY);
         check("再点 ☰ 收起", !PptMenuOpen, $"菜单={PptMenuOpen}");
 
-        // 合并条拖动 + 落盘 + "重启后读回"
-        float px = (zp.MinX + zp.MaxX) * 0.5f;
+        // 合并条拖动 + 落盘 + "重启后读回"；2027-01-01 起一动拆条，抓翻页格挪翻页条（收尾清拆分状态）
+        float px = (page.MinX + page.MaxX) * 0.5f;
         EditBarsForTest(true);
         PptBarPointerDown(px, midY);
         PptBarPointerMove(px + 160f * DpiScale, midY - 80f * DpiScale);
-        check("合并条：按住百分比格拖 = 进入拖动", PptBarDragging, $"拖动={PptBarDragging}");
+        check("合并条：按住翻页格拖 = 进入拖动", PptBarDragging, $"拖动={PptBarDragging}");
         PptBarPointerUp(px + 160f * DpiScale, midY - 80f * DpiScale);
         EditBarsForTest(false);
         var movedBar = PptBarRect();
@@ -443,9 +443,12 @@ internal sealed partial class App
               MathF.Abs(back.MinX - keptX) < 2f && MathF.Abs(back.MinY - keptY) < 2f,
               $"记的是 ({keptX:F0},{keptY:F0})，读回来 ({back.MinX:F0},{back.MinY:F0})");
 
-        // 收尾：清偏好、回默认
+        // 收尾：清偏好、清拆条状态、回默认（供后面的 Profile / 浮层组使用）
         SetUiPref("pptBarX", null); SetUiPref("pptBarY", null);
+        SetUiPref("docZoomBarX", null); SetUiPref("docZoomBarY", null);
+        DropOwnLayout(PageZoomBarPosition.BottomLeft);
         ResetPptBarPosForTest();
+        ResetDocZoomBarPosForTest();
         PptBarRect();
     }
 
@@ -767,6 +770,8 @@ internal sealed partial class App
             check("worker：重开 PDF", false, errW);
             return;
         }
+        // 产品入口「打开文档」后会自动退穿透（PrepareAnnotateAfterOpen）；自检直接走 OpenDocuments，这里补齐。
+        if (PassThrough) SetPassThrough(false, restoreBoard: false);
 
         int baseW = DocView.At(0).Spec.RenderW > 0 ? DocView.At(0).Spec.RenderW
                                                    : DocView.At(0).Spec.OutW;

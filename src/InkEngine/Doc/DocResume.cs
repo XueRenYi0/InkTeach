@@ -177,14 +177,17 @@ public partial class InkEngine
         var screen = ScreenRectPhysical();
         float unit = UiUnit;
         var r = DocResumeLayout.Compute(screen, unit, DocResumePageText(), DocResumeTimeText());
+        return PlaceDocPromptCard(r, screen, unit);
+    }
 
+    private DocResumeCardRects PlaceDocPromptCard(DocResumeCardRects r, in RectF screen, float unit)
+    {
         // 顶部若有界面（工具条拖到上半屏），卡片让到它下面。
         var ui = UiQueryBoundsNow();
         if (!ui.IsEmpty)
         {
             float uiBottom = ui.MaxY * MainUnit;
             float uiTop = ui.MinY * unit;
-            // 竖在左右两侧的工具条碰不到顶边居中的卡片，不用躲。
             var bar = UiBarBoundsNow();
             bool beside = bar.MaxX * unit < r.Card.MinX || bar.MinX * unit > r.Card.MaxX;
             if (!beside && uiTop < r.Card.MaxY && uiBottom > r.Card.MinY)
@@ -194,7 +197,6 @@ public partial class InkEngine
             }
         }
 
-        // 页码条在屏幕底边；万一卡片被界面压下来撞到它，就停在条上方。
         if (AnyPageBarVisible)
         {
             var bar = PageBarVisible ? PptBarRect() : DocZoomBarRect();
@@ -205,7 +207,6 @@ public partial class InkEngine
             }
         }
 
-        // 最后兜底：整张卡必须在屏幕内（窄屏 / 极端界面档位）。
         if (r.Card.MaxY > screen.MaxY - 8f * unit)
             r = DocResumeLayout.Shift(r, (screen.MaxY - 8f * unit) - r.Card.MaxY);
         if (r.Card.MinY < screen.MinY + 8f * unit)
@@ -213,11 +214,24 @@ public partial class InkEngine
         return r;
     }
 
+    /// <summary>热同步提示卡矩形（与恢复卡同一套顶部居中几何，不叠加）。</summary>
+    internal DocResumeCardRects DocSyncRectsNow()
+    {
+        var screen = ScreenRectPhysical();
+        float unit = UiUnit;
+        var s = DocSync;
+        var r = DocResumeLayout.Compute(screen, unit, s.PromptLine1, s.PromptLine2,
+                                        s.PromptPrimaryLabel, s.PromptSecondaryLabel);
+        return PlaceDocPromptCard(r, screen, unit);
+    }
+
+    internal RectF DocSyncCardRect() => DocSyncRectsNow().Card;
+
     /// <summary>只要卡片矩形（脏区 / 自检用）。</summary>
     internal RectF DocResumeCardRect() => DocResumeRectsNow().Card;
 
     // ======================================================================
-    //  指针：卡片消费、按钮反馈、继续 / 从头
+    //  指针：卡片消费、按钮反馈、继续 / 从头（同步提示卡共用同一套）
     // ======================================================================
 
     /// <summary>
@@ -225,6 +239,20 @@ public partial class InkEngine
     /// </summary>
     internal bool UpdateDocResumeHover(float screenX, float screenY)
     {
+        if (DocSync.PromptVisible)
+        {
+            if (!DocView.IsOpen) return false;
+            var sr = DocSyncRectsNow();
+            bool inSync = sr.Card.Contains(screenX, screenY);
+            int syncHit = inSync ? (sr.Continue.Contains(screenX, screenY) ? 1
+                                  : sr.StartOver.Contains(screenX, screenY) ? 2 : 0) : 0;
+            if (syncHit != DocSync.Hover)
+            {
+                DocSync.Hover = syncHit;
+                _dirty = true;
+            }
+            return inSync;
+        }
         if (!DocResumeVisible) return false;
         var r = DocResumeRectsNow();
         bool inside = r.Card.Contains(screenX, screenY);
@@ -244,6 +272,19 @@ public partial class InkEngine
     /// </summary>
     internal bool TryDocResumePointerDown(IntPtr hWnd, float screenX, float screenY)
     {
+        if (DocSync.PromptVisible)
+        {
+            if (!DocView.IsOpen) return false;
+            var sr = DocSyncRectsNow();
+            if (!sr.Card.Contains(screenX, screenY)) return false;
+            DocSync.Pressed = sr.Continue.Contains(screenX, screenY) ? 1
+                            : sr.StartOver.Contains(screenX, screenY) ? 2 : 0;
+            DocSync.Hover = DocSync.Pressed;
+            Native.SetCapture(hWnd);
+            _dirty = true;
+            ApplyCursor();
+            return true;
+        }
         if (!DocResumeVisible) return false;
         var r = DocResumeRectsNow();
         if (!r.Card.Contains(screenX, screenY)) return false;
@@ -259,6 +300,28 @@ public partial class InkEngine
     /// <summary>抬起：按下的那颗和抬起的这颗一致才执行。</summary>
     internal void DocResumePointerUp(float screenX, float screenY)
     {
+        if (DocSync.PromptVisible)
+        {
+            int sp = DocSync.Pressed;
+            DocSync.Pressed = 0;
+            var sr = DocSyncRectsNow();
+            int sh = sr.Continue.Contains(screenX, screenY) ? 1
+                   : sr.StartOver.Contains(screenX, screenY) ? 2 : 0;
+            if (sp != 0 && sh == sp)
+            {
+                if (DocSync.PromptKind == DocSyncPromptKind.CopyCandidate)
+                {
+                    if (sp == 1) ImportCopyCandidateInk();
+                    else DismissDocSyncPrompt("保持空白");
+                }
+                else if (sp == 1) ReloadCurrentPdfDocument();
+                else DismissDocSyncPrompt("忽略", markCurrentSnapshot: true);
+                return;
+            }
+            DocSync.Hover = sh;
+            _dirty = true;
+            return;
+        }
         int pressed = DocResumePressed;
         DocResumePressed = 0;
         if (!DocResumeVisible) return;

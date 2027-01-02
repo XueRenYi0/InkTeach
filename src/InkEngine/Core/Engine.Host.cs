@@ -3406,6 +3406,7 @@ public partial class InkEngine
                 {
                     TaskbarFullscreen.MarkFullscreen(hWnd, true);
                 }
+                if ((wParam.ToInt64() & 0xFFFF) != 0) MaybeCheckDocSourceChanged();
                 break;
 
             // 笔 / 手指的激活**不走上面那条**（个人维护版 2026-11-26 用户报"放映里用一次

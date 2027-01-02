@@ -275,6 +275,8 @@ internal sealed partial class App : InkEngine.InkEngine
         // 运行日志：自检不往用户日志目录灌（2026-10-16）
         if (DiagLog.DirOverride == null)
             DiagLog.Retarget(TempRoot.Combine("inkteach-selfcheck-logs"));
+        // 自检里文档/PDF 回编默认要能读回上次批注（产品默认关；Diagnostics 的恢复专项会显式置空验证默认档）。
+        SetUiPref("restoreInk", "1");
     }
 
     protected override int RunModeDispatch(string mode, string[] args)

@@ -1504,7 +1504,7 @@ public partial class InkEngine
         }
 
         // 恢复提示卡按住了按钮：这一串移动只更新悬停，不喂画布。
-        if (DocResumePressed != 0)
+        if (DocResumePressed != 0 || DocSync.Pressed != 0)
         {
             UpdateDocResumeHover(screenX, screenY);
             _dirty = true;
@@ -1941,7 +1941,7 @@ public partial class InkEngine
         }
 
         // 恢复提示卡按着按钮抬手：还在同一颗按钮上就执行「继续 / 从头」。
-        if (DocResumePressed != 0)
+        if (DocResumePressed != 0 || DocSync.Pressed != 0)
         {
             if (ReadPointer(id, out float crx, out float cry, out _, out _, out _))
                 DocResumePointerUp(crx, cry);

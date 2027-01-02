@@ -858,7 +858,8 @@ public partial class InkEngine
     /// **负页码**兜底——参考 Ultra 的 `GetStrokeCacheKey`，负号是为了不和真实
     /// SlideID（正整数）撞车。
     /// </summary>
-    private static int PageKeyOf(in PptSnapshot s) => s.SlideId > 0 ? s.SlideId : -Math.Max(1, s.Slide);
+    private static int PageKeyOf(in PptSnapshot s)
+        => s.SlideId > 0 ? s.SlideId : PptSlideZipMap.ResolveSlideKey(s.FullName, s.Slide);
 
     /// <summary>
     /// 放映中换了一份演示文稿：旧 Key 落盘 → 清旧 PPT 页槽 → 新 Key 读回 → 切当前页。
@@ -885,10 +886,14 @@ public partial class InkEngine
         _pptKey = s.Key ?? "";
         _pptState.FullName = s.FullName ?? "";
         _pptState.SlideMap.Clear();
+        _pptState.IndexedKey = "";
+        _pptState.IndexedPath = "";
+        _pptState.IndexedHasInk = false;
         PptSlide = s.Slide;
         PptTotal = s.Total;
         RecordPptSlideMap(s);
         bool identityChanged = PptKeyOnDisk && PptStore.Prepare(_pptKey, s.FullName);
+        CheckPptLineageOnEntry(s);
         PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页；其它页翻到再读
         CarryBlindInk(blindInk, PageKeyOf(s));
         if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
@@ -1018,6 +1023,9 @@ public partial class InkEngine
         _pptKey = s.Key ?? "";
         _pptState.FullName = s.FullName ?? "";
         _pptState.SlideMap.Clear();
+        _pptState.IndexedKey = "";
+        _pptState.IndexedPath = "";
+        _pptState.IndexedHasInk = false;
         PptSlide = s.Slide;
         PptTotal = s.Total;
         RecordPptSlideMap(s);
@@ -1026,6 +1034,7 @@ public partial class InkEngine
         NotesAutoSaveOn = GetUiPref(NotesAutoSavePref) != "0";
         PptClearConfirm = false;
         bool identityChanged = PptKeyOnDisk && PptStore.Prepare(_pptKey, s.FullName);
+        CheckPptLineageOnEntry(s);
         PreparePptPagesForEntry(PageKeyOf(s));   // 只读当前页（懒加载，见方法注释）
         if (identityChanged) ShowToast("检测到同路径演示文稿已更换：旧稿笔记已归档，不自动加载", 5000);
         // 位置：进放映时读一次（老师上次拖到哪儿，这次还在那儿——用户 2026-09-26 要的）。
@@ -1220,7 +1229,7 @@ public partial class InkEngine
     /// `deferred`（2026-10-15）= 后台写（"周期自动保存"那条路用）。</summary>
     private void SaveCurrentPptPage(bool deferred = false) => SavePageToDisk(Doc.PageKey, deferred);
 
-    private void SavePageToDisk(int key, bool deferred = false)
+    private void SavePageToDisk(int key, bool deferred = false, bool updateIndex = true)
     {
         // **只允许 PPT 页槽**：0 / 白板 / 展台 / PDF 文档页都不归演示文稿管。
         // 尤其是 `MaybeAutoSave` 的 PPT 分支在“白板盖在 PPT 上”时当前页是
@@ -1237,6 +1246,7 @@ public partial class InkEngine
             //
             // 2026-11-23：**盘上本来就没这一页时一次 IO 都不做**。翻页经过的空页占绝大多数，
             // 以前每翻一页都排一次删除（同步等在途写盘），慢盘上就是可感知的顿挫。
+            bool changed = false;
             if (strokes.Count > 0)
             {
                 var blob = InkSerializer.SaveStrokes(strokes);
@@ -1244,13 +1254,16 @@ public partial class InkEngine
                 else PptStore.SavePage(_pptKey, key, blob);
                 // 写进去了 = 盘上就是内存这一份，以后不用再读。
                 if (!PptStore.IsUnreadable(_pptKey, key)) _pptLoadedPages.Add(key);
+                changed = true;
             }
             else if (!PptStore.IsUnreadable(_pptKey, key) && PptStore.HasPageFile(_pptKey, key))
             {
                 // 只有"曾经画过并落盘、后来整页清空"的极少数情况才真删。
                 if (deferred) PptStore.DeletePageDeferred(_pptKey, key);
                 else PptStore.DeletePage(_pptKey, key);
+                changed = true;
             }
+            if (updateIndex && changed) UpsertPptLineageIndex(HasPptInkForIndex());
         }
         catch (Exception ex) { Console.WriteLine("PPT 批注写盘失败：" + ex.Message); }
     }
@@ -1267,7 +1280,7 @@ public partial class InkEngine
             // 只写这份演示文稿的页槽。旧写法只跳过 0 / 白板，结果会把
             // PDF 文档槽、展台槽，以及上一份演示文稿残留的页一起写进当前 key。
             if (!InkDocument.IsPptPageKey(key)) continue;
-            SavePageToDisk(key);
+            SavePageToDisk(key, updateIndex: false);
             saved++;
         }
         if (NotesAutoSaveOn)
@@ -1276,6 +1289,7 @@ public partial class InkEngine
             SaveCurrentPptSessionSnapshot();
         }
         try { PptStore.SavePosition(_pptKey, PptSlide); } catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
+        if (PptKeyOnDisk) UpsertPptLineageIndex(HasPptInkForIndex());
         if (saved > 0) Console.WriteLine($"[PPT] 已保存 {saved} 页批注");
     }
 
@@ -1307,6 +1321,220 @@ public partial class InkEngine
         }
         if (pages.Count > 0)
             _pptState.SessionId = PptSessionStore.SaveSessionSnapshot(_pptKey, pages, _pptState.SlideMap, _pptState.SessionId);
+    }
+
+    // ---- 跨路径血缘：改名/移动自动承接 + 复制副本候选 -------------------------
+
+    private static bool PptKeyHasInk(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        try
+        {
+            if (PptStore.ListPageKeys(key).Count > 0) return true;
+            return PptSessionStore.ListSessions(key).Count > 0;
+        }
+        catch { return false; /* 读不到按没有板书处理 */ }
+    }
+
+    private bool HasPptInkForIndex()
+    {
+        if (!PptKeyOnDisk) return false;
+        if (PptStore.ListPageKeys(_pptKey).Count > 0) return true;
+        if (PptSessionStore.ListSessions(_pptKey).Count > 0) return true;
+        foreach (int key in Doc.PageKeys())
+            if (InkDocument.IsPptPageKey(key) && Doc.StrokesOf(key)?.Count > 0) return true;
+        return false;
+    }
+
+    private void UpsertPptLineageIndex(bool hasInk, bool force = false)
+    {
+        if (!PptKeyOnDisk) return;
+        string path = _pptState.FullName;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+        if (!force && _pptState.IndexedKey == _pptKey && _pptState.IndexedPath == path
+            && _pptState.IndexedHasInk == hasInk) return;
+        try
+        {
+            var fi = new FileInfo(path);
+            var entry = new NoteLineageIndex.Entry
+            {
+                Key = _pptKey,
+                SourcePath = path,
+                FileName = Path.GetFileName(path),
+                FileSize = fi.Exists ? fi.Length : 0,
+                QuickHash = NoteLineageIndex.ContentFingerprintOf(path),
+                Lineage = NoteLineageIndex.BuildPptLineage(path),
+                PageCount = Math.Max(PptTotal, PptStore.ListPageKeys(_pptKey).Count),
+                UpdatedUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                HasInk = hasInk,
+            };
+            if (!NoteLineageIndex.Upsert(PptStore.Root, entry)) return;
+            _pptState.IndexedKey = _pptKey;
+            _pptState.IndexedPath = path;
+            _pptState.IndexedHasInk = hasInk;
+        }
+        catch (Exception ex) { Console.WriteLine("[PPT] 更新课件血缘索引失败：" + ex.Message); }
+    }
+
+    private static void RebindPptIdentity(string key, string fullName)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrWhiteSpace(fullName)) return;
+        try
+        {
+            string dir = Path.Combine(PptStore.Root, key);
+            Directory.CreateDirectory(dir);
+            string id = NoteSourceIdentity.Of(new[] { fullName });
+            if (id.Length > 0)
+                BackgroundSaver.WriteTextAtomic(Path.Combine(dir, "identity.txt"), id);
+            NoteSourceIdentity.SaveLineage(dir, new[] { fullName }, force: true);
+        }
+        catch (Exception ex) { Console.WriteLine("[PPT] 重写课件身份失败：" + ex.Message); }
+    }
+
+    private static void CopyPptDeckData(string sourceKey, string targetKey, bool includeSessions)
+    {
+        if (string.IsNullOrWhiteSpace(sourceKey) || string.IsNullOrWhiteSpace(targetKey)
+            || string.Equals(sourceKey, targetKey, StringComparison.OrdinalIgnoreCase)) return;
+        string srcDir = Path.Combine(PptStore.Root, sourceKey);
+        if (!Directory.Exists(srcDir)) return;
+        string dstDir = Path.Combine(PptStore.Root, targetKey);
+        Directory.CreateDirectory(dstDir);
+        foreach (string f in Directory.GetFiles(srcDir, "*.inkb"))
+        {
+            try
+            {
+                string dst = Path.Combine(dstDir, Path.GetFileName(f));
+                string tmp = dst + ".tmp";
+                File.Copy(f, tmp, overwrite: true);
+                File.Move(tmp, dst, overwrite: true);
+            }
+            catch (Exception ex) { Console.WriteLine("[PPT] 深拷贝板书失败：" + ex.Message); }
+        }
+        string mapSrc = Path.Combine(srcDir, PptSessionStore.SlideMapFileName);
+        if (File.Exists(mapSrc))
+        {
+            try
+            {
+                string mapDst = Path.Combine(dstDir, PptSessionStore.SlideMapFileName);
+                string tmp = mapDst + ".tmp";
+                File.Copy(mapSrc, tmp, overwrite: true);
+                File.Move(tmp, mapDst, overwrite: true);
+            }
+            catch (Exception ex) { Console.WriteLine("[PPT] 复制页码映射失败：" + ex.Message); }
+        }
+        if (includeSessions)
+            CopyPptDirectoryDeep(Path.Combine(srcDir, PptSessionStore.SessionsDirName),
+                                 Path.Combine(dstDir, PptSessionStore.SessionsDirName));
+    }
+
+    private static void CopyPptDirectoryDeep(string src, string dst)
+    {
+        if (!Directory.Exists(src)) return;
+        Directory.CreateDirectory(dst);
+        foreach (string sub in Directory.GetDirectories(src))
+            CopyPptDirectoryDeep(sub, Path.Combine(dst, Path.GetFileName(sub)));
+        foreach (string f in Directory.GetFiles(src))
+        {
+            try
+            {
+                string dstFile = Path.Combine(dst, Path.GetFileName(f));
+                string tmp = dstFile + ".tmp";
+                File.Copy(f, tmp, overwrite: true);
+                File.Move(tmp, dstFile, overwrite: true);
+            }
+            catch (Exception ex) { Console.WriteLine("[PPT] 深拷贝历史文件失败：" + ex.Message); }
+        }
+    }
+
+    /// <summary>进放映/换稿且新键为空时查血缘索引：原路径消失自动承接；原路径仍在记复制候选。</summary>
+    private void CheckPptLineageOnEntry(in PptSnapshot s)
+    {
+        _pptState.CopyCandidateKey = "";
+        _pptState.CopyCandidateName = "";
+        if (!PptKeyOnDisk || string.IsNullOrWhiteSpace(s.FullName)) return;
+        if (!File.Exists(s.FullName)) return;
+        if (PptStore.ListPageKeys(_pptKey).Count > 0) return;
+        if (PptSessionStore.ListSessions(_pptKey).Count > 0) return;
+        if (!NoteLineageIndex.HasIndex(PptStore.Root)) return;
+        string contentFp = NoteLineageIndex.ContentFingerprintOf(s.FullName);
+        string lineage = NoteLineageIndex.BuildPptLineage(s.FullName);
+        var match = NoteLineageIndex.FindBestCandidate(PptStore.Root, _pptKey, s.FullName,
+            contentFp, lineage, null, PptKeyHasInk);
+        if (match == null) return;
+        if (!match.OldStillExists)
+        {
+            CopyPptDeckData(match.Entry.Key, _pptKey, includeSessions: true);
+            RebindPptIdentity(_pptKey, s.FullName);
+            UpsertPptLineageIndex(true);
+            Console.WriteLine($"[PPT] 检测到原课件《{match.Entry.FileName}》改名/移动：已自动关联板书（旧键 {match.Entry.Key}）");
+            if (RestoreInkOnStartup)
+                ShowToast($"已自动关联原课件《{match.Entry.FileName}》的板书", 4000);
+            return;
+        }
+        _pptState.CopyCandidateKey = match.Entry.Key;
+        _pptState.CopyCandidateName = match.Entry.FileName;
+        ShowToast($"检测到原件《{match.Entry.FileName}》有板书，可在「历史墨迹…」导入", 4000);
+        Console.WriteLine($"[PPT] 检测到原件《{match.Entry.FileName}》有板书（副本默认空白，可从历史墨迹导入）");
+    }
+
+    private bool ImportPptCopyCandidate(string sourceKey)
+    {
+        if (string.IsNullOrWhiteSpace(sourceKey) || !PptKeyOnDisk)
+        {
+            ShowToast("该次历史墨迹为空或已失效", 3000);
+            return false;
+        }
+        if (string.Equals(sourceKey, _pptKey, StringComparison.OrdinalIgnoreCase) || !PptKeyHasInk(sourceKey))
+        {
+            ShowToast("原件板书为空或已失效", 3000);
+            return false;
+        }
+        if (PptStore.ListPageKeys(_pptKey).Count > 0)
+            PptSessionStore.ArchiveActiveRootIfNeeded(_pptKey, _pptState.SlideMap, clearRoot: true);
+        CopyPptDeckData(sourceKey, _pptKey, includeSessions: false);
+        if (PptStore.ListPageKeys(_pptKey).Count == 0)
+        {
+            var sessions = PptSessionStore.ListSessions(sourceKey);
+            if (sessions.Count > 0)
+            {
+                var pages = PptSessionStore.LoadSessionPages(sourceKey, sessions[0].Id);
+                foreach (var kv in pages) PptStore.SavePage(_pptKey, kv.Key, kv.Value);
+            }
+        }
+        ClearPptPageSlots();
+        int loaded = 0;
+        foreach (int key in PptStore.ListPageKeys(_pptKey))
+        {
+            byte[] blob = PptStore.LoadPage(_pptKey, key);
+            if (blob is not { Length: > 0 }) continue;
+            try
+            {
+                var strokes = InkSerializer.LoadStrokes(blob, out int maxId);
+                Doc.LoadPageContent(key, strokes, maxId);
+                _pptLoadedPages.Add(key);
+                loaded++;
+            }
+            catch (Exception ex) { Console.WriteLine($"[PPT 历史] 读取页 {key} 失败：{ex.Message}"); }
+        }
+        if (loaded == 0)
+        {
+            ShowToast("原件板书为空或已失效", 3000);
+            return false;
+        }
+        int currentKey = PageKeyOf(_pptSeen);
+        if (BoardOn) _boardReturnKey = currentKey;
+        else GotoPage(currentKey);
+        Doc.InvalidateAll();
+        _dirty = true;
+        UpsertPptLineageIndex(true);
+        string name = _pptState.CopyCandidateName;
+        _pptState.CopyCandidateKey = "";
+        _pptState.CopyCandidateName = "";
+        ShowToast(string.IsNullOrEmpty(name)
+            ? "已导入原件板书（与原稿独立）"
+            : $"已从《{name}》导入原件板书（与原件独立）", 3500);
+        Console.WriteLine($"[PPT 历史] 从原件 {sourceKey} 深拷贝导入 {loaded} 页");
+        return true;
     }
 
     /// <summary>
@@ -2624,19 +2852,31 @@ public partial class InkEngine
         return true;
     }
 
-    private void RefreshPptHistoryList()
+    internal void RefreshPptHistoryList()
     {
         if (!PptMode || !PptKeyOnDisk) { _pptState.Sessions = new List<PptSessionStore.SessionInfo>(); return; }
         // 若活动目录有尚未归档的历史墨迹（例如之前版本保存的），归档但不清根目录，让列表中能直接看到
         if (!_pptState.AutoRestoreThisSession)
             PptSessionStore.ArchiveActiveRootIfNeeded(_pptKey, _pptState.SlideMap, clearRoot: false);
         _pptState.Sessions = PptSessionStore.ListSessions(_pptKey);
+        if (!string.IsNullOrEmpty(_pptState.CopyCandidateKey)
+            && PptKeyHasInk(_pptState.CopyCandidateKey))
+        {
+            _pptState.Sessions.Insert(0, new PptSessionStore.SessionInfo
+            {
+                Id = "copy:" + _pptState.CopyCandidateKey,
+                TimeOverride = $"原件·{_pptState.CopyCandidateName}",
+                DetailOverride = "复制导入原件板书",
+            });
+        }
     }
 
     /// <summary>手动加载某一次历史墨迹场次到当前 PPT 各页槽（仅在老师主动选择时触发）。</summary>
     internal bool LoadPptHistorySession(PptSessionStore.SessionInfo info)
     {
         if (info == null || !PptKeyOnDisk) return false;
+        if (info.Id != null && info.Id.StartsWith("copy:", StringComparison.Ordinal))
+            return ImportPptCopyCandidate(info.Id.Substring("copy:".Length));
         var pages = PptSessionStore.LoadSessionPages(_pptKey, info.Id);
         if (pages.Count == 0)
         {
@@ -3852,6 +4092,7 @@ public partial class InkEngine
         // 用户定的口径是"清除全部墨迹在哪儿点都得能撤销"。
         var (pages, strokes) = Doc.ClearAllSlides();
         if (PptKeyOnDisk) PptStore.DeleteAll(_pptKey);
+        UpsertPptLineageIndex(false);
         Doc.InvalidateAll();
         _dirty = true;
         Console.WriteLine(pages == 0
