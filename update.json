@@ -1,13 +1,13 @@
 ﻿{
-  "version": "11.4.7",
-  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.7/InkTeach-11.4.7-win-x64.zip",
-  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.7/InkTeach-11.4.7-win-x64.zip",
-  "sha256": "9ffe3d235e2616f3bbecd42db8a40af9c7bdcaccd7a3c8a5247a86c0070643a0",
-  "notes": "发布类型：形状识别修复；放宽手绘三角形、矩形、平行四边形、菱形、梯形的收口缺口、边直度与多边形专用拟合容差，减少略歪手绘不成型的问题（手画矩形识别率提升至 100%）；收严扇形弧径向圆度并新增同张角圆弧鼓度校验（≥ 70% 真圆弧鼓度），边画略弯的三角形不再被误识别成扇形；同时修复 `InkNearOutline` …",
+  "version": "11.4.8",
+  "url": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.8/InkTeach-11.4.8-win-x64.zip",
+  "cn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.8/InkTeach-11.4.8-win-x64.zip",
+  "sha256": "64ce2e49de25b706377ed702ada9fff7a6cdeb16018f7cd42cbefd5a1a1184c8",
+  "notes": "日期：2027-01-02；5 套独立教学方案：设置 → 工具栏新增「通用 / 数学 / 理科 / 文科 / 极简」5 套独立方案，工具栏按钮、四个浮动条与快捷呼出各自独立保存、互不干扰，支持一键恢复本方案默认；「按钮数量（精简 / 自定义 / 全部）」收进控制卡更清晰。；四个浮动条独立设置与位置记忆：侧边翻页条、底…",
   "minVersion": "",
-  "stableVersion": "11.4.6",
-  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.6/InkTeach-11.4.6-win-x64.zip",
-  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.6/InkTeach-11.4.6-win-x64.zip",
-  "stableSha256": "a7849fe8d165dae16b54802675cfd5219975126f3387832636ff00decb5ea2f4",
-  "stableNotes": "1. 修复一体机多指触摸卡死；边缘翻页条与小白点按指针 ID 精确跟踪抬手，新增触点存活校验（`PointerLiveness`），消除多指按压翻页键与画布后残留幽灵触点导致整屏点不动的问题。；2. 修复 WPS 与 PowerPoint 混用错乱；新增多级宿主识别（窗口进程 → COM 代理 → 安装目录）与无页码…"
+  "stableVersion": "11.4.7",
+  "stableUrl": "https://github.com/XueRenYi0/InkTeach/releases/download/v11.4.7/InkTeach-11.4.7-win-x64.zip",
+  "stableCn": "https://gitcode.com/XueRenYI0/InkTeach-Releases/releases/download/v11.4.7/InkTeach-11.4.7-win-x64.zip",
+  "stableSha256": "9ffe3d235e2616f3bbecd42db8a40af9c7bdcaccd7a3c8a5247a86c0070643a0",
+  "stableNotes": "发布类型：形状识别修复；放宽手绘三角形、矩形、平行四边形、菱形、梯形的收口缺口、边直度与多边形专用拟合容差，减少略歪手绘不成型的问题（手画矩形识别率提升至 100%）；收严扇形弧径向圆度并新增同张角圆弧鼓度校验（≥ 70% 真圆弧鼓度），边画略弯的三角形不再被误识别成扇形；同时修复 `InkNearOutline` …"
 }
