@@ -184,7 +184,10 @@ public partial class InkEngine
         {
             float uiBottom = ui.MaxY * MainUnit;
             float uiTop = ui.MinY * unit;
-            if (uiTop < r.Card.MaxY && uiBottom > r.Card.MinY)
+            // 竖在左右两侧的工具条碰不到顶边居中的卡片，不用躲。
+            var bar = UiBarBoundsNow();
+            bool beside = bar.MaxX * unit < r.Card.MinX || bar.MinX * unit > r.Card.MaxX;
+            if (!beside && uiTop < r.Card.MaxY && uiBottom > r.Card.MinY)
             {
                 float dy = (uiBottom + 12f * unit) - r.Card.MinY;
                 if (dy > 0f) r = DocResumeLayout.Shift(r, dy);

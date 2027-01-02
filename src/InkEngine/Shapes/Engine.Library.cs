@@ -662,17 +662,15 @@ public partial class InkEngine
     private void ApplyTabHeight(LibraryTab tab)
     {
         float dpi = UiUnit;
-        var screen = UiLogicalScreen;
-        var ui = UiBarBoundsNow();
-        float uiTop = ui.IsEmpty ? screen.MaxY - 80f : ui.MinY;
 
         // 先把矩形准备好（首次打开从偏好 / 默认值初始化）。
         // 这里**不走 `LibraryPanelRectNow()`**：那一步会按"新页签的卡片高度"重新
         // Snap 一遍，底边会跟着卡片高度抖 10 像素；切页签只该换高度，底边必须钉住。
         EnsureLibraryPanelPrefs();
+        var area = LibraryAreaNow(_libraryPanelLogical);
         if (_libraryPanelLogical.IsEmpty)
         {
-            var def = DefaultLibraryRect(screen, uiTop, dpi, LibraryMode);
+            var def = DefaultLibraryRect(area, dpi, LibraryMode);
             _libraryPanelLogical = new RectF
             {
                 MinX = def.MinX / dpi, MinY = def.MinY / dpi,
@@ -689,8 +687,8 @@ public partial class InkEngine
         // "收藏和图形应该高对齐，不应该对齐底部"）。切到矮的页签时下面留空；
         // 切到高的页签如果会压到工具条，就把整块往上提刚好放下（提不动才缩高）。
         float top = r.MinY * dpi;
-        float maxBottom = uiTop * dpi - LibraryLayout.GapAboveUiLogical * dpi;
-        float minTop = screen.MinY * dpi + 8f * dpi;
+        float maxBottom = area.MaxY * dpi;
+        float minTop = area.MinY * dpi;
         if (top + want > maxBottom)
             top = MathF.Max(minTop, maxBottom - want);
         var desired = new RectF
@@ -698,11 +696,12 @@ public partial class InkEngine
             MinX = r.MinX * dpi, MaxX = r.MaxX * dpi,
             MinY = top, MaxY = top + want,
         };
-        desired = ClampLibraryPanel(desired, screen, uiTop, dpi, LibraryMode);
+        // 位置夹进来，大小照记：地方不够时由 LibraryPanelOnScreen 临时画小。
+        var shown = ClampLibraryPanel(desired, area, dpi);
         _libraryPanelLogical = new RectF
         {
-            MinX = desired.MinX / dpi, MinY = desired.MinY / dpi,
-            MaxX = desired.MaxX / dpi, MaxY = desired.MaxY / dpi,
+            MinX = shown.MinX / dpi, MinY = shown.MinY / dpi,
+            MaxX = (shown.MinX + desired.MaxX - desired.MinX) / dpi, MaxY = (shown.MinY + want) / dpi,
         };
     }
 

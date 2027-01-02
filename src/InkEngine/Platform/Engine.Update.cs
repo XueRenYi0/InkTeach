@@ -1357,6 +1357,19 @@ public partial class InkEngine
             : new RectF { MinX = r.MinX * k, MinY = r.MinY * k, MaxX = r.MaxX * k, MaxY = r.MaxY * k };
     }
 
+    /// <summary>主条落在哪一块显示器上（界面逻辑坐标）；单屏、窗口还没建时就是整个桌面。</summary>
+    internal RectF BarMonitorNow(in RectF bar)
+    {
+        float unit = UiUnit;
+        float cx = (bar.MinX + bar.MaxX) * 0.5f * unit, cy = (bar.MinY + bar.MaxY) * 0.5f * unit;
+        foreach (var w in _windows)
+            if (!bar.IsEmpty && cx >= w.OriginX && cx < w.OriginX + w.Width
+                && cy >= w.OriginY && cy < w.OriginY + w.Height)
+                return new RectF { MinX = w.OriginX / unit, MinY = w.OriginY / unit,
+                                   MaxX = (w.OriginX + w.Width) / unit, MaxY = (w.OriginY + w.Height) / unit };
+        return UiLogicalScreen;
+    }
+
     /// <summary>
     /// 这一点是不是落在"界面临时弹层"（分类下拉 / 动作菜单 / 调色盘）里。
     /// 这类弹层可能压在收藏面板上；它归界面，引擎不能先吃掉（否则看得见点不中）。

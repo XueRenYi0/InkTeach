@@ -66,15 +66,36 @@ public partial class InkEngine
         MaxX = ScreenToCanvasX(r.MaxX), MaxY = ScreenToCanvasY(r.MaxY),
     };
 
+    /// <summary>
+    /// 面板能用的那块地方（界面逻辑坐标）：让开工具条，工具条在哪一边都行。
+    /// <paramref name="at"/> = 面板现在 / 想去的矩形（多屏时看它在哪块屏上）；没有就传空。
+    /// </summary>
+    private RectF LibraryAreaNow(in RectF at)
+    {
+        var screen = UiLogicalScreen;
+        var bar = UiBarBoundsNow();
+        var area = BarClearance.Free(screen, BarMonitorNow(bar), bar,
+            at.IsEmpty ? float.NaN : (at.MinX + at.MaxX) * 0.5f, 8f, LibraryLayout.GapAboveUiLogical);
+        // 界面还没摆出来：先按"工具条在底边"留位。
+        if (bar.IsEmpty) area.MaxY = screen.MaxY - 80f - LibraryLayout.GapAboveUiLogical;
+        return area;
+    }
+
     /// <summary>图库面板这一刻的矩形（**画布坐标**）。绘制、命中、脏区都问它。</summary>
     internal RectF LibraryPanelRectNow()
     {
-        float dpi = UiUnit;
-        var screen = UiLogicalScreen;
-        var ui = UiBarBoundsNow();
-        float uiTop = ui.IsEmpty ? screen.MaxY - 80f : ui.MinY;
+        var panel = LibraryPanelOnScreen();
+        // 拿起卡片后连小状态条也不画：整块屏幕交给虚影/落点。
+        // 但完整矩形已经存进 _libraryPanelLogical，放下/取消后原样恢复。
+        return LibraryPlacementMode ? RectF.Empty : LibraryScreenToCanvas(panel);
+    }
 
+    /// <summary>同上，屏幕物理坐标。</summary>
+    private RectF LibraryPanelOnScreen()
+    {
+        float dpi = UiUnit;
         EnsureLibraryPanelPrefs();
+        var area = LibraryAreaNow(_libraryDrag == 2 ? _libraryResizePreviewLogical : _libraryPanelLogical);
         if (_libraryDrag == 2 && !_libraryResizePreviewLogical.IsEmpty)
         {
             // 缩放拖动：外框跟手连续走，不做整格 Snap；卡片布局由 Info 冻结列/行。
@@ -85,13 +106,12 @@ public partial class InkEngine
                 MaxX = _libraryResizePreviewLogical.MaxX * dpi,
                 MaxY = _libraryResizePreviewLogical.MaxY * dpi,
             };
-            return LibraryScreenToCanvas(
-                ClampLibraryPanel(preview, screen, uiTop, dpi, LibraryMode));
+            return ClampLibraryPanel(preview, area, dpi);
         }
         if (_libraryPanelLogical.IsEmpty || _libraryPanelLogical.MaxX <= _libraryPanelLogical.MinX
             || _libraryPanelLogical.MaxY <= _libraryPanelLogical.MinY)
         {
-            var def = DefaultLibraryRect(screen, uiTop, dpi, LibraryMode);
+            var def = DefaultLibraryRect(area, dpi, LibraryMode);
             _libraryPanelLogical = new RectF { MinX = def.MinX / dpi, MinY = def.MinY / dpi,
                                                MaxX = def.MaxX / dpi, MaxY = def.MaxY / dpi };
         }
@@ -101,20 +121,21 @@ public partial class InkEngine
             MinX = _libraryPanelLogical.MinX * dpi, MinY = _libraryPanelLogical.MinY * dpi,
             MaxX = _libraryPanelLogical.MaxX * dpi, MaxY = _libraryPanelLogical.MaxY * dpi,
         };
-        var panel = ClampLibraryPanel(desired, screen, uiTop, dpi, LibraryMode);
+        var panel = ClampLibraryPanel(desired, area, dpi);
+        bool squeezed = panel.MaxX - panel.MinX < desired.MaxX - desired.MinX - 0.5f
+                     || panel.MaxY - panel.MinY < desired.MaxY - desired.MinY - 0.5f;
         // 宽度统一按图形卡（56 + 6 = 62）吸附，切图形/收藏宽度 0 抖动。
         panel = LibraryLayout.Snap(panel, dpi, LibraryMode,
             LibraryLayout.ShapeCellWLogical,
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
             LibraryLayout.ShapeCellGapLogical,
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
-        panel = ClampLibraryPanel(panel, screen, uiTop, dpi, LibraryMode);
-        _libraryPanelLogical = new RectF { MinX = panel.MinX / dpi, MinY = panel.MinY / dpi,
-                                           MaxX = panel.MaxX / dpi, MaxY = panel.MaxY / dpi };
-        // 拿起卡片后连小状态条也不画：整块屏幕交给虚影/落点。
-        // 但完整矩形已经存进 _libraryPanelLogical，放下/取消后原样恢复。
-        if (LibraryPlacementMode) return RectF.Empty;
-        return LibraryScreenToCanvas(panel);
+        panel = ClampLibraryPanel(panel, area, dpi);
+        // 地方不够只是这一刻画小一点，不能当成老师要的大小记下来，否则工具条挪走以后也回不来。
+        if (!squeezed)
+            _libraryPanelLogical = new RectF { MinX = panel.MinX / dpi, MinY = panel.MinY / dpi,
+                                               MaxX = panel.MaxX / dpi, MaxY = panel.MaxY / dpi };
+        return panel;
     }
 
     internal LibraryLayout.Info LibraryPanelInfoNow()
@@ -216,7 +237,7 @@ public partial class InkEngine
         int shown = Math.Min(Math.Max(1, cap), Math.Max(1, _libraryCategoryInfos.Length));
         var r = LibraryLayout.CategoryDrawerRect(m, shown + (LibraryDrawerManage ? 1 : 0));
         // 抽屉可能比窄面板宽：别伸出屏幕。
-        float screenMaxX = UiLogicalScreen.MaxX * UiUnit - 8f * UiUnit;
+        float screenMaxX = LibraryAreaNow(_libraryPanelLogical).MaxX * UiUnit;
         if (r.MaxX > screenMaxX)
         {
             float dx = r.MaxX - screenMaxX;
@@ -339,7 +360,7 @@ public partial class InkEngine
         _dirty = true;
     }
 
-    private RectF DefaultLibraryRect(in RectF screen, float uiTop, float dpi, LibraryPanelMode mode)
+    private RectF DefaultLibraryRect(in RectF area, float dpi, LibraryPanelMode mode)
     {
         // 2026-10-26：卡片 72×80 → 84×92 之后重算的默认档。
         // 2026-11-02：顶上加一级页签（30 + 4），默认高度各 +34。
@@ -353,10 +374,17 @@ public partial class InkEngine
         float w = (mode == LibraryPanelMode.Horizontal
             ? LibraryLayout.DefaultHorizontalWidthLogical : LibraryLayout.DefaultVerticalWidthLogical) * dpi;
         float h = hLog * dpi;
+        // 贴着工具条、沿它那一边居中：横条在它上面 / 下面，竖条在它旁边。
+        var bar = UiBarBoundsNow();
+        var edge = BarClearance.EdgeOf(BarMonitorNow(bar), bar);
         var desired = new RectF
         {
-            MinX = (screen.MinX + screen.MaxX) * 0.5f * dpi - w * 0.5f,
-            MinY = uiTop * dpi - LibraryLayout.GapAboveUiLogical * dpi - h,
+            MinX = edge == BarEdge.Left ? area.MinX * dpi
+                 : edge == BarEdge.Right ? area.MaxX * dpi - w
+                 : (area.MinX + area.MaxX) * 0.5f * dpi - w * 0.5f,
+            MinY = edge == BarEdge.Top ? area.MinY * dpi
+                 : edge is BarEdge.Left or BarEdge.Right ? (area.MinY + area.MaxY) * 0.5f * dpi - h * 0.5f
+                 : area.MaxY * dpi - h,
             MaxX = 0, MaxY = 0,
         };
         desired.MaxX = desired.MinX + w;
@@ -366,15 +394,13 @@ public partial class InkEngine
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
             LibraryLayout.ShapeCellGapLogical,
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
-        return ClampLibraryPanel(snapped, screen, uiTop, dpi, mode);
+        return ClampLibraryPanel(snapped, area, dpi);
     }
 
-    private RectF ClampLibraryPanel(in RectF rect, in RectF screen, float uiTop, float dpi, LibraryPanelMode mode)
+    private static RectF ClampLibraryPanel(in RectF rect, in RectF area, float dpi)
     {
-        float minX = screen.MinX * dpi + 8f * dpi;
-        float minY = screen.MinY * dpi + 8f * dpi;
-        float maxX = screen.MaxX * dpi - 8f * dpi;
-        float maxY = uiTop * dpi - LibraryLayout.GapAboveUiLogical * dpi;
+        float minX = area.MinX * dpi, minY = area.MinY * dpi;
+        float maxX = area.MaxX * dpi, maxY = area.MaxY * dpi;
         float w = MathF.Min(rect.MaxX - rect.MinX, MathF.Max(72f * dpi, maxX - minX));
         float h = MathF.Min(rect.MaxY - rect.MinY, MathF.Max(72f * dpi, maxY - minY));
         float x = Math.Clamp(rect.MinX, minX, MathF.Max(minX, maxX - w));
@@ -391,7 +417,7 @@ public partial class InkEngine
         LibraryPinnedShapes = GetUiPref("libPinShapes") == "1";
         LibraryPinnedFavorites = GetUiPref("libPinFav") != "0";
         if (float.TryParse(GetUiPref("libHFav"), NumberStyles.Float,
-                           CultureInfo.InvariantCulture, out float hf) && hf > 60f)
+                           CultureInfo.InvariantCulture, out float hf) && UsableLibraryHeight(hf))
             _libraryHeightFavorites = hf;
         if (GetUiPref("libVer") != "3")
         {
@@ -403,7 +429,7 @@ public partial class InkEngine
             return;
         }
         if (float.TryParse(GetUiPref("libHShapes"), NumberStyles.Float,
-                           CultureInfo.InvariantCulture, out float hs) && hs > 60f)
+                           CultureInfo.InvariantCulture, out float hs) && UsableLibraryHeight(hs))
             _libraryHeightShapes = hs;
         string raw = GetUiPref("libRect");
         if (string.IsNullOrWhiteSpace(raw)) return;
@@ -418,9 +444,15 @@ public partial class InkEngine
             _libraryPanelLogical = new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
             // 老配置没有按页签的高度：把这份高度先记给收藏页（启动默认页），
             // 不丢用户以前手动拖过的高度。
-            if (_libraryHeightFavorites <= 1f) _libraryHeightFavorites = h;
+            if (_libraryHeightFavorites <= 1f && UsableLibraryHeight(h)) _libraryHeightFavorites = h;
         }
     }
+
+    /// <summary>
+    /// 手动最矮只能拖到 <see cref="LibraryLayout.MinHeightLogical"/>。比它还矮的，是 11.4.7 及以前
+    /// 工具条靠边时把面板压扁又存下来的，不能再用：回到默认高度。
+    /// </summary>
+    private static bool UsableLibraryHeight(float h) => h > LibraryLayout.MinHeightLogical - 1f;
 
     private void SaveLibraryPanelPrefs()
     {
@@ -464,7 +496,10 @@ public partial class InkEngine
         }
         _libraryDrag = kind;
         _libraryDragStart = new Vector2(CanvasToScreenX(x), CanvasToScreenY(y));
-        _libraryDragStartRect = _libraryPanelLogical;
+        // 从眼前看到的大小拖起（地方不够时它比记着的小），不然前一段拖了没反应。
+        var shown = LibraryPanelOnScreen();
+        _libraryDragStartRect = new RectF { MinX = shown.MinX / UiUnit, MinY = shown.MinY / UiUnit,
+                                            MaxX = shown.MaxX / UiUnit, MaxY = shown.MaxY / UiUnit };
         if (_windows.Count > 0) Native.SetCapture(_windows[0].Hwnd);
     }
 
@@ -472,9 +507,6 @@ public partial class InkEngine
     {
         if (_libraryDrag == 0) return false;
         float dpi = UiUnit;
-        var screen = UiLogicalScreen;
-        var ui = UiBarBoundsNow();
-        float uiTop = ui.IsEmpty ? screen.MaxY - 80f : ui.MinY;
         // 指针是画布坐标，面板位置是屏幕坐标；先把 y 加回相机偏移。
         float sx = CanvasToScreenX(x);
         float sy = CanvasToScreenY(y);
@@ -495,7 +527,7 @@ public partial class InkEngine
         }
         var phys = new RectF { MinX = r.MinX * dpi, MinY = r.MinY * dpi,
                                MaxX = r.MaxX * dpi, MaxY = r.MaxY * dpi };
-        phys = ClampLibraryPanel(phys, screen, uiTop, dpi, LibraryMode);
+        phys = ClampLibraryPanel(phys, LibraryAreaNow(r), dpi);
         if (_libraryDrag == 2)
         {
             _libraryResizePreviewLogical = new RectF
@@ -518,9 +550,7 @@ public partial class InkEngine
         if (_libraryDrag == 0) return;
         int kind = _libraryDrag;
         float dpi = UiUnit;
-        var screen = UiLogicalScreen;
-        var ui = UiBarBoundsNow();
-        float uiTop = ui.IsEmpty ? screen.MaxY - 80f : ui.MinY;
+        var area = LibraryAreaNow(kind == 2 ? _libraryResizePreviewLogical : _libraryPanelLogical);
 
         // 缩放：拖动中一直是连续外框，松手才吸到**最近**整格。
         // 吸附只改宽高，左上角不动；不在这里再按屏幕边“贴一下”，免得松手整块跳。
@@ -539,7 +569,7 @@ public partial class InkEngine
                 LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
                 LibraryLayout.ShapeCellGapLogical,
                 LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
-            settled = ClampLibraryPanel(settled, screen, uiTop, dpi, LibraryMode);
+            settled = ClampLibraryPanel(settled, area, dpi);
             _libraryPanelLogical = new RectF
             {
                 MinX = settled.MinX / dpi, MinY = settled.MinY / dpi,
@@ -558,10 +588,10 @@ public partial class InkEngine
         _libraryDrag = 0;
         var p = new RectF { MinX = _libraryPanelLogical.MinX * dpi, MinY = _libraryPanelLogical.MinY * dpi,
                             MaxX = _libraryPanelLogical.MaxX * dpi, MaxY = _libraryPanelLogical.MaxY * dpi };
-        bool nearLeft = p.MinX <= screen.MinX * dpi + 40f * dpi;
-        bool nearRight = p.MaxX >= screen.MaxX * dpi - 40f * dpi;
-        bool nearBottom = p.MaxY >= uiTop * dpi - 40f * dpi;
-        bool nearTop = p.MinY <= screen.MinY * dpi + 40f * dpi;
+        bool nearLeft = p.MinX <= (area.MinX + 32f) * dpi;
+        bool nearRight = p.MaxX >= (area.MaxX - 32f) * dpi;
+        bool nearBottom = p.MaxY >= (area.MaxY - 28f) * dpi;
+        bool nearTop = p.MinY <= (area.MinY + 32f) * dpi;
         // **只移动，不改形状**：以前拖到左/右就自动变竖排、拖到上/下就自动变横排，
         // 老师只是想把弹窗挪个位置，卡片却突然全部重排。方向和大小只由右侧
         // 缩放角 + ☰ 里的“切换横排/竖排”决定；这里最多贴边，不改 LibraryMode。
@@ -572,22 +602,22 @@ public partial class InkEngine
             LibraryLayout.ShapeCellGapLogical,
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
         if (nearLeft)
-            snapped = new RectF { MinX = screen.MinX * dpi + 8f * dpi, MinY = snapped.MinY,
-                                  MaxX = screen.MinX * dpi + 8f * dpi + (snapped.MaxX - snapped.MinX),
+            snapped = new RectF { MinX = area.MinX * dpi, MinY = snapped.MinY,
+                                  MaxX = area.MinX * dpi + (snapped.MaxX - snapped.MinX),
                                   MaxY = snapped.MaxY };
         else if (nearRight)
         {
             float nw = snapped.MaxX - snapped.MinX;
-            snapped = new RectF { MinX = screen.MaxX * dpi - 8f * dpi - nw, MinY = snapped.MinY,
-                                  MaxX = screen.MaxX * dpi - 8f * dpi, MaxY = snapped.MaxY };
+            snapped = new RectF { MinX = area.MaxX * dpi - nw, MinY = snapped.MinY,
+                                  MaxX = area.MaxX * dpi, MaxY = snapped.MaxY };
         }
         if (nearBottom)
-            snapped = new RectF { MinX = snapped.MinX, MinY = uiTop * dpi - LibraryLayout.GapAboveUiLogical * dpi - (snapped.MaxY - snapped.MinY),
-                                  MaxX = snapped.MaxX, MaxY = uiTop * dpi - LibraryLayout.GapAboveUiLogical * dpi };
+            snapped = new RectF { MinX = snapped.MinX, MinY = area.MaxY * dpi - (snapped.MaxY - snapped.MinY),
+                                  MaxX = snapped.MaxX, MaxY = area.MaxY * dpi };
         else if (nearTop)
-            snapped = new RectF { MinX = snapped.MinX, MinY = screen.MinY * dpi + 8f * dpi,
-                                  MaxX = snapped.MaxX, MaxY = screen.MinY * dpi + 8f * dpi + (snapped.MaxY - snapped.MinY) };
-        snapped = ClampLibraryPanel(snapped, screen, uiTop, dpi, LibraryMode);
+            snapped = new RectF { MinX = snapped.MinX, MinY = area.MinY * dpi,
+                                  MaxX = snapped.MaxX, MaxY = area.MinY * dpi + (snapped.MaxY - snapped.MinY) };
+        snapped = ClampLibraryPanel(snapped, area, dpi);
         _libraryPanelLogical = new RectF { MinX = snapped.MinX / dpi, MinY = snapped.MinY / dpi,
                                            MaxX = snapped.MaxX / dpi, MaxY = snapped.MaxY / dpi };
         var lm = LibraryPanelInfoNow();

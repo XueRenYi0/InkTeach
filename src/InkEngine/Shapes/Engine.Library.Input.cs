@@ -32,15 +32,12 @@ public partial class InkEngine
         float h = DefaultTabHeightLogical(LibraryTab) * dpi;
         var desired = new RectF { MinX = cx - w * 0.5f, MinY = cy - h * 0.5f,
                                   MaxX = cx + w * 0.5f, MaxY = cy + h * 0.5f };
-        var screen = UiLogicalScreen;
-        var ui = UiBarBoundsNow();
-        float uiTop = ui.IsEmpty ? screen.MaxY - 80f : ui.MinY;
         var snapped = LibraryLayout.Snap(desired, dpi, LibraryMode,
             LibraryLayout.ShapeCellWLogical,
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeCellHLogical : LibraryLayout.CellHLogical,
             LibraryLayout.ShapeCellGapLogical,
             LibraryTab == LibraryTab.Shapes ? LibraryLayout.ShapeRowGapLogical : LibraryLayout.RowGapLogical);
-        snapped = ClampLibraryPanel(snapped, screen, uiTop, dpi, LibraryMode);
+        snapped = ClampLibraryPanel(snapped, LibraryAreaNow(_libraryPanelLogical), dpi);
         _libraryPanelLogical = new RectF { MinX = snapped.MinX / dpi, MinY = snapped.MinY / dpi,
                                            MaxX = snapped.MaxX / dpi, MaxY = snapped.MaxY / dpi };
         var lm = LibraryPanelInfoNow();

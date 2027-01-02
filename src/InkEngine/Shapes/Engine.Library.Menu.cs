@@ -74,26 +74,19 @@ public partial class InkEngine
     internal RectF LibraryMenuRect()
     {
         var m = LibraryPanelInfoNow();
-        var screen = UiLogicalScreen;
+        var area = LibraryAreaNow(_libraryPanelLogical);
         float dpi = UiUnit;
         var items = LibraryMenuItems();
         float w = 220f * dpi;
         float h = (8f + Math.Max(1, items.Count) * 30f) * dpi;
         var anchor = m.Menu;                 // 画布坐标
-        var uiBar = UiBarBoundsNow();
-        // 屏幕边界先换成画布坐标，再和 anchor 比；不然滚动白板后菜单会跑。
-        float screenMinX = ScreenToCanvasX(screen.MinX * dpi);
-        float screenMaxX = ScreenToCanvasX(screen.MaxX * dpi);
-        float screenMinY = ScreenToCanvasY(screen.MinY * dpi);
-        float screenMaxY = ScreenToCanvasY(screen.MaxY * dpi);
-        float bottom = uiBar.IsEmpty ? screenMaxY - 8f * dpi
-                                     : ScreenToCanvasY(uiBar.MinY * dpi) - 8f * dpi;
-        float x = Math.Clamp(anchor.MinX, screenMinX + 8f * dpi,
-                             MathF.Max(screenMinX + 8f * dpi, screenMaxX - 8f * dpi - w));
+        // 可用边界先换成画布坐标，再和 anchor 比；不然滚动白板后菜单会跑。
+        float left = ScreenToCanvasX(area.MinX * dpi), right = ScreenToCanvasX(area.MaxX * dpi);
+        float top = ScreenToCanvasY(area.MinY * dpi), bottom = ScreenToCanvasY(area.MaxY * dpi);
+        float x = Math.Clamp(anchor.MinX, left, MathF.Max(left, right - w));
         float y = anchor.MaxY + 6f * dpi;
         if (y + h > bottom) y = anchor.MinY - h - 6f * dpi;
-        y = Math.Clamp(y, screenMinY + 8f * dpi,
-                       MathF.Max(screenMinY + 8f * dpi, bottom - h));
+        y = Math.Clamp(y, top, MathF.Max(top, bottom - h));
         return new RectF { MinX = x, MinY = y, MaxX = x + w, MaxY = y + h };
     }
 

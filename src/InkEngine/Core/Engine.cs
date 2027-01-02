@@ -2336,7 +2336,8 @@ public partial class InkEngine
     /// 判据只看界面在**屏幕哪一半**：
     ///   · 贴底（默认）→ 家具的下边停在工具条上沿再留 8；`BarRect` 自己的 16 下限再叠一层
     ///     （实际留 24，给投影和描边让位）；
-    ///   · 拖到上半屏 → 家具的上边让到工具条下沿再留 8（带子在工具条下方）。
+    ///   · 拖到上半屏 → 家具的上边让到工具条下沿再留 8（带子在工具条下方）；
+    ///   · 竖在左右两侧 → 只让出那一侧的宽度，上下不动（见 <see cref="BarClearance"/>）。
     /// 界面没挂 / 尺寸退化时原样返回——绝不因为算不出界面就把家具夹到屏幕外。
     /// </summary>
     internal RectF FurnitureViewport
@@ -2344,6 +2345,20 @@ public partial class InkEngine
         get
         {
             var v = ViewportCanvas;
+            var bar = UiBarBoundsNow();
+            var monitor = BarMonitorNow(bar);
+            var edge = BarClearance.EdgeOf(monitor, bar);
+            if (edge is BarEdge.Left or BarEdge.Right)
+            {
+                // 竖条外侧还有别的屏就不收窄：选区可能在那块屏上，家具得跟过去。
+                float keep = 8f * UiUnit;
+                if (edge == BarEdge.Left && monitor.MinX <= UiLogicalScreen.MinX + 1f)
+                    v.MinX = MathF.Max(v.MinX, ScreenToCanvasX(bar.MaxX * UiUnit + keep));
+                else if (edge == BarEdge.Right && monitor.MaxX >= UiLogicalScreen.MaxX - 1f)
+                    v.MaxX = MathF.Min(v.MaxX, ScreenToCanvasX(bar.MinX * UiUnit - keep));
+                return v;
+            }
+
             var ui = UiQueryBoundsNow();
             if (ui.IsEmpty) return v;
 

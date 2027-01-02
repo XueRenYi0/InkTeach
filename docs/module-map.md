@@ -30,7 +30,7 @@
 | 图形绘制期吸附/正比例/步骤引导 | `InkEngine/Shapes/Engine.ShapeTools.cs` | `InkEngine/Shapes/ShapeAnchorSnap.cs`（关键点吸附）· `ShapeAspectLock.cs`（Shift 1:1）· `Rendering/Overlay.Frame.cs`（小圆环） | `--unittest Shape` / `--shapetest` |
 | 图片美化 | `InkEngine/Core/Engine.Selection.Beautify.cs` | `InkEngine/Export/PhotoBeautify.cs` | `--inkbeautify` |
 | 收藏拖拽排序 | `InkEngine/Shapes/Engine.Library.Input.cs` | `ShapeLibrary.cs::ReorderBefore` | `--librarytest` |
-| 收藏面板/菜单/布局 | `InkEngine/Shapes/Engine.Library.cs` | `Engine.Library.Menu.cs` · `Engine.Library.Layout.cs` | `--librarytest` |
+| 收藏面板/菜单/布局 | `InkEngine/Shapes/Engine.Library.cs` | `Engine.Library.Menu.cs` · `Engine.Library.Layout.cs` · 让开工具条：`Core/BarClearance.cs` | `--librarytest` / `--unittest BarClearance` |
 | 收藏存储/分类/回收站 | `InkEngine/Shapes/ShapeLibrary.cs` | `LibraryLayout.cs` · `CollectionFingerprint.cs` | `--librarytest` |
 | 截图取景框/读数 | `InkEngine/Rendering/Overlay.Capture.cs` | 同文件 `DrawCaptureOverlay` 段 | `--capturetest` |
 | 截图确认/数据 | `InkEngine/Input/Engine.Capture.cs` | `InkEngine/Export/ScreenCapture.cs` | `--capturetest` |
