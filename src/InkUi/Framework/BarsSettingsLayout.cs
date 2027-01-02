@@ -37,7 +37,7 @@ internal sealed class BarsSettingsGeometry
 internal static class BarsSettingsLayout
 {
     public const int CodesPerBar = 9;
-    public const float HintH = 80f, CardGap = 8f, PadX = 12f, PadY = 8f;
+    public const float HintH = 62f, CardGap = 8f, PadX = 12f, PadY = 8f;
     public const float HeadH = 30f, RowH = 34f, BottomPad = 8f;
     public const float SwitchW = 44f, SwitchH = 26f, SideLabelW = 24f;
     private const float Button = 28f, ValueW = 42f, StepperW = 152f, StepperGap = 12f;
@@ -65,7 +65,7 @@ internal static class BarsSettingsLayout
         var g = new BarsSettingsGeometry { Left = left, Width = width, Top = top };
         g.LockSwitch = UiRect.FromXYWH(left + width - PadX - SwitchW, top + (24f - SwitchH) * 0.5f + 2f, SwitchW, SwitchH);
         g.LockLabel = UiRect.FromXYWH(left + PadX, top, MathF.Max(1f, g.LockSwitch.MinX - 10f - (left + PadX)), 24f);
-        g.Hint = UiRect.FromXYWH(left + PadX, top + 24f, MathF.Max(1f, g.LockSwitch.MinX - 10f - (left + PadX)), HintH - 24f);
+        g.Hint = UiRect.FromXYWH(left + PadX, top + 28f, MathF.Max(1f, width - PadX * 2f), HintH - 28f);
         bool oneRow = width - PadX * 2f >= OneRowW;
         float cardH = PadY * 2f + HeadH + RowH * (oneRow ? 1f : 2f);
         float y = top + HintH;

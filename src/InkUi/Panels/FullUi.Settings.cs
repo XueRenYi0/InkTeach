@@ -3114,6 +3114,7 @@ public sealed partial class FullUi
             h = h * 31 + (int)pageBarPos;
             h = h * 31 + (assistiveDot ? 1 : 0);
             h = h * 31 + (_profileSnapshot?.GetHashCode() ?? -1);
+            h = h * 31 + (_profileSnapshot?.Id?.GetHashCode() ?? 0);
             h = h * 31 + (int)_profile;
             foreach (int cell in _order.Order) h = h * 31 + cell;
             for (int i = 1; i < _pinned.Length; i++) h = h * 31 + (_pinned[i] ? 1 : 0);
@@ -3180,10 +3181,12 @@ public sealed partial class FullUi
         var main = ReadToolbarSurface("mainBar");
         var sec = ReadToolbarSurface("secondaryBar");
         var groups = ToolbarSettingsLayout.ComputeGroups(main?.Items, sec?.Items, sec?.Enabled == true, _order.Order);
+        string profileId = _profileSnapshot?.Id;
+        if (string.IsNullOrEmpty(profileId)) profileId = UiProfileTemplates.SubjectIds[0];
         state.Geom = ToolbarSettingsLayout.Compute(left, width, top, groups,
             UiLayoutSolver.IsVerticalMainBar(main), main?.Placement?.Anchor ?? "bottomCenter",
             main?.ShowLabels == true, sec?.Enabled == true,
-            pageBarEnabled, pageBarPos, assistiveDot, _profileSnapshot?.Id);
+            pageBarEnabled, pageBarPos, assistiveDot, profileId);
         state.GeomKey = key;
         state.GeomValid = true;
         return state.Geom;
