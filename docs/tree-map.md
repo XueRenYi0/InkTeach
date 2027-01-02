@@ -49,7 +49,7 @@
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 796 行 — 选择手势 / 统一上下文面板交互（开关、下拉、更多溢出、立体面板动作与撤销）。
       - `Engine.Selection.Gesture.cs` 1,906 行 — 框选/套索/拖动/对齐吸附/美化入口。
-      - `Engine.Selection.Vertex.cs` 2,304 行 — 图形端点编辑：起手/拖动/吸附/读数/提交。
+      - `Engine.Selection.Vertex.cs` 2,318 行 — 图形端点编辑：起手/拖动/吸附/读数/提交。
       - `Engine.SelectionBar.Actions.cs` 371 行 — 操作条按钮动作分发（RunBarAction / RunBarButton）。
       - `Engine.SelectionBar.cs` 776 行 — 选中操作条的状态与动作：颜色/粗细/线型/锁定/层级/取色器/菜单。
       - `FuncExprEditorHost.cs` 322 行 — 自定义函数一体化公式编辑器引擎交互宿主（非 partial）：打开/关闭/提交、浮层槽位点击、实体键盘直通（WM_KEYDOWN / WM_…
@@ -112,7 +112,7 @@
       - `ClipboardImage.cs` 239 行
       - `ClipboardInk.cs` 135 行
       - `ClipboardText.cs` 59 行
-      - `Export.cs` 1,379 行 — 导出格式表：PNG/JPEG/BMP 与编码器选择。
+      - `Export.cs` 1,406 行 — 导出格式表：PNG/JPEG/BMP 与编码器选择。
       - `ImageData.cs` 264 行
       - `ImageFile.cs` 263 行
       - `PdfCleanBase.cs` 82 行 — 导出 PDF 的“干净底页”回读：解到临时文件，供回编时渲染（避免压平层与可编辑层叠加）。
@@ -124,6 +124,8 @@
       - `PdfInkRuns.cs` 45 行 — PDF 矢量笔迹的“可见点段”：按像素橡皮擦区间切段（参数 = 点序号）。
       - `PdfNotePackage.cs` 162 行 — 导出 PDF 内嵌的“可回编笔记包”格式：manifest + notes 两个附件。
       - `PhotoBeautify.cs` 345 行
+      - `PptInkExport.cs` 380 行 — 另存为带板书的 PPT：全历史场次按时间正序去重合并、坐标映射与 OpenXML 包写出。
+      - `PptInkExportXml.cs` 430 行 — PPT 带板书导出的 OpenXML 构造器：生成原生 InkML 部件与 DrawingML 矢量兜底组。
       - `ScreenCapture.cs` 106 行
 
     **InkEngine/Input/**
@@ -184,10 +186,10 @@
       - `ShortcutRouting.cs` 43 行 — 键盘输入路由的裸翻页键表与系统热键注册组（成功状态、限频重试、注销）。
       - `TaskbarFullscreen.cs` 149 行 — NativeAOT 零反射任务栏全屏登记（ITaskbarList2：AddTab / ActivateTab / MarkFullscre…
       - `Toast.cs` 52 行
-      - `Tooltip.cs` 386 行
+      - `Tooltip.cs` 392 行
       - `TrayIcon.cs` 186 行 — 系统托盘图标（非课件时工具栏设为「仅 PPT 显示」时的兜底入口：临时呼出/收起、恢复常驻、打开设置、退出）。
       - `UiScale.cs` 63 行
-      - `Update.cs` 1,004 行 — 自动更新：版本比较、清单解析、下载/换壳。
+      - `Update.cs` 1,009 行 — 自动更新：版本比较、清单解析、下载/换壳。
       - `UpdateInstall.cs` 382 行 — 安全更新：发布文件所有权、下载隔离、逐文件事务与回滚脚本。
       - `UpdateProbe.cs` 460 行
       - `UpdateSafety.cs` 231 行 — 自动更新目录安全判定（系统高危目录/白名单文件识别）、旧 .old-* 备份个人文件抢救与资源管理器刷新。
@@ -207,7 +209,7 @@
       - `PageBarFade.cs` 77 行 — 翻页/缩放条待机半透明的纯状态机（42% 待机、淡入 120ms、淡出 240ms、悬停停留 1.2s、点击停留 2.0s）。
       - `PageEdge.cs` 159 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
       - `PageEdgeBar.cs` 350 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
-      - `Ppt.cs` 3,542 行 — PPT 批注：放映联动、按页落盘、翻页。
+      - `Ppt.cs` 3,839 行 — PPT 批注：放映联动、按页落盘、翻页。
       - `PptBar.cs` 693 行 — 合并翻页与缩放条几何（横/竖排热区、菜单/页号/缩放浮层定位）。
       - `PptBlindDeck.cs` 114 行 — 屏幕上在放映、但读不到页码时的"临时课件"：保住翻页条，绝不沿用上一份课件的页码和批注。
       - `PptComLate.cs` 412 行
@@ -215,6 +217,7 @@
       - `PptHostProbe.cs` 126 行 — 认清一个 PPT 自动化对象到底是 PowerPoint 还是 WPS 的；从 PowerPoint 窗口直接取自动化对象。
       - `PptLaunch.cs` 347 行
       - `PptLink.cs` 310 行
+      - `PptSessionStore.cs` 436 行 — PPT 按场次历史墨迹存储与 SlideID→页码映射：支持关闭自动恢复后保留历次板书并手动调取。
 
     **InkEngine/Prediction/**
       - `InkPredictorLinear.cs` 452 行
@@ -241,8 +244,8 @@
       - `Overlay.Frame.cs` 1,980 行 — 覆盖层帧渲染：内容/界面/装饰合成。
       - `Overlay.NormalDist.cs` 236 行 — 概率统计「正态分布曲线」装饰层（Direct2D 原生）：3σ 三层递进阴影与轴下三层水平跨度指示线（68.3% / 95.4% / 99.…
       - `Overlay.PlaneGeom2.cs` 333 行 — 平面几何 2.0 辅助装饰层（Direct2D 原生）：三角形高线 / 中线与重心 / 角平分线 / 外接圆 / 内切圆 / 边角标注；圆 …
-      - `Overlay.PptBar.BoardBg.cs` 115 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
-      - `Overlay.PptBar.cs` 782 行 — PPT 条/回放条/滚动条绘制。
+      - `Overlay.PptBar.BoardBg.cs` 170 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
+      - `Overlay.PptBar.cs` 784 行 — PPT 条/回放条/滚动条绘制。
       - `Overlay.Radial.cs` 800 行 — 呼出盘绘制。
       - `Overlay.Readout.cs` 2,053 行 — 读数、收藏面板、滚动条、回放/PPT 条绘制。
       - `Overlay.SelectionBar.cs` 2,355 行 — 选中操作条/色板/字体/图层/菜单的绘制。
@@ -267,7 +270,7 @@
 
     **InkEngine/Shapes/**
       - `CollectionFingerprint.cs` 99 行
-      - `ConicAuxGeometry.cs` 798 行 — 三件圆锥曲线试点的辅助几何（局部坐标系/准线/开关换向的纯数学），供渲染、熔墨、包围盒、面板共用。
+      - `ConicAuxGeometry.cs` 800 行 — 三件圆锥曲线试点的辅助几何（局部坐标系/准线/开关换向的纯数学），供渲染、熔墨、包围盒、面板共用。
       - `ConicDemo.cs` 299 行 — 三件圆锥曲线试点的“定义演示”纯数学与运行时辅助（状态推进/动点/读数/第二行几何）。
       - `ConicFocalChord.cs` 333 行 — 圆锥曲线（焦点椭圆 / 双曲线 / 抛物线）「焦点弦 / 中点弦」纯解析几何：过焦点作倾角 θ 的直线、求两交点 A/B 与中点 M、倾角吸…
       - `ConicPanelState.cs` 212 行 — 三件圆锥曲线统一上下文面板的运行时状态（下拉/悬停/缓存/脏区记忆，不存档、不进撤销）。
@@ -283,13 +286,13 @@
       - `ElemFuncDemo.Plot.cs` 440 行 — 统一「描点作图 / 五点作图法」演示的纯数学：样本点表、三阶段进度、多支/多周期平滑连线与读数文案。
       - `ElemFuncGeometry.cs` 623 行 — 初等函数（反比例/指数/对数/幂函数）纯数学几何采样、严格裁剪、辅助层与解析式格式化。
       - `ElemFuncGeometry.Window.cs` 424 行 — 初等函数四向独立视野窗口 [minU,maxU]×[minV,maxV] 的坐标换算与 7 类函数精确采样裁剪。
-      - `ElemFuncHandles.cs` 510 行 — 初等函数（反比例/指数/对数/幂函数）专属手柄位置的纯数学：控制点位置、拖动反解、经典档位吸附与胶囊读数文案。
+      - `ElemFuncHandles.cs` 604 行 — 初等函数（反比例/指数/对数/幂函数）专属手柄位置的纯数学：控制点位置、拖动反解、经典档位吸附与胶囊读数文案。
       - `ElemFuncInterval.cs` 464 行 — 初等函数通用定义域区间 [x₁, x₂]：默认区间、区间内曲线高亮与最值标尺的纯数学求值，以及左右端点手柄反解与读数。
       - `ElemFuncNormal.cs` 265 行 — 概率统计「正态分布曲线」N(μ, σ²)（StrokeKind.NormalDist）纯数学：密度 / 导数 / Erf 精确概率、视觉纵轴…
       - `ElemFuncTangent.cs` 597 行 — 初等 / 三角函数的通用「动切线 & 斜率」：12 类函数的纯解析求导、定义域防护、默认切点、四向窗口严格裁剪、吸附与读数。
       - `ElemFuncTransform.cs` 528 行 — 初等 / 三角 / 自定义函数通用图像变换：f(ω(x−h)) / f(ωx−h)、A·f+k、关于轴翻折、整体/横坐标绝对值、原图残影、锐…
       - `ElemFuncTransform.Format.cs` 311 行 — 函数图像变换展示层（ElemFuncTransform 的 format 半部）：平移/竖直步长档位、三角 π/12 分数约分、方向文案、数…
-      - `ElemFuncTrig.cs` 429 行 — 正弦 / 余弦 / 正切（StrokeKind.Sine/Cosine/Tangent）纯数学：四向窗口参数有效值、周期 / 正切多支精确采…
+      - `ElemFuncTrig.cs` 448 行 — 正弦 / 余弦 / 正切（StrokeKind.Sine/Cosine/Tangent）纯数学：四向窗口参数有效值、周期 / 正切多支精确采…
       - `ElemFuncWave.cs` 485 行 — 正弦型函数 y = A sin(ωx + φ) + B（StrokeKind.Wave）纯数学：参数有效值、四向窗口加密采样与上下精确裁剪、…
       - `Engine.Library.cs` 1,138 行 — 收藏库：面板开合/页签/分类/选择/落盘。
       - `Engine.Library.Input.cs` 1,051 行 — 收藏库指针输入：拖拽/整理/排序/页签拖动。
@@ -313,8 +316,8 @@
       - `ShapeCatalog.cs` 142 行
       - `ShapeDefaultPrefs.cs` 272 行 — 图形默认样式偏好：按 StrokeKind 记住面板开关组合，落盘 shape-defaults.json（NativeAOT 零反射手写读…
       - `ShapeLibrary.cs` 826 行 — 收藏条目存储：.ink/.meta、分类、回收站、指纹去重。
-      - `ShapePreview.cs` 247 行
-      - `ShapeRecognize.cs` 4,351 行 — 一笔墨迹 → 图形识别（$P 点云 + 拟合 + 贴合判据）。
+      - `ShapePreview.cs` 254 行
+      - `ShapeRecognize.cs` 4,398 行 — 一笔墨迹 → 图形识别（$P 点云 + 拟合 + 贴合判据）。
       - `ShapeRelationSnap.cs` 639 行 — 图形绘制 / 直线箭头端点拖动期的几何关系吸附：垂直垂足 / 垂线 / 相切 / 共线延长 / 平行。
       - `UnifiedShapePanel.Axis2.cs` 201 行 — 统一上下文面板的独立坐标系 2.0 / 智能数轴 / 空间直角坐标系扩展：条目目录、溢出项、标签与悬停提示。
       - `UnifiedShapePanel.cs` 1,055 行 — 三件圆锥曲线试点选中后的统一上下文面板：条目目录、数学区图标化 + 不常用项溢出收纳、布局/折行/定位/弹层几何与命中（绘制/命中/脏区同源…
@@ -440,7 +443,7 @@
         - `PhotoBeautifyShow.cs` 80 行
         - `PlotFromCard.cs` 174 行
         - `PlotSuiteTest.cs` 195 行
-        - `PptStorage.cs` 3,009 行 — PPT 批注落盘 E2E。
+        - `PptStorage.cs` 3,010 行 — PPT 批注落盘 E2E。
         - `PredictLinear.cs` 167 行
         - `ProfileEditorProbe.cs` 174 行 — L2 自检 --profileeditorprobe：验证编辑器 exe/profiles 解析，并拉起 InkTeachProfileEd…
         - `ProfileLayoutChecks.cs` 444 行 — L2 布局 E2E 校验：横/竖条尺寸、主栏文字、副栏纯图标紧凑、拖动后切档回锚点、mode override 还原、统一退出尾按钮。
@@ -492,7 +495,7 @@
         - `DocCamDiag.cs` 140 行 — 摄像头后端兼容性诊断（--doccamdiag）：对比 MF 与系统能看到哪些设备，定位"拿不到摄像头"。
         - `DocCamPerf.cs` 73 行 — 视频展台性能基准（--doccamperf）：量化每帧各环节耗时，用于优化前后对比。
         - `DocCamProbe.cs` 62 行 — 视频展台实机探针（--doccamprobe）：验证采集路径与相机属性探测没被改坏。
-        - `UnitTestRunner.cs` 800 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
+        - `UnitTestRunner.cs` 798 行 — L1 单元测试框架与注册表：零依赖断言、显式测试列表（AOT 安全）、临时目录隔离。
         - `UnitTests.AiCore.cs` 369 行 — AI 独立模块底座单测：AiHttpClient 请求体/关思考/JSON 抽取、AiRegistry 与记忆状态持久化、选中条 Class…
         - `UnitTests.Algo.cs` 161 行 — L1 纯逻辑测试：空闲瘦身状态机（IdleMemoryTrimmer）。
         - `UnitTests.AreaEraserAudit.cs` 268 行 — 面积擦全量 StrokeKind 审计辅助：保护 / 熔墨 / 轮廓断点 / 扇形精确采样。
@@ -535,11 +538,13 @@
         - `UnitTests.PlaneGeom2.cs` 503 行 — P2 阶段 1 平面几何 2.0 纯逻辑回归：三角形规整 / 三心四线两圆 / 直角判定、圆切线垂直性 / 垂径定理 / 圆周角定理、手柄位…
         - `UnitTests.Plugins.cs` 664 行 — L1 纯逻辑测试：插件 JSON 源生成、双目录优先级、离线包导入与 Zip-Slip 防护、命名管道 IPC、闲置休眠判定。
         - `UnitTests.Ppt.cs` 466 行
-        - `UnitTests.PptMixed.cs` 142 行
+        - `UnitTests.PptInkExport.cs` 192 行 — 另存为带板书 PPT 单元测试：坐标映射、跨多场次正序合并去重、OpenXML 包结构与原稿无损校验。
+        - `UnitTests.PptMixed.cs` 145 行
+        - `UnitTests.PptSession.cs` 117 行 — PPT 墨迹保存/恢复开关拆分与按场次历史存储单元测试。
         - `UnitTests.R12.cs` 203 行 — R12 单元测试：笔锋追赶段 / 空闲内存回收节奏 / 展台相册压实 / 翻页条待机淡出。
         - `UnitTests.RadialDot.cs` 192 行 — 阶段 4-1 呼出盘目录 / 小白点纯逻辑单测。
         - `UnitTests.RelationSnap.cs` 357 行 — L1 纯逻辑测试：几何关系吸附 2.0（垂直 / 相切 / 平行 / 共线 / 优先级）。
-        - `UnitTests.ShapeRecognize.cs` 443 行 — L1 纯逻辑测试：多边形手绘识别优化（未闭合容错 + 正方形/三角形自动规整）。
+        - `UnitTests.ShapeRecognize.cs` 524 行 — L1 纯逻辑测试：多边形手绘识别优化（未闭合容错 + 正方形/三角形自动规整）。
         - `UnitTests.Solid2.cs` 1,618 行 — P1 立体几何纯逻辑回归：阶段 1（9 张卡目录 / 棱数 3..6 / 3 档视角消隐 / 长方体锚点与规整 / 旋转体与球辅助几何）+ …
         - `UnitTests.SpaceCoord2.cs` 396 行 — P1 阶段 2 空间直角坐标系纯逻辑回归：建系吸附 / 立体锚点 / 装饰开关 / 标准斜二测 135° / 撤销与存档往返。
         - `UnitTests.SubjectProfiles.cs` 445 行 — 5 套学科/教学方案独立可配置单测：方案间工具栏/浮动条/呼出盘 100% 隔离、单方案恢复默认、冲突 1/3 回归、全局共享不串扰、leg…
@@ -547,11 +552,12 @@
         - `UnitTests.TangentAndCubic.Panel.cs` 110 行 — P0-3 通用切线 + 三次函数面板/卡片/切换闭环纯逻辑回归（12 类溢出含切线、卡片顺序、开关撤销）。
         - `UnitTests.ToolbarSettings.cs` 524 行 — 原生「设置 → 工具栏」纯逻辑单测：三区分组、锁定项、横竖位置联动、几何高度/越界/重叠。
         - `UnitTests.TouchGhost.cs` 66 行
-        - `UnitTests.TrigOptimization.cs` 576 行 — 第三批优化·阶段 1（重构后）：正弦 / 余弦 / 正切统一四向窗口架构的 L1 回归：默认视野、左右独立拉轴、奇偶性、波峰 / 波谷手柄 …
+        - `UnitTests.TrigOptimization.cs` 775 行 — 第三批优化·阶段 1（重构后）：正弦 / 余弦 / 正切统一四向窗口架构的 L1 回归：默认视野、左右独立拉轴、奇偶性、波峰 / 波谷手柄 …
         - `UnitTests.UiLayoutS1.cs` 188 行 — S1 布局精修单测：竖条尺寸/文字默认、副栏纯图标紧凑与条目收紧、竖条跟随贴边。
         - `UnitTests.UiProfile.cs` 1,144 行 — 界面强自定义 P1 纯逻辑单测：ActionRegistry / Profile JSON / Validator / 迁移 / 布局求解。
         - `UnitTests.UiProfilePrefs.cs` 345 行 — P4a 界面 Profile 偏好映射 L1 单测：ui.* 键名、旧 prefs 回退/默认、优先级与写回保留。
         - `UnitTests.UnitCircleAndNormal.cs` 565 行 — P2 阶段 2 纯逻辑回归：单位圆（特殊角吸附 / 根式读数 / 正余弦正切线解析坐标 / 渐近线防护 / 存档与面板）与正态分布（密度 /…
+        - `UnitTests.Update.cs` 121 行 — 自动更新单元测试：加速站前缀拼接、防缓存请求头、多源等待最高版本一步直达。
         - `UnitTests.VertexLabelsAndPrefs.cs` 457 行 — 收官增强 1 回归：一键顶点字母（各图形字母序 / 内容 / 外扩偏移 / 内部点 / PaddedBounds / 面板）与 ShapeD…
 
     **InkUi/Ai/**
