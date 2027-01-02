@@ -559,6 +559,21 @@
     "暂无历史墨迹": "Kein Tintenverlauf",
     "另存为带板书 PPT": "PPT mit Tinte speichern…",
     "另存为带板书的 PPT": "PPT mit Tinte speichern",
-    "PowerPoint 演示文稿 (*.pptx)": "PowerPoint-Präsentation (*.pptx)"
+    "PowerPoint 演示文稿 (*.pptx)": "PowerPoint-Präsentation (*.pptx)",
+    "PDF 文档（保留矢量页面 + 批注）": "PDF-Dokument (Vektorseiten + Anmerkungen)",
+    "导出批注 PDF": "Annotiertes PDF exportieren",
+    "InkTeach 配置文件 (*.inkconfig.json)": "InkTeach-Konfigurationsdatei (*.inkconfig.json)",
+    "JSON 文件 (*.json)": "JSON-Datei (*.json)",
+    "导出配置": "Einstellungen exportieren",
+    "导入配置": "Einstellungen importieren",
+    "导入本地图片": "Lokales Bild importieren",
+    "导入离线插件包 (.zip)": "Offline-Plugin-Paket importieren (.zip)",
+    "保存展台照片": "Dokumentenkamera-Foto speichern",
+    "PNG 图片 (*.png)": "PNG-Bild (*.png)",
+    "已贴到白板第 {0} 页（已选中，可直接拖挪缩放）": "Auf Whiteboard-Seite {0} eingefügt (ausgewählt; verschieben oder skalieren)",
+    "正在打开 {0}…": "{0} wird geöffnet…",
+    "导入数学常用模板": "Mathematik-Vorlagen importieren",
+    "打不开 {0}：文件不存在": "{0} kann nicht geöffnet werden: Datei nicht gefunden",
+    "白板或课件模式下不支持全屏壁纸，切回桌面即可全屏": "Vollbild-Hintergrund ist im Whiteboard- oder Folienmodus nicht verfügbar; zum Desktop wechseln"
   }
 }

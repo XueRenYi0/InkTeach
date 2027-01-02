@@ -378,6 +378,14 @@ public partial class InkEngine
             return;
         }
 
+        // 文档概览缩略图侧栏（引擎侧浮层，优先级 610）：主屏停靠时走这里，副屏透传时走接输入小窗。
+        if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 610, 610))
+        {
+            DocOverview.Capturing = true;
+            TakeLayerPress(hWnd, id);
+            return;
+        }
+
         // 课堂计时卡片（引擎侧浮层）：**排在界面之后、PPT 条之前、穿透之前**——
         // 和 PPT 条同一条规矩：看得见的那一块就是点得到的（穿透/放映下也要能暂停/停）。
         if (OverlayLayers.PointerDown(screenX, screenY, id, ptype, 600, 600))
@@ -1650,9 +1658,9 @@ public partial class InkEngine
             return;
         }
 
-        // A4.6：计时/点名/分贝仪/PPT 一旦被管理器捕获，移动也先走管理器；
+        // A4.6：文档概览/计时/点名/分贝仪/PPT 一旦被管理器捕获，移动也先走管理器；
         // 未消费时仍落到下面的旧 hover/drag 逻辑。
-        if (OverlayLayers.CaptureLayer?.Id is "timer" or "roll" or "noise" or "ppt")
+        if (OverlayLayers.CaptureLayer?.Id is "docoverview" or "timer" or "roll" or "noise" or "ppt")
         {
             if (OverlayLayers.PointerMove(screenX, screenY, id))
             {
@@ -1661,6 +1669,15 @@ public partial class InkEngine
                 ApplyCursor();
                 return;
             }
+        }
+
+        // 文档概览缩略图侧栏：主屏悬停高亮与滚动条拖动。
+        if (!_drawing && DocOverviewVisibleNow && DocOverviewPointerMove(screenX, screenY))
+        {
+            ClearEngineTooltip();
+            ApplyCursor();
+            _dirty = true;
+            return;
         }
 
         // 课堂计时卡片：拖动跟手 / 悬停（排在 PPT 条之前、穿透之前——同按下顺序）。
@@ -1991,7 +2008,7 @@ public partial class InkEngine
 
         // A4.4：计时/点名/分贝仪/PPT 的捕获所有权已交给 OverlayLayerManager；松手由它收尾。
         // 只认捕获所有者的抬起：多指触屏时另一根手指先抬，不能误清/误释放别人的捕获。
-        bool overlayCapturing = OverlayLayers.CaptureLayer is { Id: "timer" or "roll" or "noise" or "ppt" };
+        bool overlayCapturing = OverlayLayers.CaptureLayer is { Id: "docoverview" or "timer" or "roll" or "noise" or "ppt" };
         bool matchesOverlayCapture = !overlayCapturing || OverlayLayers.CapturePointerId == id;
         if (overlayCapturing && OverlayLayers.CapturePointerId == id)
         {
@@ -1999,9 +2016,20 @@ public partial class InkEngine
                 OverlayLayers.PointerUp(mx, my, id);
             else
                 OverlayLayers.PointerUp(0, 0, id);
+            DocOverview.Capturing = false;
             Timer.Capturing = false;
             Roll.Capturing = false;
             _pptCapturing = false;
+            EndLayerPress(id);
+            return;
+        }
+
+        // 文档概览缩略图侧栏：兜底放开捕获，避免关掉侧栏后指针挂在窗口上。
+        if (DocOverview.Capturing && matchesOverlayCapture)
+        {
+            if (ReadPointer(id, out float ox, out float oy, out _, out _, out _))
+                DocOverviewPointerUp(ox, oy);
+            DocOverview.Capturing = false;
             EndLayerPress(id);
             return;
         }

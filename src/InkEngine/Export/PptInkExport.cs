@@ -35,14 +35,31 @@ internal static class PptInkExport
     internal readonly record struct SlideViewport(double X, double Y, double W, double H);
     internal readonly record struct SlideMeta(int Index1Based, int SlideId, string PartPath);
 
-    /// <summary>生成默认另存文件名：「原名-InkTeach 板书.pptx」。</summary>
+    /// <summary>生成默认另存文件名：「原名-InkTeach 板书.pptx」（自动清理非法文件名字符，避免系统保存框报错）。</summary>
     internal static string SuggestedFileName(string sourcePath)
     {
         string stem = string.IsNullOrWhiteSpace(sourcePath)
             ? "演示文稿"
             : Path.GetFileNameWithoutExtension(sourcePath);
+        if (!string.IsNullOrWhiteSpace(stem))
+        {
+            foreach (char bad in Path.GetInvalidFileNameChars())
+                stem = stem.Replace(bad, '_');
+            foreach (char bad in "<>:\"/\\|?*")
+                stem = stem.Replace(bad, '_');
+            stem = stem.Trim();
+            if (stem.Length > 160) stem = stem[..160].TrimEnd();
+        }
         if (string.IsNullOrWhiteSpace(stem)) stem = "演示文稿";
         return stem + "-InkTeach 板书.pptx";
+    }
+
+    /// <summary>确保目标路径以 <c>.pptx</c> 结尾（用户在保存框里输入带小数点文件名时，Windows 不会自动补后缀）。</summary>
+    internal static string EnsurePptxExtension(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return path;
+        string trimmed = path.Trim();
+        return trimmed.EndsWith(".pptx", StringComparison.OrdinalIgnoreCase) ? trimmed : trimmed + ".pptx";
     }
 
     /// <summary>判断两个路径是否指向同一文件（防止覆盖原 PPT）。</summary>
@@ -58,8 +75,10 @@ internal static class PptInkExport
         catch { return string.Equals(pathA, pathB, StringComparison.OrdinalIgnoreCase); }
     }
 
-    /// <summary>计算 PPT 全屏放映时幻灯片在屏幕画布中的居中适配矩形（等比缩放、留黑边）。</summary>
-    internal static SlideViewport ComputeSlideViewport(double canvasW, double canvasH, long slideCx, long slideCy)
+    /// <summary>计算 PPT 全屏放映时幻灯片在目标显示器画布中的居中适配矩形（等比缩放、留黑边，支持多屏原点偏移）。</summary>
+    internal static SlideViewport ComputeSlideViewport(
+        double canvasW, double canvasH, long slideCx, long slideCy,
+        double originX = 0, double originY = 0)
     {
         if (canvasW <= 1) canvasW = 1920;
         if (canvasH <= 1) canvasH = 1080;
@@ -72,11 +91,11 @@ internal static class PptInkExport
         {
             double vh = canvasH;
             double vw = vh * slideAspect;
-            return new SlideViewport((canvasW - vw) * 0.5, 0, vw, vh);
+            return new SlideViewport(originX + (canvasW - vw) * 0.5, originY, vw, vh);
         }
         double w = canvasW;
         double h = w / slideAspect;
-        return new SlideViewport(0, (canvasH - h) * 0.5, w, h);
+        return new SlideViewport(originX, originY + (canvasH - h) * 0.5, w, h);
     }
 
     /// <summary>将画布坐标（像素）映射到幻灯片 EMU 坐标。</summary>
@@ -151,7 +170,9 @@ internal static class PptInkExport
         string destPptxPath,
         MergedDeckInk deckInk,
         double canvasW,
-        double canvasH)
+        double canvasH,
+        double originX = 0,
+        double originY = 0)
     {
         if (string.IsNullOrWhiteSpace(sourcePptxPath) || !File.Exists(sourcePptxPath))
             return new ExportResult(false, 0, 0, deckInk?.SessionCount ?? 0, "找不到原 PPT 文件");
@@ -163,21 +184,30 @@ internal static class PptInkExport
             return new ExportResult(false, 0, 0, deckInk?.SessionCount ?? 0,
                 "当前原文件不是 .pptx 格式（旧版 .ppt 请先在 PowerPoint / WPS 中另存为 .pptx 后再导出）");
 
+        destPptxPath = EnsurePptxExtension(destPptxPath);
+        if (IsSameFilePath(sourcePptxPath, destPptxPath))
+            return new ExportResult(false, 0, 0, deckInk?.SessionCount ?? 0, "不能覆盖原 PPT，请另存为新文件");
+
         deckInk ??= new MergedDeckInk();
         string tmpPath = destPptxPath + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
+        string tempSrcCopy = null;
         try
         {
             string destDir = Path.GetDirectoryName(destPptxPath);
             if (!string.IsNullOrEmpty(destDir)) Directory.CreateDirectory(destDir);
 
             int mergedSlides = 0, mergedStrokes = 0;
-            using (var srcZip = ZipFile.OpenRead(sourcePptxPath))
+            FileStream srcFs = OpenSourceStreamWithFallback(sourcePptxPath, out tempSrcCopy, out string lockErr);
+            if (srcFs == null)
+                return new ExportResult(false, 0, 0, deckInk.SessionCount, lockErr);
+            using (srcFs)
+            using (var srcZip = new ZipArchive(srcFs, ZipArchiveMode.Read))
             {
                 var (slideCx, slideCy, slides) = PptInkExportXml.ReadPresentationMeta(srcZip, DefaultSlideCx, DefaultSlideCy);
                 if (slides.Count == 0)
                     return new ExportResult(false, 0, 0, deckInk.SessionCount, "原 PPTX 中没有可识别的幻灯片");
 
-                var vp = ComputeSlideViewport(canvasW, canvasH, slideCx, slideCy);
+                var vp = ComputeSlideViewport(canvasW, canvasH, slideCx, slideCy, originX, originY);
                 var strokesBySlidePart = MapPagesToSlideParts(deckInk, slides);
                 int nextInkPartNum = PptInkExportXml.FindNextInkPartNumber(srcZip);
 
@@ -211,12 +241,50 @@ internal static class PptInkExport
             }
 
             File.Move(tmpPath, destPptxPath, overwrite: true);
+            var outInfo = new FileInfo(destPptxPath);
+            if (!outInfo.Exists || outInfo.Length <= 0)
+                return new ExportResult(false, 0, 0, deckInk.SessionCount, "导出失败：目标文件未成功写入磁盘");
             return new ExportResult(true, mergedSlides, mergedStrokes, deckInk.SessionCount, null);
         }
         catch (Exception ex)
         {
             try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { /* 临时文件清理失败忽略 */ }
             return new ExportResult(false, 0, 0, deckInk.SessionCount, "导出失败：" + ex.Message);
+        }
+        finally
+        {
+            if (tempSrcCopy != null)
+                try { if (File.Exists(tempSrcCopy)) File.Delete(tempSrcCopy); } catch { /* 临时副本清理失败忽略 */ }
+        }
+    }
+
+    /// <summary>打开原 .pptx 流：先共享读，若遇独占锁再尝试复制到临时目录读取。</summary>
+    private static FileStream OpenSourceStreamWithFallback(
+        string sourcePptxPath, out string tempCopyPath, out string error)
+    {
+        tempCopyPath = null;
+        error = null;
+        try
+        {
+            return new FileStream(
+                sourcePptxPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (IOException ioEx) when (
+            ioEx.HResult == unchecked((int)0x80070020) || ioEx.HResult == unchecked((int)0x80070021))
+        {
+            string copyPath = Path.Combine(Path.GetTempPath(), "inkteach-src-" + Guid.NewGuid().ToString("N")[..8] + ".pptx");
+            try
+            {
+                File.Copy(sourcePptxPath, copyPath, overwrite: true);
+                tempCopyPath = copyPath;
+                return new FileStream(copyPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+            catch
+            {
+                try { if (File.Exists(copyPath)) File.Delete(copyPath); } catch { /* 忽略 */ }
+                error = "无法读取原 PPT 文件（正被 PowerPoint / WPS 独占锁定），请先退出编辑或关闭该 PPT 后重试";
+                return null;
+            }
         }
     }
 
@@ -375,6 +443,6 @@ internal static class PptInkExport
         return string.Create(CultureInfo.InvariantCulture,
             $"{(int)s.Tool}:{(int)s.Kind}:{PptInkExportXml.ToHexRgb(s.Color)}:{(int)MathF.Round(s.Color.A * 255f)}:{MathF.Round(s.Width, 1)}:{n}:"
             + $"{MathF.Round(p0.X, 1)},{MathF.Round(p0.Y, 1)}|{MathF.Round(pm.X, 1)},{MathF.Round(pm.Y, 1)}|{MathF.Round(p1.X, 1)},{MathF.Round(p1.Y, 1)}|"
-            + $"{MathF.Round(s.Transform.M11, 2)},{MathF.Round(s.Transform.M22, 2)},{MathF.Round(s.Transform.M31, 1)},{MathF.Round(s.Transform.M32, 1)}");
+            + $"{MathF.Round(s.Transform.M11, 2)},{MathF.Round(s.Transform.M12, 2)},{MathF.Round(s.Transform.M21, 2)},{MathF.Round(s.Transform.M22, 2)},{MathF.Round(s.Transform.M31, 1)},{MathF.Round(s.Transform.M32, 1)}");
     }
 }

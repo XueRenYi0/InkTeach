@@ -19,6 +19,7 @@ internal sealed class DocOverviewController : IDisposable
     public DocOverviewHit Pressed = new(DocOverviewHitKind.None);
     public bool Capturing;
     public bool DraggingScroll;
+    public double LastPointerDownMs;
 
     /// <summary>穿透 / 副屏让开模式下接收点击与滚轮的 1/255 透明小窗。</summary>
     public CardInputWindow Input { get; } = new("InkTeachDocOverviewInput", "文档概览");
@@ -291,7 +292,9 @@ public partial class InkEngine
 
         var hit = DocOverviewLayout.HitTest(in m, x, y);
         DocOverview.Hover = hit;
-        if (hit == pressed)
+        bool closeToleranceHit = pressed.Kind == DocOverviewHitKind.Close
+            && (hit.Kind == DocOverviewHitKind.Close || m.CloseBtn.Inflate(4f * m.Unit).Contains(x, y));
+        if (hit == pressed || closeToleranceHit)
         {
             switch (hit.Kind)
             {
@@ -366,6 +369,7 @@ public partial class InkEngine
                 uint id = (uint)(wParam.ToInt64() & 0xFFFF);
                 if (!ReadPointer(id, out float sx, out float sy, out _, out _, out uint ptype)) return IntPtr.Zero;
                 StampInput(); _cntDown++; LastPointerType = ptype;
+                DocOverview.LastPointerDownMs = NowMs;
                 SetPointerCanvas(sx, sy);
                 if (DocOverviewPointerDown(sx, sy))
                 {
@@ -407,12 +411,59 @@ public partial class InkEngine
                 }
                 return IntPtr.Zero;
             case Native.WM_POINTERCAPTURECHANGED:
+            case 0x0215u /* WM_CAPTURECHANGED */:
                 _cntCaptureLost++;
                 DocOverview.ResetInteraction();
                 _dirty = true;
                 return IntPtr.Zero;
+            case Native.WM_LBUTTONDOWN: return DocOverviewInputLeftButtonDown(hWnd, lParam);
+            case Native.WM_MOUSEMOVE: return DocOverviewInputMouseMove(hWnd, lParam);
+            case Native.WM_LBUTTONUP: return DocOverviewInputLeftButtonUp(hWnd, lParam);
             default:
-                return IntPtr.Zero;
+                return Native.DefWindowProc(hWnd, msg, wParam, lParam);
         }
+    }
+
+    /// <summary>WM_LBUTTONDOWN 兜底：部分红外一体机触摸降级成鼠标左键；150ms 内刚收过 WM_POINTERDOWN 则跳过防双触。</summary>
+    private IntPtr DocOverviewInputLeftButtonDown(IntPtr hWnd, IntPtr lParam)
+    {
+        if (NowMs - DocOverview.LastPointerDownMs < 150) return IntPtr.Zero;
+        ClientLParamToScreen(hWnd, lParam, out float sx, out float sy);
+        float cx = sx, cy = sy; ScreenToCanvas(ref cx, ref cy);
+        PointerX = cx; PointerY = cy; PointerInside = true;
+        if (DocOverviewPointerDown(sx, sy))
+        {
+            _drawing = false;
+            DocOverview.Capturing = true;
+            Native.SetCapture(hWnd);
+        }
+        _dirty = true; ApplyCursor();
+        return IntPtr.Zero;
+    }
+
+    /// <summary>WM_MOUSEMOVE 兜底：鼠标拖动滚动条或悬停高亮。</summary>
+    private IntPtr DocOverviewInputMouseMove(IntPtr hWnd, IntPtr lParam)
+    {
+        if (NowMs - DocOverview.LastPointerDownMs < 150 && !DocOverview.Capturing) return IntPtr.Zero;
+        ClientLParamToScreen(hWnd, lParam, out float sx, out float sy);
+        float cx = sx, cy = sy; ScreenToCanvas(ref cx, ref cy);
+        PointerX = cx; PointerY = cy; PointerInside = true;
+        DocOverviewPointerMove(sx, sy);
+        _dirty = true; ApplyCursor();
+        return IntPtr.Zero;
+    }
+
+    /// <summary>WM_LBUTTONUP 兜底：只有按下归过文档概览（Capturing）才收尾并放开捕获。</summary>
+    private IntPtr DocOverviewInputLeftButtonUp(IntPtr hWnd, IntPtr lParam)
+    {
+        if (!DocOverview.Capturing) return IntPtr.Zero;
+        DocOverview.Capturing = false;
+        ClientLParamToScreen(hWnd, lParam, out float sx, out float sy);
+        float cx = sx, cy = sy; ScreenToCanvas(ref cx, ref cy);
+        PointerX = cx; PointerY = cy; PointerInside = true;
+        DocOverviewPointerUp(sx, sy);
+        Native.ReleaseCapture();
+        _drawing = false; _dirty = true; ApplyCursor();
+        return IntPtr.Zero;
     }
 }

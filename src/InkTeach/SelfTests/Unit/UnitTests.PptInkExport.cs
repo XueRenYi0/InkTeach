@@ -149,6 +149,69 @@ internal static class UnitTestsPptInkExport
         }
     }
 
+    public static void PptInkExport_CoordinateMapping_DualMonitorOriginAndBounds()
+    {
+        long cx = 12192000L, cy = 6858000L; // 16:9
+
+        // 1) 主屏 (0,0,1920,1080)（位于 3840x1080 双屏虚拟桌面左侧）
+        var vpPrimary = PptInkExport.ComputeSlideViewport(1920, 1080, cx, cy, originX: 0, originY: 0);
+        var (pmx, pmy) = PptInkExport.CanvasToSlideEmu(960, 540, vpPrimary, cx, cy);
+        Check.Equal(cx / 2, pmx);
+        Check.Equal(cy / 2, pmy);
+
+        // 2) 右侧副屏放映 (1920,0,1920,1080)：屏幕中心 (2880, 540) 应映射到幻灯片正中，左上角 (1920,0) 映射到 (0,0)
+        var vpRight = PptInkExport.ComputeSlideViewport(1920, 1080, cx, cy, originX: 1920, originY: 0);
+        var (rlx, rly) = PptInkExport.CanvasToSlideEmu(1920, 0, vpRight, cx, cy);
+        Check.Equal(0L, rlx);
+        Check.Equal(0L, rly);
+        var (rmx, rmy) = PptInkExport.CanvasToSlideEmu(2880, 540, vpRight, cx, cy);
+        Check.Equal(cx / 2, rmx);
+        Check.Equal(cy / 2, rmy);
+
+        // 3) 左侧负坐标副屏放映 (-1920,0,1920,1080)：中心 (-960, 540) 应映射到幻灯片正中
+        var vpLeft = PptInkExport.ComputeSlideViewport(1920, 1080, cx, cy, originX: -1920, originY: 0);
+        var (lmx, lmy) = PptInkExport.CanvasToSlideEmu(-960, 540, vpLeft, cx, cy);
+        Check.Equal(cx / 2, lmx);
+        Check.Equal(cy / 2, lmy);
+
+        // 4) StrokeSignature 应区分旋转/斜切分量 M12 / M21
+        var sA = MakeStroke(10, 20, 100, 20, new Color4(1f, 0f, 0f, 1f));
+        var sB = MakeStroke(10, 20, 100, 20, new Color4(1f, 0f, 0f, 1f));
+        sA.Transform = new System.Numerics.Matrix3x2(1f, 0.25f, 0f, 1f, 0f, 0f);
+        sB.Transform = new System.Numerics.Matrix3x2(1f, -0.25f, 0f, 1f, 0f, 0f);
+        Check.True(PptInkExport.StrokeSignature(sA) != PptInkExport.StrokeSignature(sB),
+            "M12/M21 不同的笔画不应被误判为重复");
+    }
+
+    public static void PptInkExport_MergeIntoPptx_SucceedsWhileSourceHeldOpenReadWrite()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), "inkteach-pptlock-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            string srcPath = Path.Combine(tmpDir, "open_in_ppt.pptx");
+            string dstPath = Path.Combine(tmpDir, "open_in_ppt-InkTeach 板书.pptx");
+            CreateMinimalPptx(srcPath);
+
+            var deck = new PptInkExport.MergedDeckInk { SessionCount = 1, TotalStrokes = 1 };
+            deck.SlideMap[256] = 1;
+            deck.Pages[256] = new List<Stroke> { MakeStroke(200, 200, 800, 400, new Color4(1f, 0f, 0f, 1f)) };
+
+            // 模拟 PowerPoint / WPS 正在打开并放映原 .pptx（持有 ReadWrite 写入锁，允许共享读写）
+            using var pptLock = new FileStream(srcPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+            var res = PptInkExport.MergeIntoPptx(srcPath, dstPath, deck, 1920, 1080);
+            Check.True(res.Ok, "原 PPTX 被读写占用时仍应成功导出：" + res.Error);
+            Check.Equal(1, res.MergedSlides);
+            Check.Equal(1, res.MergedStrokes);
+            Check.True(File.Exists(dstPath), "应写出新的带板书 PPTX");
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, recursive: true); }
+            catch { /* 测试临时目录清理 */ }
+        }
+    }
+
     private static string ReadZipText(ZipArchive zip, string path)
     {
         var e = zip.GetEntry(path);
@@ -180,6 +243,66 @@ internal static class UnitTestsPptInkExport
             """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="9144000" cy="1371600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="3600"/><a:t>Hello InkTeach</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"/></p:par></p:tnLst></p:timing></p:sld>""");
         Write(zip, "ppt/slides/_rels/slide1.xml.rels",
             """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>""");
+    }
+
+    public static void PptInkExport_SuggestedFileNameAndExtensionGuard()
+    {
+        string name = PptInkExport.SuggestedFileName("C:\\课\\第1章:函数?.pptx");
+        Check.True(name.EndsWith("-InkTeach 板书.pptx", StringComparison.Ordinal), "应带 InkTeach 板书后缀");
+        Check.True(!name.Contains(':') && !name.Contains('?'), "应清理非法文件名字符");
+        Check.Equal("abc.lesson.pptx", PptInkExport.EnsurePptxExtension("abc.lesson"));
+        Check.Equal("abc.pptx", PptInkExport.EnsurePptxExtension("abc.pptx"));
+    }
+
+    public static void DocSessionStore_ArchiveAndCollectAllHistoricalStrokesDeduplicatesChronologically()
+    {
+        string key = "ut-doc-sess-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            var red = new Color4(1f, 0f, 0f, 1f);
+            var s1 = MakeStroke(10, 100, 110, 100, red);
+            var s2 = MakeStroke(20, 200, 120, 200, red);
+            var s3 = MakeStroke(30, 300, 130, 300, red);
+
+            DocStore.Save(key, InkSerializer.SaveStrokes(new List<Stroke> { s1, s2 }));
+            string archId = DocSessionStore.ArchiveActiveIfNeeded(key, clearActive: true);
+            Check.True(!string.IsNullOrEmpty(archId), "应成功归档活动墨迹");
+            Check.Equal(NoteRead.Missing, DocStore.Read(key, out _));
+
+            string sid2 = DocSessionStore.SaveSessionSnapshot(key, new List<Stroke> { s2, s3 }, null);
+            Check.True(!string.IsNullOrEmpty(sid2), "应成功写入第二场次快照");
+
+            var list = DocSessionStore.ListSessions(key);
+            Check.Equal(2, list.Count);
+
+            var merged = DocSessionStore.CollectAllHistoricalStrokes(key, new List<Stroke> { s3 }, out int sc);
+            Check.True(sc >= 2, "至少合并 2 次历史记录");
+            Check.Equal(3, merged.Count);
+            Check.Near(100f, merged[0].Points[0].Y, 0.5f);
+            Check.Near(200f, merged[1].Points[0].Y, 0.5f);
+            Check.Near(300f, merged[2].Points[0].Y, 0.5f);
+        }
+        finally
+        {
+            try { Directory.Delete(DocSessionStore.DocDir(key), recursive: true); }
+            catch { /* 清理 */ }
+        }
+    }
+
+    public static void SlideImageExport_AlphaOverBgraAndSuggestedNames()
+    {
+        // 1x1 蓝色不透明底图 + 50% 红色预乘墨迹（B=0,G=0,R=128,A=128）
+        byte[] bg = { 200, 100, 0, 255 };
+        byte[] ink = { 0, 0, 128, 128 };
+        byte[] comp = ExportImages.AlphaOverBgra(bg, ink, 1, 1);
+        Check.True(comp != null && comp.Length == 4, "合成缓冲应为 4 字节");
+        Check.Equal((byte)255, comp[3]);
+        Check.True(comp[2] >= 127 && comp[2] <= 129, "红通道应约 128");
+        Check.True(comp[0] >= 98 && comp[0] <= 102, "蓝通道应衰减一半约 100");
+
+        Check.True(InkEngine.InkEngine.SuggestedPptImageName("math.pptx", 3, true, ".png").Contains("InkTeach 板书"), "PPT 含板书命名");
+        Check.True(!InkEngine.InkEngine.SuggestedPptImageName("math.pptx", 3, false, ".png").Contains("板书"), "PPT 不含板书命名");
+        Check.True(InkEngine.InkEngine.SuggestedDocImageName("exam.pdf", 2, true, ".png").Contains("InkTeach 批注"), "文档含批注命名");
     }
 
     private static void Write(ZipArchive zip, string name, string content)

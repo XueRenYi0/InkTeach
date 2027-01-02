@@ -19,10 +19,15 @@ public partial class InkEngine
     /// <summary>提示还在显示吗（绘制 / 脏区 / 自检都读这一句）。</summary>
     internal bool ToastVisible => ToastText.Length > 0 && NowMs < _toastUntilMs;
 
-    /// <summary>弹一条 2 秒的轻提示；不抢焦点、不吞输入。</summary>
+    /// <summary>弹一条 2 秒的轻提示；不抢焦点、不吞输入（后台线程调用会自动切回 UI 线程并唤醒主循环）。</summary>
     internal void ShowToast(string text, int ms = 2000)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
+        if (_mainThreadId != 0 && Native.GetCurrentThreadId() != _mainThreadId)
+        {
+            PostUi(() => ShowToast(text, ms));
+            return;
+        }
         ToastText = text;
         // 下限 0.6s，避免调用方传 0 时"刚设进去就过期"，屏幕上闪一下白。
         _toastUntilMs = NowMs + Math.Max(600, ms);
@@ -35,6 +40,11 @@ public partial class InkEngine
     /// </summary>
     internal void ClearToast()
     {
+        if (_mainThreadId != 0 && Native.GetCurrentThreadId() != _mainThreadId)
+        {
+            PostUi(ClearToast);
+            return;
+        }
         if (ToastText.Length == 0 && _toastUntilMs == 0) return;
         ToastText = "";
         _toastUntilMs = 0;

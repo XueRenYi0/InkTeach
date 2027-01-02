@@ -749,7 +749,7 @@ internal sealed partial class OverlayWindow
 
         if (app.BoardOn && app.PptMenuOpen && app.PptBoardBgOpen)
             DrawBoardBgFlyout(app);
-        if (app.PptMode && !app.BoardOn && app.PptMenuOpen && app.PptHistoryOpen)
+        if ((app.PptMode || app.DocView.IsOpen) && !app.BoardOn && app.PptMenuOpen && app.PptHistoryOpen)
             DrawPptHistoryFlyout(app);
     }
 

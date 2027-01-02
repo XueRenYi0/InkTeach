@@ -22,12 +22,15 @@ internal static class PdfExportRangeDialog
         public int To;            // 1 起，含
         public int Dpi;           // 200 / 300
         public bool Flatten;      // true = 图片模式（压平、只读）
+        public bool IncludeInk = true;
+        public bool MergeHistory = true;
     }
 
     private sealed class Context
     {
         public int Total;
         public int Current;
+        public bool DefaultMergeHistory = true;
         public Result Value;
     }
 
@@ -40,14 +43,14 @@ internal static class PdfExportRangeDialog
     /// <summary>自检用：WM_INITDIALOG 是否真的走到（= 模板没有在创建阶段失败）。</summary>
     internal static bool LastOpenedForTest;
 
-    public static bool Ask(IntPtr owner, int total, int current, out Result result)
+    public static bool Ask(IntPtr owner, int total, int current, out Result result, bool defaultMergeHistory = true)
     {
         result = null;
         LastOpenedForTest = false;
         if (total <= 0) return false;
         current = Math.Clamp(current, 1, total);
 
-        var ctx = new Context { Total = total, Current = current };
+        var ctx = new Context { Total = total, Current = current, DefaultMergeHistory = defaultMergeHistory };
         var handle = GCHandle.Alloc(ctx);
         IntPtr template = IntPtr.Zero;
         try
@@ -97,18 +100,19 @@ internal static class PdfExportRangeDialog
 
     private const int IdAll = 100, IdCurrent = 101, IdCustom = 102;
     private const int IdFrom = 103, IdTo = 104, IdDpi = 105, IdFlatten = 106;
+    private const int IdIncludeInk = 107, IdMergeHistory = 108;
     private const int IdOk = 1, IdCancel = 2;
 
     private static IntPtr BuildTemplate()
     {
-        var ms = new MemoryStream(512);
+        var ms = new MemoryStream(640);
         var w = new BinaryWriter(ms, Encoding.Unicode, leaveOpen: true);
 
         // DLGTEMPLATE
         w.Write(WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_SETFONT);
         w.Write(0u);                 // exStyle
-        w.Write((ushort)13);         // cdit
-        w.Write((short)10); w.Write((short)10); w.Write((short)250); w.Write((short)148);
+        w.Write((ushort)15);         // cdit
+        w.Write((short)10); w.Write((short)10); w.Write((short)250); w.Write((short)176);
         w.Write((ushort)0);          // menu = none
         w.Write((ushort)0);          // class = default
         WriteSz(w, "导出批注 PDF");
@@ -137,11 +141,15 @@ internal static class PdfExportRangeDialog
              "打印级 300 DPI（更清晰，文件更大；默认 200 DPI）", 0xFFFF, 0x0080);
         Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 10, 78, 220, 10, IdFlatten,
              "图片模式（压平、只读：任何软件显示一致，不能回编）", 0xFFFF, 0x0080);
-        Item(ms, w, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 10, 93, 230, 22, 203,
+        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 10, 92, 220, 10, IdIncludeInk,
+             "合并板书墨迹到导出的 PDF 中", 0xFFFF, 0x0080);
+        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 22, 106, 208, 10, IdMergeHistory,
+             "合并全部历史场次板书（含以往自动保存记录）", 0xFFFF, 0x0080);
+        Item(ms, w, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 10, 121, 230, 22, 203,
              "默认保留矢量文字，回编可继续编辑；图片模式每页压成图片，适合打印/发给学生。", 0xFFFF, 0x0082);
-        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 130, 122, 48, 14, IdOk,
+        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 130, 150, 48, 14, IdOk,
              "导出", 0xFFFF, 0x0080);
-        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 184, 122, 48, 14, IdCancel,
+        Item(ms, w, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 184, 150, 48, 14, IdCancel,
              "取消", 0xFFFF, 0x0080);
 
         return CopyToNative(ms.ToArray());
@@ -211,6 +219,8 @@ internal static class PdfExportRangeDialog
                 CheckRadioButton(hwnd, IdAll, IdCustom, IdAll);
                 EnableWindow(GetDlgItem(hwnd, IdFrom), false);
                 EnableWindow(GetDlgItem(hwnd, IdTo), false);
+                CheckDlgButton(hwnd, IdIncludeInk, 1);
+                CheckDlgButton(hwnd, IdMergeHistory, ctx.DefaultMergeHistory ? 1u : 0u);
                 CenterOnOwner(hwnd);
                 LastOpenedForTest = true;
                 if (AutoCancelForTest)
@@ -234,17 +244,26 @@ internal static class PdfExportRangeDialog
                     if (custom) SetFocus(GetDlgItem(hwnd, IdFrom));
                     return (IntPtr)1;
                 }
+                if (id == IdIncludeInk)
+                {
+                    bool on = IsDlgButtonChecked(hwnd, IdIncludeInk) != 0;
+                    EnableWindow(GetDlgItem(hwnd, IdMergeHistory), on);
+                    return (IntPtr)1;
+                }
                 if (id == IdOk)
                 {
                     if (!ReadResult(hwnd, out int from, out int to, out int dpi, out bool flatten))
                         return (IntPtr)1;
                     var ctx = GetContext(hwnd);
                     if (ctx == null) { EndDialog(hwnd, 0); return (IntPtr)1; }
+                    bool inc = IsDlgButtonChecked(hwnd, IdIncludeInk) != 0;
                     ctx.Value = new Result
                     {
                         Scope = IsDlgButtonChecked(hwnd, IdCustom) != 0 ? Scope.Custom
                               : IsDlgButtonChecked(hwnd, IdCurrent) != 0 ? Scope.Current : Scope.All,
                         From = from, To = to, Dpi = dpi, Flatten = flatten,
+                        IncludeInk = inc,
+                        MergeHistory = inc && IsDlgButtonChecked(hwnd, IdMergeHistory) != 0,
                     };
                     EndDialog(hwnd, 1);
                     return (IntPtr)1;

@@ -322,6 +322,19 @@
     "按钮数量": "Nombre de boutons",
     "精简": "Compact",
     "下次启动或打开 PPT 时自动恢复上次的墨迹": "Restaurer automatiquement l'encre précédente au démarrage ou à l'ouverture d'un PPT",
-    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Enregistrer automatiquement les annotations par page en mode PPT / document"
+    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Enregistrer automatiquement les annotations par page en mode PPT / document",
+    "另存为带板书图片": "Enregistrer en image annotée",
+    "导出带板书图片": "Exporter l'image annotée",
+    "合并板书墨迹到导出的图片中": "Fusionner les annotations dans les images exportées",
+    "合并全部历史场次板书（含以往保存记录）": "Fusionner toutes les sessions d'historique",
+    "仅导出当前页": "Exporter uniquement la page actuelle",
+    "导出全部页（逐页保存到目标文件夹）": "Exporter toutes les pages (dans le dossier cible)",
+    "不会修改原文件，导出为独立图片文件。": "Le fichier d'origine n'est pas modifié ; exporte des images indépendantes.",
+    "仅导出当前页（第 {0} 页）": "Exporter uniquement la page actuelle (Page {0})",
+    "导出全部页（共 {0} 页，保存到目标文件夹）": "Exporter toutes les pages ({0} pages, dans le dossier cible)",
+    "把当前页或全部页导出为图片，可选是否合并板书与历史场次": "Exporter la page actuelle ou toutes les pages en images (avec notes et historique en option)",
+    "导出当前 PPT 画面为图片，可选是否合并板书与历史场次": "Exporter la diapositive PPT actuelle en image (avec notes et historique en option)",
+    "按时间列出以前的批注场次，点一条手动调取": "Lister les sessions d'annotation précédentes par date et charger manuellement",
+    "保留原 PDF 矢量页并压入板书（可选合并全部历史场次）": "Conserver les pages vectorielles PDF et superposer les notes (historique complet en option)"
   }
 }

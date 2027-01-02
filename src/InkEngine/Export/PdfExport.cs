@@ -87,7 +87,8 @@ public partial class InkEngine
         try
         {
             int current = Math.Clamp(BarPageNow, 1, DocView.Count);
-            if (!PdfExportRangeDialog.Ask(OwnerHwnd(), DocView.Count, current, out range))
+            bool defaultMergeHistory = NotesAutoSaveOn || DocHistoryCount > 0;
+            if (!PdfExportRangeDialog.Ask(OwnerHwnd(), DocView.Count, current, out range, defaultMergeHistory))
             {
                 SetInkStatus("已取消导出 PDF");
                 return;
@@ -111,7 +112,8 @@ public partial class InkEngine
         if (!output.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) output += ".pdf";
         SetUiPref("pdfExportDir", System.IO.Path.GetDirectoryName(output) ?? "");
 
-        if (!ExportPdfToFile(output, range.From, range.To, range.Dpi, out string error, range.Flatten))
+        if (!ExportPdfToFile(output, range.From, range.To, range.Dpi, out string error, range.Flatten,
+                             range.IncludeInk, range.MergeHistory))
         {
             ShowToast("导出 PDF 失败：" + error, 5000);
             SetInkStatus("导出 PDF 失败：" + error);
@@ -125,7 +127,8 @@ public partial class InkEngine
     /// 返回 false 时 <paramref name="error"/> 是一句给用户看的话。
     /// </summary>
     internal bool ExportPdfToFile(string outputPath, int fromPage, int toPage, int dpi,
-                                  out string error, bool flatten = false)
+                                  out string error, bool flatten = false,
+                                  bool includeInk = true, bool mergeHistory = true)
     {
         error = null;
         if (_pdfDoc == null || !DocView.IsOpen)
@@ -169,7 +172,12 @@ public partial class InkEngine
         try
         {
             var sw = Stopwatch.StartNew();
-            var allStrokes = Doc.StrokesOf(CurrentDocSlot) ?? new List<Stroke>();
+            var liveStrokes = Doc.StrokesOf(CurrentDocSlot) ?? new List<Stroke>();
+            var allStrokes = !includeInk
+                ? new List<Stroke>()
+                : (mergeHistory && DocStoreKey.Length > 0
+                    ? DocSessionStore.CollectAllHistoricalStrokes(DocStoreKey, liveStrokes, out _)
+                    : liveStrokes);
             var plans = BuildPagePlans(fromPage, toPage, out error);
             if (plans == null) return false;
 

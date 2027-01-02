@@ -320,6 +320,21 @@
     "按钮数量": "Button count",
     "精简": "Compact",
     "下次启动或打开 PPT 时自动恢复上次的墨迹": "Auto-restore previous ink on next launch or PPT open",
-    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Auto-save annotations per page locally during PPT / document view"
+    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Auto-save annotations per page locally during PPT / document view",
+    "显示翻页条": "Show page bar",
+    "显示缩放条": "Show zoom bar",
+    "另存为带板书图片": "Save Slide as Image with Ink",
+    "导出带板书图片": "Export Image with Ink",
+    "合并板书墨迹到导出的图片中": "Merge board ink into exported images",
+    "合并全部历史场次板书（含以往保存记录）": "Merge all historical ink sessions (including earlier saves)",
+    "仅导出当前页": "Export current page only",
+    "导出全部页（逐页保存到目标文件夹）": "Export all pages (save each page to target folder)",
+    "不会修改原文件，导出为独立图片文件。": "Original file is unchanged; exports standalone image file(s).",
+    "仅导出当前页（第 {0} 页）": "Export current page only (Page {0})",
+    "导出全部页（共 {0} 页，保存到目标文件夹）": "Export all pages ({0} pages, save to target folder)",
+    "把当前页或全部页导出为图片，可选是否合并板书与历史场次": "Export current or all pages as images, optionally merging ink and history",
+    "导出当前 PPT 画面为图片，可选是否合并板书与历史场次": "Export current PPT slide as image, optionally merging ink and history",
+    "按时间列出以前的批注场次，点一条手动调取": "List earlier annotation sessions by time; click one to load manually",
+    "保留原 PDF 矢量页并压入板书（可选合并全部历史场次）": "Keep original PDF vector pages and overlay ink (optionally merge all history)"
   }
 }

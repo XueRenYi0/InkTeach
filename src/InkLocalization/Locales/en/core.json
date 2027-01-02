@@ -559,6 +559,21 @@
     "暂无历史墨迹": "No saved ink history",
     "另存为带板书 PPT": "Save PPT with ink…",
     "另存为带板书的 PPT": "Save PPT with Ink",
-    "PowerPoint 演示文稿 (*.pptx)": "PowerPoint Presentation (*.pptx)"
+    "PowerPoint 演示文稿 (*.pptx)": "PowerPoint Presentation (*.pptx)",
+    "PDF 文档（保留矢量页面 + 批注）": "PDF document (vector pages + annotations)",
+    "导出批注 PDF": "Export annotated PDF",
+    "InkTeach 配置文件 (*.inkconfig.json)": "InkTeach config file (*.inkconfig.json)",
+    "JSON 文件 (*.json)": "JSON file (*.json)",
+    "导出配置": "Export settings",
+    "导入配置": "Import settings",
+    "导入本地图片": "Import local image",
+    "导入离线插件包 (.zip)": "Import offline plugin package (.zip)",
+    "保存展台照片": "Save document camera photo",
+    "PNG 图片 (*.png)": "PNG image (*.png)",
+    "已贴到白板第 {0} 页（已选中，可直接拖挪缩放）": "Pasted to whiteboard page {0} (selected; drag or resize)",
+    "正在打开 {0}…": "Opening {0}…",
+    "导入数学常用模板": "Import math templates",
+    "打不开 {0}：文件不存在": "Cannot open {0}: file not found",
+    "白板或课件模式下不支持全屏壁纸，切回桌面即可全屏": "Fullscreen wallpaper is unavailable in whiteboard or slide mode; switch to desktop first"
   }
 }

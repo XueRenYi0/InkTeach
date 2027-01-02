@@ -121,6 +121,32 @@ internal static class ExportImages
         }
         return dst;
     }
+
+    /// <summary>把预乘 alpha 的墨迹层（topPremulBgra）按 Alpha-Over 合成到底图（baseBgra）上，不改输入缓冲。</summary>
+    public static byte[] AlphaOverBgra(byte[] baseBgra, byte[] topPremulBgra, int w, int h)
+    {
+        if (baseBgra == null || w <= 0 || h <= 0) return null;
+        long total = (long)w * h * 4;
+        if (baseBgra.Length < total) return null;
+        var dst = new byte[total];
+        Buffer.BlockCopy(baseBgra, 0, dst, 0, (int)total);
+        if (topPremulBgra == null || topPremulBgra.Length < total)
+        {
+            for (int i = 3; i < dst.Length; i += 4) dst[i] = 255;
+            return dst;
+        }
+        for (int i = 0; i < dst.Length; i += 4)
+        {
+            int a = topPremulBgra[i + 3];
+            if (a == 0) { dst[i + 3] = 255; continue; }
+            int inv = 255 - a;
+            dst[i]     = (byte)Math.Min(255, topPremulBgra[i]     + (dst[i]     * inv + 127) / 255);
+            dst[i + 1] = (byte)Math.Min(255, topPremulBgra[i + 1] + (dst[i + 1] * inv + 127) / 255);
+            dst[i + 2] = (byte)Math.Min(255, topPremulBgra[i + 2] + (dst[i + 2] * inv + 127) / 255);
+            dst[i + 3] = 255;
+        }
+        return dst;
+    }
 }
 
 /// <summary>
@@ -419,6 +445,9 @@ internal static class ExportFileDialog
 
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool GetSaveFileNameW([In, Out] OpenFileName ofn);
+
+    [DllImport("comdlg32.dll")]
+    private static extern uint CommDlgExtendedError();
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
@@ -929,9 +958,11 @@ internal static class ExportFileDialog
     private static string PdfFilter => Loc.Tr("PDF 文档（保留矢量页面 + 批注）") + "\0*.pdf\0\0";
     private static string PptxFilter => Loc.Tr("PowerPoint 演示文稿 (*.pptx)") + "\0*.pptx\0\0";
 
-    /// <summary>「另存为带板书 PPT」：弹另存为（.pptx）。返回 null = 取消。</summary>
+    /// <summary>「另存为带板书 PPT」：弹另存为（.pptx）。返回 null = 用户取消；系统对话框异常则抛异常避免静默失败。</summary>
     public static string AskForPptxSave(IntPtr owner, string suggestedName, string initialDir)
     {
+        string safeName = string.IsNullOrWhiteSpace(suggestedName) ? "演示文稿-InkTeach 板书.pptx" : suggestedName;
+        if (safeName.Length > 240) safeName = safeName[..240];
         StartDialogWatcher();
         InstallDialogPositionHook();
         var ofn = new OpenFileName
@@ -940,7 +971,7 @@ internal static class ExportFileDialog
             hwndOwner = owner,
             lpstrFilter = PptxFilter,
             nFilterIndex = 1,
-            lpstrFile = suggestedName + new string('\0', Math.Max(0, 512 - suggestedName.Length)),
+            lpstrFile = safeName + new string('\0', Math.Max(0, 512 - safeName.Length)),
             nMaxFile = 512,
             lpstrInitialDir = string.IsNullOrEmpty(initialDir) ? null : initialDir,
             lpstrTitle = Loc.Tr("另存为带板书的 PPT"),
@@ -950,7 +981,16 @@ internal static class ExportFileDialog
         bool ok;
         try { ok = GetSaveFileNameW(ofn); }
         finally { RemoveDialogPositionHook(); }
-        if (!ok) return null;
+        if (!ok)
+        {
+            uint err = CommDlgExtendedError();
+            if (err != 0)
+            {
+                Console.WriteLine($"[PPT 导出] GetSaveFileNameW 失败：CommDlgExtendedError=0x{err:X4}");
+                throw new InvalidOperationException($"系统另存为对话框出错（0x{err:X4}）");
+            }
+            return null;
+        }
         var path = (ofn.lpstrFile ?? "").Trim().TrimEnd('\0');
         return string.IsNullOrEmpty(path) ? null : path;
     }

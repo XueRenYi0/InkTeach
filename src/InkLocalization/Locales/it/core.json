@@ -559,6 +559,21 @@
     "暂无历史墨迹": "Nessuna cronologia",
     "另存为带板书 PPT": "Salva PPT con inchiostro…",
     "另存为带板书的 PPT": "Salva PPT con inchiostro",
-    "PowerPoint 演示文稿 (*.pptx)": "Presentazione PowerPoint (*.pptx)"
+    "PowerPoint 演示文稿 (*.pptx)": "Presentazione PowerPoint (*.pptx)",
+    "PDF 文档（保留矢量页面 + 批注）": "Documento PDF (pagine vettoriali + annotazioni)",
+    "导出批注 PDF": "Esporta PDF annotato",
+    "InkTeach 配置文件 (*.inkconfig.json)": "File di configurazione InkTeach (*.inkconfig.json)",
+    "JSON 文件 (*.json)": "File JSON (*.json)",
+    "导出配置": "Esporta configurazione",
+    "导入配置": "Importa configurazione",
+    "导入本地图片": "Importa immagine locale",
+    "导入离线插件包 (.zip)": "Importa pacchetto plugin offline (.zip)",
+    "保存展台照片": "Salva foto dalla document camera",
+    "PNG 图片 (*.png)": "Immagine PNG (*.png)",
+    "已贴到白板第 {0} 页（已选中，可直接拖挪缩放）": "Incollato nella pagina {0} della lavagna (selezionato; trascina o ridimensiona)",
+    "正在打开 {0}…": "Apertura di {0}…",
+    "导入数学常用模板": "Importa modelli di matematica",
+    "打不开 {0}：文件不存在": "Impossibile aprire {0}: file non trovato",
+    "白板或课件模式下不支持全屏壁纸，切回桌面即可全屏": "Lo sfondo a schermo intero non è supportato in modalità lavagna o presentazione; torna al desktop"
   }
 }

@@ -10,6 +10,7 @@ namespace InkEngine;
 /// <summary>
 /// 文档概览缩略图缓存：只按需在后台线程渲染可见页附近（±2 页）的小图，
 /// 主线程渲染只做 O(1) 字典查找，绝不碰 PDFium 锁或磁盘 IO。
+/// 淘汰或替换下来的位图统一排入延迟释放队列，仅在 UI/调用线程释放 COM 资源。
 /// </summary>
 internal sealed class DocThumbnailCache : IDisposable
 {
@@ -21,6 +22,7 @@ internal sealed class DocThumbnailCache : IDisposable
     private readonly Dictionary<int, LinkedListNode<(int Page, ImageData Image)>> _map = new();
     private readonly LinkedList<(int Page, ImageData Image)> _lru = new();
     private readonly HashSet<int> _failed = new();
+    private readonly List<ImageData> _pendingRelease = new();
 
     private Thread _worker;
     private volatile bool _disposed;
@@ -40,6 +42,23 @@ internal sealed class DocThumbnailCache : IDisposable
 
     public int CachedCount { get { lock (_lock) return _map.Count; } }
 
+    /// <summary>尚未在 UI 线程释放的待回收位图数量（供单测核验延迟释放）。</summary>
+    public int PendingReleaseCount { get { lock (_lock) return _pendingRelease.Count; } }
+
+    /// <summary>在 UI/渲染线程集中释放后台线程淘汰或替换下来的缩略图位图。</summary>
+    public int DrainPendingReleases()
+    {
+        List<ImageData> list;
+        lock (_lock)
+        {
+            if (_pendingRelease.Count == 0) return 0;
+            list = new List<ImageData>(_pendingRelease);
+            _pendingRelease.Clear();
+        }
+        ReleaseImages(list);
+        return list.Count;
+    }
+
     /// <summary>绑定新文档并准备后台缩略图渲染器（不立刻渲染，等侧栏请求可见区间）。</summary>
     public void Open(int pageCount, Func<int, (int W, int H)> sizeAt,
                      Func<int, int, int, byte[]> generator, Action onReady)
@@ -48,7 +67,7 @@ internal sealed class DocThumbnailCache : IDisposable
         lock (_lock)
         {
             _generation++;
-            toRelease = DrainLocked();
+            toRelease = DrainAllLocked();
             _failed.Clear();
             _pageCount = Math.Max(0, pageCount);
             _sizeAt = sizeAt;
@@ -60,18 +79,20 @@ internal sealed class DocThumbnailCache : IDisposable
         ReleaseImages(toRelease);
     }
 
-    /// <summary>外观变化（如深色护眼开关）：作废全部缩略图缓存并允许可见页重渲。</summary>
+    /// <summary>外观变化（如深色护眼开关）：作废全部缩略图缓存，等下一次渲染请求可见区间时再重渲。</summary>
     public void InvalidateAppearance()
     {
         List<ImageData> toRelease;
         lock (_lock)
         {
             _generation++;
-            toRelease = DrainLocked();
+            toRelease = DrainAllLocked();
             _failed.Clear();
+            // 清掉待渲区间：避免旧 worker 刚被唤醒就在本帧立刻回填，导致“作废后仍读到旧代次”。
+            _wantFirst = -1;
+            _wantLast = -1;
         }
         ReleaseImages(toRelease);
-        if (_wantFirst <= _wantLast && _wantFirst >= 0) _signal.Set();
     }
 
     /// <summary>通知缓存当前需要哪些页（已含预取余量）；有缺页时唤醒后台线程。</summary>
@@ -100,14 +121,22 @@ internal sealed class DocThumbnailCache : IDisposable
                 _worker.Start();
             }
         }
-        if (needWake) _signal.Set();
+        if (needWake) SignalWorkerSafe();
     }
 
-    /// <summary>主线程热路径读取已缓存的缩略图（不阻塞、不触发渲染）。</summary>
+    /// <summary>主线程热路径读取已缓存的缩略图（不阻塞、不触发渲染，并顺手回收待释放位图）。</summary>
     public bool TryGet(int pageIndex, out ImageData image)
     {
+        List<ImageData> pending = null;
+        image = null;
+        bool hit = false;
         lock (_lock)
         {
+            if (_pendingRelease.Count > 0)
+            {
+                pending = new List<ImageData>(_pendingRelease);
+                _pendingRelease.Clear();
+            }
             if (_map.TryGetValue(pageIndex, out var node))
             {
                 if (node != _lru.First)
@@ -116,11 +145,11 @@ internal sealed class DocThumbnailCache : IDisposable
                     _lru.AddFirst(node);
                 }
                 image = node.Value.Image;
-                return image != null;
+                hit = image != null;
             }
         }
-        image = null;
-        return false;
+        ReleaseImages(pending);
+        return hit;
     }
 
     private void WorkerLoop()
@@ -154,7 +183,8 @@ internal sealed class DocThumbnailCache : IDisposable
 
             if (page < 0)
             {
-                _signal.WaitOne(500);
+                try { _signal.WaitOne(500); }
+                catch (ObjectDisposedException) { return; }
                 continue;
             }
 
@@ -166,14 +196,13 @@ internal sealed class DocThumbnailCache : IDisposable
 
             if (_disposed || gen != _generation) continue;
 
-            ImageData evicted = null;
             bool committed = false;
             var img = buf != null ? ImageData.Adopt(tw, th, buf, hasAlpha: false) : null;
             lock (_lock)
             {
                 if (_disposed || gen != _generation)
                 {
-                    evicted = img;
+                    if (img != null) _pendingRelease.Add(img);
                 }
                 else if (img == null)
                 {
@@ -183,7 +212,7 @@ internal sealed class DocThumbnailCache : IDisposable
                 {
                     if (_map.TryGetValue(page, out var old))
                     {
-                        evicted = old.Value.Image;
+                        if (old.Value.Image != null) _pendingRelease.Add(old.Value.Image);
                         _lru.Remove(old);
                         _map.Remove(page);
                     }
@@ -195,23 +224,31 @@ internal sealed class DocThumbnailCache : IDisposable
                         var tail = _lru.Last;
                         _lru.RemoveLast();
                         _map.Remove(tail.Value.Page);
-                        evicted = tail.Value.Image;
+                        if (tail.Value.Image != null) _pendingRelease.Add(tail.Value.Image);
                     }
                     committed = true;
                 }
             }
-            evicted?.Release();
             if (committed) onReady?.Invoke();
         }
     }
 
-    private List<ImageData> DrainLocked()
+    private void SignalWorkerSafe()
     {
-        if (_lru.Count == 0) return null;
-        var list = new List<ImageData>(_lru.Count);
+        try { _signal.Set(); }
+        catch (ObjectDisposedException) { /* 已销毁时忽略 */ }
+    }
+
+    private List<ImageData> DrainAllLocked()
+    {
+        int total = _lru.Count + _pendingRelease.Count;
+        if (total == 0) return null;
+        var list = new List<ImageData>(total);
         foreach (var item in _lru) list.Add(item.Image);
         _lru.Clear();
         _map.Clear();
+        list.AddRange(_pendingRelease);
+        _pendingRelease.Clear();
         return list;
     }
 
@@ -226,14 +263,14 @@ internal sealed class DocThumbnailCache : IDisposable
     {
         _disposed = true;
         _generation++;
-        _signal.Set();
+        SignalWorkerSafe();
         var w = _worker;
         _worker = null;
-        if (w != null && w.IsAlive) w.Join(1500);
+        bool exited = w == null || !w.IsAlive || w.Join(1500);
         List<ImageData> toRelease;
         lock (_lock)
         {
-            toRelease = DrainLocked();
+            toRelease = DrainAllLocked();
             _failed.Clear();
             _pageCount = 0;
             _sizeAt = null;
@@ -241,6 +278,6 @@ internal sealed class DocThumbnailCache : IDisposable
             _onReady = null;
         }
         ReleaseImages(toRelease);
-        _signal.Dispose();
+        if (exited) _signal.Dispose();
     }
 }

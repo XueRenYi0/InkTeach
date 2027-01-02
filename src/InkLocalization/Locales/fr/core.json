@@ -559,6 +559,21 @@
     "暂无历史墨迹": "Aucun historique d'encre",
     "另存为带板书 PPT": "Enregistrer PPT avec encre…",
     "另存为带板书的 PPT": "Enregistrer PPT avec encre",
-    "PowerPoint 演示文稿 (*.pptx)": "Présentation PowerPoint (*.pptx)"
+    "PowerPoint 演示文稿 (*.pptx)": "Présentation PowerPoint (*.pptx)",
+    "PDF 文档（保留矢量页面 + 批注）": "Document PDF (pages vectorielles + annotations)",
+    "导出批注 PDF": "Exporter le PDF annoté",
+    "InkTeach 配置文件 (*.inkconfig.json)": "Fichier de configuration InkTeach (*.inkconfig.json)",
+    "JSON 文件 (*.json)": "Fichier JSON (*.json)",
+    "导出配置": "Exporter la configuration",
+    "导入配置": "Importer la configuration",
+    "导入本地图片": "Importer une image locale",
+    "导入离线插件包 (.zip)": "Importer un pack d'extension hors ligne (.zip)",
+    "保存展台照片": "Enregistrer la photo du visualiseur",
+    "PNG 图片 (*.png)": "Image PNG (*.png)",
+    "已贴到白板第 {0} 页（已选中，可直接拖挪缩放）": "Collé sur la page {0} du tableau blanc (sélectionné ; déplacer ou redimensionner)",
+    "正在打开 {0}…": "Ouverture de {0}…",
+    "导入数学常用模板": "Importer les modèles mathématiques",
+    "打不开 {0}：文件不存在": "Impossible d'ouvrir {0} : fichier introuvable",
+    "白板或课件模式下不支持全屏壁纸，切回桌面即可全屏": "Le fond d'écran plein écran n'est pas disponible en mode tableau blanc ou diaporama ; revenez au bureau"
   }
 }

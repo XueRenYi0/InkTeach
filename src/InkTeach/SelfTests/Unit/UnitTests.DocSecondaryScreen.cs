@@ -186,4 +186,54 @@ internal static class UnitTestsDocSecondaryScreen
         Check.Equal(0, cache.CachedCount);
         Check.True(generated >= 3, "确实调用了生成器");
     }
+
+    [UnitTest]
+    internal static void DocOverview_ThumbCache_DeferredReleaseOnCallerThread()
+    {
+        using var cache = new DocThumbnailCache(capacity: 4);
+        int committed = 0;
+        var allDone = new ManualResetEventSlim(false);
+        cache.Open(
+            pageCount: 8,
+            sizeAt: _ => (400, 600),
+            generator: (_, w, h) => new byte[w * h * 4],
+            onReady: () =>
+            {
+                if (Interlocked.Increment(ref committed) >= 6) allDone.Set();
+            });
+
+        // 请求 6 页超过容量 4：后台线程应把淘汰出的 2 张图留在待释放队列，不在后台线程直接 Release
+        cache.RequestRange(0, 5);
+        Check.True(allDone.Wait(5000), "6 页缩略图应在 5s 内提交完毕");
+        Check.True(cache.CachedCount <= 4, $"缓存不应超过上限 4，实际 {cache.CachedCount}");
+        Check.True(cache.PendingReleaseCount >= 2,
+            $"淘汰的位图应排入延迟释放队列等待 UI 线程释放，实际 {cache.PendingReleaseCount}");
+
+        int released = cache.DrainPendingReleases();
+        Check.True(released >= 2, $"调用线程应释放至少 2 张被淘汰缩略图，实际 {released}");
+        Check.Equal(0, cache.PendingReleaseCount);
+    }
+
+    [UnitTest]
+    internal static void DocOverview_HitTestCloseDockScreenAndRightEdge()
+    {
+        var dual = new[] { R(0, 0, 1920, 1080), R(1920, 0, 3840, 1080) };
+        var m = DocOverviewLayout.Compute(dual, 1f, DocOverviewDock.Right, DocOverviewScreen.Primary, 10, 0f);
+
+        float cx = (m.CloseBtn.MinX + m.CloseBtn.MaxX) * 0.5f;
+        float cy = (m.CloseBtn.MinY + m.CloseBtn.MaxY) * 0.5f;
+        Check.Equal(DocOverviewHitKind.Close, DocOverviewLayout.HitTest(in m, cx, cy).Kind);
+
+        float dx = (m.DockBtn.MinX + m.DockBtn.MaxX) * 0.5f;
+        float dy = (m.DockBtn.MinY + m.DockBtn.MaxY) * 0.5f;
+        Check.Equal(DocOverviewHitKind.ToggleDock, DocOverviewLayout.HitTest(in m, dx, dy).Kind);
+
+        float sx = (m.ScreenBtn.MinX + m.ScreenBtn.MaxX) * 0.5f;
+        float sy = (m.ScreenBtn.MinY + m.ScreenBtn.MaxY) * 0.5f;
+        Check.Equal(DocOverviewHitKind.ToggleScreen, DocOverviewLayout.HitTest(in m, sx, sy).Kind);
+
+        // 靠右边缘点击（面板内侧右缘）应命中滚动条或背景，绝不返回 None
+        var rightEdge = DocOverviewLayout.HitTest(in m, m.Panel.MaxX - 2f, m.ListViewport.MinY + 20f);
+        Check.True(rightEdge.Kind != DocOverviewHitKind.None, "靠右区域应在侧栏内命中");
+    }
 }

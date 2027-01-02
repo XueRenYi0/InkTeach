@@ -559,6 +559,21 @@
     "暂无历史墨迹": "Sin historial de tinta",
     "另存为带板书 PPT": "Guardar PPT con tinta…",
     "另存为带板书的 PPT": "Guardar PPT con tinta",
-    "PowerPoint 演示文稿 (*.pptx)": "Presentación de PowerPoint (*.pptx)"
+    "PowerPoint 演示文稿 (*.pptx)": "Presentación de PowerPoint (*.pptx)",
+    "PDF 文档（保留矢量页面 + 批注）": "Documento PDF (páginas vectoriales + anotaciones)",
+    "导出批注 PDF": "Exportar PDF con anotaciones",
+    "InkTeach 配置文件 (*.inkconfig.json)": "Archivo de configuración de InkTeach (*.inkconfig.json)",
+    "JSON 文件 (*.json)": "Archivo JSON (*.json)",
+    "导出配置": "Exportar configuración",
+    "导入配置": "Importar configuración",
+    "导入本地图片": "Importar imagen local",
+    "导入离线插件包 (.zip)": "Importar paquete de complemento sin conexión (.zip)",
+    "保存展台照片": "Guardar foto de la cámara de documentos",
+    "PNG 图片 (*.png)": "Imagen PNG (*.png)",
+    "已贴到白板第 {0} 页（已选中，可直接拖挪缩放）": "Pegado en la página {0} de la pizarra (seleccionado; arrastra o redimensiona)",
+    "正在打开 {0}…": "Abriendo {0}…",
+    "导入数学常用模板": "Importar plantillas de matemáticas",
+    "打不开 {0}：文件不存在": "No se puede abrir {0}: el archivo no existe",
+    "白板或课件模式下不支持全屏壁纸，切回桌面即可全屏": "El fondo a pantalla completa no está disponible en modo pizarra o presentación; vuelve al escritorio"
   }
 }

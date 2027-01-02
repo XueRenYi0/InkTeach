@@ -56,6 +56,17 @@ public partial class InkEngine
     private double _nextDocAutoSaveAtMs;
     private long _docSavedVersion = -1;
 
+    /// <summary>文档模式多场次历史墨迹状态（与 PPT 共用自动保存 / 自动恢复分离策略）。</summary>
+    private bool _docAutoRestoreThisSession = true;
+    private string _docSessionId;
+    private List<PptSessionStore.SessionInfo> _docSessions = new();
+
+    /// <summary>文档历史墨迹场次数（供菜单 / 导出只读访问，避免跨文件触碰私有字段）。</summary>
+    internal int DocHistoryCount => _docSessions.Count;
+
+    /// <summary>文档历史墨迹场次列表（供页码条菜单 / 历史浮层只读访问）。</summary>
+    internal List<PptSessionStore.SessionInfo> DocHistorySessions => _docSessions;
+
     /// <summary>当前这份文档在 `InkDocument` 里的页槽键（没有文档时返回 0，调用方需先判空）。</summary>
     private int CurrentDocSlot => DocStoreKey.Length > 0 ? DocStore.SlotOf(DocStoreKey) : 0;
 
@@ -260,7 +271,17 @@ public partial class InkEngine
 
         try
         {
-            if (NotesAutoSaveOn)
+            var policy = PptSessionStore.ResolveEntryPolicy(NotesAutoSaveOn, RestoreInkOnStartup);
+            _docAutoRestoreThisSession = policy.ShouldAutoRestore;
+            _docSessionId = null;
+
+            if (policy.ShouldArchiveAndClearRoot)
+            {
+                // 开启自动保存但关闭自动恢复：先把已有活动墨迹归档到历史场次再开空白页，避免覆盖丢失历史板书。
+                DocSessionStore.ArchiveActiveIfNeeded(storeKey, clearActive: true);
+            }
+
+            if (policy.ShouldAutoRestore)
             {
                 var read = DocStore.Read(storeKey, out var blob);
                 if (read == NoteRead.Loaded)
@@ -289,11 +310,14 @@ public partial class InkEngine
             }
             else
             {
-                Console.WriteLine("[文档] 自动保存关着：不读本机侧车；仍尝试 PDF 内嵌笔记");
+                Console.WriteLine(NotesAutoSaveOn
+                    ? "[文档] 自动恢复上次板书关着：不自动加载旧墨迹（历史板书已保留，可从菜单手动调取）"
+                    : "[文档] 自动保存关着：不读本机侧车");
                 DocStore.MarkNotLoaded(storeKey);
+                if (!RestoreInkOnStartup) return;
             }
 
-            // 侧车没有 / 自动保存关着时，再试 PDF 内嵌的“可回编笔记包”。
+            // 侧车没有 / 自动保存关着但允许恢复时，再试 PDF 内嵌的“可回编笔记包”。
             if (TryLoadPdfNotesFromAttachment(slot, out int restored))
             {
                 DocEmbeddedRestoredCount = restored;
@@ -329,9 +353,14 @@ public partial class InkEngine
             // 白板盖在 PDF 上 / PPT 放映中时，当前页并不归这份文档；用它保存就是把
             // 白板或幻灯片写进 PDF。`StrokesOf` 没有该槽时按“空文档”处理。
             var strokes = Doc.StrokesOf(CurrentDocSlot) ?? new List<Stroke>();
-            if (strokes.Count > 0) DocStore.Save(DocStoreKey, InkSerializer.SaveStrokes(strokes));
+            if (strokes.Count > 0)
+            {
+                DocStore.Save(DocStoreKey, InkSerializer.SaveStrokes(strokes));
+                _docSessionId = DocSessionStore.SaveSessionSnapshot(DocStoreKey, strokes, _docSessionId);
+            }
             // 没读进来的旧批注：内存里空着不等于老师清空了，只有明确清空（force）才动它。
-            else if (force || !DocStore.IsUnreadable(DocStoreKey)) DocStore.Delete(DocStoreKey);
+            else if (force || (_docAutoRestoreThisSession && !DocStore.IsUnreadable(DocStoreKey)))
+                DocStore.Delete(DocStoreKey);
             _docSavedVersion = Doc.Version;
         }
         catch (Exception ex) { Console.WriteLine("[文档] 批注写盘失败：" + ex.Message); }
@@ -368,9 +397,40 @@ public partial class InkEngine
         int n = Doc.Strokes.Count;
         Doc.Clear();
         DocStore.Delete(DocStoreKey);
+        DocSessionStore.DeleteAllSessions(DocStoreKey);
+        _docSessionId = null;
+        _docSessions = new List<PptSessionStore.SessionInfo>();
         _docSavedVersion = Doc.Version;
         SetInkStatus($"已清空文档墨迹（{n} 个对象）");
         Console.WriteLine($"[文档] 清空文档墨迹：{n} 个对象（连盘）");
+    }
+
+    internal void RefreshDocHistoryList()
+    {
+        if (!DocView.IsOpen || DocStoreKey.Length == 0)
+        {
+            _docSessions = new List<PptSessionStore.SessionInfo>();
+            return;
+        }
+        if (!_docAutoRestoreThisSession)
+            DocSessionStore.ArchiveActiveIfNeeded(DocStoreKey, clearActive: false);
+        _docSessions = DocSessionStore.ListSessions(DocStoreKey);
+    }
+
+    internal bool LoadDocHistorySession(PptSessionStore.SessionInfo info)
+    {
+        if (info == null || !DocView.IsOpen || DocStoreKey.Length == 0) return false;
+        var strokes = DocSessionStore.LoadSessionStrokes(DocStoreKey, info.Id, out int maxId);
+        if (strokes.Count == 0)
+        {
+            ShowToast("该次历史墨迹为空或已失效", 3000);
+            return false;
+        }
+        Doc.LoadPageContent(CurrentDocSlot, strokes, maxId);
+        Doc.InvalidateAll();
+        _dirty = true;
+        ShowToast($"已加载历史墨迹（{info.TimeLabel}，{strokes.Count} 笔）", 3500);
+        return true;
     }
 
     /// <summary>

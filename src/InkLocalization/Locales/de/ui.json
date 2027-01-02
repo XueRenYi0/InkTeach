@@ -322,6 +322,19 @@
     "按钮数量": "Tastenanzahl",
     "精简": "Kompakt",
     "下次启动或打开 PPT 时自动恢复上次的墨迹": "Vorherige Tinte beim Start oder Öffnen einer PPT automatisch wiederherstellen",
-    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Anmerkungen bei PPT-Präsentationen / Dokumenten seitenweise lokal speichern"
+    "PPT 放映 / 文档打开时，批注按页自动保存到本地": "Anmerkungen bei PPT-Präsentationen / Dokumenten seitenweise lokal speichern",
+    "另存为带板书图片": "Als Bild mit Notizen speichern",
+    "导出带板书图片": "Bild mit Notizen exportieren",
+    "合并板书墨迹到导出的图片中": "Tafelnotizen in exportierte Bilder einbetten",
+    "合并全部历史场次板书（含以往保存记录）": "Alle historischen Sitzungen zusammenführen",
+    "仅导出当前页": "Nur aktuelle Seite exportieren",
+    "导出全部页（逐页保存到目标文件夹）": "Alle Seiten exportieren (einzeln in Zielordner speichern)",
+    "不会修改原文件，导出为独立图片文件。": "Die Originaldatei bleibt unverändert; es werden eigene Bilddateien erstellt.",
+    "仅导出当前页（第 {0} 页）": "Nur aktuelle Seite exportieren (Seite {0})",
+    "导出全部页（共 {0} 页，保存到目标文件夹）": "Alle Seiten exportieren ({0} Seiten, in Zielordner speichern)",
+    "把当前页或全部页导出为图片，可选是否合并板书与历史场次": "Aktuelle oder alle Seiten als Bilder exportieren (optional mit Notizen & Verlauf)",
+    "导出当前 PPT 画面为图片，可选是否合并板书与历史场次": "Aktuelle PPT-Folie als Bild exportieren (optional mit Notizen & Verlauf)",
+    "按时间列出以前的批注场次，点一条手动调取": "Frühere Notiz-Sitzungen zeitlich auflisten und per Klick manuell laden",
+    "保留原 PDF 矢量页并压入板书（可选合并全部历史场次）": "Original-PDF-Vektorseiten behalten und Notizen einbetten (optional gesamten Verlauf)"
   }
 }

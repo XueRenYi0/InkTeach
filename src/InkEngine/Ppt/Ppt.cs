@@ -1457,9 +1457,12 @@ public partial class InkEngine
 
     private readonly PptSessionState _pptState = new();
 
-    internal int PptHistoryVisibleCount => Math.Min(8, _pptState.Sessions.Count);
+    private List<PptSessionStore.SessionInfo> ActiveHistorySessions
+        => !PptMode && DocView.IsOpen ? DocHistorySessions : _pptState.Sessions;
+
+    internal int PptHistoryVisibleCount => Math.Min(8, ActiveHistorySessions.Count);
     internal PptSessionStore.SessionInfo PptHistorySessionAt(int index)
-        => index >= 0 && index < _pptState.Sessions.Count ? _pptState.Sessions[index] : null;
+        => index >= 0 && index < ActiveHistorySessions.Count ? ActiveHistorySessions[index] : null;
 
     /// <summary>缩放档位浮层开着的（点百分比格开 / 收；三层浮层互不并存）。</summary>
     internal bool PptZoomMenuOpen { get; private set; }
@@ -1736,7 +1739,7 @@ public partial class InkEngine
     /// 和橡皮带那个按钮、文档模式那一项统一成一个名字、一个动作（见 ClearAllPptMarks）。
     /// </summary>
     private static readonly string[] PptMenuItems =
-        { "自动保存墨迹", "回放本页墨迹", "历史墨迹…", "另存为带板书 PPT", "清除全部墨迹", "结束本次放映" };
+        { "自动保存墨迹", "回放本页墨迹", "历史墨迹…", "另存为带板书 PPT", "另存为带板书图片", "清除全部墨迹", "结束本次放映" };
 
     /// <summary>
     /// 白板打开时底部页码条的菜单。和 PPT/文档菜单共用同一个壳（同一份分隔规则），
@@ -1755,15 +1758,15 @@ public partial class InkEngine
     /// 一键换"柔和深灰黑底 + 保色反色"。它只对文档有意义，所以只在文档这张表里。
     /// 分组 = [保存/护眼] | [回放] | [清空] | [退出]（分隔线见 <see cref="PptMenuDividerBefore"/>）。</summary>
     private static readonly string[] DocMenuItems =
-        { "自动保存墨迹", "深色护眼", "文档概览", "回放这一屏墨迹", "清除全部墨迹", "退出文档" };
+        { "自动保存墨迹", "深色护眼", "文档概览", "回放这一屏墨迹", "历史墨迹…", "导出带板书图片", "清除全部墨迹", "退出文档" };
 
     /// <summary>
     /// 文档菜单的 **PDF 版**：只在当前确实是 PDF 文档时出现「导出批注 PDF」。
     /// 图片文档不显示（没有原 PDF 矢量页可保留，也不属于“PDF 那一组”）。
-    /// 索引：0 自动保存 / 1 深色护眼 / 2 文档概览 / 3 回放 / 4 导出 / 5 清除 / 6 退出。
+    /// 索引：0 自动保存 / 1 深色护眼 / 2 文档概览 / 3 回放 / 4 历史墨迹 / 5 导出批注 PDF / 6 导出带板书图片 / 7 清除 / 8 退出。
     /// </summary>
     private static readonly string[] DocMenuItemsPdf =
-        { "自动保存墨迹", "深色护眼", "文档概览", "回放这一屏墨迹", "导出批注 PDF", "清除全部墨迹", "退出文档" };
+        { "自动保存墨迹", "深色护眼", "文档概览", "回放这一屏墨迹", "历史墨迹…", "导出批注 PDF", "导出带板书图片", "清除全部墨迹", "退出文档" };
 
     // =================================================================================
     //  文档缩放档位浮层（2026-11-16）：点百分比格弹出来
@@ -1844,26 +1847,22 @@ public partial class InkEngine
     private bool DocMenuHasPdfExport
         => !BoardOn && !PptMode && DocView.IsOpen && PdfExportReady;
 
-    private int DocMenuClearIndex => DocMenuHasPdfExport ? 5 : 4;
-    private int DocMenuExitIndex => DocMenuHasPdfExport ? 6 : 5;
+    private int DocMenuImageExportIndex => DocMenuHasPdfExport ? 6 : 5;
+    private int DocMenuClearIndex => DocMenuHasPdfExport ? 7 : 6;
+    private int DocMenuExitIndex => DocMenuHasPdfExport ? 8 : 7;
 
-    /// <summary>菜单项之间画分隔线的位置（在第 i 项**之前**画）。
-    /// 白板五项：`[背景] | [播放/清空] | [历史] | [退出]` → 1、3、4；
-    /// PPT 六项：`[存/放/历史/导出] | [清空] | [退出]` → 4、5；
-    /// 文档六项（多了「深色护眼」「文档概览」）：`[存/护眼/概览] | [回放] | [清空] | [退出]` → 3、4、5；
-    /// PDF 七项多「导出批注 PDF」：`[存/护眼/概览] | [回放/导出] | [清空] | [退出]` → 3、5、6。</summary>
+    /// <summary>菜单项之间画分隔线的位置（在第 i 项**之前**画）。</summary>
     internal bool PptMenuDividerBefore(int i)
     {
         if (BoardOn) return i is 1 or 3 or 4;   // [背景] | [播放/清空] | [历史] | [退出]
         bool doc = !BoardOn && !PptMode && DocView.IsOpen;
-        if (doc) return DocMenuHasPdfExport ? i is 3 or 5 or 6 : i is 3 or 4 or 5;
-        return i is 4 or 5;
+        if (doc) return DocMenuHasPdfExport ? i is 3 or 7 or 8 : i is 3 or 6 or 7;
+        return i is 5 or 6;
     }
 
-    /// <summary>"清除全部墨迹"是第几项（文档多一项「深色护眼」，白板是 2，PPT 是 4）。
-    /// 写成属性而不是散在几处，改名单时只改这里。</summary>
+    /// <summary>"清除全部墨迹"是第几项（白板 2，PPT 5，文档按是否含 PDF 导出算）。</summary>
     internal int PptMenuDangerIndex
-        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? DocMenuClearIndex : 4);
+        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? DocMenuClearIndex : 5);
 
     /// <summary>这一项是危险动作吗（"清除全部墨迹"）——绘制据此上强调色（等确认时也用它）。</summary>
     internal bool PptMenuItemDanger(int i) => i == PptMenuDangerIndex;
@@ -1888,7 +1887,8 @@ public partial class InkEngine
                 1 => DocDarkEye ? "开" : "关",
                 2 => DocOverview.Open ? "开" : "关",
                 3 => $"{Doc.Strokes.Count} 笔",
-                4 when DocMenuHasPdfExport => $"{DocView.Count} 页",
+                4 => $"{DocHistoryCount} 次",
+                5 when DocMenuHasPdfExport => $"{DocView.Count} 页",
                 _ => null,
             };
         return i == 0 ? (NotesAutoSaveOn ? "开" : "关")
@@ -1917,12 +1917,15 @@ public partial class InkEngine
         if (BoardOn) return i != 1 || BoardScreenStrokeCount() > 0;
         if (!PptMode && DocView.IsOpen)
         {
-            if (i == 4 && DocMenuHasPdfExport) return !_pdfExporting && DocView.Count > 0;
+            if (i == 4) return DocStoreKey.Length > 0 && DocHistoryCount > 0;
+            if (i == 5 && DocMenuHasPdfExport) return !_pdfExporting && DocView.Count > 0;
+            if (i == DocMenuImageExportIndex) return DocView.Count > 0;
             return i != 3 || Doc.Strokes.Count > 0;
         }
         if (i == 1) return Doc.Strokes.Count > 0;
         if (i == 2) return PptKeyOnDisk && _pptState.Sessions.Count > 0;
         if (i == 3) return PptKeyOnDisk && !_pptState.Exporting && !string.IsNullOrWhiteSpace(_pptState.FullName);
+        if (i == 4) return PptMode && _windows.Count > 0;
         return true;
     }
 
@@ -2607,7 +2610,11 @@ public partial class InkEngine
             PptHistoryItemRectAt(i, out var row);
             if (!row.Contains(x, y)) continue;
             var info = PptHistorySessionAt(i);
-            if (info != null) LoadPptHistorySession(info);
+            if (info != null)
+            {
+                if (!PptMode && DocView.IsOpen) LoadDocHistorySession(info);
+                else LoadPptHistorySession(info);
+            }
             PptHistoryOpen = false;
             PptMenuOpen = false;
             PptClearConfirm = false;
@@ -2801,6 +2808,7 @@ public partial class InkEngine
             PptBoardBgOpen = false;      // 新开菜单 = 二级浮层先收起
             PptHistoryOpen = false;
             if (PptMode && !BoardOn) RefreshPptHistoryList();
+        else if (!BoardOn && DocView.IsOpen) RefreshDocHistoryList();
             PptPagePanelOpen = false;
             PptZoomMenuOpen = false;
             PptClearConfirm = false;
@@ -3475,7 +3483,14 @@ public partial class InkEngine
                 _dirty = true;
                 ExportPptWithInkFromUi();
                 return;
-            case 4:                                  // 墨迹清空（两段确认）
+            case 4:                                  // 另存为带板书图片（可选合并板书与全部历史场次）
+                PptHistoryOpen = false;
+                PptMenuOpen = false;
+                PptClearConfirm = false;
+                _dirty = true;
+                ExportPptImageFromUi();
+                return;
+            case 5:                                  // 墨迹清空（两段确认）
                 if (!PptClearConfirm)
                 {
                     PptClearConfirm = true;
@@ -3490,7 +3505,7 @@ public partial class InkEngine
                 PptMenuOpen = false;
                 _dirty = true;
                 return;
-            case 5:                                  // 结束放映
+            case 6:                                  // 结束放映
                 PptHistoryOpen = false;
                 PptMenuOpen = false;
                 PptExitFromUi();
@@ -3514,7 +3529,10 @@ public partial class InkEngine
     /// </summary>
     internal void ExportPptWithInkFromUi()
     {
-        if (_pptState.Exporting || !PptMode || !PptKeyOnDisk) return;
+        if (_pptState.Exporting) { ShowToast("正在导出带板书 PPT，请稍候…", 3000); return; }
+        if (!PptMode) { ShowToast("当前未在 PPT 放映中，无法另存为带板书 PPT", 4000); return; }
+        if (!PptKeyOnDisk) { ShowToast("未识别到当前 PPT 文件身份，请先用 PowerPoint / WPS 打开已保存的 .pptx 文件", 5000); return; }
+        if (!ExportDialogEnabled) { SetInkStatus("自检模式不弹对话框"); return; }
         string srcPath = _pptState.FullName;
         if (string.IsNullOrWhiteSpace(srcPath) || !File.Exists(srcPath))
         {
@@ -3529,9 +3547,25 @@ public partial class InkEngine
 
         string suggested = PptInkExport.SuggestedFileName(srcPath);
         string initDir = Path.GetDirectoryName(srcPath);
-        IntPtr owner = _windows.Count > 0 ? _windows[0].Hwnd : IntPtr.Zero;
-        string destPath = ExportFileDialog.AskForPptxSave(owner, suggested, initDir);
+        string destPath;
+        BorrowFocusForDialog();
+        ExportDialogOpen = true;
+        try
+        {
+            destPath = ExportFileDialog.AskForPptxSave(OwnerHwnd(), suggested, initDir);
+        }
+        catch (Exception ex)
+        {
+            ShowToast("打开另存为对话框失败：" + ex.Message, 4000);
+            return;
+        }
+        finally
+        {
+            ExportDialogOpen = false;
+            ReturnFocusAfterDialog();
+        }
         if (string.IsNullOrWhiteSpace(destPath)) return;
+        destPath = PptInkExport.EnsurePptxExtension(destPath);
         if (PptInkExport.IsSameFilePath(srcPath, destPath))
         {
             ShowToast("不能覆盖原 PPT，请另存为新文件", 4000);
@@ -3548,8 +3582,7 @@ public partial class InkEngine
         }
         var slideMapCopy = new Dictionary<int, int>(_pptState.SlideMap);
         string pptKey = _pptKey;
-        double canvasW = _virtualW > 0 ? _virtualW : 1920;
-        double canvasH = _virtualH > 0 ? _virtualH : 1080;
+        var (originX, originY, canvasW, canvasH) = ResolvePptExportScreenRect();
 
         _pptState.Exporting = true;
         ShowToast("正在合并全部历史板书并另存为新 PPT…", 3000);
@@ -3563,22 +3596,25 @@ public partial class InkEngine
                     livePages[kv.Key] = InkSerializer.LoadStrokes(kv.Value, out _);
 
                 var merged = PptInkExport.CollectAllHistoricalStrokes(pptKey, livePages, slideMapCopy);
-                var res = PptInkExport.MergeIntoPptx(srcPath, destPath, merged, canvasW, canvasH);
-                if (res.Ok)
+                var res = PptInkExport.MergeIntoPptx(srcPath, destPath, merged, canvasW, canvasH, originX, originY);
+                if (res.Ok && File.Exists(destPath))
                 {
                     Console.WriteLine($"[PPT 导出] 成功：{destPath}（{res.MergedSlides} 页，{res.MergedStrokes} 笔，{res.SessionCount} 次记录）");
-                    ShowToast($"已另存为带板书 PPT（{res.MergedSlides} 页 · {res.MergedStrokes} 笔，原文件未修改）", 5000);
+                    string okMsg = $"已另存为带板书 PPT：{Path.GetFileName(destPath)}（{res.MergedSlides} 页 · {res.MergedStrokes} 笔，原文件未修改）";
+                    PostUi(() => { ShowToast(okMsg, 6000); SetInkStatus(okMsg); _dirty = true; });
                 }
                 else
                 {
-                    Console.WriteLine("[PPT 导出] 失败：" + res.Error);
-                    ShowToast(res.Error ?? "导出带板书 PPT 失败", 5000);
+                    string errMsg = res.Error ?? "导出带板书 PPT 失败：未能生成目标文件";
+                    Console.WriteLine("[PPT 导出] 失败：" + errMsg);
+                    PostUi(() => { ShowToast(errMsg, 7000); SetInkStatus(errMsg); _dirty = true; });
                 }
             }
             catch (Exception ex)
             {
                 Console.WriteLine("[PPT 导出] 异常：" + ex.Message);
-                ShowToast("导出带板书 PPT 失败：" + ex.Message, 5000);
+                string errMsg = "导出带板书 PPT 失败：" + ex.Message;
+                PostUi(() => { ShowToast(errMsg, 7000); SetInkStatus(errMsg); _dirty = true; });
             }
             finally
             {
@@ -3587,6 +3623,36 @@ public partial class InkEngine
         })
         { IsBackground = true, Name = "InkTeach-Ppt-Export" };
         th.Start();
+    }
+
+    /// <summary>解析当前 PPT 放映所在显示器的原点与尺寸（多屏下绝不能传整个虚拟桌面，否则笔迹偏移裁切）。</summary>
+    private (double OriginX, double OriginY, double Width, double Height) ResolvePptExportScreenRect()
+    {
+        IntPtr show = PptLaunch.FindShowWindow(out _);
+        if (show == IntPtr.Zero && _focusShowHwnd != IntPtr.Zero && Native.IsWindow(_focusShowHwnd))
+            show = _focusShowHwnd;
+        if (show != IntPtr.Zero && Native.GetWindowRect(show, out var sr) && sr.Width > 0 && sr.Height > 0)
+        {
+            double cx = (sr.Left + sr.Right) * 0.5;
+            double cy = (sr.Top + sr.Bottom) * 0.5;
+            foreach (var w in _windows)
+            {
+                if (cx >= w.OriginX && cx < w.OriginX + w.Width
+                    && cy >= w.OriginY && cy < w.OriginY + w.Height)
+                    return (w.OriginX, w.OriginY, w.Width, w.Height);
+            }
+            return (sr.Left, sr.Top, sr.Width, sr.Height);
+        }
+
+        foreach (var w in _windows)
+        {
+            if (w.OriginX <= 0 && w.OriginX + w.Width > 0
+                && w.OriginY <= 0 && w.OriginY + w.Height > 0)
+                return (w.OriginX, w.OriginY, w.Width, w.Height);
+        }
+        if (_windows.Count > 0)
+            return (_windows[0].OriginX, _windows[0].OriginY, _windows[0].Width, _windows[0].Height);
+        return (0, 0, _virtualW > 0 ? _virtualW : 1920, _virtualH > 0 ? _virtualH : 1080);
     }
 
     /// <summary>
@@ -3673,12 +3739,30 @@ public partial class InkEngine
             StartReplay();                           // 与中央面板「墨迹回放」同一个入口
             return;
         }
-        if (index == 4 && DocMenuHasPdfExport)
+        if (index == 4)
         {
+            RefreshDocHistoryList();
+            PptHistoryOpen = !PptHistoryOpen;
+            PptClearConfirm = false;
+            _dirty = true;
+            return;
+        }
+        if (index == 5 && DocMenuHasPdfExport)
+        {
+            PptHistoryOpen = false;
             PptMenuOpen = false;
             PptClearConfirm = false;
             _dirty = true;
             ExportPdfFromUi();
+            return;
+        }
+        if (index == DocMenuImageExportIndex)
+        {
+            PptHistoryOpen = false;
+            PptMenuOpen = false;
+            PptClearConfirm = false;
+            _dirty = true;
+            ExportDocImageFromUi();
             return;
         }
         if (index == DocMenuClearIndex)

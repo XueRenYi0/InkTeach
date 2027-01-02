@@ -739,7 +739,7 @@ internal sealed partial class App
 
             Check("条上页码 1/3", BarPageNow == 1 && BarTotal == 3, $"{BarPageNow}/{BarTotal}");
 
-            // 文档模式的底部条菜单（2026-11-23 起：☰ 打开、**五项**——第 2 项是「深色护眼」，
+            // 文档模式的底部条菜单（2026-11-23 起：☰ 打开；PDF 版含新增的「历史墨迹…」「导出带板书图片」，
             // 末项仍叫「退出文档」）。
             // 只验名单和"同一颗键开、同一颗键收"；动作（保存/护眼/回放/清空/退出）在 PPT 那条
             // 同名分支里验过，这里不重复清文档。
@@ -749,15 +749,18 @@ internal sealed partial class App
                 float dmx = (dmc.MinX + dmc.MaxX) * 0.5f;
                 float dmy = (dbar.MinY + dbar.MaxY) * 0.5f;
                 PptBarPointerDown(dmx, dmy);
-                Check("文档菜单：PDF 七项、「深色护眼」第二、概览第三、导出在清空前、末项退出",
-                      PptMenuOpen && PptMenuItemCount == 7
+                Check("文档菜单：PDF 九项、「深色护眼」第二、概览第三、历史与图片导出在清空前、末项退出",
+                      PptMenuOpen && PptMenuItemCount == 9
                       && PptMenuItemText(0) == "自动保存墨迹" && PptMenuItemText(1) == "深色护眼"
                       && PptMenuItemText(2) == "文档概览"
                       && PptMenuItemText(3) == "回放这一屏墨迹"
-                      && PptMenuItemText(4) == "导出批注 PDF"
-                      && PptMenuItemText(5) == "清除全部墨迹" && PptMenuItemText(6) == "退出文档",
+                      && PptMenuItemText(4) == "历史墨迹…"
+                      && PptMenuItemText(5) == "导出批注 PDF"
+                      && PptMenuItemText(6) == "导出带板书图片"
+                      && PptMenuItemText(7) == "清除全部墨迹" && PptMenuItemText(8) == "退出文档",
                       $"{PptMenuItemText(0)} / {PptMenuItemText(1)} / {PptMenuItemText(2)} / "
-                      + $"{PptMenuItemText(3)} / {PptMenuItemText(4)} / {PptMenuItemText(5)} / {PptMenuItemText(6)}");
+                      + $"{PptMenuItemText(3)} / {PptMenuItemText(4)} / {PptMenuItemText(5)} / "
+                      + $"{PptMenuItemText(6)} / {PptMenuItemText(7)} / {PptMenuItemText(8)}");
                 PptBarPointerDown(dmx, dmy);
                 Check("文档菜单：再点 ☰ 收起", !PptMenuOpen, $"菜单={PptMenuOpen}");
             }
