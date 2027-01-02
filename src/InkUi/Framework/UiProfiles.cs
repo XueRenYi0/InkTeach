@@ -576,4 +576,175 @@ internal static class UiProfileTemplates
         };
         return p;
     }
+
+    /// <summary>5 套固定学科方案的稳定 Profile ID（槽位 0..4，顺序 = 设置页胶囊顺序）。</summary>
+    public static readonly string[] SubjectIds = { "general", "math", "science", "humanities", "minimal" };
+
+    /// <summary>5 套方案的中文源文名（界面翻译走 Loc）。</summary>
+    public static readonly string[] SubjectNames = { "通用", "数学", "理科", "文科", "极简" };
+
+    /// <summary>把 legacy / default 归到通用槽 0；其余 5 个固定 ID 原样；外部自定义返回 null。</summary>
+    public static string NormalizeSubjectId(string raw)
+    {
+        string s = (raw ?? "").Trim().ToLowerInvariant();
+        if (s is "legacy" or "default" or "general") return "general";
+        return s is "math" or "science" or "humanities" or "minimal" ? s : null;
+    }
+
+    /// <summary>Profile ID → 5 套胶囊序号；legacy / default 视为通用(0)，外部自定义 = -1。</summary>
+    public static int SubjectSlotIndex(string id)
+    {
+        string s = (id ?? "").Trim().ToLowerInvariant();
+        return s switch
+        {
+            "general" or "legacy" or "default" => 0,
+            "math" => 1,
+            "science" => 2,
+            "humanities" => 3,
+            "minimal" => 4,
+            _ => -1,
+        };
+    }
+
+    /// <summary>新建某套学科方案的出厂模板（每次返回全新对象，互不共享引用）。</summary>
+    public static UiProfile CreateSubjectPreset(string slotId)
+    {
+        int slot = SubjectSlotIndex(slotId);
+        if (slot < 0) slot = 0;
+        string id = SubjectIds[slot];
+        var p = new UiProfile
+        {
+            Id = id, Name = SubjectNames[slot], Icon = "preset:" + id,
+            BaseTemplate = slot == 4 ? "subject:minimal" : "subject:" + id,
+        };
+        switch (slot)
+        {
+            case 0: FillGeneral(p); break;
+            case 1: FillMath(p); break;
+            case 2: FillScience(p); break;
+            case 3: FillHumanities(p); break;
+            default: FillMinimal(p); break;
+        }
+        return p;
+    }
+
+    private static UiPlacement SubjectPlacement(string anchor, float offsetX = 0f, float offsetY = 0f)
+        => new() { Anchor = anchor, OffsetX = offsetX, OffsetY = offsetY, WorkArea = true };
+
+    private static UiSurfaceConfig SubjectMain(string template, UiPlacement placement, bool showLabels,
+        params string[] items)
+        => new()
+        {
+            Id = "mainBar", Template = template, Enabled = true, Placement = placement,
+            ShowLabels = showLabels, Items = new List<string>(items),
+        };
+
+    private static UiSurfaceConfig SubjectSecondary(bool enabled, params string[] items)
+        => new()
+        {
+            Id = "secondaryBar", Enabled = enabled, Template = "grid", Columns = 5, AutoColumns = true,
+            TileStyle = "iconAboveText", ShowLabels = true,
+            Placement = new UiPlacement
+            {
+                Anchor = "bottomCenter", AttachTo = "mainBar", Side = "auto", Follow = true, Gap = 8f,
+            },
+            Items = new List<string>(items),
+        };
+
+    private static void AddSubjectCommon(UiProfile p, bool pageBar, string pageBarPos,
+        bool assistiveDot, bool customDividers)
+    {
+        p.Surfaces["quickDisc"] = new UiSurfaceConfig
+        {
+            Id = "quickDisc", Enabled = false, Template = "radial",
+            Placement = new UiPlacement { Anchor = "bottomRight", OffsetX = 16f, OffsetY = 96f, WorkArea = true },
+            Items = new List<string>(),
+        };
+        p.Preferences["bars.own"] = "1";
+        if (!pageBar) p.Preferences[UiProfilePreferences.KeyPageBarEnabled] = "0";
+        if (!string.IsNullOrEmpty(pageBarPos) && pageBarPos != "bottomLeft")
+            p.Preferences[UiProfilePreferences.KeyPageBarPos] = pageBarPos;
+        if (assistiveDot) p.Preferences[UiProfilePreferences.KeyAssistiveDot] = "1";
+        if (customDividers) p.Preferences[UiProfilePreferences.KeyCustomDividers] = "1";
+        p.Preferences["mainBar.order"] = SubjectOrderCsv(p.Surfaces["mainBar"].Items);
+    }
+
+    private static string SubjectOrderCsv(List<string> items)
+    {
+        var keys = new List<string>(18);
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string key)
+        {
+            if (string.IsNullOrEmpty(key) || key == "more" || !used.Add(key)) return;
+            keys.Add(key);
+        }
+        Add("ball");
+        if (items != null)
+            foreach (var id in items)
+                if (UiCatalog.TryGet(id, out var action)) Add(action.LegacyKey);
+        foreach (var key in UiCatalog.LegacyMainBarOrder) Add(key);
+        foreach (var key in UiCatalog.LegacyCellKeysByIdentity) Add(key);
+        keys.Add("more");
+        return string.Join(",", keys);
+    }
+
+    private static void FillGeneral(UiProfile p)
+    {
+        p.Surfaces["mainBar"] = SubjectMain("bar.horizontal", SubjectPlacement("bottomCenter"), true,
+            UiActionIds.BarBall, UiActionIds.ToolCursor, UiActionIds.BoardToggle,
+            UiActionIds.BarDivider1, UiActionIds.ToolPen, UiActionIds.ToolEraser, UiActionIds.PageClear,
+            UiActionIds.BarDivider2, UiActionIds.ToolSelect, UiActionIds.ActionCapture, UiActionIds.PanelShapes,
+            UiActionIds.BarDivider3, UiActionIds.ActionUndo, UiActionIds.BarDivider4, UiActionIds.PanelMore);
+        p.Surfaces["secondaryBar"] = SubjectSecondary(false);
+        AddSubjectCommon(p, true, "bottomCorners", false, true);
+    }
+
+    private static void FillMath(UiProfile p)
+    {
+        p.Surfaces["mainBar"] = SubjectMain("bar.horizontal", SubjectPlacement("bottomCenter"), true,
+            UiActionIds.BarBall, UiActionIds.ToolCursor, UiActionIds.BoardToggle,
+            UiActionIds.BarDivider1, UiActionIds.ToolPen, UiActionIds.ToolEraser, UiActionIds.PageClear,
+            UiActionIds.BarDivider2, UiActionIds.PanelShapes, UiActionIds.ToolSelect, UiActionIds.ActionCapture,
+            UiActionIds.BarDivider3, UiActionIds.ActionUndo, UiActionIds.ActionRedo,
+            UiActionIds.BarDivider4, UiActionIds.PanelMore, UiActionIds.BarExpand);
+        p.Surfaces["secondaryBar"] = SubjectSecondary(true,
+            UiActionIds.ToolHighlighter, UiActionIds.ToolLaser, UiActionIds.ToolText,
+            UiActionIds.PanelLibrary, UiActionIds.FreezeToggle);
+        AddSubjectCommon(p, true, "symmetric", false, true);
+    }
+
+    private static void FillScience(UiProfile p)
+    {
+        p.Surfaces["mainBar"] = SubjectMain("bar.vertical", SubjectPlacement("midRight", 16f, 0f), false,
+            UiActionIds.BarBall, UiActionIds.ToolCursor, UiActionIds.BoardToggle, UiActionIds.FreezeToggle,
+            UiActionIds.BarDivider1, UiActionIds.ToolPen, UiActionIds.ToolHighlighter, UiActionIds.ToolEraser,
+            UiActionIds.BarDivider2, UiActionIds.PanelShapes, UiActionIds.ActionCapture,
+            UiActionIds.BarDivider3, UiActionIds.ActionUndo, UiActionIds.BarDivider4,
+            UiActionIds.PanelMore, UiActionIds.BarExpand);
+        p.Surfaces["secondaryBar"] = SubjectSecondary(true,
+            UiActionIds.ToolLaser, UiActionIds.ToolText, UiActionIds.ToolSelect,
+            UiActionIds.PanelLibrary, UiActionIds.ActionRedo, UiActionIds.PageClear);
+        AddSubjectCommon(p, true, "bottomCenter", false, true);
+    }
+
+    private static void FillHumanities(UiProfile p)
+    {
+        p.Surfaces["mainBar"] = SubjectMain("bar.horizontal", SubjectPlacement("bottomCenter"), true,
+            UiActionIds.BarBall, UiActionIds.ToolCursor, UiActionIds.BoardToggle,
+            UiActionIds.BarDivider1, UiActionIds.ToolPen, UiActionIds.ToolHighlighter, UiActionIds.ToolLaser,
+            UiActionIds.ToolText, UiActionIds.ToolEraser,
+            UiActionIds.BarDivider2, UiActionIds.ToolSelect, UiActionIds.ActionUndo,
+            UiActionIds.BarDivider3, UiActionIds.PanelMore);
+        p.Surfaces["secondaryBar"] = SubjectSecondary(false);
+        AddSubjectCommon(p, true, "followMainBar", false, true);
+    }
+
+    private static void FillMinimal(UiProfile p)
+    {
+        p.Surfaces["mainBar"] = SubjectMain("bar.horizontal", SubjectPlacement("bottomCenter"), false,
+            UiActionIds.BarBall, UiActionIds.ToolCursor, UiActionIds.ToolPen, UiActionIds.ToolEraser,
+            UiActionIds.ActionUndo, UiActionIds.PanelMore);
+        p.Surfaces["secondaryBar"] = SubjectSecondary(false);
+        AddSubjectCommon(p, false, "bottomLeft", true, false);
+    }
 }

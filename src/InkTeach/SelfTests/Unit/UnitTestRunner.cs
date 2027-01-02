@@ -457,6 +457,10 @@ internal static class UnitTestRunner
         (nameof(UnitTestsToolbarSettings.ToolbarSettings_QuickRadialMasterRow_AboveDotRow), UnitTestsToolbarSettings.ToolbarSettings_QuickRadialMasterRow_AboveDotRow),
         (nameof(UnitTestsToolbarSettings.ToolbarSettings_LayoutPresets_MatchAndGeometry), UnitTestsToolbarSettings.ToolbarSettings_LayoutPresets_MatchAndGeometry),
         (nameof(UnitTestsToolbarSettings.ToolbarSettings_DragDrop_MoveListOrderAndZoneCards), UnitTestsToolbarSettings.ToolbarSettings_DragDrop_MoveListOrderAndZoneCards),
+        (nameof(UnitTestsSubjectProfiles.SubjectProfiles_Isolation_ToolbarsBarsAndRadial), UnitTestsSubjectProfiles.SubjectProfiles_Isolation_ToolbarsBarsAndRadial),
+        (nameof(UnitTestsSubjectProfiles.SubjectProfiles_ResetOnlyCurrent), UnitTestsSubjectProfiles.SubjectProfiles_ResetOnlyCurrent),
+        (nameof(UnitTestsSubjectProfiles.SubjectProfiles_Conflict1_MainOffAndSideFlagsDoNotLeak), UnitTestsSubjectProfiles.SubjectProfiles_Conflict1_MainOffAndSideFlagsDoNotLeak), (nameof(UnitTestsSubjectProfiles.SubjectProfiles_Conflict3_MinimalRadialAndDotIndependent), UnitTestsSubjectProfiles.SubjectProfiles_Conflict3_MinimalRadialAndDotIndependent),
+        (nameof(UnitTestsSubjectProfiles.SubjectProfiles_SharedGlobalPrefsStayUntouched), UnitTestsSubjectProfiles.SubjectProfiles_SharedGlobalPrefsStayUntouched), (nameof(UnitTestsSubjectProfiles.SubjectProfiles_LegacyMigration_PreservesConfig), UnitTestsSubjectProfiles.SubjectProfiles_LegacyMigration_PreservesConfig), // 合并行：文档总行数 ≤800
         (nameof(UnitTestsCore.SettingsSaveGate_Schedule_Coalesces_AndFailureThrottlesToast), UnitTestsCore.SettingsSaveGate_Schedule_Coalesces_AndFailureThrottlesToast),
         (nameof(UnitTestsCore.Settings_TrySave_FailureReturnsReason_SuccessRoundTrip), UnitTestsCore.Settings_TrySave_FailureReturnsReason_SuccessRoundTrip),
         (nameof(UnitTestsCore.UserDataPaths_NonSystemDrive_AndConfigurationMigration),
@@ -742,19 +746,16 @@ internal static class UnitTestRunner
     {
         string filter = args.Length > 1 ? args[1] : "";
         ApplyIsolation();
-
         var selected = new List<(string Name, Action Body)>();
         foreach (var t in Tests)
             if (filter.Length == 0
                 || t.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
                 selected.Add(t);
-
         if (selected.Count == 0)
         {
             Console.WriteLine($"没有匹配 \"{filter}\" 的单元测试");
             return 1;
         }
-
         int failed = 0;
         var all = Stopwatch.StartNew();
         foreach (var t in selected)
@@ -775,7 +776,6 @@ internal static class UnitTestRunner
         Console.WriteLine($"unit tests: {selected.Count - failed} passed / {failed} failed / {all.ElapsedMilliseconds} ms");
         return failed == 0 ? 0 : 1;
     }
-
     /// <summary>和 --selfcheck 同一套隔离：测试绝不碰用户真实配置 / 板书 / 历史。</summary>
     private static void ApplyIsolation()
     {

@@ -614,7 +614,7 @@ public sealed partial class FullUi : IOverlayUi
         (Row.BarOnlyPpt, "退出 PPT 后", false, false,
          "退出 PPT 放映或关闭 PDF 文档后：收球贴边在底边留 8px 把手，隐藏到托盘则在桌面零痕迹并常驻托盘"),
         (Row.PageBarIdleFade, "翻页条待机半透明", false, false,
-         "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页"),
+         "未操作翻页与缩放条时整条自动变淡（含图标与页码），移入或点击立刻变实；与「浮动条布局」中的外框不透明度可叠加"),
         (Row.CanvasTopmost, "白板 / PDF 窗口置顶", false, false,
          "开启时白板与 PDF 始终盖在任务栏之上；用腾讯会议、录屏上课时可关闭，让会议头像框、录屏条显示在前面"),
         (Row.Language, "语言", false, false, "界面语言；切换后重启软件生效"),
@@ -1631,7 +1631,37 @@ public sealed partial class FullUi : IOverlayUi
             p.Preferences = new Dictionary<string, string>(StringComparer.Ordinal);
         // P4a：当前界面偏好回写 Profile.Preferences（11 个 ui.* 键；未知键/手势/mainBar.order 保留）。
         UiProfilePreferences.WriteToProfile(p, basis == null && legacyUi != null ? legacyUi : ReadCurrentUiPrefs());
+        WriteBarProfilePrefs(p);
         return p;
+    }
+
+    /// <summary>把当前 4 条设置 + 翻页/缩放条位置 + 批注栏位置写进 Profile.Preferences（学科方案隔离）。</summary>
+    private void WriteBarProfilePrefs(UiProfile p)
+    {
+        if (p.Preferences == null) p.Preferences = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var key in BarSetup.PrefKeys) p.Preferences.Remove(key);
+        foreach (var key in BarSetup.PositionPrefKeys) p.Preferences.Remove(key);
+        var captured = new Dictionary<string, string>(StringComparer.Ordinal);
+        _host?.Commands.CaptureBarProfilePrefs(captured);
+        if (captured != null)
+            foreach (var kv in captured)
+            {
+                if (string.IsNullOrEmpty(kv.Key)) continue;
+                if (!IsBarProfilePrefKey(kv.Key)) continue;
+                if (kv.Value == null) p.Preferences.Remove(kv.Key);
+                else p.Preferences[kv.Key] = kv.Value;
+            }
+        string mx = _host?.GetPref(MainBarXPref);
+        string my = _host?.GetPref(MainBarYPref);
+        if (mx == null) p.Preferences.Remove(MainBarXPref); else p.Preferences[MainBarXPref] = mx;
+        if (my == null) p.Preferences.Remove(MainBarYPref); else p.Preferences[MainBarYPref] = my;
+    }
+
+    private static bool IsBarProfilePrefKey(string key)
+    {
+        foreach (var k in BarSetup.PrefKeys) if (k == key) return true;
+        foreach (var k in BarSetup.PositionPrefKeys) if (k == key) return true;
+        return false;
     }
 
     /// <summary>把旧主条可见工具列表与显式分割线合并：工具与顺序未变时原样保留全部分割线。</summary>
@@ -1675,26 +1705,191 @@ public sealed partial class FullUi : IOverlayUi
         };
     }
 
-    /// <summary>SavePrefs 的副写：Profile 快照与旧 prefs 同步；失败静默不影响旧界面。</summary>
+    /// <summary>SavePrefs 的副写：Profile 快照与旧 prefs 同步；失败静默不影响旧界面。无盘模式写 _toolbarUi 内存字典。</summary>
     private void PersistProfileSnapshot()
     {
-        if (_profileStore == null) return;
+        if (_profileSnapshot == null) return;
         try
         {
             var p = BuildProfileSnapshot(_profileSnapshot);
-            if (_profileStore.TrySave(p, out _))
+            bool saved = _profileStore != null ? _profileStore.TrySave(p, out _) : true;
+            if (!saved) return;
+            if (_profileStore == null && !string.IsNullOrEmpty(p.Id))
+                _toolbarUi.MemoryProfiles[p.Id] = p;
+            _profileSnapshot = p;
+            if (!MainBarOverrideActive && p.Surfaces.TryGetValue("mainBar", out var savedMain))
             {
-                _profileSnapshot = p;
-                if (!MainBarOverrideActive && p.Surfaces.TryGetValue("mainBar", out var savedMain))
-                {
-                    _activeMainBarItems = savedMain?.Items != null ? savedMain.Items.ToArray() : null;
-                    _explicitDividers = UiProfilePreferences.UsesExplicitDividers(p, savedMain?.Items);
-                    _barPlan.Valid = false;
-                }
-                InvalidateRuntimeModeCache(); // Profile 基础表面/偏好变了：下一次 mode 解析/状态变化重新取
+                _activeMainBarItems = savedMain?.Items != null ? savedMain.Items.ToArray() : null;
+                _explicitDividers = UiProfilePreferences.UsesExplicitDividers(p, savedMain?.Items);
+                _barPlan.Valid = false;
             }
+            InvalidateRuntimeModeCache(); // Profile 基础表面/偏好变了：下一次 mode 解析/状态变化重新取
         }
         catch { /* Profile 副写失败不影响旧 UI（有意忽略） */ }
+    }
+
+    /// <summary>切换学科方案：先保存当前方案，再加载/新建目标方案，仅应用隔离项（不碰全局共享设置）。</summary>
+    internal void SwitchActiveProfile(string slotId)
+    {
+        if (_host == null) return;
+        string target = UiProfileTemplates.NormalizeSubjectId(slotId);
+        if (target == null) return;
+        if (_profileSnapshot != null)
+        {
+            int cur = UiProfileTemplates.SubjectSlotIndex(_profileSnapshot.Id);
+            int want = UiProfileTemplates.SubjectSlotIndex(target);
+            if (cur >= 0 && cur == want) return;
+        }
+        SaveCurrentProfileBeforeSwitch();
+        var next = LoadOrCreateSubjectProfile(target);
+        ActivateSubjectProfile(next, persistActive: true);
+    }
+
+    /// <summary>「恢复本方案默认」：只重写当前学科槽位为模板并应用，其它 4 套方案一个字节都不动。</summary>
+    internal void ResetActiveSubjectProfile()
+    {
+        if (_host == null) return;
+        string currentId = _profileSnapshot?.Id ?? "";
+        int slot = UiProfileTemplates.SubjectSlotIndex(currentId);
+        if (slot < 0) return;
+        string slotId = UiProfileTemplates.SubjectIds[slot];
+        var fresh = UiProfileTemplates.CreateSubjectPreset(slotId);
+        SaveProfileSnapshotStore(fresh);
+        ActivateSubjectProfile(fresh, persistActive: true);
+    }
+
+    internal void SwitchActiveProfileForTest(string slotId) => SwitchActiveProfile(slotId);
+    internal void ResetActiveSubjectProfileForTest() => ResetActiveSubjectProfile();
+
+    private void SaveCurrentProfileBeforeSwitch()
+    {
+        var current = _profileSnapshot;
+        if (current == null) return;
+        string currentId = current.Id ?? "";
+        bool legacyOrDefault = UiProfileStartup.IsLegacy(currentId)
+            || string.Equals(currentId, "default", StringComparison.OrdinalIgnoreCase);
+        var saved = BuildProfileSnapshot(current);
+        _profileSnapshot = saved;
+        if (!SaveProfileSnapshotStore(saved)) return;
+        if (legacyOrDefault && !ProfileSlotExists(UiProfileTemplates.SubjectIds[0]))
+        {
+            var general = CloneProfile(saved);
+            general.Id = UiProfileTemplates.SubjectIds[0];
+            general.Name = UiProfileTemplates.SubjectNames[0];
+            SaveProfileSnapshotStore(general);
+        }
+    }
+
+    private bool SaveProfileSnapshotStore(UiProfile p)
+    {
+        if (p == null || string.IsNullOrEmpty(p.Id)) return false;
+        if (_profileStore != null) return _profileStore.TrySave(p, out _);
+        _toolbarUi.MemoryProfiles[p.Id] = p;
+        return true;
+    }
+
+    private bool ProfileSlotExists(string id)
+        => _profileStore != null
+            ? File.Exists(_profileStore.ProfilePath(id))
+            : _toolbarUi.MemoryProfiles.ContainsKey(id);
+
+    private static UiProfile CloneProfile(UiProfile p)
+    {
+        if (p == null) return null;
+        return UiProfileJson.TryParse(UiProfileJson.Serialize(p), out var copy, out _) ? copy : p;
+    }
+
+    private UiProfile LoadOrCreateSubjectProfile(string slotId)
+    {
+        UiProfile next = null;
+        if (_profileStore != null)
+        {
+            if (!_profileStore.TryLoad(slotId, out next, out _) || next == null)
+            {
+                next = UiProfileTemplates.CreateSubjectPreset(slotId);
+                _profileStore.TrySave(next, out _);
+            }
+        }
+        else if (!_toolbarUi.MemoryProfiles.TryGetValue(slotId, out next) || next == null)
+        {
+            next = UiProfileTemplates.CreateSubjectPreset(slotId);
+            _toolbarUi.MemoryProfiles[slotId] = next;
+        }
+        next.Id = slotId;
+        return next;
+    }
+
+    /// <summary>把目标方案落到运行时：先隔离命令（注意先 SetPageBarPosition 再 ApplyBarProfilePrefs），再主栏状态。</summary>
+    private void ActivateSubjectProfile(UiProfile next, bool persistActive)
+    {
+        if (_host == null || next == null) return;
+        ApplySubjectIsolatedRuntime(next);
+        bool hasPlace = ApplyMainPlacePrefsFromProfile(next);
+        ResetRuntimeModeOverrideState();
+        _profileSnapshot = next;
+        ApplyProfileItemsToLegacyState(next);
+        InvalidateRuntimeModeCache();
+        if (persistActive && _profileStore != null) _profileStore.TrySetActive(next.Id, out _);
+        SavePrefs();
+        InvalidateRuntimeModeCache();
+        ApplyRuntimeMode(_runtimeMode, force: true);
+        if (hasPlace) _anchor = SavedBarPlace();
+        else { ForgetBarPlace(); _anchor = null; }
+        _barPlan.Valid = false;
+        _toolbarUi.Invalidate();
+        Invalidate();
+        SyncRadialPreview();
+    }
+
+    /// <summary>合法应用目标方案的全部隔离项；全局共享项（语言/主题/自动隐藏/界面大小/透明度/书写/热键等）绝不触碰。</summary>
+    private void ApplySubjectIsolatedRuntime(UiProfile p)
+    {
+        var prefs = p?.Preferences;
+        var host = _host;
+        if (prefs == null || host == null) return;
+        bool pageOn = !(prefs.TryGetValue(UiProfilePreferences.KeyPageBarEnabled, out var pv) && pv == "0");
+        bool zoomOn = prefs.TryGetValue(UiProfilePreferences.KeyZoomBarEnabled, out var zv) ? zv != "0" : pageOn;
+        host.Commands.SetPageBarEnabled(pageOn);
+        host.Commands.SetZoomBarEnabled(zoomOn);
+        var pagePos = PageZoomBarPosition.BottomLeft;
+        if (prefs.TryGetValue(UiProfilePreferences.KeyPageBarPos, out var posRaw)
+            && UiBarLayout.TryParsePageBarPosition(posRaw, out var parsed))
+            pagePos = parsed;
+        host.Commands.SetPageBarPosition(pagePos);      // 先摆位置：其 DropOwnLayout 会被下面完整还原覆盖
+        bool radialOn = !(prefs.TryGetValue(UiProfilePreferences.KeyRadialPalette, out var rp) && rp == "0");
+        bool dotOn = prefs.TryGetValue(UiProfilePreferences.KeyAssistiveDot, out var ad) && ad == "1";
+        bool labelsOn = prefs.TryGetValue(UiProfilePreferences.KeyRadialLabels, out var rl) && rl == "1";
+        host.Commands.SetRadialPaletteEnabled(radialOn);
+        host.Commands.SetAssistiveDot(dotOn);
+        if (prefs.TryGetValue(UiProfilePreferences.KeyRadialSectors, out var sectorsRaw)
+            && !string.IsNullOrWhiteSpace(sectorsRaw))
+        {
+            var secs = RadialCatalog.ParseSectors(sectorsRaw);
+            for (int i = 0; i < RadialCatalog.SectorCount; i++) host.Commands.SetRadialSector(i, secs[i]);
+        }
+        else host.Commands.ResetRadialSectors();
+        host.Commands.SetRadialLabels(labelsOn);
+        host.Commands.ApplyBarProfilePrefs(prefs);
+    }
+
+    private bool ApplyMainPlacePrefsFromProfile(UiProfile p)
+    {
+        var prefs = p?.Preferences;
+        string x = null, y = null;
+        bool has = prefs != null
+                   && prefs.TryGetValue(MainBarXPref, out x) && prefs.TryGetValue(MainBarYPref, out y)
+                   && !string.IsNullOrWhiteSpace(x) && !string.IsNullOrWhiteSpace(y);
+        if (has)
+        {
+            _host.SetPref(MainBarXPref, x);
+            _host.SetPref(MainBarYPref, y);
+        }
+        else
+        {
+            _host.SetPref(MainBarXPref, null);
+            _host.SetPref(MainBarYPref, null);
+        }
+        return has;
     }
 
     /// <summary>

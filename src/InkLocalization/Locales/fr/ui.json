@@ -310,7 +310,15 @@
     "显示翻页条": "Afficher la barre de pages",
     "显示缩放条": "Afficher la barre de zoom",
     "翻页条待机半透明": "Barre de pages translucide au repos",
-    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Les barres de page et de zoom deviennent translucides au repos pour ne pas masquer le texte dessous ; le survol ou un clic les rend immédiatement opaques et le premier clic change de page"
+    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Les barres de page et de zoom deviennent translucides au repos pour ne pas masquer le texte dessous ; le survol ou un clic les rend immédiatement opaques et le premier clic change de page",
+    "通用": "Général",
+    "数学": "Mathématiques",
+    "理科": "Sciences",
+    "文科": "Lettres",
+    "教学方案": "Profils pédagogiques",
+    "恢复本方案默认": "Réinitialiser ce profil",
+    "未操作翻页与缩放条时整条自动变淡（含图标与页码），移入或点击立刻变实；与「浮动条布局」中的外框不透明度可叠加": "Au repos, les barres de pages et de zoom s'estompent dans leur ensemble (icônes et numéro de page inclus) ; survol ou clic les rend immédiatement opaques ; se cumule avec l'opacité du cadre dans « Barres flottantes »",
+    "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）": "Profil actuel : {0} · Faites glisser une barre pour la déplacer, son point ou la molette pour la redimensionner ; l'opacité ne s'applique qu'au cadre (l'estompage au repos se règle dans « Supports de cours et tableau blanc »)",
+    "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Rétablit uniquement l'apparence par défaut du profil pédagogique actuel ; les autres profils et les réglages globaux ne changent pas"
   }
 }
-

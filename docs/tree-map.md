@@ -202,7 +202,7 @@
 
     **InkEngine/Ppt/**
       - `BarLayout.cs` 639 行 — 界面浮动条中性布局契约（纯数据）与锚点几何求解（不依赖 InkUi/Tokens）。
-      - `BarSetup.cs` 582 行 — 四个浮动条（侧边翻页条 / 底部翻页条 / 放大条 / 批注栏）各自的大小、透明度、方向、开关，以及设置页里用鼠标摆条的手势。
+      - `BarSetup.cs` 685 行 — 四个浮动条（侧边翻页条 / 底部翻页条 / 放大条 / 批注栏）各自的大小、透明度、方向、开关，以及设置页里用鼠标摆条的手势。
       - `PageBarFade.cs` 77 行 — 翻页/缩放条待机半透明的纯状态机（42% 待机、淡入 120ms、淡出 240ms、悬停停留 1.2s、点击停留 2.0s）。
       - `PageEdge.cs` 159 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
       - `PageEdgeBar.cs` 350 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
@@ -255,8 +255,8 @@
       - `OverlayLayerRegistration.cs` 279 行
       - `StrokeTaper.cs` 281 行 — 收笔笔锋（速度尖尾）：抬笔前末段快 → 笔画末端渐尖；慢 → 等宽。
       - `SvgPath.cs` 271 行
-      - `Ui.cs` 2,349 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
-      - `UiHost.cs` 408 行
+      - `Ui.cs` 2,361 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
+      - `UiHost.cs` 414 行
       - `UiImageBytes.cs` 40 行
       - `WindowOpacityFx.cs` 96 行 — 窗口整体透明度的 DirectComposition 合成期状态（每个覆盖窗口一份）。
 
@@ -442,7 +442,7 @@
         - `PptStorage.cs` 3,009 行 — PPT 批注落盘 E2E。
         - `PredictLinear.cs` 167 行
         - `ProfileEditorProbe.cs` 174 行 — L2 自检 --profileeditorprobe：验证编辑器 exe/profiles 解析，并拉起 InkTeachProfileEd…
-        - `ProfileLayoutChecks.cs` 422 行 — L2 布局 E2E 校验：横/竖条尺寸、主栏文字、副栏纯图标紧凑、拖动后切档回锚点、mode override 还原、统一退出尾按钮。
+        - `ProfileLayoutChecks.cs` 444 行 — L2 布局 E2E 校验：横/竖条尺寸、主栏文字、副栏纯图标紧凑、拖动后切档回锚点、mode override 还原、统一退出尾按钮。
         - `ProfileTest.cs` 873 行 — L2 数据层自检 --profiletest：Profile 存储/active/原子写盘/旧 settings 迁移/备份/坏文件容错，以…
         - `Qr.cs` 98 行
         - `RadialMasterTest.cs` 128 行 — 呼出盘总开关自检 --radialmastertest：默认开；关 = 小白点隐藏 + 快捷键 / 小白点 / 两指手势入口都不呼出 + 落…
@@ -452,7 +452,7 @@
         - `SelfTestTemp.cs` 43 行 — 自检专用临时目录：转调 InkEngine.TempRoot（%TEMP% 不可写时自动退到可写目录）。
         - `SelMenuTest.cs` 341 行
         - `SettingsAudit.cs` 776 行 — 设置页后台自检：分类/行/宫格/重置顺序的几何与命中（不建窗口、不抢前台）。
-        - `SettingsPaginationAudit.cs` 209 行 — 设置页「方案 B」分页自检块：8 分类收敛 / 切换分页 scroll 归零 / 短页无滚动条 / 跨分类不误命中 / AI 行始终可见。
+        - `SettingsPaginationAudit.cs` 212 行 — 设置页「方案 B」分页自检块：8 分类收敛 / 切换分页 scroll 归零 / 短页无滚动条 / 跨分类不误命中 / AI 行始终可见。
         - `ShapeAudit.cs` 561 行
         - `ShapeConicVerify.cs` 755 行 — 2026-12-23 第二轮实机复测：圆锥曲线拖动回归（双曲线 a/b 手柄配套、椭圆演示拖 P 本体可见）+ 逐帧录屏验证。
         - `ShapeConicVerify.HighSchool.cs` 323 行 — 2026-12-23 第五轮：抛物线 M 控开口 / 常驻 P、双曲线焦点 c / 渐近线 θ 与辅助线配套的 E2E。
@@ -540,9 +540,10 @@
         - `UnitTests.ShapeRecognize.cs` 443 行 — L1 纯逻辑测试：多边形手绘识别优化（未闭合容错 + 正方形/三角形自动规整）。
         - `UnitTests.Solid2.cs` 1,618 行 — P1 立体几何纯逻辑回归：阶段 1（9 张卡目录 / 棱数 3..6 / 3 档视角消隐 / 长方体锚点与规整 / 旋转体与球辅助几何）+ …
         - `UnitTests.SpaceCoord2.cs` 396 行 — P1 阶段 2 空间直角坐标系纯逻辑回归：建系吸附 / 立体锚点 / 装饰开关 / 标准斜二测 135° / 撤销与存档往返。
+        - `UnitTests.SubjectProfiles.cs` 445 行 — 5 套学科/教学方案独立可配置单测：方案间工具栏/浮动条/呼出盘 100% 隔离、单方案恢复默认、冲突 1/3 回归、全局共享不串扰、leg…
         - `UnitTests.TangentAndCubic.cs` 797 行 — P0-3 通用切线 + 三次函数纯逻辑回归：12 类函数解析求导与定义域防护、四向窗口裁剪/默认切点/读数、三次函数采样/极值/拐点/手柄反…
         - `UnitTests.TangentAndCubic.Panel.cs` 110 行 — P0-3 通用切线 + 三次函数面板/卡片/切换闭环纯逻辑回归（12 类溢出含切线、卡片顺序、开关撤销）。
-        - `UnitTests.ToolbarSettings.cs` 465 行 — 原生「设置 → 工具栏」纯逻辑单测：三区分组、锁定项、横竖位置联动、几何高度/越界/重叠。
+        - `UnitTests.ToolbarSettings.cs` 489 行 — 原生「设置 → 工具栏」纯逻辑单测：三区分组、锁定项、横竖位置联动、几何高度/越界/重叠。
         - `UnitTests.TouchGhost.cs` 66 行
         - `UnitTests.TrigOptimization.cs` 576 行 — 第三批优化·阶段 1（重构后）：正弦 / 余弦 / 正切统一四向窗口架构的 L1 回归：默认视野、左右独立拉轴、奇偶性、波峰 / 波谷手柄 …
         - `UnitTests.UiLayoutS1.cs` 188 行 — S1 布局精修单测：竖条尺寸/文字默认、副栏纯图标紧凑与条目收紧、竖条跟随贴边。
@@ -571,13 +572,13 @@
       - `PageHost.cs` 351 行
       - `PopupStack.cs` 134 行
       - `QuickRadialSettingsLayout.cs` 149 行 — 「设置 → 快捷呼出」纯几何布局：小白点卡、双区 8 扇区 + 19 项功能池。
-      - `ToolbarSettingsLayout.cs` 481 行 — 原生「设置 → 工具栏」纯布局/分组计算：三区分配、控制卡、单/双条高度、横竖位置联动归一化。
+      - `ToolbarSettingsLayout.cs` 483 行 — 原生「设置 → 工具栏」纯布局/分组计算：三区分配、控制卡、单/双条高度、横竖位置联动归一化。
       - `UiAction.cs` 59 行
       - `UiActions.cs` 230 行 — 界面动作注册表（ActionId 稳定身份/标签/类型/作用域）—— 界面强自定义 P1 纯逻辑原型。
       - `UiActionTable.cs` 45 行
       - `UiLayoutSolver.cs` 564 行 — 界面布局求解（锚点/跟随/夹取/副栏容量）与命中区——界面强自定义 P1 纯逻辑原型（无 D2D/无窗口）。
       - `UiProfilePreferences.cs` 332 行 — 界面 Profile 偏好映射：ui.* 稳定键、旧 settings 偏好回退解析、Profile/旧 prefs 双写格式化。
-      - `UiProfiles.cs` 579 行 — 界面 Profile / Layout Schema v0 模型、JSON 读写、内置默认模板——界面强自定义 P1 纯逻辑原型。
+      - `UiProfiles.cs` 750 行 — 界面 Profile / Layout Schema v0 模型、JSON 读写、内置默认模板——界面强自定义 P1 纯逻辑原型。
       - `UiProfileStore.cs` 451 行 — Profile v2 文件存储：每 Profile 一个 .inkprofile.json、active.txt、原子写盘、旧 settin…
       - `UiProfileValidation.cs` 304 行 — Profile 校验（保底入口/容量/未知动作/无书写工具/触控下限）与老配置迁移——界面强自定义 P1 纯逻辑原型。
 
@@ -596,15 +597,15 @@
       - `FullUi.MorePanel.cs` 3,770 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
       - `FullUi.Pages.cs` 671 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
       - `FullUi.PenShelf.cs` 680 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
-      - `FullUi.Settings.cs` 5,090 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
+      - `FullUi.Settings.cs` 5,118 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
       - `FullUi.Settings.PenPicker.cs` 700 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 378 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
 
     **InkUi/Shell/**
       - `Anim.cs` 89 行
-      - `FullUi.cs` 3,281 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 3,374 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.cs` 3,476 行 — 工具条/球/上带/色带的主体布局与绘制。
+      - `FullUi.Interaction.cs` 3,376 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Sdk/**
       - `PluginJsonContext.cs` 31 行 — NativeAOT 零反射 JSON 源生成上下文。

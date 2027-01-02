@@ -62,6 +62,9 @@ internal static class SettingsPaginationAudit
               !overlap && !track.IsEmpty && !sub0.IsEmpty && !sub1.IsEmpty
               && !firstRow.IsEmpty && ui.ToolbarSubTabForTest == 0,
               $"track={track.MinY:F0}..{track.MaxY:F0} firstRow={firstRow.MinY:F0}..{firstRow.MaxY:F0}");
+        ui.SettingsScrollToForTest(0f);
+        Check("工具栏 → 按钮配置离屏绘制", SettingsAudit.RenderSettingsPng(ui, "settings-toolbar.png"),
+              "reports/settings-toolbar.png");
 
         float s0x = (sub0.MinX + sub0.MaxX) * 0.5f, s0y = (sub0.MinY + sub0.MaxY) * 0.5f;
         float s1x = (sub1.MinX + sub1.MaxX) * 0.5f, s1y = (sub1.MinY + sub1.MaxY) * 0.5f;

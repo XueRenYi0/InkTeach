@@ -310,6 +310,15 @@
     "显示翻页条": "Mostra barra delle pagine",
     "显示缩放条": "Mostra barra dello zoom",
     "翻页条待机半透明": "Barra pagine semitrasparente a riposo",
-    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Le barre di pagina e zoom diventano semitrasparenti quando inattive per non coprire il testo sottostante; hover o clic le rendono subito opache e il primo clic cambia pagina"
+    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Le barre di pagina e zoom diventano semitrasparenti quando inattive per non coprire il testo sottostante; hover o clic le rendono subito opache e il primo clic cambia pagina",
+    "通用": "Generale",
+    "数学": "Matematica",
+    "理科": "Scienze",
+    "文科": "Umanistiche",
+    "教学方案": "Profili didattici",
+    "恢复本方案默认": "Ripristina questo profilo",
+    "未操作翻页与缩放条时整条自动变淡（含图标与页码），移入或点击立刻变实；与「浮动条布局」中的外框不透明度可叠加": "A riposo le barre pagine e zoom si attenuano nel loro insieme (icone e numero di pagina inclusi); passaggio del mouse o clic le rendono subito solide; si somma all'opacità del bordo in «Barre flottanti»",
+    "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）": "Profilo attuale: {0} · Trascina una barra per spostarla, usa il punto o la rotellina per ridimensionarla; l'opacità regola solo il bordo (l'attenuazione a riposo è in «Materiali didattici e lavagna»)",
+    "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Ripristina solo l'aspetto predefinito del profilo didattico attuale; gli altri profili e le impostazioni globali non cambiano"
   }
 }

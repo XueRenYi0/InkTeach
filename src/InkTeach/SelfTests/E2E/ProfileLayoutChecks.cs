@@ -304,17 +304,17 @@ internal static class ProfileLayoutChecks
         RunNativeChipZoneChecks(ui, store, ok);
         RunNativePageBarAndRadialChecks(ui, host, store, ok);
 
-        // 重启复建：新 FullUi 读回同一 Profile，二级栏、三区移动与页位置偏好保持
-        var host2 = new ProfileTest.ProfileTestHost(settingsPath, "layout-native");
+        // 重启复建：新 FullUi 按 active.txt 读回 science，二级栏、三区移动与页位置偏好保持
+        var host2 = new ProfileTest.ProfileTestHost(settingsPath, "");
         var ui2 = new FullUi();
         ui2.Attach(host2);
-        ok(store.TryLoad("layout-native", out var reopened, out err), "native.restart.load", err);
+        ok(store.TryLoad("science", out var reopened, out err), "native.restart.load", err);
         string persistedPageBar = reopened.Preferences.TryGetValue(UiProfilePreferences.KeyPageBarPos, out var pp)
             ? pp : "";
         string persistedRadial = reopened.Preferences.TryGetValue(UiProfilePreferences.KeyRadialSectors, out var pr)
             ? pr : "";
-        ok(ui2.ProfileIdForTest == "layout-native" && ui2.SecondaryAvailableForTest
-           && ui2.SecondaryItemCountForTest > 0
+        ok(ui2.ProfileIdForTest == "science" && ui2.SecondaryAvailableForTest
+           && ui2.SecondaryItemCountForTest == 6
            && Array.IndexOf(ui2.SecondaryItemsForTest, UiActionIds.ToolPen) < 0
            && reopened.Surfaces["mainBar"].Items.Contains(UiActionIds.ToolPen)
            && persistedPageBar == "bottomCenter" && persistedRadial.Contains("tool.laser"),
@@ -398,23 +398,45 @@ internal static class ProfileLayoutChecks
         ok(resetCleared && host.CallArgs.TryGetValue("ResetRadialSectors", out _),
             "native.radial.reset-default", $"cleared={resetCleared}");
 
-        // 一键布局方案：翻页条位置写 Profile；批注栏「恢复默认」回底部正中、横放
+        // 教学方案：点方案 2 切到独立 science 方案，原 layout-native 配置原样保留；
+        // 批注栏「恢复默认」只改当前 science 方案的批注栏外形，不动方案文件里的其它属性。
         ui.SettingsSetCategoryForTest(0);
-        ClickToolbarRectVisible(ui, () => ui.ToolbarLayoutPresetRectForTest(2));       // 侧栏授课：竖条靠右、翻页条底中
-        store.TryLoad("layout-native", out saved, out err);
-        bool side = saved.Surfaces["mainBar"].Placement?.Anchor == "midRight"
-                    && saved.Preferences.TryGetValue(UiProfilePreferences.KeyPageBarPos, out var pp) && pp == "bottomCenter";
+        store.TryLoad("layout-native", out var nativeBefore, out err);
+        string beforeAnchor = nativeBefore?.Surfaces["mainBar"].Placement?.Anchor ?? "";
+        bool beforeSecondary = nativeBefore?.Surfaces["secondaryBar"].Enabled == true;
+        bool beforePenInMain = nativeBefore?.Surfaces["mainBar"].Items.Contains(UiActionIds.ToolPen) == true;
+        string beforeRadial = nativeBefore != null
+            && nativeBefore.Preferences.TryGetValue(UiProfilePreferences.KeyRadialSectors, out var br) ? br : "";
+        ClickToolbarRectVisible(ui, () => ui.ToolbarLayoutPresetRectForTest(2));       // 理科：竖条靠右、二级栏 6 项
+        store.TryLoad("science", out var science, out err);
+        bool sciencePreset = ui.ProfileIdForTest == "science" && ui.MainBarVerticalForTest
+            && ui.SecondaryAvailableForTest && ui.SecondaryItemCountForTest == 6
+            && science?.Surfaces["mainBar"].Template == "bar.vertical"
+            && science?.Surfaces["mainBar"].Placement?.Anchor == "midRight"
+            && science?.Surfaces["mainBar"].Items.Contains(UiActionIds.FreezeToggle) == true
+            && science?.Preferences.TryGetValue(UiProfilePreferences.KeyPageBarPos, out var sp) == true
+            && sp == "bottomCenter";
+        store.TryLoad("layout-native", out var nativeAfter, out err);
+        string afterRadial = nativeAfter != null
+            && nativeAfter.Preferences.TryGetValue(UiProfilePreferences.KeyRadialSectors, out var ar) ? ar : "";
+        bool nativeKept = nativeAfter != null
+            && nativeAfter.Surfaces["mainBar"].Placement?.Anchor == beforeAnchor
+            && nativeAfter.Surfaces["secondaryBar"].Enabled == beforeSecondary
+            && nativeAfter.Surfaces["mainBar"].Items.Contains(UiActionIds.ToolPen) == beforePenInMain
+            && afterRadial == beforeRadial
+            && store.ReadActiveId() == "science";
+        ok(sciencePreset && nativeKept, "native.preset.switch-science-keep-original",
+            $"{ui.ProfileIdForTest}/{ui.MainBarVerticalForTest}/{ui.SecondaryItemCountForTest}/nativeAnchor={nativeAfter?.Surfaces["mainBar"].Placement?.Anchor}");
+
         ui.OpenBarsTabForTest();
         ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Main, BarPart.Reset));
-        store.TryLoad("layout-native", out saved, out err);
-        var place = saved.Surfaces["mainBar"].Placement;
-        ok(side && !ui.MainBarVerticalForTest && place?.Anchor == "bottomCenter"
+        store.TryLoad("science", out saved, out err);
+        var place = saved?.Surfaces["mainBar"].Placement;
+        ok(!ui.MainBarVerticalForTest && place?.Anchor == "bottomCenter"
            && MathF.Abs(place.OffsetX) < 0.01f && MathF.Abs(place.OffsetY) < 0.01f,
-            "native.main.preset-then-reset", $"{side}/{ui.MainBarVerticalForTest}/{place?.Anchor}");
+            "native.main.preset-then-reset", $"{ui.MainBarVerticalForTest}/{place?.Anchor}");
 
-        ui.SettingsSetCategoryForTest(0);
-        ClickToolbarRectVisible(ui, () => ui.ToolbarSecondarySwitchRectForTest);       // 方案把二级栏关了，开回来给下面复建用
-        // 扇区替换，连同上面的翻页条位置一起供重启复建校验偏好保持
+        // 扇区替换，连同翻页条位置一起供重启复建校验偏好保持（science 已开二级栏，直接改呼出盘）
         ui.SettingsSetCategoryForTest(4);
         ClickToolbarRectVisible(ui, () => ui.ToolbarRadialSectorRectForTest(2));
         ClickToolbarRectVisible(ui, () => ui.ToolbarRadialPoolRectForTest(laserIndex));

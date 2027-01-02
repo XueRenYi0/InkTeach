@@ -1417,6 +1417,19 @@ public sealed partial class FullUi
             IsChecked = () => _host?.State.Bars.LockedInClass == true,
             Execute = ToggleBarsLock,
         });
+        RegisterToolbarPresetResetAction();
+    }
+
+    private void RegisterToolbarPresetResetAction()
+    {
+        _actions.Register(new UiAction
+        {
+            Id = PresetResetActionId,
+            Label = "恢复本方案默认",
+            Hint = "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置",
+            Kind = UiActionKind.Command,
+            Execute = ResetActiveSubjectProfile,
+        });
     }
 
     private void RegisterLogAction(int hit, string label, string hint)
@@ -2912,7 +2925,9 @@ public sealed partial class FullUi
     private const int MoreHitBarsLock = 566;           // 浮动条布局顶部：上课时锁定条位置
     private const int MoreHitToolbarSubTab0 = 567;     // 工具栏页顶部分段子页签：按钮配置
     private const int MoreHitToolbarSubTab1 = 568;     // 工具栏页顶部分段子页签：浮动条布局
+    private const int MoreHitToolbarPresetReset = 569; // 教学方案卡右上角：恢复本方案默认
     private const string BarsLockActionId = "settings.bars.lock";
+    private const string PresetResetActionId = "settings.toolbar.presetReset";
     private static readonly string[] ToolbarSubTabLabels = { "按钮配置", "浮动条布局" };
     private const float ToolbarSubTabBandH = 38f;      // 顶部分段子页签总占位：30 高 + 8 间距
     private const float ToolbarSubTabTrackH = 30f;
@@ -2930,6 +2945,8 @@ public sealed partial class FullUi
         public int SubTab;
         public bool SyncLegacyMain;
         public int RadialSelectedSlot;
+        /// <summary>无盘宿主（自检/假宿主）下 5 套学科方案的隔离内存存储；切方案时读写只走这里。</summary>
+        public readonly Dictionary<string, UiProfile> MemoryProfiles = new(StringComparer.Ordinal);
         public bool GeomValid;
         public int GeomKey;
         public ToolbarSettingsGeometry Geom;
@@ -2959,7 +2976,7 @@ public sealed partial class FullUi
 
     private static bool IsToolbarSettingsHit(int hit)
         => hit is MoreHitToolbarLabels or MoreHitToolbarSecondary or MoreHitBarsLock
-           or MoreHitToolbarSubTab0 or MoreHitToolbarSubTab1
+           or MoreHitToolbarSubTab0 or MoreHitToolbarSubTab1 or MoreHitToolbarPresetReset
            || (hit >= MoreHitBars && hit < MoreHitBarsEnd)
            || (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
            || hit == MoreHitToolbarRadialLabels
@@ -2979,6 +2996,7 @@ public sealed partial class FullUi
         MoreHitToolbarSecondary => "settings.toolbar.secondary",
         MoreHitToolbarSubTab0 => ToolbarSubTabActionId(0),
         MoreHitToolbarSubTab1 => ToolbarSubTabActionId(1),
+        MoreHitToolbarPresetReset => PresetResetActionId,
         MoreHitToolbarRadialLabels => "settings.toolbar.radialLabels",
         MoreHitToolbarAssistiveDot => "settings.toolbar.assistiveDot",
         MoreHitToolbarRadialMaster => "settings.toolbar.radialPalette",
@@ -3165,7 +3183,7 @@ public sealed partial class FullUi
         state.Geom = ToolbarSettingsLayout.Compute(left, width, top, groups,
             UiLayoutSolver.IsVerticalMainBar(main), main?.Placement?.Anchor ?? "bottomCenter",
             main?.ShowLabels == true, sec?.Enabled == true,
-            pageBarEnabled, pageBarPos, assistiveDot);
+            pageBarEnabled, pageBarPos, assistiveDot, _profileSnapshot?.Id);
         state.GeomKey = key;
         state.GeomValid = true;
         return state.Geom;
@@ -3464,6 +3482,7 @@ public sealed partial class FullUi
             case MoreHitBarsLock: ToggleBarsLock(); break;
             case MoreHitToolbarSubTab0: SetToolbarSubTab(0); break;
             case MoreHitToolbarSubTab1: SetToolbarSubTab(1); break;
+            case MoreHitToolbarPresetReset: ResetActiveSubjectProfile(); break;
             default:
                 if (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
                     ActivateToolbarLayoutPreset(hit - MoreHitToolbarLayoutPreset);
@@ -3481,32 +3500,8 @@ public sealed partial class FullUi
 
     private void ActivateToolbarLayoutPreset(int index)
     {
-        if (index < 0 || index >= ToolbarSettingsLayout.LayoutPresets.Length) return;
-        var spec = ToolbarSettingsLayout.LayoutPresets[index];
-        var main = ReadToolbarSurface("mainBar");
-        WriteToolbarMainTemplate(spec.Vertical);
-        var pl = main?.Placement?.Clone() ?? new UiPlacement();
-        pl.Anchor = spec.Anchor;
-        pl.OffsetX = 0f;
-        pl.OffsetY = 0f;
-        WriteToolbarMainPlacement(pl);
-        WriteToolbarShowLabels(spec.ShowLabels);
-        WriteToolbarSecondaryEnabled(spec.SecondaryEnabled);
-
-        // 一键方案里翻页条和缩放条仍是一套：老师单独关掉的缩放条，换方案时跟着方案走。
-        SetBarSwitches(spec.PageBarEnabled, spec.PageBarEnabled);
-        _host?.Commands.SetPageBarPosition(spec.PageBarPos);
-        _host?.Commands.SetAssistiveDot(spec.AssistiveDot);
-
-        var p = EnsureToolbarProfileSnapshot();
-        if (spec.PageBarPos == PageZoomBarPosition.BottomLeft) p.Preferences.Remove(UiProfilePreferences.KeyPageBarPos);
-        else p.Preferences[UiProfilePreferences.KeyPageBarPos] = UiBarLayout.PageBarPositionKey(spec.PageBarPos);
-        if (spec.AssistiveDot) p.Preferences[UiProfilePreferences.KeyAssistiveDot] = "1";
-        else p.Preferences.Remove(UiProfilePreferences.KeyAssistiveDot);
-
-        _anchor = null;
-        CommitToolbarSettingsChange(anchorOrDirectionChanged: true);
-        SyncRadialPreview();
+        if (index < 0 || index >= UiProfileTemplates.SubjectIds.Length) return;
+        SwitchActiveProfile(UiProfileTemplates.SubjectIds[index]);
     }
 
     /// <summary>浮动条卡片里点了一个控件：只动这一条，别的条原样。</summary>
@@ -3544,6 +3539,7 @@ public sealed partial class FullUi
                 if (kind == BarKind.Main) ResetToolbarMainPlace();
                 break;
         }
+        PersistProfileSnapshot();               // 浮动条任何改动立即同步进当前学科方案文件
         Invalidate();
     }
 
@@ -3694,6 +3690,9 @@ public sealed partial class FullUi
             var g = EnsureToolbarSettingsGeometry();
             if (g.ControlRows[0].Contains(x, y)) return MoreHitToolbarLabels;
             if (g.ControlRows[1].Contains(x, y)) return MoreHitToolbarSecondary;
+            if (g.ActiveLayoutPreset >= 0 && !g.LayoutPresetReset.IsEmpty
+                && g.LayoutPresetReset.Contains(x, y))
+                return MoreHitToolbarPresetReset;
             for (int i = 0; i < g.LayoutPresets.Length; i++)
                 if (!g.LayoutPresets[i].IsEmpty && g.LayoutPresets[i].Contains(x, y))
                     return MoreHitToolbarLayoutPreset + i;
@@ -3824,18 +3823,25 @@ public sealed partial class FullUi
         var card = RectFromUi(g.LayoutPresetCard);
         if (card.IsEmpty) return;
         DrawToolbarSoftCard(ctx, card);
-        _widgets.TextLeftMiddle(ctx, "一键布局方案", RectFromUi(g.LayoutPresetTitle), 12f, Brush(ctx, InkCol));
-        var sub = RectFromUi(g.LayoutPresetSubTitle);
-        if (!sub.IsEmpty)
+        _widgets.TextLeftMiddle(ctx, "教学方案", RectFromUi(g.LayoutPresetTitle), 12f, Brush(ctx, InkCol));
+        var reset = RectFromUi(g.LayoutPresetReset);
+        if (!reset.IsEmpty && g.ActiveLayoutPreset >= 0)
         {
-            const string subText = "点选配齐，下方随时微调";
-            float tw = _widgets.Measure(subText, 11f);
+            const string resetText = "恢复本方案默认";
+            float tw = _widgets.Measure(resetText, 11f);
             var box = new RectF
             {
-                MinX = MathF.Max(sub.MinX, sub.MaxX - tw), MinY = sub.MinY,
-                MaxX = sub.MaxX, MaxY = sub.MaxY,
+                MinX = MathF.Max(reset.MinX, reset.MaxX - tw), MinY = reset.MinY,
+                MaxX = reset.MaxX, MaxY = reset.MaxY,
             };
-            _widgets.TextLeftMiddle(ctx, subText, box, 11f, Brush(ctx, MutedCol));
+            bool hot = _moreHover == MoreHitToolbarPresetReset;
+            if (hot)
+                ctx.FillRoundedRectangle(
+                    new RoundedRectangle(new Vortice.RawRectF(box.MinX - 4f, box.MinY + 1f,
+                        box.MaxX + 4f, box.MaxY - 1f), 6f, 6f),
+                    Brush(ctx, HoverCol));
+            _widgets.TextLeftMiddle(ctx, resetText, box, 11f,
+                Brush(ctx, hot ? ToolbarAccentText : MutedCol));
         }
         for (int i = 0; i < ToolbarSettingsLayout.LayoutPresets.Length && i < g.LayoutPresets.Length; i++)
         {
@@ -4025,7 +4031,17 @@ public sealed partial class FullUi
     {
         if (_host == null) return;
         _host.Commands.SetBarsLockedInClass(!_host.State.Bars.LockedInClass);
+        PersistProfileSnapshot();
         Invalidate();
+    }
+
+    private string CurrentSubjectSchemeName()
+    {
+        string id = _profileSnapshot?.Id ?? "";
+        if (string.IsNullOrEmpty(id)) return Loc.Tr(UiProfileTemplates.SubjectNames[0]);
+        int slot = UiProfileTemplates.SubjectSlotIndex(id);
+        if (slot >= 0) return Loc.Tr(UiProfileTemplates.SubjectNames[slot]);
+        return string.IsNullOrWhiteSpace(_profileSnapshot?.Name) ? Loc.Tr("自定义") : Loc.Tr(_profileSnapshot.Name);
     }
 
     private void DrawBarsSection(ID2D1DeviceContext ctx)
@@ -4034,8 +4050,18 @@ public sealed partial class FullUi
         bool locked = _host != null && _host.State.Bars.LockedInClass;
         _widgets.TextLeftMiddle(ctx, "上课时锁定条位置", RectFromUi(g.LockLabel), 13f, Brush(ctx, InkCol));
         DrawSwitch(ctx, RectFromUi(g.LockSwitch), locked);
-        _widgets.TextLeftMiddle(ctx, "在本页可直接拖条挪位置、拖圆点或滚轮改大小；开启锁定后平时防误拖。",
-            RectFromUi(g.Hint), 11f, Brush(ctx, MutedCol));
+        var hintBox = RectFromUi(g.Hint);
+        if (g.Hint.MaxY <= SettingsViewportTop() - 1f || g.Hint.MinY >= SettingsViewportBottom() + 1f)
+        {
+            /* 滚出视口不画 */
+        }
+        else
+        {
+            string hint = Loc.T(
+                "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）",
+                CurrentSubjectSchemeName());
+            _widgets.Text(ctx, hint, hintBox, 11f, Brush(ctx, MutedCol), center: false);
+        }
         foreach (var kind in BarsSettingsLayout.Order) DrawBarCard(ctx, kind, g.Cards[(int)kind]);
     }
 
@@ -4505,6 +4531,8 @@ public sealed partial class FullUi
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlCard);
     internal RectF ToolbarLayoutPresetRectForTest(int i)
         => RectFromUi(EnsureToolbarSettingsGeometry().LayoutPresets[Math.Clamp(i, 0, 4)]);
+    internal RectF ToolbarPresetResetRectForTest
+        => RectFromUi(EnsureToolbarSettingsGeometry().LayoutPresetReset);
     internal int ToolbarActiveLayoutPresetForTest => EnsureToolbarSettingsGeometry().ActiveLayoutPreset;
     internal RectF ToolbarDotRowRectForTest
         => RectFromUi(EnsureQuickRadialGeometry().DotRow);

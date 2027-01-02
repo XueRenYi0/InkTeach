@@ -44,7 +44,7 @@ internal sealed class ToolbarGroupPlan
     }
 }
 
-/// <summary>一键布局方案纯数据（5 套固定顺序；设置页与自检/应用共用）。</summary>
+/// <summary>5 套学科方案胶囊的纯数据（顺序与 UiProfileTemplates.SubjectIds 一致）。</summary>
 internal sealed class LayoutPresetSpec
 {
     public string Name;
@@ -62,7 +62,7 @@ internal sealed class ToolbarSettingsGeometry
 {
     public const int MaxCells = 32;
 
-    public UiRect LayoutPresetCard, LayoutPresetTitle, LayoutPresetSubTitle;
+    public UiRect LayoutPresetCard, LayoutPresetTitle, LayoutPresetReset;
     public readonly UiRect[] LayoutPresets = new UiRect[5];
     public int ActiveLayoutPreset = -1;
     public readonly UiRect[] Profiles = new UiRect[3];
@@ -114,37 +114,37 @@ internal static class ToolbarSettingsLayout
     {
         new()
         {
-            Name = "希沃经典", Vertical = false, Anchor = "bottomCenter", ShowLabels = true,
+            Name = "通用", Vertical = false, Anchor = "bottomCenter", ShowLabels = true,
             SecondaryEnabled = false, PageBarEnabled = true, PageBarPos = PageZoomBarPosition.BottomCorners,
             AssistiveDot = false,
         },
         new()
         {
-            Name = "大屏双侧", Vertical = false, Anchor = "bottomCenter", ShowLabels = true,
-            SecondaryEnabled = false, PageBarEnabled = true, PageBarPos = PageZoomBarPosition.Symmetric,
+            Name = "数学", Vertical = false, Anchor = "bottomCenter", ShowLabels = true,
+            SecondaryEnabled = true, PageBarEnabled = true, PageBarPos = PageZoomBarPosition.Symmetric,
             AssistiveDot = false,
         },
         new()
         {
-            Name = "侧栏授课", Vertical = true, Anchor = "midRight", ShowLabels = false,
-            SecondaryEnabled = false, PageBarEnabled = true, PageBarPos = PageZoomBarPosition.BottomCenter,
+            Name = "理科", Vertical = true, Anchor = "midRight", ShowLabels = false,
+            SecondaryEnabled = true, PageBarEnabled = true, PageBarPos = PageZoomBarPosition.BottomCenter,
             AssistiveDot = false,
         },
         new()
         {
-            Name = "极简演讲", Vertical = false, Anchor = "bottomCenter", ShowLabels = false,
-            SecondaryEnabled = false, PageBarEnabled = false, PageBarPos = PageZoomBarPosition.BottomLeft,
-            AssistiveDot = true,
-        },
-        new()
-        {
-            Name = "一体跟随", Vertical = false, Anchor = "bottomCenter", ShowLabels = true,
+            Name = "文科", Vertical = false, Anchor = "bottomCenter", ShowLabels = true,
             SecondaryEnabled = false, PageBarEnabled = true, PageBarPos = PageZoomBarPosition.FollowMainBar,
             AssistiveDot = false,
         },
+        new()
+        {
+            Name = "极简", Vertical = false, Anchor = "bottomCenter", ShowLabels = false,
+            SecondaryEnabled = false, PageBarEnabled = false, PageBarPos = PageZoomBarPosition.BottomLeft,
+            AssistiveDot = true,
+        },
     };
 
-    /// <summary>当前状态与 5 套一键预设的吻合序号（0..4）；不吻合返回 -1。极简演讲隐藏翻页条时忽略位置差异。</summary>
+    /// <summary>当前状态与 5 套学科方案规格的吻合序号（0..4）；不吻合返回 -1。极简隐藏翻页条时忽略位置差异。</summary>
     public static int MatchLayoutPreset(bool vertical, string anchor, bool showLabels,
         bool secondaryEnabled, bool pageBarEnabled, PageZoomBarPosition pageBarPos, bool assistiveDot)
     {
@@ -292,17 +292,19 @@ internal static class ToolbarSettingsLayout
     public static ToolbarSettingsGeometry Compute(float left, float width, float presetTop,
         ToolbarGroupPlan groups, bool vertical, string anchor, bool showLabels, bool secondaryEnabled,
         bool pageBarEnabled = true, PageZoomBarPosition pageBarPos = PageZoomBarPosition.BottomLeft,
-        bool assistiveDot = false)
+        bool assistiveDot = false, string profileId = null)
     {
         groups ??= new ToolbarGroupPlan();
+        int activePreset = string.IsNullOrEmpty(profileId)
+            ? MatchLayoutPreset(vertical, anchor, showLabels, secondaryEnabled, pageBarEnabled, pageBarPos, assistiveDot)
+            : UiProfileTemplates.SubjectSlotIndex(profileId);
         var g = new ToolbarSettingsGeometry
         {
             Groups = groups,
             Vertical = vertical,
             ShowLabels = showLabels,
             SecondaryEnabled = secondaryEnabled,
-            ActiveLayoutPreset = MatchLayoutPreset(vertical, anchor, showLabels, secondaryEnabled,
-                pageBarEnabled, pageBarPos, assistiveDot),
+            ActiveLayoutPreset = activePreset,
         };
 
         float y = presetTop;
@@ -312,7 +314,7 @@ internal static class ToolbarSettingsLayout
         float lpTitleY = y + CardPadY;
         float lpTitleW = MathF.Min(160f, MathF.Max(1f, lpInnerW * 0.42f));
         g.LayoutPresetTitle = UiRect.FromXYWH(lpInnerLeft, lpTitleY, lpTitleW, LayoutPresetTitleH);
-        g.LayoutPresetSubTitle = UiRect.FromXYWH(lpInnerLeft + lpTitleW, lpTitleY,
+        g.LayoutPresetReset = UiRect.FromXYWH(lpInnerLeft + lpTitleW, lpTitleY,
             MathF.Max(1f, lpInnerW - lpTitleW), LayoutPresetTitleH);
         float lpButtonTop = lpTitleY + LayoutPresetTitleH + LayoutPresetTitleGap;
         float lpButtonW = MathF.Max(1f,

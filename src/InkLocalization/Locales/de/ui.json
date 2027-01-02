@@ -310,7 +310,15 @@
     "显示翻页条": "Seitenleiste anzeigen",
     "显示缩放条": "Zoomleiste anzeigen",
     "翻页条待机半透明": "Seitenleisten im Leerlauf halbtransparent",
-    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Seiten- und Zoogleisten werden bei Inaktivität halbtransparent, damit Text darunter lesbar bleibt; Hover oder Klick macht sie sofort deckend, der erste Klick blättert"
+    "未操作翻页与缩放条时自动变半透明，不遮挡底层文字；移入或点击立刻变实，首点即翻页": "Seiten- und Zoogleisten werden bei Inaktivität halbtransparent, damit Text darunter lesbar bleibt; Hover oder Klick macht sie sofort deckend, der erste Klick blättert",
+    "通用": "Allgemein",
+    "数学": "Mathematik",
+    "理科": "Naturwissenschaften",
+    "文科": "Geisteswissenschaften",
+    "教学方案": "Unterrichtsprofile",
+    "恢复本方案默认": "Dieses Profil zurücksetzen",
+    "未操作翻页与缩放条时整条自动变淡（含图标与页码），移入或点击立刻变实；与「浮动条布局」中的外框不透明度可叠加": "Bei Inaktivität werden Seiten- und Zoomsleiste insgesamt (einschließlich Symbole und Seitenzahl) automatisch abgeblendet; Hover oder Klick macht sie sofort kräftig; kombinierbar mit der Rahmen-Deckkraft unter „Schwebende Leisten“",
+    "当前方案：{0} · 本页可拖条挪位置、拖圆点或滚轮改大小；不透明度仅调背景框（待机整体变淡在「课件与白板」开关）": "Aktuelles Profil: {0} · Leiste zum Verschieben ziehen, am Punkt oder mit dem Mausrad skalieren; Deckkraft betrifft nur den Rahmen (automatisches Abblenden im Leerlauf unter „Unterrichtsmaterial & Whiteboard“)",
+    "只把当前教学方案恢复为默认外观，不影响其它教学方案和全局设置": "Setzt nur das aktuelle Unterrichtsprofil auf das Standardaussehen zurück; andere Profile und globale Einstellungen bleiben unberührt"
   }
 }
-

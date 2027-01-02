@@ -261,6 +261,12 @@ internal sealed class UiHost : IUiHost, IEngineCommands
         => _engine.ApplyTouchGesturePrefs(prefs);
     /// <summary>Profile 浮动条布局契约：启动 / 切换 Profile 时推一次（无每帧成本）。</summary>
     public void ApplyBarLayout(UiBarLayoutProfile layout) => _engine.ApplyBarLayoutFromUi(layout);
+    /// <summary>学科方案隔离：完整采集 4 条设置 + 翻页/缩放条位置到目标字典。</summary>
+    public void CaptureBarProfilePrefs(IDictionary<string, string> target)
+        => _engine.CaptureBarProfilePrefs(target);
+    /// <summary>学科方案隔离：按目标方案恢复 bars.* 与条位置（缺失键清空）。</summary>
+    public void ApplyBarProfilePrefs(IReadOnlyDictionary<string, string> prefs)
+        => _engine.ApplyBarProfilePrefs(prefs);
     public void SetPrivacyConsent(bool on) => _engine.SetPrivacyConsentFromUi(on);
     public void BackupAllData() => _engine.BackupAllDataFromUi();
     public void RestoreFromBackup() => _engine.RestoreAllDataFromUi();

@@ -37,7 +37,7 @@ internal sealed class BarsSettingsGeometry
 internal static class BarsSettingsLayout
 {
     public const int CodesPerBar = 9;
-    public const float HintH = 46f, CardGap = 8f, PadX = 12f, PadY = 8f;
+    public const float HintH = 80f, CardGap = 8f, PadX = 12f, PadY = 8f;
     public const float HeadH = 30f, RowH = 34f, BottomPad = 8f;
     public const float SwitchW = 44f, SwitchH = 26f, SideLabelW = 24f;
     private const float Button = 28f, ValueW = 42f, StepperW = 152f, StepperGap = 12f;

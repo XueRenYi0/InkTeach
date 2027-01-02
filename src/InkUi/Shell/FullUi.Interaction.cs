@@ -2633,6 +2633,7 @@ public sealed partial class FullUi
             _barGrip.End();
             SettingsTouchUp(e);
             SaveBarPlace();
+            SavePrefs();
             return true;
         }
         if (_settingsBarDrag)
@@ -2858,6 +2859,7 @@ public sealed partial class FullUi
         if (dragged)
         {
             SaveBarPlace();
+            SavePrefs();
             return true;
         }
 

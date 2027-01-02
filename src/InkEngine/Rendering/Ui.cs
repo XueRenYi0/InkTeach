@@ -898,6 +898,18 @@ public interface IEngineCommands
     /// </summary>
     void ApplyBarLayout(UiBarLayoutProfile layout) { }
 
+    /// <summary>
+    /// 把当前 4 个浮动条设置 + 翻页/缩放条位置坐标完整采集进 target（学科方案隔离持久化）。
+    /// 默认空实现 = 不支持 Profile 条偏好的自检/无界面宿主保持旧行为。
+    /// </summary>
+    void CaptureBarProfilePrefs(IDictionary<string, string> target) { }
+
+    /// <summary>
+    /// 按目标学科方案恢复 bars.* 与条位置：缺失键清空后重载 Bars/位置，只动条相关设置，不碰全局项。
+    /// 默认空实现 = 不支持 Profile 条偏好的宿主保持旧行为。
+    /// </summary>
+    void ApplyBarProfilePrefs(IReadOnlyDictionary<string, string> prefs) { }
+
     /// <summary>设备与性能统计开关（关闭会停止后续上传并尝试删除旧设备卡）。</summary>
     void SetPrivacyConsent(bool on);
 

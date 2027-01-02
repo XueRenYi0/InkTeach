@@ -363,11 +363,13 @@ internal static class UnitTestsToolbarSettings
     internal static void ToolbarSettings_LayoutPresets_MatchAndGeometry()
     {
         Check.Equal(5, ToolbarSettingsLayout.LayoutPresets.Length);
-        Check.Equal("希沃经典", ToolbarSettingsLayout.LayoutPresets[0].Name);
-        Check.Equal("大屏双侧", ToolbarSettingsLayout.LayoutPresets[1].Name);
-        Check.Equal("侧栏授课", ToolbarSettingsLayout.LayoutPresets[2].Name);
-        Check.Equal("极简演讲", ToolbarSettingsLayout.LayoutPresets[3].Name);
-        Check.Equal("一体跟随", ToolbarSettingsLayout.LayoutPresets[4].Name);
+        Check.Equal("通用", ToolbarSettingsLayout.LayoutPresets[0].Name);
+        Check.Equal("数学", ToolbarSettingsLayout.LayoutPresets[1].Name);
+        Check.Equal("理科", ToolbarSettingsLayout.LayoutPresets[2].Name);
+        Check.Equal("文科", ToolbarSettingsLayout.LayoutPresets[3].Name);
+        Check.Equal("极简", ToolbarSettingsLayout.LayoutPresets[4].Name);
+        for (int i = 0; i < ToolbarSettingsLayout.LayoutPresets.Length; i++)
+            Check.Equal(UiProfileTemplates.SubjectNames[i], ToolbarSettingsLayout.LayoutPresets[i].Name);
 
         for (int i = 0; i < ToolbarSettingsLayout.LayoutPresets.Length; i++)
         {
@@ -376,8 +378,8 @@ internal static class UnitTestsToolbarSettings
                 s.Vertical, s.Anchor, s.ShowLabels, s.SecondaryEnabled,
                 s.PageBarEnabled, s.PageBarPos, s.AssistiveDot), s.Name);
         }
-        // 极简演讲隐藏翻页条时忽略位置差异
-        Check.Equal(3, ToolbarSettingsLayout.MatchLayoutPreset(
+        // 极简隐藏翻页条时忽略位置差异
+        Check.Equal(4, ToolbarSettingsLayout.MatchLayoutPreset(
             false, "bottomCenter", false, false, false, PageZoomBarPosition.FollowAbove, true));
         // 其余 4 套严格比对位置；任意微调失配返回 -1
         Check.Equal(-1, ToolbarSettingsLayout.MatchLayoutPreset(
@@ -392,10 +394,11 @@ internal static class UnitTestsToolbarSettings
         int[] fallback = FallbackOrder();
         var groups = ToolbarSettingsLayout.ComputeGroups(MainItems(), new List<string>(), false, fallback);
         var g = ToolbarSettingsLayout.Compute(0f, 480f, 0f, groups,
-            false, "bottomCenter", true, false, true, PageZoomBarPosition.BottomCorners, false);
+            false, "bottomCenter", true, false, true, PageZoomBarPosition.BottomCorners, false,
+            profileId: UiProfileTemplates.SubjectIds[0]);
         Check.Equal(0, g.ActiveLayoutPreset);
-        Check.True(!g.LayoutPresetCard.IsEmpty && !g.LayoutPresetTitle.IsEmpty && !g.LayoutPresetSubTitle.IsEmpty,
-            "一键布局方案卡应完整");
+        Check.True(!g.LayoutPresetCard.IsEmpty && !g.LayoutPresetTitle.IsEmpty && !g.LayoutPresetReset.IsEmpty,
+            "教学方案卡应包含标题与恢复默认链接");
         Check.Near(ToolbarSettingsLayout.LayoutPresetCardH, g.LayoutPresetCard.Height, 0.01f);
         Check.Equal(5, g.LayoutPresets.Length);
         for (int i = 0; i < 5; i++)
@@ -404,7 +407,7 @@ internal static class UnitTestsToolbarSettings
             Check.True(!b.IsEmpty && b.MinX >= g.LayoutPresetCard.MinX - 0.01f
                        && b.MaxX <= g.LayoutPresetCard.MaxX + 0.01f
                        && b.MinY >= g.LayoutPresetCard.MinY - 0.01f
-                       && b.MaxY <= g.LayoutPresetCard.MaxY + 0.01f,
+                       && b.MaxY <= g.LayoutPresetCard.MaxY - 0.01f,
                 $"预设按钮 {i} 应落在卡内");
             Check.Near(ToolbarSettingsLayout.LayoutPresetButtonH, b.Height, 0.01f);
             Check.True(b.MinX >= g.LayoutPresetCard.MinX && b.MaxY < g.Profiles[0].MinY,
@@ -412,8 +415,29 @@ internal static class UnitTestsToolbarSettings
             for (int j = i + 1; j < 5; j++)
                 Check.True(b.MaxX <= g.LayoutPresets[j].MinX + 0.01f, "5 套预设按钮应等宽并排且不重叠");
         }
+        Check.True(g.LayoutPresetReset.MinX >= g.LayoutPresetTitle.MaxX - 0.01f
+                   && g.LayoutPresetReset.MaxX <= g.LayoutPresetCard.MaxX - ToolbarSettingsLayout.CardPadX + 0.01f
+                   && g.LayoutPresetReset.MaxY <= g.LayoutPresets[0].MinY + 0.01f,
+            "恢复本方案默认链接应在标题右侧且不压方案按钮");
         Check.Near(ToolbarSettingsLayout.EstimatedSectionHeight(groups, 480f, false),
             g.ContentHeight, 0.01f);
+        // 当前方案胶囊按 Profile ID 匹配：legacy/default 归通用，外部自定义 = -1
+        for (int i = 0; i < UiProfileTemplates.SubjectIds.Length; i++)
+        {
+            var gi = ToolbarSettingsLayout.Compute(0f, 480f, 0f, groups,
+                false, "bottomCenter", true, false, true, PageZoomBarPosition.BottomCorners, false,
+                profileId: UiProfileTemplates.SubjectIds[i]);
+            Check.Equal(i, gi.ActiveLayoutPreset, $"学科方案胶囊 {i} 应高亮");
+        }
+        Check.Equal(0, ToolbarSettingsLayout.Compute(0f, 480f, 0f, groups,
+            false, "bottomCenter", true, false, true, PageZoomBarPosition.BottomCorners, false,
+            profileId: "legacy").ActiveLayoutPreset, "legacy 映射到通用");
+        Check.Equal(0, ToolbarSettingsLayout.Compute(0f, 480f, 0f, groups,
+            false, "bottomCenter", true, false, true, PageZoomBarPosition.BottomCorners, false,
+            profileId: "default").ActiveLayoutPreset, "default 映射到通用");
+        Check.Equal(-1, ToolbarSettingsLayout.Compute(0f, 480f, 0f, groups,
+            false, "bottomCenter", true, false, true, PageZoomBarPosition.BottomCorners, false,
+            profileId: "layout-native").ActiveLayoutPreset, "外部自定义 Profile 不高亮任何学科胶囊");
         var gMismatch = ToolbarSettingsLayout.Compute(0f, 480f, 0f, groups,
             false, "bottomCenter", true, false, true, PageZoomBarPosition.BottomCenter, false);
         Check.Equal(-1, gMismatch.ActiveLayoutPreset);

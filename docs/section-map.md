@@ -1024,6 +1024,20 @@
 | 403 | `internal sealed class BarLayoutRuntime` |
 | 475 | `public partial class InkEngine` |
 
+## src/InkEngine/Ppt/BarSetup.cs（685 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 14 | `public enum BarKind { Side, Page, Zoom, Main }` |
+| 37 | `public sealed class BarSetup` |
+| 207 | `public sealed class BarGrip` |
+| 280 | `public partial class InkEngine` |
+
+| 行 | 段落 |
+| --- | --- |
+| 282 | 四个条各自的大小 / 透明度 / 开关 / 位置（2027-01-01，状态见 BarSetup） |
+| 607 | 设置页里用鼠标摆条：角上圆点改大小、侧边条按住挪（翻页 / 放大条的挪动在 Ppt.cs） |
+
 ## src/InkEngine/Ppt/Ppt.cs（3,542 行）
 
 | 行 | 顶层类型 |
@@ -1286,7 +1300,7 @@
 | --- | --- |
 | 23 | 界面层 |
 
-## src/InkEngine/Rendering/Ui.cs（2,349 行）
+## src/InkEngine/Rendering/Ui.cs（2,361 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1296,21 +1310,21 @@
 | 420 | `public enum ArrowActionMode` |
 | 433 | `public static class ArrowActionModePrefs` |
 | 461 | `public interface IEngineCommands` |
-| 1156 | `public static class InkPalette` |
-| 1394 | `public static class Hsv` |
-| 1446 | `public static class ShapeSpec` |
-| 1659 | `public static class HotkeyMods` |
-| 1683 | `public static class LibraryCategoryIds` |
-| 1691 | `public enum BarIdleMode { Off = 0, StowEdge = 1, PptOnlyTray = 2 }` |
-| 2154 | `public sealed class PluginUiItem` |
-| 2207 | `public enum UiTouchScrollPhase` |
-| 2243 | `public static class UiTouchFling` |
-| 2335 | `public sealed class NullUi : IOverlayUi` |
+| 1168 | `public static class InkPalette` |
+| 1406 | `public static class Hsv` |
+| 1458 | `public static class ShapeSpec` |
+| 1671 | `public static class HotkeyMods` |
+| 1695 | `public static class LibraryCategoryIds` |
+| 1703 | `public enum BarIdleMode { Off = 0, StowEdge = 1, PptOnlyTray = 2 }` |
+| 2166 | `public sealed class PluginUiItem` |
+| 2219 | `public enum UiTouchScrollPhase` |
+| 2255 | `public static class UiTouchFling` |
+| 2347 | `public sealed class NullUi : IOverlayUi` |
 
 | 行 | 段落 |
 | --- | --- |
 | 731 | 四个条各自的设置（2027-01-01，见 BarSetup）：侧边翻页条 / 底部翻页条 / 放大条 / 批注栏 |
-| 1586 | 正多边形（2026-12-12） |
+| 1598 | 正多边形（2026-12-12） |
 
 ## src/InkEngine/Shapes/ConicAuxGeometry.cs（798 行）
 
@@ -2641,6 +2655,18 @@
 | 1552 | 2026-09-26 定稿（用户挑的 A′）：**一支大笔 ＋ 两道明显断开的虚线 ＋ 一个点** |
 | 1568 | 2026-09-27：照 ClassIn 的"**笔头 ＋ 一个发光提示**" |
 
+## src/InkUi/Framework/UiProfiles.cs（750 行）
+
+| 行 | 顶层类型 |
+| --- | --- |
+| 9 | `internal sealed class UiPlacement` |
+| 25 | `internal sealed class UiSurfaceConfig` |
+| 47 | `internal sealed class UiSurfaceOverride` |
+| 69 | `internal sealed class UiProfile` |
+| 139 | `internal static class UiRuntimeMode` |
+| 164 | `internal static class UiProfileJson` |
+| 413 | `internal static class UiProfileTemplates` |
+
 ## src/InkUi/Panels/FullUi.BandCard.cs（950 行）
 
 | 行 | 顶层类型 |
@@ -2744,16 +2770,16 @@
 | 428 | 画笔属性卡精调区（展开/收起 + 两行滑条 + 实时笔槽预览） |
 | 660 | 自检钩子 |
 
-## src/InkUi/Panels/FullUi.Settings.cs（5,090 行）
+## src/InkUi/Panels/FullUi.Settings.cs（5,118 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 26 | `public sealed partial class FullUi` |
 | 40 | `private enum BandAction { None = 0, SelectAll, Copy, Paste, PasteImage }` |
-| 1832 | `private enum SettingsCategory` |
-| 1904 | `private sealed class HotkeyFeedback` |
-| 2031 | `private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6, Pressure = 7 }` |
-| 2927 | `private sealed class ToolbarSettingsUiState` |
+| 1845 | `private enum SettingsCategory` |
+| 1917 | `private sealed class HotkeyFeedback` |
+| 2044 | `private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6, Pressure = 7 }` |
+| 2942 | `private sealed class ToolbarSettingsUiState` |
 
 | 行 | 段落 |
 | --- | --- |
@@ -2764,19 +2790,19 @@
 | 1053 | 右栏：常用色 + 最近（荧光笔再多一段 5 档浓度） |
 | 1224 | 档位与钉住（「更多」面板「工具条」那一组在用） |
 | 1299 | UI 动作表：设置行（A0） |
-| 1856 | 设置页分组卡片尺度（逻辑像素，2026-12-29 方案 B） |
-| 1863 | 设置 → 快捷键（可视化改键） |
-| 1943 | UI 动作表（A0，2026-11-08） |
-| 2019 | 语言下拉（2026-11-13） |
-| 2153 | A1：PageHost 适配（现有绘制/命中仍读 _morePage） |
-| 2243 | 日志与反馈页 |
-| 2712 | 设置页双指纵滑（UI 自己记两根手指；见字段注释） |
-| 2900 | 原生「设置 → 工具栏」：状态 / 布局缓存 / 交互 / 绘制 |
-| 3739 | 统一分组卡片视觉（浅色 / 深色双适配，2026-12-29 方案 B） |
-| 4275 | 设置 → 手势与滚轮（2026-12-29） |
-| 4477 | 自检钩子 |
-| 4539 | 设置 → 快捷键（可视化自定义 + 实时双层冲突检测 + 录入态） |
-| 5039 | 设置 → 手势与滚轮：自检钩子（2026-12-29） |
+| 1869 | 设置页分组卡片尺度（逻辑像素，2026-12-29 方案 B） |
+| 1876 | 设置 → 快捷键（可视化改键） |
+| 1956 | UI 动作表（A0，2026-11-08） |
+| 2032 | 语言下拉（2026-11-13） |
+| 2166 | A1：PageHost 适配（现有绘制/命中仍读 _morePage） |
+| 2256 | 日志与反馈页 |
+| 2725 | 设置页双指纵滑（UI 自己记两根手指；见字段注释） |
+| 2913 | 原生「设置 → 工具栏」：状态 / 布局缓存 / 交互 / 绘制 |
+| 3738 | 统一分组卡片视觉（浅色 / 深色双适配，2026-12-29 方案 B） |
+| 4301 | 设置 → 手势与滚轮（2026-12-29） |
+| 4503 | 自检钩子 |
+| 4567 | 设置 → 快捷键（可视化自定义 + 实时双层冲突检测 + 录入态） |
+| 5067 | 设置 → 手势与滚轮：自检钩子（2026-12-29） |
 
 ## src/InkUi/Panels/FullUi.Settings.PenPicker.cs（700 行）
 
@@ -2788,7 +2814,7 @@
 | --- | --- |
 | 449 | 卡片外：先看是不是色片，再关 |
 
-## src/InkUi/Shell/FullUi.cs（3,281 行）
+## src/InkUi/Shell/FullUi.cs（3,476 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2801,7 +2827,7 @@
 | 366 | `private enum BandDensity { Minimal = 0, Compact = 1, Regular = 2, Full = 3 }` |
 | 589 | `private enum Row { DarkTheme, AutoHide, UiSize, Language, Pressure, PressureCurve, Taper, Predict, TouchMode, ClearOnArrow, Privacy, RestoreInk, PptAutoSave, HistoryDays, BackupAll, RestoreAll, ExportConfig, ImportConfig, AutoStart, FileOpenWith, DesktopShortcuts, AiApi, PageEdge, BarOnlyPpt, PageBarIdleFade, CanvasTopmost, WheelPpt, WheelBoard, WheelDesktop, TwoFingerVerticalAnno, TwoFingerVerticalBoard, TwoFingerHorizontal, TwoFingerRadial, ThreeFingerAction, LongPressSelect, TwoFingerPinch, FourFingerAction, PalmErase }` |
 | 1082 | `private sealed class ProfileStartupContext` |
-| 2133 | `private enum DockEdge { None = 0, Bottom = 1, Top = 2, Left = 3, Right = 4 }` |
+| 2328 | `private enum DockEdge { None = 0, Bottom = 1, Top = 2, Left = 3, Right = 4 }` |
 
 | 行 | 段落 |
 | --- | --- |
@@ -2816,13 +2842,13 @@
 | 694 | 静态底缓存：**想清楚了再做，现在没做** |
 | 895 | 界面自己的偏好（存哪儿、怎么存由引擎负责，这里只管键的含义） |
 | 1341 | P3.4c-part2：三区运行时 override 解析/缓存/应用 |
-| 2222 | 主条外面的统一退出尾按钮（白板 / PPT / PDF 共用） |
-| 2603 | 主栏位置存盘 |
-| 2708 | 上带（当前工具的设置条） |
-| 2876 | 白板那一格的色带（2026-09-27 重排） |
-| 2938 | 字号菜单（点按钮弹出） |
+| 2417 | 主条外面的统一退出尾按钮（白板 / PPT / PDF 共用） |
+| 2798 | 主栏位置存盘 |
+| 2903 | 上带（当前工具的设置条） |
+| 3071 | 白板那一格的色带（2026-09-27 重排） |
+| 3133 | 字号菜单（点按钮弹出） |
 
-## src/InkUi/Shell/FullUi.Interaction.cs（3,374 行）
+## src/InkUi/Shell/FullUi.Interaction.cs（3,376 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2840,12 +2866,12 @@
 | 1497 | 贴边隐藏 |
 | 2009 | 触摸/笔长按（2026-10-02 第二轮） |
 | 2143 | 设置页里摆批注栏：角上圆点 / 滚轮改大小（按住条身挪位置见 `_settingsBarDrag`） |
-| 2814 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
-| 3245 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
-| 3257 | 收藏弹窗开合：**不切换、不展开色带** |
-| 3268 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
-| 3292 | 进放映的那一刻：**展开，位置用老师定的那个** |
+| 2815 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
+| 3247 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
+| 3259 | 收藏弹窗开合：**不切换、不展开色带** |
+| 3270 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
+| 3294 | 进放映的那一刻：**展开，位置用老师定的那个** |
 
 ---
 
-共 149 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`
+共 151 个文件。重跑：`powershell -ExecutionPolicy Bypass -File tools/gen-section-map.ps1`

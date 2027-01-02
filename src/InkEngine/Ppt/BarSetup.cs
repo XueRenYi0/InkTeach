@@ -4,6 +4,7 @@
 // [落盘 Key] bars.*（默认值不写项）；bars.own = "1" 表示已经和「整体大小 / 共用透明度」脱钩。
 // [测试] --unittest BarSetup
 
+using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 
@@ -65,6 +66,49 @@ public sealed class BarSetup
 
     public static readonly Vector2 Unset = new(float.NaN, float.NaN);
     public bool SideExplicit => LeftOn.HasValue || RightOn.HasValue;
+
+    /// <summary>学科方案隔离的全部 bars.* 键（完整采集/还原/清理用同一份名单）。</summary>
+    public static readonly string[] PrefKeys =
+    {
+        "bars.side.scale", "bars.side.opacity",
+        "bars.page.scale", "bars.page.opacity",
+        "bars.zoom.scale", "bars.zoom.opacity",
+        "bars.main.scale", "bars.main.opacity",
+        "bars.own", "bars.split", "bars.side.left", "bars.side.right",
+        "bars.side.leftX", "bars.side.leftY", "bars.side.rightX", "bars.side.rightY",
+        "bars.main.off", "bars.lock",
+    };
+
+    /// <summary>翻页条 / 缩放条拖动位置键（学科方案隔离，归属引擎当前条位置）。</summary>
+    public static readonly string[] PositionPrefKeys =
+    {
+        "pptBarX", "pptBarY", "docZoomBarX", "docZoomBarY",
+    };
+
+    public void CaptureTo(Action<string, string> save)
+    {
+        if (save == null) return;
+        var inv = CultureInfo.InvariantCulture;
+        for (int i = 0; i < Kinds; i++)
+        {
+            save("bars." + Keys[i] + ".scale",
+                float.IsNaN(_scale[i]) ? null : _scale[i].ToString("0.##", inv));
+            save("bars." + Keys[i] + ".opacity",
+                float.IsNaN(_opacity[i]) ? null : _opacity[i].ToString("0.##", inv));
+        }
+        save("bars.own", Adopted ? "1" : null);
+        save("bars.split", !Detached ? null : (PageVertical ? "v" : "h") + (ZoomVertical ? "v" : "h"));
+        save("bars.side.left", LeftOn is bool l ? (l ? "1" : "0") : null);
+        save("bars.side.right", RightOn is bool r ? (r ? "1" : "0") : null);
+        for (int s = 0; s < 2; s++)
+        {
+            bool set = !float.IsNaN(SidePos[s].X) && !float.IsNaN(SidePos[s].Y);
+            save(SideKey(s, 'X'), set ? SidePos[s].X.ToString("F1", inv) : null);
+            save(SideKey(s, 'Y'), set ? SidePos[s].Y.ToString("F1", inv) : null);
+        }
+        save("bars.main.off", MainOff ? "1" : null);
+        save("bars.lock", LockedInClass ? "1" : null);
+    }
 
     public float Scale(BarKind k, float overall)
         => !float.IsNaN(_scale[(int)k]) ? _scale[(int)k] : Adopted ? 1f : overall;
@@ -346,12 +390,13 @@ public partial class InkEngine
         Bars.SidePos[left ? 0 : 1] = new Vector2(at.X - s.MinX, at.Y - s.MinY) / DpiScale;
     }
 
-    /// <summary>选了一整套摆法（一键方案 / 九宫格）：条回到那套摆法里，大小、透明度、左右开关照旧。</summary>
-    private void DropOwnLayout(PageZoomBarPosition pos)
+    /// <summary>选了一整套摆法（一键方案 / 九宫格）：条回到那套摆法里，大小、透明度照旧。</summary>
+    internal void DropOwnLayout(PageZoomBarPosition pos)
     {
         Bars.Detached = false;
         Bars.SidePos[0] = Bars.SidePos[1] = BarSetup.Unset;
-        if (pos == PageZoomBarPosition.Symmetric) Bars.LeftOn = Bars.RightOn = null;   // 这套摆法自带对侧那一条
+        Bars.LeftOn = Bars.RightOn = null;   // 其余摆法不带侧边条：整套切换后清掉上一套的左右开关残留
+        Bars.MainOff = false;                // 整套切换不沿用上一套把批注栏藏起来的状态
         Bars.SaveLayout(SetUiPref);
     }
 
@@ -499,6 +544,64 @@ public partial class InkEngine
         Bars.SaveLayout(SetUiPref);
         NotifyUiStateChanged();
         _dirty = true;
+    }
+
+    /// <summary>把当前 4 条设置 + 翻页/缩放条位置坐标完整导进字典（学科方案 Profile 隔离持久化用）。</summary>
+    internal void CaptureBarProfilePrefs(IDictionary<string, string> target)
+    {
+        if (target == null) return;
+        foreach (var key in BarSetup.PrefKeys) target.Remove(key);
+        foreach (var key in BarSetup.PositionPrefKeys) target.Remove(key);
+        Bars.CaptureTo((key, value) =>
+        {
+            if (value == null) target.Remove(key);
+            else target[key] = value;
+        });
+        var screen = ScreenRectPhysical();
+        var inv = CultureInfo.InvariantCulture;
+        if (!float.IsNaN(_pptBarX) && !float.IsNaN(_pptBarY))
+        {
+            target[PptBarXPref] = ((_pptBarX - screen.MinX) / DpiScale).ToString("F1", inv);
+            target[PptBarYPref] = ((_pptBarY - screen.MinY) / DpiScale).ToString("F1", inv);
+        }
+        else
+        {
+            // 还没进过 PPT / 文档时内存字段为 NaN：位置仍在 UiPrefs 里，按偏好采集别把当前方案的位置清空。
+            string sx = GetUiPref(PptBarXPref), sy = GetUiPref(PptBarYPref);
+            if (sx != null && sy != null) { target[PptBarXPref] = sx; target[PptBarYPref] = sy; }
+        }
+        if (!float.IsNaN(_docZoomBar.X) && !float.IsNaN(_docZoomBar.Y))
+        {
+            target[DocZoomBarXPref] = ((_docZoomBar.X - screen.MinX) / DpiScale).ToString("F1", inv);
+            target[DocZoomBarYPref] = ((_docZoomBar.Y - screen.MinY) / DpiScale).ToString("F1", inv);
+        }
+        else
+        {
+            string zx = GetUiPref(DocZoomBarXPref), zy = GetUiPref(DocZoomBarYPref);
+            if (zx != null && zy != null) { target[DocZoomBarXPref] = zx; target[DocZoomBarYPref] = zy; }
+        }
+    }
+
+    /// <summary>按目标学科方案同步 bars.* 与位置键；缺失键清空，防止上一条方案的设置残留污染。</summary>
+    internal void ApplyBarProfilePrefs(IReadOnlyDictionary<string, string> prefs)
+    {
+        bool wasAdopted = Bars.Adopted;
+        bool hadOwn = prefs != null && prefs.ContainsKey("bars.own");
+        foreach (var key in BarSetup.PrefKeys)
+            SetUiPref(key, prefs != null && prefs.TryGetValue(key, out var v) ? v : null);
+        foreach (var key in BarSetup.PositionPrefKeys)
+            SetUiPref(key, prefs != null && prefs.TryGetValue(key, out var v) ? v : null);
+        Bars.Load(GetUiPref);
+        if (wasAdopted && !hadOwn) Bars.Adopted = true;   // 老/自定义方案漏写 own：不把全局整体大小/透明度混进条里
+        _pptBarX = _pptBarY = float.NaN;
+        _docZoomBar.X = _docZoomBar.Y = float.NaN;
+        BarLayout.ResetPptAuto();
+        BarLayout.ResetDocZoomAuto();
+        LoadPptBarPos();
+        LoadDocZoomBarPos();
+        _dirty = true;
+        UiScaleChanged();
+        BarsChanged();
     }
 
     // ---- 设置页里用鼠标摆条：角上圆点改大小、侧边条按住挪（翻页 / 放大条的挪动在 Ppt.cs）----
