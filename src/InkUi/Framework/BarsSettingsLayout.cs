@@ -26,7 +26,7 @@ internal sealed class BarCardGeometry
 internal sealed class BarsSettingsGeometry
 {
     public float Left, Width, Top, ContentHeight;
-    public UiRect Hint;
+    public UiRect LockLabel, LockSwitch, Hint;
     public readonly BarCardGeometry[] Cards = new BarCardGeometry[4];
 }
 
@@ -37,7 +37,7 @@ internal sealed class BarsSettingsGeometry
 internal static class BarsSettingsLayout
 {
     public const int CodesPerBar = 9;
-    public const float HintH = 38f, CardGap = 8f, PadX = 12f, PadY = 8f;
+    public const float HintH = 46f, CardGap = 8f, PadX = 12f, PadY = 8f;
     public const float HeadH = 30f, RowH = 34f, BottomPad = 8f;
     public const float SwitchW = 44f, SwitchH = 26f, SideLabelW = 24f;
     private const float Button = 28f, ValueW = 42f, StepperW = 152f, StepperGap = 12f;
@@ -63,7 +63,9 @@ internal static class BarsSettingsLayout
     public static BarsSettingsGeometry Compute(float left, float width, float top)
     {
         var g = new BarsSettingsGeometry { Left = left, Width = width, Top = top };
-        g.Hint = UiRect.FromXYWH(left, top, width, HintH);
+        g.LockSwitch = UiRect.FromXYWH(left + width - PadX - SwitchW, top + (24f - SwitchH) * 0.5f + 2f, SwitchW, SwitchH);
+        g.LockLabel = UiRect.FromXYWH(left + PadX, top, MathF.Max(1f, g.LockSwitch.MinX - 10f - (left + PadX)), 24f);
+        g.Hint = UiRect.FromXYWH(left + PadX, top + 24f, MathF.Max(1f, g.LockSwitch.MinX - 10f - (left + PadX)), HintH - 24f);
         bool oneRow = width - PadX * 2f >= OneRowW;
         float cardH = PadY * 2f + HeadH + RowH * (oneRow ? 1f : 2f);
         float y = top + HintH;
@@ -131,4 +133,9 @@ internal static class BarsSettingsLayout
                 if (!g.Cards[k].Parts[p].IsEmpty && g.Cards[k].Parts[p].Contains(x, y)) return k * CodesPerBar + p;
         return -1;
     }
+
+    /// <summary>点没点中顶部的「上课时锁定条位置」那一行（文字或开关都算）。</summary>
+    public static bool LockHitAt(BarsSettingsGeometry g, float x, float y)
+        => (!g.LockSwitch.IsEmpty && g.LockSwitch.Contains(x, y))
+           || (!g.LockLabel.IsEmpty && g.LockLabel.Contains(x, y));
 }

@@ -855,7 +855,7 @@ public sealed partial class FullUi
 
     private void BuildSettingsFocusTargets()
     {
-        var targets = new List<FocusTarget>(SettingsCatNames.Length + Rows.Length);
+        var targets = new List<FocusTarget>(SettingsCatNames.Length + Rows.Length + 1);
         foreach (var cat in SettingsNavOrder)
             targets.Add(new FocusTarget(SettingsNavActionId((int)cat), SettingsNavItemRect((int)cat), true));
         for (int i = 0; i < Rows.Length; i++)
@@ -863,6 +863,11 @@ public sealed partial class FullUi
             var rect = MoreRowRect(i);
             if (rect.IsEmpty) continue;
             targets.Add(new FocusTarget(RowActionId(Rows[i].Kind), rect, !IsGrayRow(i)));
+        }
+        if (_settingsCat == SettingsCategory.Bars)
+        {
+            var lockRect = RectFromUi(EnsureBarsGeometry().LockSwitch);
+            if (!lockRect.IsEmpty) targets.Add(new FocusTarget(BarsLockActionId, lockRect, true));
         }
         _focusRing.SetTargets(targets, _settingsFocusId);
     }
@@ -884,6 +889,8 @@ public sealed partial class FullUi
                     MaxX = r.MaxX - 6f, MaxY = r.MaxY - 2f,
                 };
             }
+        if (string.Equals(BarsLockActionId, id, StringComparison.Ordinal) && _settingsCat == SettingsCategory.Bars)
+            return RectFromUi(EnsureBarsGeometry().LockSwitch);
         return RectF.Empty;
     }
 
@@ -1376,6 +1383,16 @@ public sealed partial class FullUi
         RegisterLogAction(MoreHitLogGroup, "复制群号", "复制反馈 QQ 群号");
         RegisterLogAction(MoreHitLogGroupUrl, "复制加群链接", "复制能直接唤起 QQ 的加群短链");
         RegisterLogAction(MoreHitLogQr, "群二维码", "整屏显示二维码，手机扫码加群");
+
+        _actions.Register(new UiAction
+        {
+            Id = BarsLockActionId,
+            Label = "上课时锁定条位置",
+            Hint = "开启后上课时防误拖；在「四个条」这一页仍可直接拖动调整",
+            Kind = UiActionKind.Toggle,
+            IsChecked = () => _host?.State.Bars.LockedInClass == true,
+            Execute = ToggleBarsLock,
+        });
     }
 
     private void RegisterLogAction(int hit, string label, string hint)
@@ -2837,6 +2854,8 @@ public sealed partial class FullUi
     private const int MoreHitToolbarLayoutPreset = 366; // 366..370 5 套一键布局方案
     private const int MoreHitBars = 530;              // 530..565「四个条」：条 × 9 + 控件（BarPart）
     private const int MoreHitBarsEnd = MoreHitBars + 4 * BarsSettingsLayout.CodesPerBar;
+    private const int MoreHitBarsLock = 566;           // 「四个条」顶部：上课时锁定条位置
+    private const string BarsLockActionId = "settings.bars.lock";
     private const int MoreHitToolbarRadialLabels = 389; // 呼出盘显示文字开关
     private const int MoreHitToolbarAssistiveDot = 390; // 小白点开关
     private const int MoreHitToolbarRadialReset = 391;  // 呼出盘 8 扇区恢复默认
@@ -2876,7 +2895,7 @@ public sealed partial class FullUi
     private readonly ToolbarSettingsUiState _toolbarUi = new();
 
     private static bool IsToolbarSettingsHit(int hit)
-        => hit is MoreHitToolbarLabels or MoreHitToolbarSecondary
+        => hit is MoreHitToolbarLabels or MoreHitToolbarSecondary or MoreHitBarsLock
            || (hit >= MoreHitBars && hit < MoreHitBarsEnd)
            || (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
            || hit == MoreHitToolbarRadialLabels
@@ -2895,6 +2914,7 @@ public sealed partial class FullUi
         MoreHitToolbarAssistiveDot => "settings.toolbar.assistiveDot",
         MoreHitToolbarRadialMaster => "settings.toolbar.radialPalette",
         MoreHitToolbarRadialReset => "settings.toolbar.radialReset",
+        MoreHitBarsLock => BarsLockActionId,
         _ => hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5
              ? $"settings.toolbar.layoutPreset{hit - MoreHitToolbarLayoutPreset}"
              : hit >= MoreHitBars && hit < MoreHitBarsEnd
@@ -3371,6 +3391,7 @@ public sealed partial class FullUi
             case MoreHitToolbarAssistiveDot: ActivateToolbarAssistiveDot(); break;
             case MoreHitToolbarRadialMaster: ActivateToolbarRadialMaster(); break;
             case MoreHitToolbarRadialReset: ResetToolbarRadialSectors(); break;
+            case MoreHitBarsLock: ToggleBarsLock(); break;
             default:
                 if (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
                     ActivateToolbarLayoutPreset(hit - MoreHitToolbarLayoutPreset);
@@ -3615,7 +3636,9 @@ public sealed partial class FullUi
         }
         if (_settingsCat == SettingsCategory.Bars)
         {
-            int part = BarsSettingsLayout.HitAt(EnsureBarsGeometry(), x, y);
+            var bars = EnsureBarsGeometry();
+            if (BarsSettingsLayout.LockHitAt(bars, x, y)) return MoreHitBarsLock;
+            int part = BarsSettingsLayout.HitAt(bars, x, y);
             return part >= 0 ? MoreHitBars + part : MoreHitNone;
         }
         return MoreHitNone;
@@ -3924,18 +3947,21 @@ public sealed partial class FullUi
         }
     }
 
+    private void ToggleBarsLock()
+    {
+        if (_host == null) return;
+        _host.Commands.SetBarsLockedInClass(!_host.State.Bars.LockedInClass);
+        Invalidate();
+    }
+
     private void DrawBarsSection(ID2D1DeviceContext ctx)
     {
         var g = EnsureBarsGeometry();
-        var hint = RectFromUi(g.Hint);
-        float mid = (hint.MinY + hint.MaxY) * 0.5f - 2f;
-        _widgets.TextLeftMiddle(ctx, "直接在屏幕上摆：拖条挪位置，拖圆点或滚轮改大小。",
-            new RectF { MinX = hint.MinX + 2f, MinY = hint.MinY, MaxX = hint.MaxX, MaxY = mid }, 11.5f, Brush(ctx, InkCol));
-        bool mainGone = _host != null && !_host.State.Bars.MainOn;
-        _widgets.TextLeftMiddle(ctx, mainGone ? "批注栏现在关着：要用时点屏幕右下角的托盘图标叫出来。"
-                : "离开这一页就锁住。不透明度只淡化外框，图标和数字保持清楚。",
-            new RectF { MinX = hint.MinX + 2f, MinY = mid, MaxX = hint.MaxX, MaxY = hint.MaxY - 4f }, 11f,
-            Brush(ctx, mainGone ? ToolbarAccentText : MutedCol));
+        bool locked = _host != null && _host.State.Bars.LockedInClass;
+        _widgets.TextLeftMiddle(ctx, "上课时锁定条位置", RectFromUi(g.LockLabel), 13f, Brush(ctx, InkCol));
+        DrawSwitch(ctx, RectFromUi(g.LockSwitch), locked);
+        _widgets.TextLeftMiddle(ctx, "在本页可直接拖条挪位置、拖圆点或滚轮改大小；开启锁定后平时防误拖。",
+            RectFromUi(g.Hint), 11f, Brush(ctx, MutedCol));
         foreach (var kind in BarsSettingsLayout.Order) DrawBarCard(ctx, kind, g.Cards[(int)kind]);
     }
 
@@ -4378,6 +4404,10 @@ public sealed partial class FullUi
     /// <summary>自检用：「四个条」里某一条的某个控件（先切到那一页）。</summary>
     internal RectF BarPartRectForTest(BarKind kind, BarPart part) => RectFromUi(EnsureBarsGeometry().Cards[(int)kind][part]);
     internal RectF BarCardRectForTest(BarKind kind) => RectFromUi(EnsureBarsGeometry().Cards[(int)kind].Card);
+    internal RectF BarLockSwitchRectForTest => RectFromUi(EnsureBarsGeometry().LockSwitch);
+    internal RectF BarLockLabelRectForTest => RectFromUi(EnsureBarsGeometry().LockLabel);
+    internal RectF BarsHintRectForTest => RectFromUi(EnsureBarsGeometry().Hint);
+    internal int MoreHitBarsLockForTest => MoreHitBarsLock;
     internal const int BarsCategoryForTest = (int)SettingsCategory.Bars;
     internal RectF ToolbarLabelsSwitchRectForTest
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlSwitches[0]);

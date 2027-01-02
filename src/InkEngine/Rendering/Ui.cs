@@ -737,6 +737,8 @@ public interface IEngineCommands
     void ResetBar(BarKind bar);
     /// <summary>第一次用上四条独立设置时把当时的整体大小、共用透明度抄给四个条（只做一次）。</summary>
     void AdoptBars();
+    /// <summary>上课时锁定条位置（设置 → 四个条 顶部开关；默认关，落盘 bars.lock）。</summary>
+    void SetBarsLockedInClass(bool locked);
 
     /// <summary>
     /// **屏幕左右边缘的整页翻页条**（2026-11-25，默认关）。开着时 PPT 放映和白板
@@ -1916,7 +1918,7 @@ public readonly struct UiState
     public float WindowOpacity { get; init; }
     /// <summary>四个条各自的大小、透明度、开关、方向。</summary>
     public BarsView Bars { get; init; } = new(new(1f, 1f), new(1f, 1f), new(1f, 1f), new(1f, 1f),
-        false, false, true, false, false);
+        false, false, true, false, false, false);
 
     /// <summary>「非课件时工具栏」当前档位（Off / StowEdge / PptOnlyTray）。</summary>
     public BarIdleMode BarIdleMode { get; init; }

@@ -2409,9 +2409,11 @@ public sealed partial class FullUi
         {
             // 触摸/笔长按已经弹过提示：这一次按下作废——不拖动、也不执行（等松手）。
             if (_tipHoldFired) return true;
-            // **上课时条拖不动**（2027-01-01 学校反馈：点工具时一滑就把批注栏拖跑了）。
-            // 要挪位置去「更多 → 设置」，设置开着时按住条拖（见 `_settingsBarDrag`）。
-            bool draggable = _barPlan.FreeDrag && _press != -4 && _press < 1000 && !IsDocCamMode;
+            // **上课时锁定条位置**（2027-01-01 学校反馈；2027-01-02 起做成开关，默认关）：
+            // 没开锁定时照老习惯直接拖批注栏；开了锁定后平时拖不动，要挪位置去「四个条」设置页
+            // （设置开着时按住条拖，见 `_settingsBarDrag`；`_barPlan.FreeDrag` 只给自检用）。
+            bool draggable = (_barPlan.FreeDrag || !(_host?.State.Bars.LockedInClass ?? false))
+                             && _press != -4 && _press < 1000 && !IsDocCamMode;
             // 拖动判定一律用**屏幕坐标**：贴边隐藏展开时 `Shift()` 在变，`Local(e)` 跟着变，
             // 手指没动也会被算成移动 > 阈值（红外屏按住露头把手必现"工具栏乱跳"）。
             var screenPos = new Vector2(e.X, e.Y);

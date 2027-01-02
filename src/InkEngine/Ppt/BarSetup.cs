@@ -17,7 +17,7 @@ public readonly record struct BarLook(float Scale, float Opacity);
 
 /// <summary>给界面看的只读快照（值类型，随 UiState 一起推，不分配）。</summary>
 public readonly record struct BarsView(BarLook Side, BarLook Page, BarLook Zoom, BarLook Main,
-    bool LeftOn, bool RightOn, bool MainOn, bool PageVertical, bool ZoomVertical)
+    bool LeftOn, bool RightOn, bool MainOn, bool PageVertical, bool ZoomVertical, bool LockedInClass)
 {
     public BarLook Of(BarKind k) => k switch
     {
@@ -47,6 +47,8 @@ public sealed class BarSetup
     /// <summary>翻页条和放大条已经各自成条、各停各的位置，不再听九宫格布局的。</summary>
     public bool Detached;
     public bool PageVertical, ZoomVertical;
+    /// <summary>上课时锁定条位置（默认关）：开 = 平时防误拖，只有「设置 → 四个条」里能摆；关 = 老习惯，平时直接拖。</summary>
+    public bool LockedInClass;
     /// <summary>左 / 右侧边翻页条的开关。空 = 没单独设过，按老规矩（只有「左右对称」布局才出一侧）。</summary>
     public bool? LeftOn, RightOn;
     /// <summary>左 / 右侧边翻页条的位置（相对屏幕左上角，DPI 逻辑像素）；NaN = 默认贴边居中。</summary>
@@ -121,6 +123,7 @@ public sealed class BarSetup
         LeftOn = Flag(get("bars.side.left"));
         RightOn = Flag(get("bars.side.right"));
         MainOff = get("bars.main.off") == "1";
+        LockedInClass = get("bars.lock") == "1";
         for (int s = 0; s < 2; s++)
         {
             float x = Num(get(SideKey(s, 'X')), v => v), y = Num(get(SideKey(s, 'Y')), v => v);
@@ -135,6 +138,7 @@ public sealed class BarSetup
         save("bars.side.left", LeftOn is bool l ? (l ? "1" : "0") : null);
         save("bars.side.right", RightOn is bool r ? (r ? "1" : "0") : null);
         save("bars.main.off", MainOff ? "1" : null);
+        save("bars.lock", LockedInClass ? "1" : null);
         for (int s = 0; s < 2; s++)
         {
             bool set = !float.IsNaN(SidePos[s].X);
@@ -258,7 +262,8 @@ public partial class InkEngine
         bool side = Bars.SideExplicit || (BarLayout.PageBarEnabled && _pageEdge.Enabled);
         return new BarsView(Look(BarKind.Side), Look(BarKind.Page), Look(BarKind.Zoom), Look(BarKind.Main),
             side && (mask & 1) != 0, side && (mask & 2) != 0, !Bars.MainOff,
-            Bars.Detached ? Bars.PageVertical : Bars.AutoVertical, Bars.Detached ? Bars.ZoomVertical : Bars.AutoVertical);
+            Bars.Detached ? Bars.PageVertical : Bars.AutoVertical, Bars.Detached ? Bars.ZoomVertical : Bars.AutoVertical,
+            Bars.LockedInClass);
     }
 
     /// <summary>每帧：布局自动决定的方向 / 侧边条变了就记下来，并让设置页跟着刷新。</summary>
@@ -484,6 +489,16 @@ public partial class InkEngine
         if (Bars.Adopted || UiScaleArgOverride) return;
         Bars.Adopt(UiScale, WindowOpacity, SetUiPref);
         BarsChanged();
+    }
+
+    /// <summary>「设置 → 四个条」顶部的「上课时锁定条位置」：默认关；改了就落盘并刷新界面。</summary>
+    internal void SetBarsLockedInClassFromUi(bool locked)
+    {
+        if (Bars.LockedInClass == locked) return;
+        Bars.LockedInClass = locked;
+        Bars.SaveLayout(SetUiPref);
+        NotifyUiStateChanged();
+        _dirty = true;
     }
 
     // ---- 设置页里用鼠标摆条：角上圆点改大小、侧边条按住挪（翻页 / 放大条的挪动在 Ppt.cs）----

@@ -15,6 +15,15 @@ internal static class UnitTestsBarsSettings
         foreach (float width in new[] { 336f, 443f, 444f, 480f, 752f })
         {
             var g = BarsSettingsLayout.Compute(100f, width, 50f);
+            Check.True(!g.LockLabel.IsEmpty && !g.LockSwitch.IsEmpty && !g.Hint.IsEmpty, $"{width}：顶部锁定开关几何");
+            Check.True(!Overlaps(g.LockSwitch, g.LockLabel), $"{width}：LockSwitch 压到 LockLabel");
+            Check.True(!Overlaps(g.LockSwitch, g.Hint), $"{width}：LockSwitch 压到 Hint");
+            Check.True(g.LockLabel.MaxY <= g.Hint.MinY + 0.01f, $"{width}：LockLabel 压到 Hint");
+            Check.True(g.Hint.MaxY <= g.Cards[(int)BarsSettingsLayout.Order[0]].Card.MinY + 0.01f, $"{width}：Hint 压到卡片");
+            Check.True(BarsSettingsLayout.LockHitAt(g, (g.LockSwitch.MinX + g.LockSwitch.MaxX) * 0.5f,
+                (g.LockSwitch.MinY + g.LockSwitch.MaxY) * 0.5f), $"{width}：锁定开关可命中");
+            foreach (var kind in BarsSettingsLayout.Order)
+                Check.True(!Overlaps(g.LockSwitch, g.Cards[(int)kind].Card), $"{width}：LockSwitch 压到 {kind} 卡片");
             float last = g.Hint.MaxY;
             foreach (var kind in BarsSettingsLayout.Order)
             {
@@ -54,6 +63,10 @@ internal static class UnitTestsBarsSettings
                 Check.Near(first[BarPart.Reset].MinX, c[BarPart.Reset].MinX);
             }
         }
+
+        static bool Overlaps(UiRect a, UiRect b)
+            => a.MaxX > b.MinX + 0.01f && b.MaxX > a.MinX + 0.01f
+               && a.MaxY > b.MinY + 0.01f && b.MaxY > a.MinY + 0.01f;
     }
 
     /// <summary>真引擎 + 真界面：逐个点四张卡上的每个控件，只有那一条变，别的条一项都不变。</summary>
@@ -73,6 +86,7 @@ internal static class UnitTestsBarsSettings
             var a = e.BarsSnapshot(); bool page = e.PageBarEnabled, zoom = e.ZoomBarEnabled, mainV = ui.MainBarVerticalForTest;
             Click(e, ui, kind, part);
             var b = e.BarsSnapshot();
+            Check.Equal(a.LockedInClass, b.LockedInClass, $"点 {kind} 的 {part}，锁定开关也跟着变了");
             foreach (var k in BarsSettingsLayout.Order)
                 if (k != kind) Check.True(a.Of(k) == b.Of(k), $"点 {kind} 的 {part}，{k} 也变了");
             string what = $"{kind} 的 {part}";
@@ -103,7 +117,51 @@ internal static class UnitTestsBarsSettings
         }
     }
 
-    /// <summary>条只在这一页能摆；重复的老选项（九宫格位置、主栏方向 / 默认位置、共用透明度）不再出现。</summary>
+    /// <summary>「上课时锁定条位置」：默认关；点开关 / 回车可切换，状态进快照、bars.lock 正确持久化。</summary>
+    [UnitTest]
+    internal static void BarsSettings_LockSwitch_TogglesAndPersists()
+    {
+        var (e, ui) = UnitTestsBarSetup.WithUi();
+        Open(ui);
+        Check.True(!e.BarsSnapshot().LockedInClass, "默认不锁定");
+        Check.True(e.GetUiPref("bars.lock") == null, "默认不写盘");
+        ui.Layout(e.MainLogicalScreen, e.MainUnit);
+        var sw = ui.BarLockSwitchRectForTest;
+        var label = ui.BarLockLabelRectForTest;
+        float k = e.UiUnit / e.MainUnit;
+        float sx = (sw.MinX + sw.MaxX) * 0.5f * k, sy = (sw.MinY + sw.MaxY) * 0.5f * k;
+        Check.Equal(ui.MoreHitBarsLockForTest, ui.MoreHitAtForTest(sx, sy), "开关中心命中锁定码");
+        Check.Equal("settings.bars.lock", ui.MoreHitTargetAtForTest(sx, sy).ActionId, "稳定命中动作 ID");
+        Check.True(ui.HasUiActionForTest("settings.bars.lock"), "动作表有锁定开关");
+
+        ClickLock(ui, e, sw);
+        Check.True(e.BarsSnapshot().LockedInClass, "点开关 → 锁定");
+        Check.True(e.Host.State.Bars.LockedInClass, "界面快照读到锁定");
+        Check.Equal("1", e.GetUiPref("bars.lock"));
+        var again = new InkEngine.InkEngine();
+        again.SetUiPref("bars.lock", e.GetUiPref("bars.lock"));
+        again.Bars.Load(again.GetUiPref);
+        Check.True(again.Bars.LockedInClass, "重启后仍记得锁定");
+
+        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        bool found = false;
+        for (int i = 0; i < 200 && !found; i++)
+        {
+            ui.HandleUiKey(0x09 /*Tab*/, false, false, false, false);
+            found = ui.FocusedSettingForTest == "settings.bars.lock";
+        }
+        Check.True(found, $"键盘焦点能到锁定开关（当前 {ui.FocusedSettingForTest}）");
+        ui.HandleUiKey(0x0D /*Enter*/, false, false, false, false);
+        Check.True(!e.BarsSnapshot().LockedInClass, "回车切回关");
+        Check.True(e.GetUiPref("bars.lock") == null, "关掉不写盘");
+
+        ClickLock(ui, e, sw);
+        Check.True(e.BarsSnapshot().LockedInClass, "再点开关又锁定");
+        ClickLock(ui, e, label);
+        Check.True(!e.BarsSnapshot().LockedInClass, "点文字同样能切换");
+    }
+
+    /// <summary>条只在「四个条」这一页进入摆条预览；重复的老选项（九宫格位置、主栏方向 / 默认位置、共用透明度）不再出现。</summary>
     [UnitTest]
     internal static void BarsSettings_EditOnlyHere_DuplicatesGone()
     {
@@ -151,8 +209,15 @@ internal static class UnitTestsBarsSettings
         var r = ui.BarPartRectForTest(kind, part);
         if (r.MaxY > vp.MaxY - 4f) ui.SettingsScrollToForTest(r.MaxY - vp.MaxY + 4f);
         r = ui.BarPartRectForTest(kind, part);
+        ClickLock(ui, e, r);
+    }
+
+    private static void ClickLock(FullUi ui, InkEngine.InkEngine e, RectF rect)
+    {
+        ui.Layout(e.MainLogicalScreen, e.MainUnit);
+        ui.SettingsScrollToForTest(0f);
         float k = e.UiUnit / e.MainUnit;
-        var at = new UiPointerEvent((r.MinX + r.MaxX) * 0.5f * k, (r.MinY + r.MaxY) * 0.5f * k, 1f, false, false);
+        var at = new UiPointerEvent((rect.MinX + rect.MaxX) * 0.5f * k, (rect.MinY + rect.MaxY) * 0.5f * k, 1f, false, false);
         ui.PointerDown(at); ui.PointerUp(at);
         ui.Layout(e.MainLogicalScreen, e.MainUnit);
     }

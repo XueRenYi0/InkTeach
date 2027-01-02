@@ -1483,6 +1483,12 @@ public partial class InkEngine
     /// </summary>
     internal bool BarsMovable => UiOverlayOpen && PageBarPreviewActive;
 
+    /// <summary>
+    /// 平时能不能按住条拖：默认（未锁定）照老习惯直接拖；开了「上课时锁定条位置」后平时锁死，
+    /// 只有「设置 → 四个条」这一页（<see cref="BarsMovable"/>）照常能摆。
+    /// </summary>
+    internal bool CanDragBarNow => BarsMovable || !Bars.LockedInClass;
+
     internal void SetPageBarPreviewFromUi(bool on)
     {
         if (BarLayout.PreviewActive == on) return;
@@ -2648,11 +2654,11 @@ public partial class InkEngine
         if (Bars.Grip.Active) { BarGripMove(x, y); return true; }
         if (!AnyPageBarVisible) return false;
 
-        // ---- 设置页里摆条：按下之后移动够了 = 拖走，不用先长按。
-        // 上课时不拖（2027-01-01 取消直接拖动）：手滑出页码格再松手 = 这一下不算，
+        // ---- 设置页里摆条 / 默认未锁定时直接拖：按下之后移动够了 = 拖走，不用先长按。
+        // 开了「上课时锁定条位置」后平时不拖：手滑出页码格再松手 = 这一下不算，
         // 滑一滑又回到格里 = 照常开面板（见 PptBarPointerUp 里按松手位置判）。
         float moved = Math.Abs(x - _pptPressX) + Math.Abs(y - _pptPressY);
-        if (BarsMovable && _pptPressed && !PptBarDragging && moved > PptBar.DragSlop * DpiScale)
+        if (CanDragBarNow && _pptPressed && !PptBarDragging && moved > PptBar.DragSlop * DpiScale)
         {
             // 拖起来了就不再是"单击"：把按下标记清掉（松手时不会再弹面板）。
             bool onZoom = _pptZoomPressed;
@@ -2744,7 +2750,7 @@ public partial class InkEngine
     {
         if (!DocZoomBar) return false;
         float moved = Math.Abs(x - _docZoomBar.PressX) + Math.Abs(y - _docZoomBar.PressY);
-        if (BarsMovable && _docZoomBar.Pressed && !_docZoomBar.Dragging && moved > PptBar.DragSlop * DpiScale)
+        if (CanDragBarNow && _docZoomBar.Pressed && !_docZoomBar.Dragging && moved > PptBar.DragSlop * DpiScale)
         {
             _docZoomBar.Pressed = false;
             _docZoomBar.Dragging = true;

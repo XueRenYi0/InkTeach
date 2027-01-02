@@ -202,11 +202,11 @@
 
     **InkEngine/Ppt/**
       - `BarLayout.cs` 639 行 — 界面浮动条中性布局契约（纯数据）与锚点几何求解（不依赖 InkUi/Tokens）。
-      - `BarSetup.cs` 567 行 — 四个浮动条（侧边翻页条 / 底部翻页条 / 放大条 / 批注栏）各自的大小、透明度、方向、开关，以及设置页里用鼠标摆条的手势。
+      - `BarSetup.cs` 582 行 — 四个浮动条（侧边翻页条 / 底部翻页条 / 放大条 / 批注栏）各自的大小、透明度、方向、开关，以及设置页里用鼠标摆条的手势。
       - `PageBarFade.cs` 77 行 — 翻页/缩放条待机半透明的纯状态机（42% 待机、淡入 120ms、淡出 240ms、悬停停留 1.2s、点击停留 2.0s）。
       - `PageEdge.cs` 159 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
       - `PageEdgeBar.cs` 350 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
-      - `Ppt.cs` 3,536 行 — PPT 批注：放映联动、按页落盘、翻页。
+      - `Ppt.cs` 3,542 行 — PPT 批注：放映联动、按页落盘、翻页。
       - `PptBar.cs` 693 行 — 合并翻页与缩放条几何（横/竖排热区、菜单/页号/缩放浮层定位）。
       - `PptBlindDeck.cs` 114 行 — 屏幕上在放映、但读不到页码时的"临时课件"：保住翻页条，绝不沿用上一份课件的页码和批注。
       - `PptComLate.cs` 412 行
@@ -255,8 +255,8 @@
       - `OverlayLayerRegistration.cs` 279 行
       - `StrokeTaper.cs` 281 行 — 收笔笔锋（速度尖尾）：抬笔前末段快 → 笔画末端渐尖；慢 → 等宽。
       - `SvgPath.cs` 271 行
-      - `Ui.cs` 2,347 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
-      - `UiHost.cs` 407 行
+      - `Ui.cs` 2,349 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
+      - `UiHost.cs` 408 行
       - `UiImageBytes.cs` 40 行
       - `WindowOpacityFx.cs` 96 行 — 窗口整体透明度的 DirectComposition 合成期状态（每个覆盖窗口一份）。
 
@@ -498,9 +498,9 @@
         - `UnitTests.Args.cs` 288 行 — 启动参数解析的零窗口单测：mode 判定 / 开关白名单 / --lang / --startup / --nosettings。
         - `UnitTests.Axis2.cs` 409 行
         - `UnitTests.BarLayout.cs` 251 行 — 浮动条中性布局契约（锚点/items 映射/旧默认等价/缓存）L1 纯逻辑单测。
-        - `UnitTests.BarPlace.cs` 171 行 — 四个浮动条"老师定过的位置必须原样留着"的单测：重开 PPT、重启软件、开设置预览都不许挪。
+        - `UnitTests.BarPlace.cs` 234 行 — 四个浮动条"老师定过的位置必须原样留着"的单测：重开 PPT、重启软件、开设置预览都不许挪。
         - `UnitTests.BarSetup.cs` 373 行 — 四个浮动条各自的大小 / 透明度 / 开关 / 位置（BarSetup）的单测：互不影响、老设置带过来、贴边的条放大后还贴边。
-        - `UnitTests.BarsSettings.cs` 159 行 — 设置 →「四个条」这一页的单测：四张卡一一对应、每个控件只动自己那条、重复的老选项真的撤掉了；外加条上数字的字号收缩。
+        - `UnitTests.BarsSettings.cs` 224 行 — 设置 →「四个条」这一页的单测：四张卡一一对应、每个控件只动自己那条、重复的老选项真的撤掉了；外加条上数字的字号收缩。
         - `UnitTests.Camera.cs` 414 行
         - `UnitTests.CaptureHotkeys.cs` 208 行 — L1 单测：截图贴当前白板页避让布局 + 全局热键默认/清空/落盘 + 两层冲突检测。
         - `UnitTests.Classroom.cs` 130 行 — L1 纯逻辑测试：课堂工具（计时卡 / 点名卡 / 自动穿透），不建窗口，用假的 IClassroomHost。
@@ -561,7 +561,7 @@
       - `Widgets.cs` 175 行
 
     **InkUi/Framework/**
-      - `BarsSettingsLayout.cs` 134 行 — 设置 → 「四个条」：侧边翻页条 / 底部翻页条 / 放大条 / 批注栏一条一张卡片的纯几何（无 D2D / 无窗口依赖）。
+      - `BarsSettingsLayout.cs` 141 行 — 设置 → 「四个条」：侧边翻页条 / 底部翻页条 / 放大条 / 批注栏一条一张卡片的纯几何（无 D2D / 无窗口依赖）。
       - `FocusRing.cs` 121 行
       - `GestureWheelSettingsLayout.cs` 119 行 — 「设置 → 手势与滚轮」纯几何布局：鼠标滚轮 3 行 + 触控手势总开关 / 提示 / 两个子组 9 行、分组卡片与「恢复默认」按钮。
       - `HitTarget.cs` 35 行
@@ -596,7 +596,7 @@
       - `FullUi.MorePanel.cs` 3,768 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
       - `FullUi.Pages.cs` 665 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
       - `FullUi.PenShelf.cs` 680 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
-      - `FullUi.Settings.cs` 4,972 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
+      - `FullUi.Settings.cs` 5,002 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
       - `FullUi.Settings.PenPicker.cs` 700 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 378 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
@@ -604,7 +604,7 @@
     **InkUi/Shell/**
       - `Anim.cs` 89 行
       - `FullUi.cs` 3,281 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 3,370 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.Interaction.cs` 3,372 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Sdk/**
       - `PluginJsonContext.cs` 31 行 — NativeAOT 零反射 JSON 源生成上下文。

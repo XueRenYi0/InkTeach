@@ -313,6 +313,7 @@ internal sealed class UiHost : IUiHost, IEngineCommands
     public void SetBarVertical(BarKind bar, bool vertical) => _engine.SetBarVerticalFromUi(bar, vertical);
     public void ResetBar(BarKind bar) => _engine.ResetBarFromUi(bar);
     public void AdoptBars() => _engine.AdoptBarsFromUi();
+    public void SetBarsLockedInClass(bool locked) => _engine.SetBarsLockedInClassFromUi(locked);
     public void SetPageEdge(bool on) => _engine.PageEdgeOn = on;
     public void SetCanvasTopmost(bool on) => _engine.SetCanvasTopmostFromUi(on);
     public void SetPageBarIdleFade(bool on) => _engine.SetPageBarIdleFadeFromUi(on);
