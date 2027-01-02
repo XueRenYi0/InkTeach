@@ -1429,7 +1429,8 @@ public partial class InkEngine
         if (uiActive) UiPrepareFrameNow();
         // 仅低层全屏应用窗（未开启置顶）且非穿透态已自带完整指针/悬停/滚轮转发：收起透明接输入小窗，
         // 避免第二扇全屏输入窗触发 Shell 抬任务栏；开启置顶时不再反复 SW_HIDE/SW_SHOW 折腾 _uiInputHwnd。
-        if (WindowZOrderPolicy.ShouldHideUiInputWindow(_overlayIsTopmost, PassThrough))
+        // 双屏文档模式副屏让开时同理：副屏覆盖窗带 WS_EX_TRANSPARENT 收不到点击，副屏上的工具条要靠接输入小窗。
+        if (WindowZOrderPolicy.ShouldHideUiInputWindow(_overlayIsTopmost, PassThrough) && !AnyDocSecondaryYield())
         {
             if (_uiInputShown || _uiInputHwnd != IntPtr.Zero)
             {

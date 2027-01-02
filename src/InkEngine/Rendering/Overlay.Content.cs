@@ -286,7 +286,8 @@ internal sealed partial class OverlayWindow
 
         // 底色是**画进分块里**的（透明批注 = 擦成全透明；白板 = 板色；文档开着 = 文档垫白），
         // 所以换底色（含"文档开/关""穿透"导致的垫白进出）等于所有块都过期。
-        bool paperNow = !app.BoardOn && app.DocView.IsOpen && !app.PassThrough;
+        bool paperNow = !app.BoardOn && app.DocView.IsOpen && !app.PassThrough
+                        && !DocSecondaryPaperHidden(app);   // 双屏文档模式：副屏不铺纸
         if (app.BoardOn != _lastBoardOn || !app.BoardColor.Equals(_lastBoardColor)
             || paperNow != _lastPaper)
         {

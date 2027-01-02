@@ -54,7 +54,6 @@ internal static class Check
             throw new Exception($"{file}:{line} expected ~{expected}, got {actual}");
     }
 }
-
 internal static class UnitTestRunner
 {
     /// <summary>
@@ -304,6 +303,7 @@ internal static class UnitTestRunner
         (nameof(UnitTestsOverlay.OverlayCoords_SecondaryScreen_VisibleCanvas_NoDoubleOrigin), UnitTestsOverlay.OverlayCoords_SecondaryScreen_VisibleCanvas_NoDoubleOrigin),
         (nameof(UnitTestsOverlay.OverlayCoords_SecondaryScreen_Clip_And_ScreenToWindow), UnitTestsOverlay.OverlayCoords_SecondaryScreen_Clip_And_ScreenToWindow),
         (nameof(UnitTestsOverlay.WindowZOrderPolicy_BoardPdfFollowPref_DesktopPptTopmost), UnitTestsOverlay.WindowZOrderPolicy_BoardPdfFollowPref_DesktopPptTopmost),
+        (nameof(UnitTestsDocSecondaryScreen.DocSecondaryScreen_YieldsOnlySecondaryInDocMode), UnitTestsDocSecondaryScreen.DocSecondaryScreen_YieldsOnlySecondaryInDocMode), (nameof(UnitTestsDocSecondaryScreen.DocSecondaryScreen_PaperHiddenIgnoresPassThrough), UnitTestsDocSecondaryScreen.DocSecondaryScreen_PaperHiddenIgnoresPassThrough), (nameof(UnitTestsDocSecondaryScreen.PdfExport_SuggestedName_ContainsInkTeach), UnitTestsDocSecondaryScreen.PdfExport_SuggestedName_ContainsInkTeach), (nameof(UnitTestsDocSecondaryScreen.PdfExport_DefaultDir_PrefersSourcePdfDir_AndFallsBack), UnitTestsDocSecondaryScreen.PdfExport_DefaultDir_PrefersSourcePdfDir_AndFallsBack), (nameof(UnitTestsDocSecondaryScreen.DocOverview_TargetScreen_PrimaryVsSecondary), UnitTestsDocSecondaryScreen.DocOverview_TargetScreen_PrimaryVsSecondary), (nameof(UnitTestsDocSecondaryScreen.DocOverview_Layout_DockAndHitTest), UnitTestsDocSecondaryScreen.DocOverview_Layout_DockAndHitTest), (nameof(UnitTestsDocSecondaryScreen.DocOverview_Scroll_AndThumbAspect), UnitTestsDocSecondaryScreen.DocOverview_Scroll_AndThumbAspect), (nameof(UnitTestsDocSecondaryScreen.DocOverview_ThumbCache_LazyAndLru), UnitTestsDocSecondaryScreen.DocOverview_ThumbCache_LazyAndLru),
         (nameof(UnitTestsPpt.PptComSource_NativePowerPointMoniker_IsRecognized), UnitTestsPpt.PptComSource_NativePowerPointMoniker_IsRecognized),
         (nameof(UnitTestsPpt.ComLate_TwoArgOrder_IsReversed), UnitTestsPpt.ComLate_TwoArgOrder_IsReversed),
         (nameof(UnitTestsPpt.PptStore_HasPageFile_TracksDisk), UnitTestsPpt.PptStore_HasPageFile_TracksDisk),

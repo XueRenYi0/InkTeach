@@ -1,0 +1,11 @@
+{
+  "strings": {
+    "文档概览": "Visão geral",
+    "主屏": "Princ.",
+    "副屏": "Est.",
+    "靠左": "Esq.",
+    "靠右": "Dir.",
+    "打开页面缩略图侧栏，支持主屏停靠或放到扩展屏预览与跳页": "Abrir barra lateral de miniaturas; acoplar na tela principal ou mover para a tela estendida",
+    "保留原 PDF 矢量页并压入当前批注": "Manter páginas vetoriais do PDF original com as anotações atuais"
+  }
+}

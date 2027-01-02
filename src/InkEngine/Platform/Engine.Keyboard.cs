@@ -638,6 +638,7 @@ public partial class InkEngine
         int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
         if (WheelClaimedByMode(delta)) return IntPtr.Zero;
         Native.GetCursorPos(out var cursor);
+        if (DocOverviewHandleWheel(cursor.X, cursor.Y, delta)) return IntPtr.Zero;
         if (!_uiInputShown && WheelToUiCursor(cursor, delta, requireContains: true))
             return IntPtr.Zero;
         // Ctrl + 滚轮 = **文档缩放**（2026-11-16；参考 Acrobat / Edge 的阅读器）。

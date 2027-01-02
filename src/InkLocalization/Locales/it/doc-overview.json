@@ -1,0 +1,11 @@
+{
+  "strings": {
+    "文档概览": "Panoramica documento",
+    "主屏": "Princ.",
+    "副屏": "Est.",
+    "靠左": "Sin.",
+    "靠右": "Des.",
+    "打开页面缩略图侧栏，支持主屏停靠或放到扩展屏预览与跳页": "Apri barra laterale miniature; aggancia allo schermo principale o sposta sullo schermo esteso",
+    "保留原 PDF 矢量页并压入当前批注": "Mantieni le pagine vettoriali del PDF originale con le annotazioni correnti"
+  }
+}

@@ -45,7 +45,7 @@
       - `BarClearance.cs` 58 行 — 工具条占着屏幕哪一边、给面板留下哪一块地方：横条、竖条、收起的小球共用这一份判断。
       - `BoardHistory.cs` 189 行
       - `Engine.cs` 3,492 行 — 引擎核心状态、自动存档、板书历史、主循环字段（主文件）。
-      - `Engine.Host.cs` 4,400 行 — 启动、消息循环、窗口过程（WndProc）。
+      - `Engine.Host.cs` 4,406 行 — 启动、消息循环、窗口过程（WndProc）。
       - `Engine.Selection.Beautify.cs` 163 行 — 选中图片的本地美化（应用/回退）。
       - `Engine.Selection.cs` 796 行 — 选择手势 / 统一上下文面板交互（开关、下拉、更多溢出、立体面板动作与撤销）。
       - `Engine.Selection.Gesture.cs` 1,906 行 — 框选/套索/拖动/对齐吸附/美化入口。
@@ -87,9 +87,13 @@
     **InkEngine/Doc/**
       - `BoardPanBounds.cs` 30 行 — 白板/文档拖页的纯数学夹紧判据：位移阈值、横向解锁倍率、惯性停轴判定。
       - `DocImageSource.cs` 292 行
-      - `DocImport.cs` 1,015 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
+      - `DocImport.cs` 1,023 行 — 文档导入与文档页空间：打开图片 / PDF / PPT、批注读回、关文档回收。
       - `DocImport.Pan.cs` 800 行 — 文档「手掌」拖页 + 双指捏合缩放 / 放大后平移 / 触控板捏合缩放（文档相机）。
       - `DocMemory.cs` 86 行
+      - `DocOverview.cs` 418 行 — 文档概览页面缩略图侧栏：状态管理、输入交互、接输入小窗（副屏透传下可点击/滚轮）与引擎胶水。
+      - `DocOverviewLayout.cs` 347 行 — 文档概览侧栏的纯布局、目标屏选择、滚动与命中判定（零 Win32/D2D 依赖，单测直达）。
+      - `DocOverviewRenderer.cs` 194 行 — 文档概览页面缩略图侧栏的 Direct2D 绘制（卡片、页眉按钮、当前页高亮、缩略图与滚动条）。
+      - `DocOverviewThumbnails.cs` 246 行 — 文档概览页面缩略图的惰性后台渲染与 LRU 缓存（离热渲染路径，大 PDF 不卡顿）。
       - `DocPages.cs` 690 行 — 文档页底层：页配方、惰性生成、视口窗口回收；缩放只记相机倍率（页位图恒 1×）。
       - `DocPanFling.cs` 167 行 — PDF 手模式下拖动松手后的滑动惯性（12 槽采样 + 指数衰减，参数对齐 UiTouchFling）。
       - `DocPatch.cs` 796 行 — PDF 页的**视口高清补丁**：1× 整页底图之上，只为可见区域渲一块设备分辨率小图（单 worker、单在飞、落稳 120ms）。
@@ -117,7 +121,7 @@
       - `ImageFile.cs` 263 行
       - `PdfCleanBase.cs` 82 行 — 导出 PDF 的“干净底页”回读：解到临时文件，供回编时渲染（避免压平层与可编辑层叠加）。
       - `PdfExport.Bleed.cs` 84 行 — PDF 导出页外墨迹：把页面 MediaBox / CropBox 扩到能装下页边的圈画与批注。
-      - `PdfExport.cs` 729 行 — 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
+      - `PdfExport.cs` 765 行 — 带批注 PDF 导出：原 PDF 矢量页 + 墨迹高清层 + 内嵌可回编笔记包。
       - `PdfExport.Flatten.cs` 118 行 — 图片模式（压平只读）PDF 导出：每页原页 + 墨迹合成 JPEG。
       - `PdfExport.Vector.cs` 233 行 — PDF 导出的矢量墨迹：等宽描边 / 变宽单条轮廓 + 半圆端帽。
       - `PdfExportRangeDialog.cs` 390 行 — 「导出批注 PDF」的范围/清晰度小对话框（原生模态框，不占主界面图标位）。
@@ -131,7 +135,7 @@
     **InkEngine/Input/**
       - `CurveFit.cs` 88 行
       - `DwellAssist.cs` 137 行
-      - `Engine.Capture.cs` 772 行 — 截图状态、确认/取消、手柄与读数 + 定格（钉住笔迹）状态。
+      - `Engine.Capture.cs` 773 行 — 截图状态、确认/取消、手柄与读数 + 定格（钉住笔迹）状态。
       - `Engine.Clipboard.cs` 550 行
       - `Engine.Input.cs` 2,636 行 — 指针输入、停顿成型、动态橡皮。
       - `Engine.TouchGestures.cs` 1,259 行 — 触摸手势：单指/双指/三指/长按/惯性。
@@ -164,10 +168,10 @@
       - `ConfigTransfer.cs` 478 行 — 轻量配置的导出与导入（.inkconfig.json）：工具栏 Profile、快捷键、外观/书写/呼出盘偏好，不含板书、课件批注、名单与 …
       - `DesktopShortcuts.cs` 245 行 — NativeAOT 零反射创建/移除桌面快捷方式（主程序 / 白板 / 视频展台，纯 COM IShellLinkW + IPersistF…
       - `DiagLog.cs` 1,295 行 — 运行日志、设备卡、日志上传同意。
-      - `Engine.Hotkey.cs` 759 行 — 热键处理：WM_HOTKEY → 动作。
-      - `Engine.Keyboard.cs` 766 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
+      - `Engine.Hotkey.cs` 760 行 — 热键处理：WM_HOTKEY → 动作。
+      - `Engine.Keyboard.cs` 767 行 — 键盘模式与键盘手势：工具键、色带键、滚轮/↑↓ 视野平移。
       - `Engine.Radial.cs` 799 行 — 呼出盘：按住/划向扇区/松手（清屏格单击即清，可撤销）。
-      - `Engine.Update.cs` 1,882 行 — 自动更新：检查/下载/换壳。
+      - `Engine.Update.cs` 1,883 行 — 自动更新：检查/下载/换壳。
       - `EraserTelemetry.cs` 329 行
       - `FileOpenWith.cs` 139 行 — 把 InkTeach 注册到当前用户的“打开方式”和 PDF/PPT 右键菜单（不抢默认关联）。
       - `FramePressureValve.cs` 117 行 — 高压保险丝时间驱动状态机：连续慢帧 → 进入高压（收紧分块预算、暂停离屏预取），连续快帧/空闲 → 退出。
@@ -186,7 +190,7 @@
       - `ShortcutRouting.cs` 43 行 — 键盘输入路由的裸翻页键表与系统热键注册组（成功状态、限频重试、注销）。
       - `TaskbarFullscreen.cs` 149 行 — NativeAOT 零反射任务栏全屏登记（ITaskbarList2：AddTab / ActivateTab / MarkFullscre…
       - `Toast.cs` 52 行
-      - `Tooltip.cs` 392 行
+      - `Tooltip.cs` 397 行
       - `TrayIcon.cs` 186 行 — 系统托盘图标（非课件时工具栏设为「仅 PPT 显示」时的兜底入口：临时呼出/收起、恢复常驻、打开设置、退出）。
       - `UiScale.cs` 63 行
       - `Update.cs` 1,009 行 — 自动更新：版本比较、清单解析、下载/换壳。
@@ -209,7 +213,7 @@
       - `PageBarFade.cs` 77 行 — 翻页/缩放条待机半透明的纯状态机（42% 待机、淡入 120ms、淡出 240ms、悬停停留 1.2s、点击停留 2.0s）。
       - `PageEdge.cs` 159 行 — 屏幕左右边缘的整页翻页条：三格几何（上翻 / 页码 / 下翻）。几何与命中共用一份。
       - `PageEdgeBar.cs` 350 行 — 边缘翻页条的运行期状态：悬停高亮 + 穿透下的"接输入小窗"（左右各一块）。
-      - `Ppt.cs` 3,839 行 — PPT 批注：放映联动、按页落盘、翻页。
+      - `Ppt.cs` 3,849 行 — PPT 批注：放映联动、按页落盘、翻页。
       - `PptBar.cs` 693 行 — 合并翻页与缩放条几何（横/竖排热区、菜单/页号/缩放浮层定位）。
       - `PptBlindDeck.cs` 114 行 — 屏幕上在放映、但读不到页码时的"临时课件"：保住翻页条，绝不沿用上一份课件的页码和批注。
       - `PptComLate.cs` 412 行
@@ -227,9 +231,10 @@
       - `CanvasTiles.cs` 737 行 — 内容层分块光栅缓存：画布空间分块、脏区/补画、分帧预算、预取与淘汰。
       - `ConicGlyphs.cs` 1,247 行 — 统一上下文面板数学区的自绘图标（坐标系 / 渐近线 / 焦点三角形 / 焦点 / 准线 / 方向箭头）：只用 D2D 线段、圆与折线，不依赖…
       - `Cursors.cs` 505 行
+      - `DocSecondaryScreen.cs` 112 行 — 双屏文档模式：副屏不铺文档的"纸"、鼠标穿透的纯判定（2027-01 反馈：双屏上课时副屏整块变白盖住视频）。
       - `Engine.Cursor.cs` 891 行 — 光标形状与滚动条交互。
       - `Engine.UiBridge.cs` 1,559 行 — 引擎 ↔ 界面边界：IOverlayUi 命令转发。
-      - `FloatingLayers.cs` 636 行 — 浮动图元登记表：画在内容层之上、不进分块缓存的每样东西，这一帧占窗口里哪几块。
+      - `FloatingLayers.cs` 642 行 — 浮动图元登记表：画在内容层之上、不进分块缓存的每样东西，这一帧占窗口里哪几块。
       - `FuncAnalysisRenderer.cs` 356 行 — M4 自定义函数教学装饰层（Direct2D 独立渲染器，非 partial）：导函数 y=f'(x) 虚线叠加 / 零点极值点标注 / 水…
       - `GlyphFill.cs` 280 行
       - `Icons.Conic.cs` 11 行 — 统一上下文面板自绘图标里需要"面填充"的那几枚（24×24 路径数据，交给 SvgPath 解析；线描的走 ConicGlyphs 直接用 …
@@ -239,9 +244,9 @@
       - `MultiMonitorSkip.cs` 404 行 — 多屏按窗跳帧：这一帧某扇覆盖窗口要不要 RenderFrame+Present 的纯判定、帧级事实收集、每窗一帧记忆。
       - `Overlay.Axis2.cs` 563 行 — 独立平面坐标系 2.0 / 智能数轴 / 空间直角坐标系的刻度、标签与坐标面装饰渲染（Direct2D 原生，无反射）。
       - `Overlay.Capture.cs` 884 行 — 截图取景框绘制：遮罩/准线/读数/手柄。
-      - `Overlay.Content.cs` 793 行 — 内容层合成：分块光栅、相机变换、缩放合成、滚动条。
-      - `Overlay.cs` 1,431 行 — 覆盖层主文件：窗口/初始化/生命周期。
-      - `Overlay.Frame.cs` 1,980 行 — 覆盖层帧渲染：内容/界面/装饰合成。
+      - `Overlay.Content.cs` 794 行 — 内容层合成：分块光栅、相机变换、缩放合成、滚动条。
+      - `Overlay.cs` 1,440 行 — 覆盖层主文件：窗口/初始化/生命周期。
+      - `Overlay.Frame.cs` 1,981 行 — 覆盖层帧渲染：内容/界面/装饰合成。
       - `Overlay.NormalDist.cs` 236 行 — 概率统计「正态分布曲线」装饰层（Direct2D 原生）：3σ 三层递进阴影与轴下三层水平跨度指示线（68.3% / 95.4% / 99.…
       - `Overlay.PlaneGeom2.cs` 333 行 — 平面几何 2.0 辅助装饰层（Direct2D 原生）：三角形高线 / 中线与重心 / 角平分线 / 外接圆 / 内切圆 / 边角标注；圆 …
       - `Overlay.PptBar.BoardBg.cs` 170 行 — 白板 ☰ →「白板背景…」的二级浮层绘制（6 个板色 3×2 + 4 档底纹）。
@@ -256,7 +261,7 @@
       - `Overlay.VertexLabels.cs` 32 行 — 一键顶点字母装饰层（Direct2D 原生）：按 VertexLabels 纯几何生成字母，SolidLabelAtCanvas 轻白底加粗…
       - `OverlayCoords.cs` 65 行 — 覆盖窗口的坐标换算（画布 ↔ 窗口 ↔ 屏幕）与窗口裁剪：纯数学、无状态，OverlayWindow 与单测共用。
       - `OverlayLayerManager.cs` 192 行
-      - `OverlayLayerRegistration.cs` 279 行
+      - `OverlayLayerRegistration.cs` 291 行
       - `StrokeTaper.cs` 281 行 — 收笔笔锋（速度尖尾）：抬笔前末段快 → 笔画末端渐尖；慢 → 等宽。
       - `SvgPath.cs` 271 行
       - `Ui.cs` 2,361 行 — 界面接入契约：IOverlayUi / IEngineCommands / UiState。
@@ -409,7 +414,7 @@
         - `Diagnostics.cs` 3,312 行 — 诊断/环境/性能 E2E。
         - `DocMem.cs` 792 行 — PDF 缩放内存归因诊断（--docmem）：WS/私有/托管/LOH/GPU/页位图/分块，含 100ms 峰值与回收后快照。
         - `DocResume.cs` 194 行 — 文档「上次看到第 N 页」恢复提示 E2E（挂在 --doctest 末尾的 F 组）。
-        - `Documents.cs` 1,587 行 — 文档导入 E2E。
+        - `Documents.cs` 1,588 行 — 文档导入 E2E。
         - `Erasers.cs` 1,004 行 — 橡皮擦 E2E（整笔/像素/动态）。
         - `FacesProbe.cs` 282 行
         - `FreezeTest.cs` 555 行 — 定格（钉住笔迹）自检：桌面进入/退出不换工具、锁死画布并转发滚轮/翻页键、非桌面拒绝、模式切换自动退出、非定格桌面导航。
@@ -517,6 +522,7 @@
         - `UnitTests.CustomFuncAndTemplates.cs` 607 行 — 自定义函数与收藏库 6 组数学模板纯逻辑回归：表达式解析 / 隐式乘号 / 四向采样断枝 / 中心差分求导 / 区间最值 / 对话框预设 /…
         - `UnitTests.CustomFuncEditor.cs` 495 行 — M2 自定义函数公式编辑器回归：自然写法容错（竖线绝对值 / Unicode / 无括号函数 / 参数 a 词法）、一体化浮层状态编辑 / …
         - `UnitTests.DocCam.cs` 483 行 — 视频展台交互的零窗口逻辑自检：工具/移动互斥、浮层不吞第一笔、橡皮两态与档位路由、
+        - `UnitTests.DocSecondaryScreen.cs` 189 行 — 双屏文档模式副屏让开、文档概览缩略图侧栏布局/缓存与导出批注 PDF 默认路径/文件名单测。
         - `UnitTests.ElemFunc.cs` 605 行 — 初等函数（反比例 / 指数 / 对数 / 幂函数）阶段 1 纯逻辑回归：默认参数与采样数学精度、严格框内裁剪、解析式文案、v41 存档往返与…
         - `UnitTests.ElemFuncBatch2.cs` 567 行
         - `UnitTests.ElemFuncInterval.cs` 363 行 — 初等函数通用定义域区间 [x₁, x₂] 与三角函数统一上下文面板的 L1 回归：最值精度、端点手柄反解与一步撤销、布局/开关、v44 序列…

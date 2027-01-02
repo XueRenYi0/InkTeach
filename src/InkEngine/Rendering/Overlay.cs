@@ -1406,7 +1406,8 @@ internal sealed partial class OverlayWindow : IDisposable
         var want = app.BoardOn
             ? new Color4(app.BoardColor.R, app.BoardColor.G, app.BoardColor.B,
                          app.BoardColor.A * app.BoardOpacity)
-            : (app.DocView.IsOpen && !app.PassThrough ? app.ActiveDocPaperColor : Transparent);
+            : (app.DocView.IsOpen && !app.PassThrough && !DocSecondaryPaperHidden(app)
+                ? app.ActiveDocPaperColor : Transparent);
         if (want.R != _boardBrushColor.R || want.G != _boardBrushColor.G
             || want.B != _boardBrushColor.B || want.A != _boardBrushColor.A)
         {
@@ -1415,6 +1416,14 @@ internal sealed partial class OverlayWindow : IDisposable
         }
         return _boardBrush;
     }
+
+    /// <summary>
+    /// 双屏文档模式：这扇窗是副屏时不铺文档的"纸"（副屏保持透明，露出下面的程序）。
+    /// 单屏 / 主屏恒为 false。判定见 <see cref="DocSecondaryScreen"/>。
+    /// </summary>
+    internal bool DocSecondaryPaperHidden(InkEngine app)
+        => DocSecondaryScreen.PaperHidden(app._windows.Count, OriginX, OriginY,
+                                          app.DocView.IsOpen, app.BoardOn, app.DocCam.Active);
 
     private ID2D1SolidColorBrush Brush(Color4 c)
     {

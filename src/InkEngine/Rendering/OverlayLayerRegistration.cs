@@ -71,6 +71,18 @@ public partial class InkEngine
             dismissPolicy: OverlayDismissPolicy.Escape));
 
         m.Register(new LegacyOverlayLayer(
+            "docoverview", 610,
+            visible: () => DocOverviewVisibleNow,
+            bounds: DocOverviewRectNow,
+            hit: (x, y) => DocOverviewContains(x, y),
+            down: (x, y, id, type) => DocOverviewVisibleNow && DocOverviewPointerDown(x, y),
+            move: (x, y, id) => DocOverviewVisibleNow && DocOverviewPointerMove(x, y),
+            up: (x, y, id) => DocOverviewVisibleNow && DocOverviewPointerUp(x, y),
+            dismiss: () => CloseDocOverview(releaseThumbs: false),
+            dismissPolicy: OverlayDismissPolicy.Escape,
+            blocksInputBelow: false));
+
+        m.Register(new LegacyOverlayLayer(
             "timer", 600,
             visible: () => Timer.CardOpen,
             bounds: Timer.CardRect,

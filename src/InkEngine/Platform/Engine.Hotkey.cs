@@ -628,7 +628,7 @@ public partial class InkEngine
     {
         long ex = Native.GetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE).ToInt64();
         const long clear = Native.WS_EX_TRANSPARENT | Native.WS_EX_LAYERED;
-        ex = (ex & ~clear) | PassThroughWindowStyle;
+        ex = (ex & ~clear) | PassThroughStyleFor(w);
 
         Native.SetWindowLongPtr(w.Hwnd, Native.GWL_EXSTYLE, new IntPtr(ex));
         Native.SetWindowPos(w.Hwnd, IntPtr.Zero, 0, 0, 0, 0,
@@ -737,6 +737,7 @@ public partial class InkEngine
         }
         Timer.Input.Destroy();
         Roll.Input.Destroy();
+        DocOverview.Dispose();
         _pageEdge.Dispose();
         AssistiveDot.Dispose();
 

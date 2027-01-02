@@ -1755,15 +1755,15 @@ public partial class InkEngine
     /// 一键换"柔和深灰黑底 + 保色反色"。它只对文档有意义，所以只在文档这张表里。
     /// 分组 = [保存/护眼] | [回放] | [清空] | [退出]（分隔线见 <see cref="PptMenuDividerBefore"/>）。</summary>
     private static readonly string[] DocMenuItems =
-        { "自动保存墨迹", "深色护眼", "回放这一屏墨迹", "清除全部墨迹", "退出文档" };
+        { "自动保存墨迹", "深色护眼", "文档概览", "回放这一屏墨迹", "清除全部墨迹", "退出文档" };
 
     /// <summary>
-    /// 文档菜单的 **PDF 版**：只在当前确实是 PDF 文档时出现第 4 项「导出批注 PDF」。
+    /// 文档菜单的 **PDF 版**：只在当前确实是 PDF 文档时出现「导出批注 PDF」。
     /// 图片文档不显示（没有原 PDF 矢量页可保留，也不属于“PDF 那一组”）。
-    /// 索引：0 自动保存 / 1 深色护眼 / 2 回放 / 3 导出 / 4 清除 / 5 退出。
+    /// 索引：0 自动保存 / 1 深色护眼 / 2 文档概览 / 3 回放 / 4 导出 / 5 清除 / 6 退出。
     /// </summary>
     private static readonly string[] DocMenuItemsPdf =
-        { "自动保存墨迹", "深色护眼", "回放这一屏墨迹", "导出批注 PDF", "清除全部墨迹", "退出文档" };
+        { "自动保存墨迹", "深色护眼", "文档概览", "回放这一屏墨迹", "导出批注 PDF", "清除全部墨迹", "退出文档" };
 
     // =================================================================================
     //  文档缩放档位浮层（2026-11-16）：点百分比格弹出来
@@ -1844,18 +1844,19 @@ public partial class InkEngine
     private bool DocMenuHasPdfExport
         => !BoardOn && !PptMode && DocView.IsOpen && PdfExportReady;
 
-    private int DocMenuClearIndex => DocMenuHasPdfExport ? 4 : 3;
-    private int DocMenuExitIndex => DocMenuHasPdfExport ? 5 : 4;
+    private int DocMenuClearIndex => DocMenuHasPdfExport ? 5 : 4;
+    private int DocMenuExitIndex => DocMenuHasPdfExport ? 6 : 5;
 
     /// <summary>菜单项之间画分隔线的位置（在第 i 项**之前**画）。
     /// 白板五项：`[背景] | [播放/清空] | [历史] | [退出]` → 1、3、4；
-    /// PPT 四项：`[存/放] | [清空] | [退出]` → 2、3；
-    /// 文档五项（多了「深色护眼」）：`[存/护眼] | [回放] | [清空] | [退出]` → 3、4。</summary>
+    /// PPT 六项：`[存/放/历史/导出] | [清空] | [退出]` → 4、5；
+    /// 文档六项（多了「深色护眼」「文档概览」）：`[存/护眼/概览] | [回放] | [清空] | [退出]` → 3、4、5；
+    /// PDF 七项多「导出批注 PDF」：`[存/护眼/概览] | [回放/导出] | [清空] | [退出]` → 3、5、6。</summary>
     internal bool PptMenuDividerBefore(int i)
     {
         if (BoardOn) return i is 1 or 3 or 4;   // [背景] | [播放/清空] | [历史] | [退出]
         bool doc = !BoardOn && !PptMode && DocView.IsOpen;
-        if (doc) return DocMenuHasPdfExport ? i is 2 or 4 or 5 : i is 3 or 4;
+        if (doc) return DocMenuHasPdfExport ? i is 3 or 5 or 6 : i is 3 or 4 or 5;
         return i is 4 or 5;
     }
 
@@ -1885,8 +1886,9 @@ public partial class InkEngine
             {
                 0 => NotesAutoSaveOn ? "开" : "关",
                 1 => DocDarkEye ? "开" : "关",
-                2 => $"{Doc.Strokes.Count} 笔",
-                3 when DocMenuHasPdfExport => $"{DocView.Count} 页",
+                2 => DocOverview.Open ? "开" : "关",
+                3 => $"{Doc.Strokes.Count} 笔",
+                4 when DocMenuHasPdfExport => $"{DocView.Count} 页",
                 _ => null,
             };
         return i == 0 ? (NotesAutoSaveOn ? "开" : "关")
@@ -1915,8 +1917,8 @@ public partial class InkEngine
         if (BoardOn) return i != 1 || BoardScreenStrokeCount() > 0;
         if (!PptMode && DocView.IsOpen)
         {
-            if (i == 3 && DocMenuHasPdfExport) return !_pdfExporting && DocView.Count > 0;
-            return i != 2 || Doc.Strokes.Count > 0;
+            if (i == 4 && DocMenuHasPdfExport) return !_pdfExporting && DocView.Count > 0;
+            return i != 3 || Doc.Strokes.Count > 0;
         }
         if (i == 1) return Doc.Strokes.Count > 0;
         if (i == 2) return PptKeyOnDisk && _pptState.Sessions.Count > 0;
@@ -3660,11 +3662,18 @@ public partial class InkEngine
         {
             PptMenuOpen = false;
             PptClearConfirm = false;
+            ToggleDocOverviewFromUi();
+            return;
+        }
+        if (index == 3)
+        {
+            PptMenuOpen = false;
+            PptClearConfirm = false;
             _dirty = true;
             StartReplay();                           // 与中央面板「墨迹回放」同一个入口
             return;
         }
-        if (index == 3 && DocMenuHasPdfExport)
+        if (index == 4 && DocMenuHasPdfExport)
         {
             PptMenuOpen = false;
             PptClearConfirm = false;
@@ -3725,6 +3734,7 @@ public partial class InkEngine
         }
 
         DocView.InvalidateForAppearance();
+        DocOverview.Thumbs?.InvalidateAppearance();
         DocPatch?.SetInvert(DocDarkEye);
         DocPatch?.ReleaseAll();
         Doc.InvalidateAll();

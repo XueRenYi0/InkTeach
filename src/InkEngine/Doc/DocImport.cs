@@ -848,6 +848,12 @@ public partial class InkEngine
         // 它在后台按"可见区 + 256 设备像素"渲一块设备分辨率小图，底图永远 1×。
         DisposeDocPatch();
         EnsureDocPatch();
+        if (DocOverview.Open)
+        {
+            DocOverview.ScrollY = 0f;
+            DocOverview.LastFollowPage = -1;
+            BindDocOverviewThumbs();
+        }
 
         LoadDocInk(storeKey);
         ClampViewOffset();
@@ -893,6 +899,7 @@ public partial class InkEngine
     /// </summary>
     private void DisposeDocPatch()
     {
+        DocOverview.DisposeThumbs();
         DocPatch?.Dispose();
         DocPatch = null;
     }
@@ -956,6 +963,7 @@ public partial class InkEngine
         SaveDocResumeOnClose();             // 阅读位置也兜底存一次（卡片还开着时保留旧位置）
         T("SaveDocResume");
         DismissDocResume("关文档");         // 卡不能跟到桌面上去
+        CloseDocOverview(releaseThumbs: true);
         ClearBoardFreeze();                 // 文档都关了，白板下面没有页可冻结
         T("ClearBoardFreeze");
 

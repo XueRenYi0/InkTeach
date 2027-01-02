@@ -2734,9 +2734,12 @@ public partial class InkEngine
         // 可见矩形就是这一帧真正要画的那块）。判据见 ChooseDocPatchDriver。
         SyncDocPatch();
 
+        // 双屏文档模式：副屏覆盖窗跟着"文档开 / 关、白板开 / 关"让开或收回（只在样式真变了时改）。
+        SyncDocSecondaryPassThrough();
+
         // 面板的接输入小窗跟着界面这一刻占的地方走（方案 B）。
         // 放在渲染之前：这一帧界面画在哪，输入就该收在哪，两件事同源。
-        UpdateUiInputWindow();
+        UpdateUiInputWindow(); SyncDocOverviewInputWindow();
 
         // 开关「更多」/ AI 全屏遮罩后的 600ms 帧级快速守护：一旦系统任务栏抢到覆盖层上面，
         // 1 帧内自动重排回任务栏之上（稳态下 _zOrderFastGuardUntilMs=0，零开销）。
@@ -3218,6 +3221,8 @@ public partial class InkEngine
             // 课堂计时卡片的"接输入小窗"（同一套方案；卡片和 PPT 条不相邻，所以单开一块）。
             if (Timer.Input.Owns(hWnd))
                 return CardInputWndProc(Timer, hWnd, msg, wParam, lParam);
+            if (DocOverview.Input.Owns(hWnd))
+                return DocOverviewInputWndProc(hWnd, msg, wParam, lParam);
 
             // 左右边缘翻页条的"接输入小窗"（同一套方案；左右各一块，见 PageEdgeBar）。
             if (_pageEdge.IsInputWindow(hWnd))
@@ -3331,6 +3336,7 @@ public partial class InkEngine
                          || PageEdgeContains(hitX, hitY)
                          || Replay.BarContains(hitX, hitY)
                          || Timer.Contains(hitX, hitY) || Roll.Contains(hitX, hitY)
+                         || DocOverviewContains(hitX, hitY)
                          || FuncExprEditorContainsScreen(hitX, hitY);
                 if (mine) _cntNcHitClient++;
                 return new IntPtr(mine ? Native.HTCLIENT : Native.HTTRANSPARENT);
@@ -4127,7 +4133,7 @@ public partial class InkEngine
             ReassertInput(_uiInputHwnd, _uiInputShown, insertAfter, forcePromote);
         }
         ReassertInput(Timer.Input.Hwnd, Timer.Input.Shown, insertAfter, forcePromote);
-        ReassertInput(Roll.Input.Hwnd, Roll.Input.Shown, insertAfter, forcePromote);
+        ReassertInput(Roll.Input.Hwnd, Roll.Input.Shown, insertAfter, forcePromote); ReassertInput(DocOverview.Input.Hwnd, DocOverview.Input.Shown, insertAfter, forcePromote);
         _pageEdge.ReassertTopmost(forcePromote);
         AssistiveDot.ReassertTopmost(forcePromote); NoiseMeter.ReassertTopmost(forcePromote);
     }
@@ -4280,7 +4286,7 @@ public partial class InkEngine
         if (h == IntPtr.Zero) return false;
         foreach (var w in _windows) if (w.Hwnd == h) return true;
         return h == _uiInputHwnd || h == _pptInputHwnd || h == _pptZoomInputHwnd
-            || Timer.Input.Owns(h) || Roll.Input.Owns(h)
+            || Timer.Input.Owns(h) || Roll.Input.Owns(h) || DocOverview.Input.Owns(h)
             || _pageEdge.IsInputWindow(h)
             || AssistiveDot.IsInputWindow(h)
             || NoiseMeter.IsInputWindow(h);

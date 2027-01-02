@@ -67,6 +67,7 @@ internal static class FloatingLayers
         new("roll", RollCard),
         new("noise", NoiseMeter),
         new("docresume", DocResumeCard),
+        new("docoverview", DocOverviewSidebar),
         new("tooltip", Tooltip),
         new("toast", Toast),
         new("selection", SelectionFrame),
@@ -338,6 +339,11 @@ internal static class FloatingLayers
     private static void DocResumeCard(InkEngine app, OverlayWindow w, FloatingRects r)
     {
         if (app.DocResumeVisible && app.DocView.IsOpen) AddScreenCard(app, w, r, app.DocResumeCardRect());
+    }
+
+    private static void DocOverviewSidebar(InkEngine app, OverlayWindow w, FloatingRects r)
+    {
+        if (app.DocOverviewVisibleNow) AddScreenCard(app, w, r, app.DocOverviewRectNow());
     }
 
     /// <summary>引擎侧悬停提示。</summary>

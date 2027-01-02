@@ -381,6 +381,7 @@ internal sealed partial class OverlayWindow
         // 文档恢复提示卡（"上次看到第 N 页 · 55%" / 继续 / 从头）：屏幕坐标、
         // 顶部居中，压在页和页码条之上（只有卡片矩形吃点击）。
         DrawDocResumeCard(app);
+        if (app.DocOverviewVisibleNow) DocOverviewRenderer.Draw(_ctx, _scratch, app, OriginX, OriginY, Width, Height, (r, rad, u) => DrawPanelCard(app, r, rad, u), ReadoutFormatLeft(app.UiUnit), ReadoutFormatSmall(app.UiUnit));
 
         // 引擎侧悬停提示（选中操作条 / PPT 条与长按菜单）：画在所有浮层之上、
         // 截图整层之下——截图时 TooltipShown 本来就是假的（进入截图会清掉）。

@@ -200,7 +200,7 @@
 | 3250 | 面板的"接输入小窗"（方案 B，见 计划-底层对接界面.md 4.1） |
 | 3338 | 延时探针（见 Latency.cs） |
 
-## src/InkEngine/Core/Engine.Host.cs（4,400 行）
+## src/InkEngine/Core/Engine.Host.cs（4,406 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -230,7 +230,7 @@
 | 1906 | 定格（钉住笔迹）期间的"临时全局热键"（独立 id 段 141 起） |
 | 2096 | Message loop |
 | 2457 | 文档高清补丁：每帧同步一次（由引擎挑驱动窗口） |
-| 3090 | Window procedure |
+| 3093 | Window procedure |
 
 ## src/InkEngine/Core/Engine.Selection.cs（796 行）
 
@@ -540,7 +540,7 @@
 | 3597 | 自定义取色板（8.2.0，色相条 + 饱和度/明度方块）的尺寸（逻辑像素） |
 | 4361 | 选中条弹层（AI / `⋯` 共用一套几何，2026-11-08） |
 
-## src/InkEngine/Doc/DocImport.cs（1,015 行）
+## src/InkEngine/Doc/DocImport.cs（1,023 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -662,14 +662,14 @@
 | 922 | 墨迹文件（.inkb）的保存 / 打开（墨迹 A，2026-10-01） |
 | 1337 | "打开文档…"（图片批量 / PDF；2026-10-07，图片与 PDF 导入第一步） |
 
-## src/InkEngine/Export/PdfExport.cs（729 行）
+## src/InkEngine/Export/PdfExport.cs（765 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 17 | `public partial class InkEngine` |
-| 248 | `private sealed class PdfPagePlan` |
+| 284 | `private sealed class PdfPagePlan` |
 
-## src/InkEngine/Input/Engine.Capture.cs（772 行）
+## src/InkEngine/Input/Engine.Capture.cs（773 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -678,7 +678,7 @@
 | 行 | 段落 |
 | --- | --- |
 | 20 | 截图 |
-| 563 | 调整阶段 |
+| 564 | 调整阶段 |
 
 ## src/InkEngine/Input/Engine.Input.cs（2,636 行）
 
@@ -838,7 +838,7 @@
 | 1000 | 异步上传（2026-10-17）：点「日志」时界面绝不能被网络卡住 |
 | 1066 | 日志上云（2026-10-17 用户定） |
 
-## src/InkEngine/Platform/Engine.Hotkey.cs（759 行）
+## src/InkEngine/Platform/Engine.Hotkey.cs（760 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -851,7 +851,7 @@
 | 644 | 快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子 |
 | 646 | 实现在 Engine.Update.cs（热键分类回归 < --keytest）：进入录入态挂钩，完成 / Esc / |
 
-## src/InkEngine/Platform/Engine.Keyboard.cs（766 行）
+## src/InkEngine/Platform/Engine.Keyboard.cs（767 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -879,7 +879,7 @@
 | 19 | 来龙去脉：《调研-笔键方案.md》附录 C/D（键盘呼出版；笔身键版留待真机实测硬件）。 |
 | 535 | 呼出盘自检钩子（--radialtest / --radialshow） |
 
-## src/InkEngine/Platform/Engine.Update.cs（1,882 行）
+## src/InkEngine/Platform/Engine.Update.cs（1,883 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -891,8 +891,8 @@
 | 21 | 分工：**网络全在后台线程**，主线程只做两件事——把结果变成状态文字、 |
 | 1165 | 面板的"接输入小窗"（方案 B） |
 | 1167 | 界面回调的统一入口：**都是防弹的** |
-| 1755 | 快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子 |
-| 1757 | 问题（2026-12-28）：主覆盖层与 _uiInputHwnd 都带 WS_EX_NOACTIVATE；穿透态 / 焦点在 |
+| 1756 | 快捷键录入：临时 WH_KEYBOARD_LL 低级键盘钩子 |
+| 1758 | 问题（2026-12-28）：主覆盖层与 _uiInputHwnd 都带 WS_EX_NOACTIVATE；穿透态 / 焦点在 |
 
 ## src/InkEngine/Platform/KeyBindings.cs（672 行）
 
@@ -1038,7 +1038,7 @@
 | 282 | 四个条各自的大小 / 透明度 / 开关 / 位置（2027-01-01，状态见 BarSetup） |
 | 607 | 设置页里用鼠标摆条：角上圆点改大小、侧边条按住挪（翻页 / 放大条的挪动在 Ppt.cs） |
 
-## src/InkEngine/Ppt/Ppt.cs（3,839 行）
+## src/InkEngine/Ppt/Ppt.cs（3,849 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1061,14 +1061,14 @@
 | 1644 | 穿透模式下的"接输入小窗"（条那一块） |
 | 1691 | 菜单里的开关与确认 |
 | 1768 | 文档缩放档位浮层（2026-11-16）：点百分比格弹出来 |
-| 2378 | 白板背景二级浮层（2026-12-10） |
-| 2553 | PPT 历史墨迹二级浮层 |
-| 2848 | 设置页里摆条 / 默认未锁定时直接拖：按下之后移动够了 = 拖走，不用先长按。 |
-| 2874 | 拖动中：条跟着指针走 |
-| 2884 | 缩放条：同一套"点击 vs 拖动"（百分比格按住拖 = 挪缩放条） |
-| 2887 | 悬停高亮（给绘制用） |
-| 3121 | 穿透模式下"PPT 条那一块"的接输入小窗 |
-| 3768 | 位置的持久化 |
+| 2380 | 白板背景二级浮层（2026-12-10） |
+| 2555 | PPT 历史墨迹二级浮层 |
+| 2850 | 设置页里摆条 / 默认未锁定时直接拖：按下之后移动够了 = 拖走，不用先长按。 |
+| 2876 | 拖动中：条跟着指针走 |
+| 2886 | 缩放条：同一套"点击 vs 拖动"（百分比格按住拖 = 挪缩放条） |
+| 2889 | 悬停高亮（给绘制用） |
+| 3123 | 穿透模式下"PPT 条那一块"的接输入小窗 |
+| 3778 | 位置的持久化 |
 
 ## src/InkEngine/Ppt/PptBar.cs（693 行）
 
@@ -1166,7 +1166,7 @@
 | 1085 | 界面偏好的存取（引擎只当仓库，不解释内容） |
 | 1341 | 「设置 → 快捷键」：可视化改键 / 清空 / 恢复默认 + 实时双层冲突检测 |
 
-## src/InkEngine/Rendering/FloatingLayers.cs（636 行）
+## src/InkEngine/Rendering/FloatingLayers.cs（642 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1175,10 +1175,10 @@
 
 | 行 | 段落 |
 | --- | --- |
-| 107 | 书写与指针 |
-| 255 | 面板、条与卡片 |
-| 355 | 选中对象 |
-| 570 | 画图过程中的提示 |
+| 108 | 书写与指针 |
+| 256 | 面板、条与卡片 |
+| 361 | 选中对象 |
+| 576 | 画图过程中的提示 |
 
 ## src/InkEngine/Rendering/Overlay.Capture.cs（884 行）
 
@@ -1201,18 +1201,18 @@
 | 566 | 触点诊断浮层（8.3.3，默认关） |
 | 617 | 橡皮读数浮层（8.3.7，默认关；调参用） |
 
-## src/InkEngine/Rendering/Overlay.Content.cs（793 行）
+## src/InkEngine/Rendering/Overlay.Content.cs（794 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 21 | `internal sealed partial class OverlayWindow` |
-| 650 | `private enum PillPlace` |
+| 651 | `private enum PillPlace` |
 
 | 行 | 段落 |
 | --- | --- |
 | 23 | Content layer |
 
-## src/InkEngine/Rendering/Overlay.cs（1,431 行）
+## src/InkEngine/Rendering/Overlay.cs（1,440 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1229,7 +1229,7 @@
 | 727 | 延时探针 |
 | 792 | 委托墨迹轨迹（微软的低延迟湿墨通道） |
 
-## src/InkEngine/Rendering/Overlay.Frame.cs（1,980 行）
+## src/InkEngine/Rendering/Overlay.Frame.cs（1,981 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1238,8 +1238,8 @@
 | 行 | 段落 |
 | --- | --- |
 | 23 | Frame |
-| 1044 | 几何关系吸附反馈（2026-12-25，阶段 2） |
-| 1847 | 全系立体几何专属手柄读数 |
+| 1045 | 几何关系吸附反馈（2026-12-25，阶段 2） |
+| 1848 | 全系立体几何专属手柄读数 |
 
 ## src/InkEngine/Rendering/Overlay.PptBar.cs（784 行）
 
@@ -1763,7 +1763,7 @@
 | 424 | 报告 |
 | 775 | 小工具 |
 
-## src/InkTeach/SelfTests/E2E/Documents.cs（1,587 行）
+## src/InkTeach/SelfTests/E2E/Documents.cs（1,588 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -1773,9 +1773,9 @@
 | --- | --- |
 | 230 | ⚠ 探针读的是**屏幕合成结果**。老版这里靠"开白板当不透明底"—— |
 | 319 | 造一张 100×50 的"左红右蓝"旗子：好认旋转方向。 |
-| 764 | 深色护眼（2026-11-23）：菜单第 2 项开 / 关 |
-| 1197 | 契约（用户 2026-11-15 定）：文档模式 = 放映—— |
-| 1289 | 真机数据（122MB 扫描型 PDF）：一页要 270~900ms。这条线程就是为那种页存在的。 |
+| 765 | 深色护眼（2026-11-23）：菜单第 2 项开 / 关 |
+| 1198 | 契约（用户 2026-11-15 定）：文档模式 = 放映—— |
+| 1290 | 真机数据（122MB 扫描型 PDF）：一页要 270~900ms。这条线程就是为那种页存在的。 |
 
 ## src/InkTeach/SelfTests/E2E/Erasers.cs（1,004 行）
 
@@ -2435,7 +2435,7 @@
 | --- | --- |
 | 27 | `internal sealed class UnitTestAttribute : Attribute` |
 | 35 | `internal static class Check` |
-| 58 | `internal static class UnitTestRunner` |
+| 57 | `internal static class UnitTestRunner` |
 
 ## src/InkTeach/SelfTests/Unit/UnitTests.ConicProperties.cs（685 行）
 

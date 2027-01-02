@@ -18,6 +18,44 @@ public partial class InkEngine
 {
     private bool _pdfExporting;
 
+    /// <summary>
+    /// 「导出批注 PDF」另存为对话框里的默认文件名：「原名-InkTeach 批注.pdf」
+    /// （2027-01 反馈：原来的「原名-批注.pdf」在文件夹里看不出是用哪款软件标注的）。
+    /// 只是建议名，另存为里仍可随意改。
+    /// </summary>
+    internal static string SuggestedAnnotatedPdfName(string baseName) => baseName + "-InkTeach 批注.pdf";
+
+    /// <summary>
+    /// 导出批注 PDF 默认保存目录：优先取源 PDF 所在文件夹（<see cref="DocPath"/>），
+    /// 源路径为空或目录不存在时再退回上次导出目录（<c>pdfExportDir</c>）。
+    /// </summary>
+    internal static string ResolveAnnotatedPdfSaveDir(
+        string docPath, string savedExportDir, Func<string, bool> dirExists = null)
+    {
+        dirExists ??= Directory.Exists;
+        if (!string.IsNullOrWhiteSpace(docPath))
+        {
+            try
+            {
+                string docDir = System.IO.Path.GetDirectoryName(docPath);
+                if (!string.IsNullOrWhiteSpace(docDir) && dirExists(docDir))
+                    return docDir;
+            }
+            catch (ArgumentException) { /* 非法路径字符：退回上次导出目录 */ }
+        }
+        return savedExportDir ?? "";
+    }
+
+    /// <summary>合并解析导出批注 PDF 的默认保存目录与建议文件名（单测直达）。</summary>
+    internal static (string Dir, string SuggestedName) ResolveAnnotatedPdfSaveTarget(
+        string docPath, string docTitle, string savedExportDir, Func<string, bool> dirExists = null)
+    {
+        string dir = ResolveAnnotatedPdfSaveDir(docPath, savedExportDir, dirExists);
+        string baseName = System.IO.Path.GetFileNameWithoutExtension(docTitle);
+        if (string.IsNullOrWhiteSpace(baseName)) baseName = "课件";
+        return (dir, SuggestedAnnotatedPdfName(baseName));
+    }
+
     /// <summary>自检用：当前显示页真正用的渲染源（普通 PDF = 原文件；回编导出 PDF = 临时干净底页）。</summary>
     internal string PdfRenderSourceForTest => DocView.IsOpen ? DocView.At(0)?.Spec?.Source : null;
 
@@ -54,10 +92,8 @@ public partial class InkEngine
                 SetInkStatus("已取消导出 PDF");
                 return;
             }
-            string dir = GetUiPref("pdfExportDir");
-            string baseName = System.IO.Path.GetFileNameWithoutExtension(DocView.Title);
-            if (string.IsNullOrWhiteSpace(baseName)) baseName = "课件";
-            string suggested = baseName + "-批注.pdf";
+            var (dir, suggested) = ResolveAnnotatedPdfSaveTarget(
+                DocPath, DocView.Title, GetUiPref("pdfExportDir"));
             output = ExportFileDialog.AskForPdfSave(OwnerHwnd(), suggested, dir);
         }
         catch (Exception ex)
