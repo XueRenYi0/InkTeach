@@ -718,12 +718,9 @@ internal static class UnitTestRunner
         (nameof(UnitTestsAiCore.D2dMathEngine_ParsesAndMeasuresHighSchoolFormulas_ZeroPlugin), UnitTestsAiCore.D2dMathEngine_ParsesAndMeasuresHighSchoolFormulas_ZeroPlugin),
         (nameof(UnitTestsAiCore.AiTeachingClient_FigureCrop_Variants_AndStepHint), UnitTestsAiCore.AiTeachingClient_FigureCrop_Variants_AndStepHint),
         // 多边形手绘识别优化（未闭合容错 + 正方形/三角形自动规整）—— 2026-12-31。
-        (nameof(UnitTestsShapeRecognize.ShapeRecognize_UnclosedSquare_MissingLastEdge40_SnappedSquare),
-            UnitTestsShapeRecognize.ShapeRecognize_UnclosedSquare_MissingLastEdge40_SnappedSquare),
-        (nameof(UnitTestsShapeRecognize.ShapeRecognize_UnclosedTriangle_VertexAndMidEdgeStart_MissingLastEdge40),
-            UnitTestsShapeRecognize.ShapeRecognize_UnclosedTriangle_VertexAndMidEdgeStart_MissingLastEdge40),
-        (nameof(UnitTestsShapeRecognize.ShapeRecognize_Guards_VShapeUAndLargeGap_NoClosedPolygon),
-            UnitTestsShapeRecognize.ShapeRecognize_Guards_VShapeUAndLargeGap_NoClosedPolygon),
+        (nameof(UnitTestsShapeRecognize.ShapeRecognize_UnclosedSquare_MissingLastEdge40_SnappedSquare), UnitTestsShapeRecognize.ShapeRecognize_UnclosedSquare_MissingLastEdge40_SnappedSquare),
+        (nameof(UnitTestsShapeRecognize.ShapeRecognize_UnclosedTriangle_VertexAndMidEdgeStart_MissingLastEdge40), UnitTestsShapeRecognize.ShapeRecognize_UnclosedTriangle_VertexAndMidEdgeStart_MissingLastEdge40),
+        (nameof(UnitTestsShapeRecognize.ShapeRecognize_Guards_VShapeUAndLargeGap_NoClosedPolygon), UnitTestsShapeRecognize.ShapeRecognize_Guards_VShapeUAndLargeGap_NoClosedPolygon),
         (nameof(UnitTestsShapeRecognize.ShapeRecognize_SquareSnap_AxisAlignedTiltedAndNearSquare),
             UnitTestsShapeRecognize.ShapeRecognize_SquareSnap_AxisAlignedTiltedAndNearSquare),
         (nameof(UnitTestsShapeRecognize.ShapeRecognize_LongRectangle_NotSnappedToSquare),
@@ -740,6 +737,9 @@ internal static class UnitTestRunner
             UnitTestsShapeRecognize.ShapeRecognize_TriangleRegularize_BaseLeveling),
         (nameof(UnitTestsShapeRecognize.ShapeRecognize_TriangleRegularize_OrdinaryOblique_NotForced),
             UnitTestsShapeRecognize.ShapeRecognize_TriangleRegularize_OrdinaryOblique_NotForced),
+        (nameof(UnitTestsPptInkExport.PptInkExport_CoordinateMapping_AspectFitAndCenter), UnitTestsPptInkExport.PptInkExport_CoordinateMapping_AspectFitAndCenter),
+        (nameof(UnitTestsPptInkExport.PptInkExport_MultiSessionMerge_ChronologicalOrderAndDedup), UnitTestsPptInkExport.PptInkExport_MultiSessionMerge_ChronologicalOrderAndDedup),
+        (nameof(UnitTestsPptInkExport.PptInkExport_MergeIntoPptx_PreservesOriginalAndAddsTopmostVectorInk), UnitTestsPptInkExport.PptInkExport_MergeIntoPptx_PreservesOriginalAndAddsTopmostVectorInk),
     };
 
     public static int Run(string[] args)

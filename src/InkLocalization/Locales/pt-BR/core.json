@@ -556,6 +556,9 @@
     "AI 教学引擎全面重构：纯 D2D 矢量公式减重 13.4 MB，新增拆分按钮、AI 作图直出原生图形、自动裁图与变式题/分步讲题": "Reformulação completa do motor de IA: fórmulas vetoriais D2D puras (-13,4 MB), botão dividido, gráficos IA nativos, recorte automático, variantes e dicas passo a passo",
     "历史墨迹…": "Histórico de tinta…",
     "历史墨迹": "Histórico de tinta",
-    "暂无历史墨迹": "Sem histórico de tinta"
+    "暂无历史墨迹": "Sem histórico de tinta",
+    "另存为带板书 PPT": "Salvar PPT com tinta…",
+    "另存为带板书的 PPT": "Salvar PPT com tinta",
+    "PowerPoint 演示文稿 (*.pptx)": "Apresentação do PowerPoint (*.pptx)"
   }
 }

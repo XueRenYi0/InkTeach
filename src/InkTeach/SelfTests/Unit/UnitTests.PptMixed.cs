@@ -74,6 +74,9 @@ internal static class UnitTestsPptMixed
     internal static void PptMode_PageUnknown_SwapsInkAndCarriesIt()
     {
         var e = new InkEngine.InkEngine();
+        // 新语义（2026-12-31）：自动恢复默认关；本测试专门验"换稿/盲页时墨迹跟着走、切回旧稿读得回"，
+        // 因此显式打开自动恢复（否则旧页被刻意不自动加载）。
+        e.SetUiPref("restoreInk", "1");
         var src = new PptFakeSource { Showing = true, Slide = 99, Total = 99, SlideId = 0, Key = "混用-作业" };
         e.AttachPptSource(src, watch: false);
         PptLaunch.NoShowWindowForTest = true;

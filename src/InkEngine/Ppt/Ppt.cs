@@ -883,8 +883,8 @@ public partial class InkEngine
         }
         SaveAllPptPages();              // 只写旧稿自己的 PPT 页；PDF/白板/展台不归它
         _pptKey = s.Key ?? "";
-        _pptFullName = s.FullName ?? "";
-        _pptSlideMap.Clear();
+        _pptState.FullName = s.FullName ?? "";
+        _pptState.SlideMap.Clear();
         PptSlide = s.Slide;
         PptTotal = s.Total;
         RecordPptSlideMap(s);
@@ -942,7 +942,7 @@ public partial class InkEngine
 
             int want = PageKeyOf(s);
             RecordPptSlideMap(s);
-            if (!string.IsNullOrEmpty(s.FullName)) _pptFullName = s.FullName;
+            if (!string.IsNullOrEmpty(s.FullName)) _pptState.FullName = s.FullName;
 
             // 白板是独立纸：PPT 遥控器翻页只更新背景页码，不切 `Doc`、不关白板、
             // 不把白板笔迹误存成 PPT 页；关白板时再按当前 PPT 键回去。
@@ -1016,8 +1016,8 @@ public partial class InkEngine
         PptZoomMenuOpen = false;        // 文档模式的缩放浮层不许跨模式残留（PPT 条没有缩放组）
         SyncModeHotkeys();              // 放映临时全局键：挂上（穿透开着则不挂，见 Engine.PptHotkeys）
         _pptKey = s.Key ?? "";
-        _pptFullName = s.FullName ?? "";
-        _pptSlideMap.Clear();
+        _pptState.FullName = s.FullName ?? "";
+        _pptState.SlideMap.Clear();
         PptSlide = s.Slide;
         PptTotal = s.Total;
         RecordPptSlideMap(s);
@@ -1160,20 +1160,20 @@ public partial class InkEngine
     {
         ClearPptPageSlots();
         var policy = PptSessionStore.ResolveEntryPolicy(NotesAutoSaveOn, RestoreInkOnStartup);
-        _pptAutoRestoreThisSession = policy.ShouldAutoRestore;
-        _pptSessionId = null;
+        _pptState.AutoRestoreThisSession = policy.ShouldAutoRestore;
+        _pptState.SessionId = null;
         if (PptKeyOnDisk)
         {
             foreach (var kv in PptSessionStore.LoadSlideMap(_pptKey))
-                _pptSlideMap.TryAdd(kv.Key, kv.Value);
+                _pptState.SlideMap.TryAdd(kv.Key, kv.Value);
         }
         if (policy.ShouldArchiveAndClearRoot && PptKeyOnDisk)
         {
             // 关闭自动恢复但开启自动保存：把之前的活动墨迹归档为独立历史场次后再开空白页，
             // 既不自动铺回旧墨迹，也不覆盖丢失历史板书。
-            PptSessionStore.ArchiveActiveRootIfNeeded(_pptKey, _pptSlideMap, clearRoot: true);
+            PptSessionStore.ArchiveActiveRootIfNeeded(_pptKey, _pptState.SlideMap, clearRoot: true);
         }
-        if (!_pptAutoRestoreThisSession)
+        if (!_pptState.AutoRestoreThisSession)
         {
             Console.WriteLine("[PPT] 自动恢复上次板书关着：不自动加载旧墨迹（历史板书已保留，可从菜单手动调取）");
             return;
@@ -1186,7 +1186,7 @@ public partial class InkEngine
     {
         if (!PptKeyOnDisk || !InkDocument.IsPptPageKey(key)) return;
         if (_pptLoadedPages.Contains(key)) return;
-        if (!_pptAutoRestoreThisSession)
+        if (!_pptState.AutoRestoreThisSession)
         {
             // 本次关闭自动恢复：不自动加载旧页（需要时由老师从「历史墨迹…」手动加载）。
             return;
@@ -1272,7 +1272,7 @@ public partial class InkEngine
         }
         if (NotesAutoSaveOn)
         {
-            PptSessionStore.SaveSlideMap(_pptKey, _pptSlideMap);
+            PptSessionStore.SaveSlideMap(_pptKey, _pptState.SlideMap);
             SaveCurrentPptSessionSnapshot();
         }
         try { PptStore.SavePosition(_pptKey, PptSlide); } catch { /* 有意忽略：失败不影响主流程（ADR-005 D5） */ }
@@ -1281,7 +1281,7 @@ public partial class InkEngine
 
     private void RecordPptSlideMap(in PptSnapshot s)
     {
-        if (s.Slide > 0) _pptSlideMap[PageKeyOf(s)] = s.Slide;
+        if (s.Slide > 0) _pptState.SlideMap[PageKeyOf(s)] = s.Slide;
     }
 
     private void SaveCurrentPptSessionSnapshot()
@@ -1295,7 +1295,7 @@ public partial class InkEngine
             if (strokes is { Count: > 0 })
                 pages[key] = InkSerializer.SaveStrokes(strokes);
         }
-        if (_pptAutoRestoreThisSession)
+        if (_pptState.AutoRestoreThisSession)
         {
             // 自动恢复开启时，懒加载未翻到的旧页仍在活动目录，一并纳入完整快照
             foreach (int key in PptStore.ListPageKeys(_pptKey))
@@ -1306,7 +1306,7 @@ public partial class InkEngine
             }
         }
         if (pages.Count > 0)
-            _pptSessionId = PptSessionStore.SaveSessionSnapshot(_pptKey, pages, _pptSlideMap, _pptSessionId);
+            _pptState.SessionId = PptSessionStore.SaveSessionSnapshot(_pptKey, pages, _pptState.SlideMap, _pptState.SessionId);
     }
 
     /// <summary>
@@ -1449,17 +1449,17 @@ public partial class InkEngine
     internal bool PptBoardBgOpen { get; private set; }
 
     /// <summary>PPT ☰ 里的「历史墨迹…」二级浮层开着吗（用于关闭自动恢复后手动选择历史场次）。</summary>
-    internal bool PptHistoryOpen { get; private set; }
+    internal bool PptHistoryOpen
+    {
+        get => _pptState.HistoryOpen;
+        private set => _pptState.HistoryOpen = value;
+    }
 
-    private string _pptFullName = "";
-    private readonly Dictionary<int, int> _pptSlideMap = new();
-    private string _pptSessionId;
-    private bool _pptAutoRestoreThisSession;
-    private List<PptSessionStore.SessionInfo> _pptSessions = new();
+    private readonly PptSessionState _pptState = new();
 
-    internal int PptHistoryVisibleCount => Math.Min(8, _pptSessions.Count);
+    internal int PptHistoryVisibleCount => Math.Min(8, _pptState.Sessions.Count);
     internal PptSessionStore.SessionInfo PptHistorySessionAt(int index)
-        => index >= 0 && index < _pptSessions.Count ? _pptSessions[index] : null;
+        => index >= 0 && index < _pptState.Sessions.Count ? _pptState.Sessions[index] : null;
 
     /// <summary>缩放档位浮层开着的（点百分比格开 / 收；三层浮层互不并存）。</summary>
     internal bool PptZoomMenuOpen { get; private set; }
@@ -1736,7 +1736,7 @@ public partial class InkEngine
     /// 和橡皮带那个按钮、文档模式那一项统一成一个名字、一个动作（见 ClearAllPptMarks）。
     /// </summary>
     private static readonly string[] PptMenuItems =
-        { "自动保存墨迹", "回放本页墨迹", "历史墨迹…", "清除全部墨迹", "结束本次放映" };
+        { "自动保存墨迹", "回放本页墨迹", "历史墨迹…", "另存为带板书 PPT", "清除全部墨迹", "结束本次放映" };
 
     /// <summary>
     /// 白板打开时底部页码条的菜单。和 PPT/文档菜单共用同一个壳（同一份分隔规则），
@@ -1856,13 +1856,13 @@ public partial class InkEngine
         if (BoardOn) return i is 1 or 3 or 4;   // [背景] | [播放/清空] | [历史] | [退出]
         bool doc = !BoardOn && !PptMode && DocView.IsOpen;
         if (doc) return DocMenuHasPdfExport ? i is 2 or 4 or 5 : i is 3 or 4;
-        return i is 3 or 4;
+        return i is 4 or 5;
     }
 
-    /// <summary>"清除全部墨迹"是第几项（文档多一项「深色护眼」，白板是 2，PPT 是 3）。
+    /// <summary>"清除全部墨迹"是第几项（文档多一项「深色护眼」，白板是 2，PPT 是 4）。
     /// 写成属性而不是散在几处，改名单时只改这里。</summary>
     internal int PptMenuDangerIndex
-        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? DocMenuClearIndex : 3);
+        => BoardOn ? 2 : (!PptMode && DocView.IsOpen ? DocMenuClearIndex : 4);
 
     /// <summary>这一项是危险动作吗（"清除全部墨迹"）——绘制据此上强调色（等确认时也用它）。</summary>
     internal bool PptMenuItemDanger(int i) => i == PptMenuDangerIndex;
@@ -1891,7 +1891,7 @@ public partial class InkEngine
             };
         return i == 0 ? (NotesAutoSaveOn ? "开" : "关")
              : i == 1 ? $"{Doc.Strokes.Count} 笔"
-             : i == 2 ? $"{_pptSessions.Count} 次"
+             : i == 2 ? $"{_pptState.Sessions.Count} 次"
              : null;
     }
 
@@ -1919,7 +1919,8 @@ public partial class InkEngine
             return i != 2 || Doc.Strokes.Count > 0;
         }
         if (i == 1) return Doc.Strokes.Count > 0;
-        if (i == 2) return PptKeyOnDisk && _pptSessions.Count > 0;
+        if (i == 2) return PptKeyOnDisk && _pptState.Sessions.Count > 0;
+        if (i == 3) return PptKeyOnDisk && !_pptState.Exporting && !string.IsNullOrWhiteSpace(_pptState.FullName);
         return true;
     }
 
@@ -2616,11 +2617,11 @@ public partial class InkEngine
 
     private void RefreshPptHistoryList()
     {
-        if (!PptMode || !PptKeyOnDisk) { _pptSessions = new List<PptSessionStore.SessionInfo>(); return; }
+        if (!PptMode || !PptKeyOnDisk) { _pptState.Sessions = new List<PptSessionStore.SessionInfo>(); return; }
         // 若活动目录有尚未归档的历史墨迹（例如之前版本保存的），归档但不清根目录，让列表中能直接看到
-        if (!_pptAutoRestoreThisSession)
-            PptSessionStore.ArchiveActiveRootIfNeeded(_pptKey, _pptSlideMap, clearRoot: false);
-        _pptSessions = PptSessionStore.ListSessions(_pptKey);
+        if (!_pptState.AutoRestoreThisSession)
+            PptSessionStore.ArchiveActiveRootIfNeeded(_pptKey, _pptState.SlideMap, clearRoot: false);
+        _pptState.Sessions = PptSessionStore.ListSessions(_pptKey);
     }
 
     /// <summary>手动加载某一次历史墨迹场次到当前 PPT 各页槽（仅在老师主动选择时触发）。</summary>
@@ -3465,7 +3466,14 @@ public partial class InkEngine
                 PptClearConfirm = false;
                 _dirty = true;
                 return;
-            case 3:                                  // 墨迹清空（两段确认）
+            case 3:                                  // 另存为带板书 PPT（全历史场次合并到新文件，不改原稿）
+                PptHistoryOpen = false;
+                PptMenuOpen = false;
+                PptClearConfirm = false;
+                _dirty = true;
+                ExportPptWithInkFromUi();
+                return;
+            case 4:                                  // 墨迹清空（两段确认）
                 if (!PptClearConfirm)
                 {
                     PptClearConfirm = true;
@@ -3480,7 +3488,7 @@ public partial class InkEngine
                 PptMenuOpen = false;
                 _dirty = true;
                 return;
-            case 4:                                  // 结束放映
+            case 5:                                  // 结束放映
                 PptHistoryOpen = false;
                 PptMenuOpen = false;
                 PptExitFromUi();
@@ -3496,6 +3504,87 @@ public partial class InkEngine
         SetUiPref(NotesAutoSavePref, NotesAutoSaveOn ? null : "0");
         _dirty = true;
         Console.WriteLine($"[{(PptMode ? "PPT" : "文档")}] 自动保存墨迹 → {(NotesAutoSaveOn ? "开" : "关")}");
+    }
+
+    /// <summary>
+    /// 「另存为带板书 PPT」：把当前 PPT 全部历史场次 + 当前会话的板书按时间正序合并进一份新 .pptx，
+    /// 原 PPT 文件保持原样不动。
+    /// </summary>
+    internal void ExportPptWithInkFromUi()
+    {
+        if (_pptState.Exporting || !PptMode || !PptKeyOnDisk) return;
+        string srcPath = _pptState.FullName;
+        if (string.IsNullOrWhiteSpace(srcPath) || !File.Exists(srcPath))
+        {
+            ShowToast("未获取到当前 PPT 文件路径，无法另存为带板书 PPT", 4000);
+            return;
+        }
+        if (!srcPath.EndsWith(".pptx", StringComparison.OrdinalIgnoreCase))
+        {
+            ShowToast("旧版 .ppt 请先在 PowerPoint / WPS 中另存为 .pptx 后再导出带板书版本", 5000);
+            return;
+        }
+
+        string suggested = PptInkExport.SuggestedFileName(srcPath);
+        string initDir = Path.GetDirectoryName(srcPath);
+        IntPtr owner = _windows.Count > 0 ? _windows[0].Hwnd : IntPtr.Zero;
+        string destPath = ExportFileDialog.AskForPptxSave(owner, suggested, initDir);
+        if (string.IsNullOrWhiteSpace(destPath)) return;
+        if (PptInkExport.IsSameFilePath(srcPath, destPath))
+        {
+            ShowToast("不能覆盖原 PPT，请另存为新文件", 4000);
+            return;
+        }
+
+        // 在主线程快照当前内存 PPT 页与页码映射，避免后台线程并发触碰 Doc
+        var liveBlobs = new Dictionary<int, byte[]>();
+        foreach (int key in Doc.PageKeys())
+        {
+            if (!InkDocument.IsPptPageKey(key)) continue;
+            var strokes = Doc.StrokesOf(key);
+            if (strokes is { Count: > 0 }) liveBlobs[key] = InkSerializer.SaveStrokes(strokes);
+        }
+        var slideMapCopy = new Dictionary<int, int>(_pptState.SlideMap);
+        string pptKey = _pptKey;
+        double canvasW = _virtualW > 0 ? _virtualW : 1920;
+        double canvasH = _virtualH > 0 ? _virtualH : 1080;
+
+        _pptState.Exporting = true;
+        ShowToast("正在合并全部历史板书并另存为新 PPT…", 3000);
+
+        var th = new Thread(() =>
+        {
+            try
+            {
+                var livePages = new Dictionary<int, List<Stroke>>();
+                foreach (var kv in liveBlobs)
+                    livePages[kv.Key] = InkSerializer.LoadStrokes(kv.Value, out _);
+
+                var merged = PptInkExport.CollectAllHistoricalStrokes(pptKey, livePages, slideMapCopy);
+                var res = PptInkExport.MergeIntoPptx(srcPath, destPath, merged, canvasW, canvasH);
+                if (res.Ok)
+                {
+                    Console.WriteLine($"[PPT 导出] 成功：{destPath}（{res.MergedSlides} 页，{res.MergedStrokes} 笔，{res.SessionCount} 次记录）");
+                    ShowToast($"已另存为带板书 PPT（{res.MergedSlides} 页 · {res.MergedStrokes} 笔，原文件未修改）", 5000);
+                }
+                else
+                {
+                    Console.WriteLine("[PPT 导出] 失败：" + res.Error);
+                    ShowToast(res.Error ?? "导出带板书 PPT 失败", 5000);
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[PPT 导出] 异常：" + ex.Message);
+                ShowToast("导出带板书 PPT 失败：" + ex.Message, 5000);
+            }
+            finally
+            {
+                _pptState.Exporting = false;
+            }
+        })
+        { IsBackground = true, Name = "InkTeach-Ppt-Export" };
+        th.Start();
     }
 
     /// <summary>

@@ -418,3 +418,19 @@ internal static class PptSessionStore
         catch { return 0; /* 损坏文件不阻塞列表统计 */ }
     }
 }
+
+/// <summary>
+/// PPT 场次历史 / 页码映射 / 带板书导出 / 历史浮层的运行时状态聚合。
+/// <see cref="InkEngine"/> 只挂一个实例字段，避免把多个 _ppt* 字段散落在主类上，
+/// 也避免新增字段扩大跨文件状态爆炸半径（ADR-005 D1）。
+/// </summary>
+internal sealed class PptSessionState
+{
+    public string FullName = "";
+    public readonly Dictionary<int, int> SlideMap = new();
+    public string SessionId;
+    public bool AutoRestoreThisSession;
+    public List<PptSessionStore.SessionInfo> Sessions = new();
+    public volatile bool Exporting;
+    public bool HistoryOpen;
+}

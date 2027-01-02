@@ -607,7 +607,7 @@ internal sealed partial class App
             SettleFrames(120);
             Check("指针移开条：提示立刻收", !TooltipShown, $"亮={TooltipShown}");
 
-            // 菜单四项：逐项核对有说明（悬停码 100+i，和真实悬停同一套编号）
+            // 菜单各项：逐项核对有说明（悬停码 100+i，和真实悬停同一套编号）
             bool menuTipsAll = true; string menuTipsMiss = "";
             for (int i = 0; i < PptMenuItemCount; i++)
             {
@@ -616,7 +616,7 @@ internal sealed partial class App
                 if (string.IsNullOrEmpty(TooltipTitle) || string.IsNullOrEmpty(TooltipNote))
                 { menuTipsAll = false; menuTipsMiss += i + " "; }
             }
-            Check("菜单四项都有说明（六字标题之外）", menuTipsAll,
+            Check("菜单各项都有说明（标题之外）", menuTipsAll,
                   menuTipsAll ? $"{PptMenuItemCount} 项" : $"缺：{menuTipsMiss}");
 
             PptBarHover = -1;
@@ -1329,18 +1329,19 @@ internal sealed partial class App
                 PointerX = keepPx; PointerY = keepPy;
             }
 
-            // ---- 菜单：**点最右 ☰ 开**（2026-11-15）；四项逐项点一遍 ----
+            // ---- 菜单：**点最右 ☰ 开**（2026-11-15）；六项逐项点一遍 ----
             // （"加一项漏一处"是这个仓库的老毛病，见 架构-分层与规则.md 五-7）
             bar = PptBarRect();
             midY = (bar.MinY + bar.MaxY) * 0.5f;
             menuCell = PptBar.MergedMenuCell(bar, DpiScale, BarHasZoom, PptBarVertical);
             menuX = (menuCell.MinX + menuCell.MaxX) * 0.5f;
-            Check("菜单四项、一律六字（存/放/清/退；「指定页码跳转」已删）",
-                  PptMenuItemCount == 4
+            Check("菜单六项（存/放/历史/另存为/清/退；「指定页码跳转」已删）",
+                  PptMenuItemCount == 6
                   && PptMenuItemText(0) == "自动保存墨迹" && PptMenuItemText(1) == "回放本页墨迹"
-                  && PptMenuItemText(2) == "清除全部墨迹" && PptMenuItemText(3) == "结束本次放映",
+                  && PptMenuItemText(2) == "历史墨迹…" && PptMenuItemText(3) == "另存为带板书 PPT"
+                  && PptMenuItemText(4) == "清除全部墨迹" && PptMenuItemText(5) == "结束本次放映",
                   $"{PptMenuItemText(0)} / {PptMenuItemText(1)} / {PptMenuItemText(2)} / "
-                  + $"{PptMenuItemText(3)}");
+                  + $"{PptMenuItemText(3)} / {PptMenuItemText(4)} / {PptMenuItemText(5)}");
 
             // ① 点 ☰ = 开菜单
             PptBarPointerDown(menuX, midY);
@@ -1507,21 +1508,21 @@ internal sealed partial class App
                   NotesAutoSaveOn || GetUiPref("pptAutoSave") == "0",
                   $"pptAutoSave={GetUiPref("pptAutoSave") ?? "(空 = 开)"}");
 
-            // ④ 「清除全部墨迹」（索引 2，两段确认）：**第一下不执行**
+            // ④ 「清除全部墨迹」（索引 4，两段确认）：**第一下不执行**
             int diskBefore = PptStore.ListPageKeys(fake.Key).Count;
-            PptMenuItemRectAt(2, out var mi1);
+            PptMenuItemRectAt(4, out var mi1);
             PptBarPointerDown((mi1.MinX + mi1.MaxX) * 0.5f, (mi1.MinY + mi1.MaxY) * 0.5f);
             Check("点「清除全部墨迹」第一下：进入等确认、文字变「再点确认」、**还没清**",
-                  PptClearConfirm && PptMenuOpen && PptMenuItemText(2) == "再点确认"
+                  PptClearConfirm && PptMenuOpen && PptMenuItemText(4) == "再点确认"
                   && PptStore.ListPageKeys(fake.Key).Count == diskBefore,
-                  $"等确认={PptClearConfirm}，文字={PptMenuItemText(2)}，盘上还是 {diskBefore} 页");
+                  $"等确认={PptClearConfirm}，文字={PptMenuItemText(4)}，盘上还是 {diskBefore} 页");
 
             // 把自动保存打开，好验证"清空是连盘一起清的"（关着的话盘上本来就该原样）
             PptMenuItemRectAt(0, out var mi0b);
             PptBarPointerDown((mi0b.MinX + mi0b.MaxX) * 0.5f, (mi0b.MinY + mi0b.MaxY) * 0.5f);
 
             // 第二下：真清
-            PptMenuItemRectAt(2, out var mi1b);
+            PptMenuItemRectAt(4, out var mi1b);
             PptBarPointerDown((mi1b.MinX + mi1b.MaxX) * 0.5f, (mi1b.MinY + mi1b.MaxY) * 0.5f);
             Step();
             Check("点第二下：清空执行、菜单收起、等确认状态放掉",
@@ -1566,7 +1567,7 @@ internal sealed partial class App
                   PptMenuOpen && !Replay.Active, $"菜单={PptMenuOpen}，回放={Replay.Active}");
 
             int exitBefore = fake.ExitCalls;
-            PptMenuItemRectAt(3, out var mi2);            // 结束放映（索引 3）
+            PptMenuItemRectAt(5, out var mi2);            // 结束放映（索引 5）
             PptBarPointerDown((mi2.MinX + mi2.MaxX) * 0.5f, (mi2.MinY + mi2.MaxY) * 0.5f);
             Step();
             Check("点「结束放映」：命令给 PPT、菜单收起",

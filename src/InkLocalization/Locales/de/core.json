@@ -556,6 +556,9 @@
     "AI 教学引擎全面重构：纯 D2D 矢量公式减重 13.4 MB，新增拆分按钮、AI 作图直出原生图形、自动裁图与变式题/分步讲题": "Komplette KI-Überarbeitung: reine D2D-Vektorformeln sparen 13,4 MB, neu mit Split-Button, nativer KI-Grafik, automatischem Bildzuschnitt, Varianten & Schritt-für-Schritt-Lösungen",
     "历史墨迹…": "Tintenverlauf…",
     "历史墨迹": "Tintenverlauf",
-    "暂无历史墨迹": "Kein Tintenverlauf"
+    "暂无历史墨迹": "Kein Tintenverlauf",
+    "另存为带板书 PPT": "PPT mit Tinte speichern…",
+    "另存为带板书的 PPT": "PPT mit Tinte speichern",
+    "PowerPoint 演示文稿 (*.pptx)": "PowerPoint-Präsentation (*.pptx)"
   }
 }

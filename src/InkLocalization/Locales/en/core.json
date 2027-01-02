@@ -556,6 +556,9 @@
     "AI 教学引擎全面重构：纯 D2D 矢量公式减重 13.4 MB，新增拆分按钮、AI 作图直出原生图形、自动裁图与变式题/分步讲题": "Full AI engine overhaul: pure D2D vector math cuts 13.4 MB, adds split button, native AI plotting, auto figure cropping, variant questions & step-by-step hints",
     "历史墨迹…": "Ink history…",
     "历史墨迹": "Ink history",
-    "暂无历史墨迹": "No saved ink history"
+    "暂无历史墨迹": "No saved ink history",
+    "另存为带板书 PPT": "Save PPT with ink…",
+    "另存为带板书的 PPT": "Save PPT with Ink",
+    "PowerPoint 演示文稿 (*.pptx)": "PowerPoint Presentation (*.pptx)"
   }
 }
