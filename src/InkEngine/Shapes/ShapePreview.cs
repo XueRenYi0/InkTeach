@@ -182,22 +182,29 @@ internal static class ShapePreview
             case Tool.Sine:
             case Tool.Cosine:
             {
-                // 一个清晰完整周期 [0, 2π]：原点在左，振幅 1（unit 按 2.2π 的右侧窗口换算）；
-                // 小样只展示一周期，故负半宽取 MinHalfLocal 紧贴左缘。
+                // 一个清晰完整周期 [0, 2π]：原点在左，振幅 1（unit 按精确 2π 的右侧窗口换算）；
+                // 左边界 0 干净起笔，坐标轴左侧由 AxesExtentLocal 补小出头。
                 s.AddPoint(14f, mid, 1f, 0);
                 s.SetEnd(90f, mid - 26f);
                 s.SetFuncUnitLocal(76f / ElemFuncTrig.SineCosRightMaxU);
-                s.SetFuncNegHalf(4f, float.NaN);
+                s.SetFuncNegHalf(0f, float.NaN);
                 s.InvalidateMetrics();
                 break;
             }
             case Tool.Wave:
-                // 正弦型小样：ω = 2 展示两个清晰波峰波谷，一眼区别于单周期「正弦」。
-                s.AddPoint(mid, mid, 1f, 0);
-                s.SetEnd(mid + 36f, mid + 36f);
-                s.SetFuncParam(2f);
+            {
+                // 正弦型小样：同样收敛到 [0, 2π] 一个完整周期窗口，ω = 2 展示两个清晰波峰波谷。
+                s.AddPoint(14f, mid, 1f, 0);
+                s.SetEnd(90f, mid - 26f);
+                s.SetFuncUnitLocal(76f / ElemFuncTrig.SineCosRightMaxU);
+                s.SetFuncNegHalf(0f, float.NaN);
+                s.SetFuncParam(1f);
                 s.SetFuncParamB(2f);
+                s.SetFuncParamC(0f);
+                s.SetFuncParamD(0f);
+                s.InvalidateMetrics();
                 break;
+            }
             case Tool.Tangent:
             {
                 // 正切小样：中心对称窗口 [-0.55π, 0.55π]，完整主支 + 左右两条竖直虚线渐近线（x=±π/2）。

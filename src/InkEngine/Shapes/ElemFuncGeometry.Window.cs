@@ -9,7 +9,7 @@ namespace InkEngine;
 
 internal static partial class ElemFuncGeometry
 {
-    /// <summary>正/负半宽半高：pos 来自 Points[1]，neg 来自 FuncNegHalfX/Y（NaN 或过小回对称）。</summary>
+    /// <summary>正/负半宽半高：pos 来自 Points[1]，neg 来自 FuncNegHalfX/Y（NaN 回对称；0 允许紧贴原点）。</summary>
     public static void WindowHalfExtents(Stroke s, out float posX, out float posY,
         out float negX, out float negY)
     {
@@ -21,18 +21,18 @@ internal static partial class ElemFuncGeometry
         var corner = s != null && s.Points.Count >= 2
             ? new Vector2(s.Points[1].X, s.Points[1].Y) : o;
         HalfSize(o, corner, out posX, out posY);
-        negX = s != null && float.IsFinite(s.FuncNegHalfX) && s.FuncNegHalfX >= MinHalfLocal
+        negX = s != null && float.IsFinite(s.FuncNegHalfX) && s.FuncNegHalfX >= 0f
             ? s.FuncNegHalfX : posX;
-        negY = s != null && float.IsFinite(s.FuncNegHalfY) && s.FuncNegHalfY >= MinHalfLocal
+        negY = s != null && float.IsFinite(s.FuncNegHalfY) && s.FuncNegHalfY >= 0f
             ? s.FuncNegHalfY : posY;
     }
 
-    /// <summary>四向窗口版 BoxOf：正半宽来自 corner，负半宽来自 negX/negY（NaN 回对称）。</summary>
+    /// <summary>四向窗口版 BoxOf：正半宽来自 corner，负半宽来自 negX/negY（NaN 回对称，0 允许紧贴原点）。</summary>
     public static RectF BoxOfWindow(Vector2 origin, Vector2 corner, float negHalfX, float negHalfY)
     {
         HalfSize(origin, corner, out float posX, out float posY);
-        float negX = float.IsFinite(negHalfX) && negHalfX >= MinHalfLocal ? negHalfX : posX;
-        float negY = float.IsFinite(negHalfY) && negHalfY >= MinHalfLocal ? negHalfY : posY;
+        float negX = float.IsFinite(negHalfX) && negHalfX >= 0f ? negHalfX : posX;
+        float negY = float.IsFinite(negHalfY) && negHalfY >= 0f ? negHalfY : posY;
         return new RectF
         {
             MinX = origin.X - negX, MinY = origin.Y - posY,

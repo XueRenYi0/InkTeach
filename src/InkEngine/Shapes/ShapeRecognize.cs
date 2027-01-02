@@ -337,30 +337,12 @@ internal static class ShapeRecognize
             return;
         }
 
-        // **正弦 / 余弦**：走对象自己的入口 `SetWaveBox`（和图形工具那一拖**同一个函数**）。
-        //
-        // 它的两个定义元素是"**起点 ＋ 终点**"，终点一次定下**周期和振幅**
-        // （见 `Model.SetWaveBox`：终点 = `(起点.x + 周期, 起点.y + dy)`）。
-        // 识别器给的 `Def` 已经是这两个点，所以这里只是把它落到对象上 ——
-        // **没有姿态角、没有曲线朝向**（正余弦不旋转、也没有开口方向那一维）。
-        if (g.Kind == StrokeKind.Sine || g.Kind == StrokeKind.Cosine)
+        // **正弦 / 余弦 / 波浪线**：新版四向初等函数模型（Points[0]=原点、Points[1]=外角，
+        // 配合 FuncUnitLocal / FuncNegHalfX / FuncParam(A) / FuncParamB(ω)）。识别出的像素周期 T 与
+        // 像素振幅 ampPx 精确换算成 unit / A / ω，曲线逐点贴合原墨迹；左边界 0 干净起笔、纯曲线不弹坐标系。
+        if (g.Kind is StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Wave)
         {
-            if (g.Def == null || g.Def.Length < 2) return;
-            var wd = g.Def;
-            // 末位 `minSize` 是"防零宽 / 零高"的下限，真实大小由这两点决定（和双曲线那处同理）。
-            s.SetWaveBox(wd[0].X, wd[0].Y, wd[1].X, wd[1].Y, 1f);
-            return;
-        }
-
-        // **波浪线**（多周期）：两个定义元素和上面一样（起点 ＋ 终点＝要画多长 ＋ 振幅），
-        // **但周期是第三个点**（`Def[2]`，只用到它的 x —— 见 `Stroke.SetWavePeriod`）。
-        // 这一步不能少：不写的话周期会落回"= 振幅"那条老规矩，多周期墨迹会被压扁/拉长。
-        if (g.Kind == StrokeKind.Wave)
-        {
-            if (g.Def == null || g.Def.Length < 3) return;
-            var wd = g.Def;
-            s.SetWaveBox(wd[0].X, wd[0].Y, wd[1].X, wd[1].Y, 1f);
-            s.SetWavePeriod(wd[2].X - wd[0].X);
+            ApplyTrigWaveAxis(s, g);
             return;
         }
 
@@ -369,6 +351,71 @@ internal static class ShapeRecognize
         s.SetPoints(def);
         s.SetParabolaAxis(g.Axis);
         s.SetPoints(def);
+    }
+
+    /// <summary>
+    /// 识别出的正弦 / 余弦 / 波浪线写回新版四向模型：由像素周期 T 与像素振幅 ampPx 反算
+    /// unit / A / ω，保证 MainPolylines 与原墨迹逐点贴合、包围盒一致；只存两点（原点 + 外角）。
+    /// </summary>
+    private static void ApplyTrigWaveAxis(Stroke s, in ShapeGuess g)
+    {
+        var wd = g.Def;
+        if (wd == null || wd.Length < 2) return;
+        bool cosine = g.Kind == StrokeKind.Cosine;
+        bool wave = g.Kind == StrokeKind.Wave;
+        if (wave && wd.Length < 3) return;
+        float sx = wd[0].X;
+        float dy = wd[1].Y - wd[0].Y;
+        float T = wave ? MathF.Abs(wd[2].X - wd[0].X) : MathF.Abs(wd[1].X - wd[0].X);
+        float fw = wave ? MathF.Abs(wd[1].X - wd[0].X) : T;
+        if (!(T > 1e-3f)) return;
+        if (!(fw > 1e-3f)) fw = T;
+        float oy = cosine ? (wd[0].Y + wd[1].Y) * 0.5f : wd[0].Y;
+        float ampPx = cosine ? MathF.Abs(dy) * 0.5f : MathF.Abs(dy);
+        // 符号约定：Sine/Wave 先上后下（dy <= 0）→ A > 0；Cosine 从波峰起（dy > 0）→ A > 0。
+        float signA = cosine ? (dy >= 0f ? 1f : -1f) : (dy <= 0f ? 1f : -1f);
+        float unit, absA, omega;
+        if (ampPx <= 1e-4f)
+        {
+            unit = MathF.Max(4f, T / MathF.Tau);
+            absA = ElemFuncTrig.DefaultA;
+            omega = MathF.Tau * unit / T;
+        }
+        else
+        {
+            unit = MathF.Max(4f, T / MathF.Tau);
+            absA = ampPx / unit;
+            if (absA > ElemFuncWave.AMax)
+            {
+                unit = MathF.Max(4f, ampPx / ElemFuncWave.AMax);
+                absA = ampPx / unit;
+            }
+            else if (absA < ElemFuncWave.AGap)
+            {
+                float wantUnit = ampPx / ElemFuncWave.AGap;
+                unit = wantUnit >= 4f ? wantUnit : 4f;
+                absA = ampPx / unit;
+            }
+            omega = MathF.Tau * unit / T;
+        }
+        omega = Math.Clamp(omega, ElemFuncWave.OmegaMin, ElemFuncWave.OmegaMax);
+        float a = ElemFuncGeometry.EffectiveParam(g.Kind, signA * absA);
+        float effOmega = ElemFuncGeometry.EffectiveParamB(g.Kind, omega);
+        float posY = MathF.Max(ElemFuncGeometry.MinHalfLocal, ampPx * 1.15f);
+        s.SetPoints(new[]
+        {
+            new Vector2(sx, oy),
+            new Vector2(sx + fw, oy - posY),
+        });
+        s.SetFuncUnitLocal(unit);
+        s.SetFuncNegHalf(0f, float.NaN);
+        s.SetFuncParam(a);
+        s.SetFuncParamB(effOmega);
+        if (wave)
+        {
+            s.SetFuncParamC(0f);
+            s.SetFuncParamD(0f);
+        }
     }
 
     /// <summary>

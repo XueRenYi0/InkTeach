@@ -15,10 +15,11 @@ internal static class ElemFuncTrig
     public const int PointsPerCycle = 64;
     public const int MaxPoints = 520;
     public const int MaxTangentPoints = 720;
-    public const float SineCosNegRatio = 0.23f;
+    /// <summary>正弦 / 余弦 / 正弦型新建默认负半宽比例：0 = 从 x = 0 干净起笔（不再向左偏出）。</summary>
+    public const float SineCosNegRatio = 0f;
 
-    /// <summary>正弦 / 余弦新建默认正半宽对应 2.2π（原点偏左、右侧完整一个周期 [0, 2π]）。</summary>
-    public static readonly float SineCosRightMaxU = 2.2f * MathF.PI;
+    /// <summary>正弦 / 余弦 / 正弦型新建默认正半宽对应精确一个周期 2π（窗口 [0, 2π]）。</summary>
+    public static readonly float SineCosRightMaxU = MathF.Tau;
 
     /// <summary>正切新建默认对称半宽对应 0.55π（完整主支 + 左右两条竖直渐近线）。</summary>
     public static readonly float TangentHalfMaxU = 0.55f * MathF.PI;
@@ -55,10 +56,14 @@ internal static class ElemFuncTrig
         }
     }
 
-    /// <summary>新建（BeginShapeAt / UpdateShapePreview）时的默认视野归一：正弦余弦偏右一个周期，正切对称主支。</summary>
+    /// <summary>
+    /// 新建（BeginShapeAt / UpdateShapePreview）时的默认视野归一：
+    /// 正弦 / 余弦 / 正弦型 = 干净一个周期 [0, 2π]（左边界 0，纵向对称并强制留足振幅呼吸余量防削顶）；正切对称主支。
+    /// </summary>
     public static void ApplyCreationView(Stroke s, bool keepUnit)
     {
-        if (s == null || !IsKind(s.Kind) || s.Points.Count < 2) return;
+        if (s == null || s.Points.Count < 2) return;
+        if (!IsKind(s.Kind) && s.Kind != StrokeKind.Wave) return;
         var o = new Vector2(s.Points[0].X, s.Points[0].Y);
         float posX = MathF.Max(ElemFuncGeometry.MinHalfLocal,
             MathF.Abs(s.Points[1].X - o.X));
@@ -73,8 +78,22 @@ internal static class ElemFuncTrig
             s.SetFuncNegHalf(posX, posY);
             return;
         }
-        if (!keepUnit) s.SetFuncUnitLocal(posX / SineCosRightMaxU);
-        s.SetFuncNegHalf(posX * SineCosNegRatio, float.NaN);
+        float unit;
+        if (!keepUnit)
+        {
+            unit = posX / SineCosRightMaxU;
+            s.SetFuncUnitLocal(unit);
+        }
+        else
+        {
+            unit = ElemFuncGeometry.GridUnitLocal(s);
+        }
+        // 横拉防削顶保护：纵向半高至少包住默认振幅 A = 1 并留 45% 呼吸余量；
+        // 只改 Y、绝不破坏 s.Points[1].X（它决定周期像素宽）。
+        float minPosY = MathF.Max(ElemFuncGeometry.MinHalfLocal, unit * 1.45f);
+        if (posY < minPosY)
+            s.SetPoint(1, new Vector2(s.Points[1].X, o.Y - minPosY));
+        s.SetFuncNegHalf(0f, float.NaN);
     }
 
     // ---- 采样 -----------------------------------------------------------------

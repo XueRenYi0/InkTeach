@@ -69,23 +69,27 @@ internal static class UnitTestsTrigOptimization
                    && Near(ElemFuncGeometry.EffectiveParamB(StrokeKind.Tangent, 99f), 4f, 1e-4f),
             "A∈[-4,4]\\(-0.15,0.15) 默认 1，ω∈[0.25,4] 默认 1", file: "TrigOptimization");
 
-        // 默认视野：新建时按框宽换算 unit，偏右展示 [-0.5π 附近, 2.2π]。
+        // 默认视野：新建时按框宽换算 unit = posX / 2π，窗口 [0, 2π] 干净起笔；
+        // 横拉很扁时纵向自动撑高，保证振幅 A=1 完整可见且不削顶。
         var raw = new Stroke { Tool = Tool.Sine, Kind = StrokeKind.Sine };
         raw.AddPoint(300f, 1000f, 1f, 0);
         raw.AddPoint(300f + 440f, 1000f - 100f, 1f, 0);
         ElemFuncTrig.ApplyCreationView(raw, keepUnit: false);
-        Check.True(Near(raw.FuncUnitLocal, 440f / ElemFuncTrig.SineCosRightMaxU, 0.01f)
-                   && Near(raw.FuncNegHalfX, 440f * ElemFuncTrig.SineCosNegRatio, 0.01f),
-            $"正弦新建应设 unit=posX/2.2π、FuncNegHalfX≈0.23×posX，实际 {raw.FuncUnitLocal:F2}/{raw.FuncNegHalfX:F2}",
+        float rawUnit = 440f / MathF.Tau;
+        float rawMinPosY = MathF.Max(ElemFuncGeometry.MinHalfLocal, rawUnit * 1.45f);
+        Check.True(Near(raw.FuncUnitLocal, rawUnit, 0.01f)
+                   && Near(raw.FuncNegHalfX, 0f, 1e-4f) && float.IsNaN(raw.FuncNegHalfY)
+                   && Near(raw.Points[1].X, 740f, 1e-3f)
+                   && Near(raw.Points[1].Y, 1000f - rawMinPosY, 0.01f),
+            $"正弦新建应设 unit=posX/2π、左边界 0、横拉防削顶撑高到 {rawMinPosY:F1}，实际 unit={raw.FuncUnitLocal:F2} negX={raw.FuncNegHalfX:F2} p1=({raw.Points[1].X:F1},{raw.Points[1].Y:F1})",
             file: "TrigOptimization");
 
         var sine = MakeTrig(Tool.Sine, StrokeKind.Sine, 40f);
         ElemFuncGeometry.LocalFrame4(sine, out var o, out float unit, out float minU, out float maxU,
             out float minV, out float maxV);
-        Check.True(Near(maxU, 2.2f * MathF.PI, 0.01f)
-                   && minU <= -0.45f * MathF.PI && minU >= -0.56f * MathF.PI
+        Check.True(Near(maxU, MathF.Tau, 0.01f) && Near(minU, 0f, 1e-4f)
                    && minV < 0f && maxV > 1.5f,
-            $"正弦默认窗口应约 [-0.5π, 2.2π]，实际 [{minU / MathF.PI:F2}π, {maxU / MathF.PI:F2}π]",
+            $"正弦默认窗口应为干净一个周期 [0, 2π]，实际 [{minU / MathF.PI:F2}π, {maxU / MathF.PI:F2}π]",
             file: "TrigOptimization");
         var box = ElemFuncGeometry.BoxLocal(sine);
         Check.True(box.Contains(o.X, o.Y)
@@ -106,7 +110,7 @@ internal static class UnitTestsTrigOptimization
                 Check.True(MathF.Abs(v - MathF.Sin(u)) <= 0.02f,
                     $"正弦采样应满足 y=sin x：u={u:F3} v={v:F3}", file: "TrigOptimization");
             }
-        Check.True(inBox && n0 >= 80, $"正弦默认采样应加密且不越框，实际 {n0} 点", file: "TrigOptimization");
+        Check.True(inBox && n0 >= 64, $"正弦默认采样应加密且不越框，实际 {n0} 点", file: "TrigOptimization");
 
         // 五点标注 / 演示样本：0, π/2, π, 3π/2, 2π。
         var fp = ElemFuncTrig.FivePointsLocal(sine);
@@ -149,10 +153,9 @@ internal static class UnitTestsTrigOptimization
                 -ElemFuncTrig.ValueAt(sine, MathF.PI / 3f), 1e-4f),
             "正弦负半轴应满足奇函数 y(-x)=-y(x)", file: "TrigOptimization");
         doc.Undo();
-        Check.True(float.IsNaN(sine.FuncNegHalfX)
-                   || Near(sine.FuncNegHalfX,
-                        unit * ElemFuncTrig.SineCosRightMaxU * ElemFuncTrig.SineCosNegRatio, 0.5f),
-            "撤销 -x 应恢复初始偏右负半宽", file: "TrigOptimization");
+        Check.True(float.IsFinite(sine.FuncNegHalfX) && Near(sine.FuncNegHalfX, 0f, 1e-4f),
+            $"撤销 -x 应恢复初始左边界 0（干净起笔），实际 {sine.FuncNegHalfX}",
+            file: "TrigOptimization");
 
         SineRightRangeAndPeakChecks(sine, doc, o, unit, minU, n0);
     }
@@ -215,9 +218,8 @@ internal static class UnitTestsTrigOptimization
     {
         var cos = MakeTrig(Tool.Cosine, StrokeKind.Cosine, 40f);
         ElemFuncGeometry.LocalFrame4(cos, out _, out _, out float minU, out float maxU, out _, out _);
-        Check.True(Near(maxU, 2.2f * MathF.PI, 0.01f) && minU <= -0.45f * MathF.PI
-                   && minU >= -0.56f * MathF.PI,
-            $"余弦默认窗口应约 [-0.5π, 2.2π]，实际 [{minU / MathF.PI:F2}π, {maxU / MathF.PI:F2}π]",
+        Check.True(Near(maxU, MathF.Tau, 0.01f) && Near(minU, 0f, 1e-4f),
+            $"余弦默认窗口应为干净一个周期 [0, 2π]，实际 [{minU / MathF.PI:F2}π, {maxU / MathF.PI:F2}π]",
             file: "TrigOptimization");
         var lines = ElemFuncGeometry.MainPolylines(cos);
         bool ok = lines.Count > 0;
@@ -571,6 +573,203 @@ internal static class UnitTestsTrigOptimization
                    && ElemFuncGeometry.EffectiveParam(leg) > 1f
                    && ElemFuncGeometry.FormatFormula(leg).StartsWith("y = "),
             $"旧三点正弦应可无损换算采样，实际 A={ElemFuncGeometry.EffectiveParam(leg):F2} ω={ElemFuncGeometry.EffectiveParamB(leg):F2}",
+            file: "TrigOptimization");
+    }
+
+    [UnitTest]
+    internal static void TrigOptimization_CleanCycle_AntiClip_NegZero()
+    {
+        // FuncNegHalfX == 0 被尊重：窗口从 x = 0 起；NaN 仍回退对称 posX。
+        var z = new Stroke
+        {
+            Tool = Tool.Sine, Kind = StrokeKind.Sine, ShowAxes = true,
+            Color = new Color4(0f, 0f, 0f, 1f), Width = 2f,
+        };
+        z.AddPoint(300f, 1000f, 1f, 0);
+        z.AddPoint(700f, 980f, 1f, 0);
+        z.SetFuncUnitLocal(40f);
+        z.SetFuncNegHalf(0f, float.NaN);
+        ElemFuncGeometry.WindowHalfExtents(z, out float posX0, out _, out float negX0, out _);
+        ElemFuncGeometry.LocalFrame4(z, out var zo, out float zUnit, out float zMinU, out float zMaxU,
+            out _, out _);
+        var zBox = ElemFuncGeometry.BoxLocal(z);
+        Check.True(Near(negX0, 0f, 1e-4f) && Near(zMinU, 0f, 1e-4f) && Near(zMaxU, 10f, 0.01f)
+                   && Near(zBox.MinX, zo.X, 1e-4f),
+            $"FuncNegHalfX=0 应直接采用（minU=0 不回退对称），实际 negX={negX0:F2} minU={zMinU:F2}",
+            file: "TrigOptimization");
+        z.SetFuncNegHalf(float.NaN, float.NaN);
+        ElemFuncGeometry.WindowHalfExtents(z, out float posX1, out _, out float negX1, out _);
+        Check.True(Near(negX1, posX1, 1e-4f),
+            $"FuncNegHalfX=NaN 仍回退对称 posX={posX1:F2}，实际 negX={negX1:F2}",
+            file: "TrigOptimization");
+        var zBoxW = ElemFuncGeometry.BoxOfWindow(new Vector2(10f, 10f), new Vector2(110f, 20f),
+            0f, float.NaN);
+        Check.True(Near(zBoxW.MinX, 10f, 1e-4f) && Near(zBoxW.MaxY, 20f, 1e-4f),
+            $"BoxOfWindow negX=0 紧贴原点、negY=NaN 回对称，实际 {zBoxW.MinX:F2}/{zBoxW.MaxY:F2}",
+            file: "TrigOptimization");
+        var zSample = ElemFuncGeometry.Sample(StrokeKind.Sine, new Vector2(100f, 100f),
+            new Vector2(200f, 80f), 1f, 0, 20f, float.NaN, float.NaN, 0f, float.NaN);
+        bool sampleRight = zSample.Count > 0;
+        foreach (var line in zSample)
+            foreach (var p in line) sampleRight &= p.X >= 100f - 0.05f;
+        Check.True(sampleRight, "Sample(funcNegHalfX=0) 采样不得越过原点左侧", file: "TrigOptimization");
+        var zAx = ConicAuxGeometry.AxesBoundsLocal(z);
+        float stub = MathF.Min(18f, 0.35f * zUnit);
+        float gMax = ConicAuxGeometry.GridMaxStepLocal(z);
+        float gMin = ConicAuxGeometry.GridMinStepLocal(z);
+        Check.True(zAx.MinX <= zo.X - stub + 0.1f && float.IsFinite(gMax) && gMax >= gMin
+                   && ConicAuxGeometry.GridStepLocal(z) > 0f,
+            $"正弦左边界 0 时轴左应留短出头 {stub:F1} 且网格不退化：axisMin={zAx.MinX:F1} origin={zo.X:F1} g=[{gMin:F2},{gMax:F2}]",
+            file: "TrigOptimization");
+
+        // 横拉防削顶：几乎纯水平拖拽也撑到足以完整包住 A=1。
+        var flat = new Stroke { Tool = Tool.Sine, Kind = StrokeKind.Sine };
+        flat.AddPoint(300f, 1000f, 1f, 0);
+        flat.AddPoint(700f, 1000f, 1f, 0);
+        ElemFuncTrig.ApplyCreationView(flat, keepUnit: false);
+        float flatUnit = 400f / MathF.Tau;
+        float flatMinY = MathF.Max(ElemFuncGeometry.MinHalfLocal, flatUnit * 1.45f);
+        ElemFuncGeometry.LocalFrame4(flat, out var fo, out float fu, out float fMinU, out float fMaxU,
+            out _, out float fMaxV);
+        var flatLines = ElemFuncGeometry.MainPolylines(flat);
+        float flatTop = float.MaxValue, flatBottom = float.MinValue;
+        foreach (var line in flatLines)
+            foreach (var p in line)
+            {
+                flatTop = MathF.Min(flatTop, p.Y);
+                flatBottom = MathF.Max(flatBottom, p.Y);
+            }
+        Check.True(Near(flat.Points[1].X, 700f, 1e-3f)
+                   && Near(MathF.Abs(flat.Points[1].Y - fo.Y), flatMinY, 0.01f)
+                   && Near(flat.FuncUnitLocal, flatUnit, 0.01f) && Near(flat.FuncNegHalfX, 0f, 1e-4f)
+                   && Near(fMinU, 0f, 1e-4f) && Near(fMaxU, MathF.Tau, 0.01f) && fMaxV >= 1.45f
+                   && flatLines.Count == 1 && flatTop <= fo.Y - flatUnit + 0.02f
+                   && flatBottom >= fo.Y + flatUnit - 0.02f,
+            $"横拉正弦防削顶：p1=({flat.Points[1].X:F1},{flat.Points[1].Y:F1}) maxV={fMaxV:F2} "
+            + $"top={flatTop:F1} bottom={flatBottom:F1} branches={flatLines.Count}",
+            file: "TrigOptimization");
+
+        // 正弦型新建：同样 ApplyCreationView，默认干净 1 周期 [0, 2π]、A=1、ω=1。
+        var wave = new Stroke { Tool = Tool.Wave, Kind = StrokeKind.Wave };
+        wave.AddPoint(300f, 1000f, 1f, 0);
+        wave.AddPoint(700f, 1000f, 1f, 0);
+        ElemFuncTrig.ApplyCreationView(wave, keepUnit: false);
+        ElemFuncGeometry.LocalFrame4(wave, out var wo, out float wu, out float wMinU, out float wMaxU,
+            out _, out float wMaxV);
+        var waveLines = ElemFuncGeometry.MainPolylines(wave);
+        bool waveFit = waveLines.Count == 1;
+        foreach (var line in waveLines)
+            foreach (var p in line)
+            {
+                float u = (p.X - wo.X) / wu;
+                float v = -(p.Y - wo.Y) / wu;
+                waveFit &= MathF.Abs(v - MathF.Sin(u)) <= 0.02f;
+            }
+        Check.True(Near(wave.FuncUnitLocal, 400f / MathF.Tau, 0.01f)
+                   && Near(wave.FuncNegHalfX, 0f, 1e-4f) && float.IsNaN(wave.FuncNegHalfY)
+                   && Near(wMinU, 0f, 1e-4f) && Near(wMaxU, MathF.Tau, 0.01f)
+                   && wMaxV >= 1.45f && Near(wave.Points[1].X, 700f, 1e-3f)
+                   && float.IsNaN(wave.FuncParamB)
+                   && Near(ElemFuncGeometry.EffectiveParamB(wave), 1f, 1e-4f)
+                   && waveFit,
+            $"正弦型新建应为干净 [0,2π] 单周期防削顶：minU={wMinU:F2} maxU={wMaxU:F2} maxV={wMaxV:F2} fit={waveFit}",
+            file: "TrigOptimization");
+    }
+
+    [UnitTest]
+    internal static void TrigOptimization_TrigRange_Snap_PiReadout()
+    {
+        // -x / +x 轴端：收齐到 0、过原点不反弹、π/2 轻吸附。
+        var sine = MakeTrig(Tool.Sine, StrokeKind.Sine, 40f);
+        var so = ElemFuncGeometry.OriginLocal(sine);
+        float su = 40f;
+        float nZero = ElemFuncHandles.RangeResizeNegHalf(sine,
+            new Vector2(so.X + 50f, so.Y), true, su, snap: false);
+        float nAtO = ElemFuncHandles.RangeResizeNegHalf(sine, so, true, su, snap: false);
+        float nSnapZero = ElemFuncHandles.RangeResizeNegHalf(sine,
+            new Vector2(so.X - 5f, so.Y), true, su);
+        float nRawFive = ElemFuncHandles.RangeResizeNegHalf(sine,
+            new Vector2(so.X - 5f, so.Y), true, su, snap: false);
+        Check.True(Near(nZero, 0f, 1e-4f) && Near(nAtO, 0f, 1e-4f)
+                   && Near(nSnapZero, 0f, 1e-4f) && Near(nRawFive, 5f, 1e-4f),
+            $"正弦 -x 越过/到原点应归 0 不反弹（Alt 自由 5px 保留）：{nZero:F2}/{nAtO:F2}/{nSnapZero:F2}/{nRawFive:F2}",
+            file: "TrigOptimization");
+        float halfStep = MathF.PI * 0.5f;
+        float halfHalfPx = halfStep * su;
+        float nSnapHalf = ElemFuncHandles.RangeResizeNegHalf(sine,
+            new Vector2(so.X - (halfHalfPx + 2f), so.Y), true, su);
+        float nFreeHalf = ElemFuncHandles.RangeResizeNegHalf(sine,
+            new Vector2(so.X - (halfHalfPx + 2f), so.Y), true, su, snap: false);
+        float nSnap3 = ElemFuncHandles.RangeResizeNegHalf(sine,
+            new Vector2(so.X - (3f * halfHalfPx - 3f), so.Y), true, su);
+        Check.True(Near(nSnapHalf, halfHalfPx, 0.05f) && Near(nFreeHalf, halfHalfPx + 2f, 0.01f)
+                   && Near(nSnap3, 3f * halfHalfPx, 0.05f),
+            $"正弦 -x π/2 轻吸附应到位（Alt 关闭）：{nSnapHalf:F2}/{nFreeHalf:F2}/{nSnap3:F2}",
+            file: "TrigOptimization");
+        var cosine2 = MakeTrig(Tool.Cosine, StrokeKind.Cosine, 40f);
+        cosine2.SetFuncParamB(2f);
+        float qStep = MathF.PI / 4f;
+        float n2 = ElemFuncHandles.RangeResizeNegHalf(cosine2,
+            new Vector2(so.X - (qStep * su + 1.5f), so.Y), true, su);
+        Check.True(Near(n2, qStep * su, 0.05f),
+            $"余弦 ω=2 时步长 π/(2ω)=π/4 应轻吸附：{n2:F2}/{qStep * su:F2}",
+            file: "TrigOptimization");
+        var cCross = ElemFuncHandles.RangeResizeCorner(sine,
+            new Vector2(so.X - 50f, so.Y), true, su, snap: false);
+        var cSnap = ElemFuncHandles.RangeResizeCorner(sine,
+            new Vector2(so.X + (3f * halfHalfPx + 2f), so.Y), true, su);
+        var cFree = ElemFuncHandles.RangeResizeCorner(sine,
+            new Vector2(so.X + (3f * halfHalfPx + 2f), so.Y), true, su, snap: false);
+        Check.True(Near(cCross.X, so.X, 1e-4f) && Near(cSnap.X - so.X, 3f * halfHalfPx, 0.05f)
+                   && Near(cFree.X - so.X, 3f * halfHalfPx + 2f, 0.01f),
+            $"+x 有符号距离不反弹且 π/2 轻吸附：cross={cCross.X:F1} snap={cSnap.X - so.X:F1} free={cFree.X - so.X:F1}",
+            file: "TrigOptimization");
+
+        // 非三角函数仍按原下限夹取（防回归，不反弹而是收在 minHalf）。
+        var rec = new Stroke
+        {
+            Tool = Tool.Reciprocal, Kind = StrokeKind.Reciprocal,
+            Color = new Color4(0f, 0f, 0f, 1f), Width = 2f,
+        };
+        rec.AddPoint(100f, 100f, 1f, 0);
+        rec.AddPoint(190f, 190f, 1f, 0);
+        float recU = ElemFuncGeometry.GridUnitLocal(rec);
+        float recMin = MathF.Max(ElemFuncGeometry.MinHalfLocal,
+            recU * ElemFuncHandles.RangeMinUnits);
+        float recCross = ElemFuncHandles.RangeResizeNegHalf(rec,
+            new Vector2(150f, 100f), true, recU, snap: false);
+        float recAbove = ElemFuncHandles.RangeResizeNegHalf(rec,
+            new Vector2(100f, 50f), false, recU, snap: false);
+        Check.True(Near(recCross, recMin, 0.01f) && Near(recAbove, recMin, 0.01f),
+            $"非三角函数过原点应收在 minHalf={recMin:F2} 而不是反弹：{recCross:F2}/{recAbove:F2}",
+            file: "TrigOptimization");
+
+        // π 制胶囊读数（含旧 2 参重载兼容）。
+        Check.Equal("+x = 2π",
+            ElemFuncHandles.FormatRangeReadout(true, MathF.Tau, StrokeKind.Sine, false),
+            file: "TrigOptimization");
+        Check.Equal("+x = 3π/2",
+            ElemFuncHandles.FormatRangeReadout(true, 1.5f * MathF.PI, StrokeKind.Cosine, false),
+            file: "TrigOptimization");
+        Check.Equal("-x = 0",
+            ElemFuncHandles.FormatRangeReadout(true, 0f, StrokeKind.Wave, true),
+            file: "TrigOptimization");
+        Check.Equal("-x = -π",
+            ElemFuncHandles.FormatRangeReadout(true, -MathF.PI, StrokeKind.Sine, true),
+            file: "TrigOptimization");
+        Check.Equal("+x = 4.2",
+            ElemFuncHandles.FormatRangeReadout(true, 4.2f, StrokeKind.Sine, false),
+            file: "TrigOptimization");
+        Check.Equal("-x = -4.2",
+            ElemFuncHandles.FormatRangeReadout(true, -4.2f, StrokeKind.Sine, true),
+            file: "TrigOptimization");
+        Check.Equal("+x = 7.0", ElemFuncHandles.FormatRangeReadout(true, 7f),
+            file: "TrigOptimization");
+        Check.Equal("x ∈ [0, 2π]",
+            ElemFuncHandles.FormatClipRange(true, 0f, MathF.Tau, StrokeKind.Sine),
+            file: "TrigOptimization");
+        Check.Equal("x ∈ [-π/2, π]",
+            ElemFuncHandles.FormatClipRange(true, -MathF.PI * 0.5f, MathF.PI, StrokeKind.Wave),
             file: "TrigOptimization");
     }
 }

@@ -1122,7 +1122,7 @@ public partial class InkEngine
             {
                 if (pts.Length >= 2)
                     pts[1] = ElemFuncHandles.RangeResizeCorner(s, local, horizontal: true,
-                        lockedUnit: _vertexPreviewFuncUnit);
+                        lockedUnit: _vertexPreviewFuncUnit, snap: !alt);
                 if (!_vertexPreviewFuncNegHalfXDrag)
                 {
                     ElemFuncGeometry.WindowHalfExtents(s, out _, out _, out float negX0, out _);
@@ -1141,7 +1141,7 @@ public partial class InkEngine
                 when _vertexHandle == ShapeHandle.AxisLeft:
             {
                 _vertexPreviewFuncNegHalfX = ElemFuncHandles.RangeResizeNegHalf(
-                    s, local, horizontal: true, lockedUnit: _vertexPreviewFuncUnit);
+                    s, local, horizontal: true, lockedUnit: _vertexPreviewFuncUnit, snap: !alt);
                 _vertexPreviewFuncNegHalfXDrag = true;
                 break;
             }
@@ -1745,45 +1745,59 @@ public partial class InkEngine
                     float posX = MathF.Max(minHalf, MathF.Abs(pts[1].X - pts[0].X));
                     float posY = MathF.Max(minHalf, MathF.Abs(pts[1].Y - pts[0].Y));
                     float negX = _vertexPreviewFuncNegHalfXDrag ? _vertexPreviewFuncNegHalfX
-                        : (float.IsFinite(s.FuncNegHalfX) && s.FuncNegHalfX >= minHalf
+                        : (float.IsFinite(s.FuncNegHalfX) && s.FuncNegHalfX >= 0f
                             ? s.FuncNegHalfX : posX);
                     float negY = _vertexPreviewFuncNegHalfYDrag ? _vertexPreviewFuncNegHalfY
-                        : (float.IsFinite(s.FuncNegHalfY) && s.FuncNegHalfY >= minHalf
+                        : (float.IsFinite(s.FuncNegHalfY) && s.FuncNegHalfY >= 0f
                             ? s.FuncNegHalfY : posY);
-                    negX = MathF.Max(minHalf, negX);
-                    negY = MathF.Max(minHalf, negY);
+                    negX = MathF.Max(0f, negX);
+                    negY = MathF.Max(0f, negY);
                     _vertexReadout = VertexReadoutKind.FuncClipRange;
                     _vertexReadoutText = horizontal
-                        ? ElemFuncHandles.FormatClipRange(true, -negX / u, posX / u)
-                        : ElemFuncHandles.FormatClipRange(false, -negY / u, posY / u);
+                        ? ElemFuncHandles.FormatClipRange(true, -negX / u, posX / u, s.Kind)
+                        : ElemFuncHandles.FormatClipRange(false, -negY / u, posY / u, s.Kind);
                     _vertexReadoutValue = horizontal ? posX / u : posY / u;
                     _vertexReadoutSecondary = 0f;
                 }
                 else if (_vertexHandle == ShapeHandle.AxisRight)
                 {
                     _vertexReadout = VertexReadoutKind.FuncRangeX;
-                    _vertexReadoutValue = MathF.Abs(pts[1].X - pts[0].X) / u;
+                    float val = MathF.Abs(pts[1].X - pts[0].X) / u;
+                    if (MathF.Abs(val) < 5e-5f) val = 0f;
+                    _vertexReadoutValue = val;
+                    if (horizontal && ElemFuncHandles.IsTrigWaveKind(s.Kind))
+                        _vertexReadoutText = ElemFuncHandles.FormatRangeReadout(
+                            true, val, s.Kind, negativeSide: false);
                 }
                 else if (_vertexHandle == ShapeHandle.AxisLeft)
                 {
                     float negX = _vertexPreviewFuncNegHalfXDrag ? _vertexPreviewFuncNegHalfX
-                        : (float.IsFinite(s.FuncNegHalfX) && s.FuncNegHalfX >= ElemFuncGeometry.MinHalfLocal
+                        : (float.IsFinite(s.FuncNegHalfX) && s.FuncNegHalfX >= 0f
                             ? s.FuncNegHalfX : MathF.Abs(pts[1].X - pts[0].X));
+                    float val = -negX / u;
+                    if (MathF.Abs(val) < 5e-5f) val = 0f;
                     _vertexReadout = VertexReadoutKind.FuncRangeX;
-                    _vertexReadoutValue = -negX / u;
+                    _vertexReadoutValue = val;
+                    if (horizontal && ElemFuncHandles.IsTrigWaveKind(s.Kind))
+                        _vertexReadoutText = ElemFuncHandles.FormatRangeReadout(
+                            true, val, s.Kind, negativeSide: true);
                 }
                 else if (_vertexHandle == ShapeHandle.AxisTop)
                 {
                     _vertexReadout = VertexReadoutKind.FuncRangeY;
-                    _vertexReadoutValue = MathF.Abs(pts[1].Y - pts[0].Y) / u;
+                    float val = MathF.Abs(pts[1].Y - pts[0].Y) / u;
+                    if (MathF.Abs(val) < 5e-5f) val = 0f;
+                    _vertexReadoutValue = val;
                 }
                 else
                 {
                     float negY = _vertexPreviewFuncNegHalfYDrag ? _vertexPreviewFuncNegHalfY
-                        : (float.IsFinite(s.FuncNegHalfY) && s.FuncNegHalfY >= ElemFuncGeometry.MinHalfLocal
+                        : (float.IsFinite(s.FuncNegHalfY) && s.FuncNegHalfY >= 0f
                             ? s.FuncNegHalfY : MathF.Abs(pts[1].Y - pts[0].Y));
+                    float val = -negY / u;
+                    if (MathF.Abs(val) < 5e-5f) val = 0f;
                     _vertexReadout = VertexReadoutKind.FuncRangeY;
-                    _vertexReadoutValue = -negY / u;
+                    _vertexReadoutValue = val;
                 }
             }
             return;

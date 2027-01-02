@@ -985,8 +985,8 @@ public partial class InkEngine
             return;
         }
 
-        // 正弦 / 余弦 / 正切已归入初等函数：按下 = 原点、拖出去 = 四向窗口外角（统一走 SetEnd；
-        // 松手前按对象种类归一默认视野：正弦余弦偏右 [-0.5π, 2.2π]，正切对称 [-0.55π, 0.55π]）。
+        // 正弦 / 余弦 / 正弦型 / 正切已归入初等函数：按下 = 原点、拖出去 = 四向窗口外角（统一走 SetEnd；
+        // 松手前按对象种类归一默认视野：正弦 / 余弦 / 正弦型 = 干净一个周期 [0, 2π] 且横拉防削顶，正切对称 [-0.55π, 0.55π]）。
         if (s.Kind is StrokeKind.Line or StrokeKind.Arrow)
         {
             // **吸附优先于软角度吸附**：已吸住点锚点或几何关系就保持精确结果；
@@ -1006,7 +1006,7 @@ public partial class InkEngine
             _shapeLength = Vector2.Distance(start, end);
         }
         s.SetEnd(end.X, end.Y);
-        if (ElemFuncTrig.IsKind(s.Kind))
+        if (ElemFuncTrig.IsKind(s.Kind) || s.Kind == StrokeKind.Wave)
             ElemFuncTrig.ApplyCreationView(s, _shapeTrigKeepUnit);
         else if (s.Kind == StrokeKind.NormalDist)
             ElemFuncNormal.ApplyCreationView(s, _shapeTrigKeepUnit);

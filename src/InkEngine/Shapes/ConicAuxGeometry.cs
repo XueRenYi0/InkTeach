@@ -149,7 +149,9 @@ internal static class ConicAuxGeometry
 
         if (tightEnds)
         {
-            // 初等函数 / 三角函数（2026-12-25）：负半轴紧贴框边，正半轴只多伸出箭头长度 + 6。
+            // 三角函数 x=0 起笔时轴左留一小截出头；负半轴紧贴框边，正半轴只多伸出箭头+6。
+            if (s.Kind is StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Wave)
+                fMinX = MathF.Min(fMinX, -MathF.Min(18f, 0.35f * unit));
             float head = ArrowHeadLen(s, unit), negPad = MathF.Min(6f, 0.04f * unit), posPad = head + 6f;
             fMinX -= negPad; fMinY -= negPad; fMaxX += posPad; fMaxY += posPad;
         }

@@ -3,6 +3,7 @@
 
 using System.Numerics;
 using InkEngine;
+using Vortice.Mathematics;
 
 namespace InkTeach;
 
@@ -439,5 +440,85 @@ internal static class UnitTestsShapeRecognize
         Check.True(!g.Rule.Contains("等边") && !g.Rule.Contains("等腰")
                    && !g.Rule.Contains("直角") && !g.Rule.Contains("底边拉平"),
                    $"普通斜三角形不应被标成特殊类型：{g.Rule}");
+    }
+
+    // =====================================================================
+    //  ④ 手写正弦 / 余弦 / 波浪线 → 新版四向模型写回贴合
+    // =====================================================================
+
+    private static Vector2[] TrigInk(Vector2 origin, float width, float amp, float cycles,
+        bool cosine, bool negative)
+    {
+        int n = Math.Max(32, (int)MathF.Ceiling(width / 4f));
+        var pts = new Vector2[n + 1];
+        for (int i = 0; i <= n; i++)
+        {
+            float t = i / (float)n;
+            float ph = MathF.Tau * cycles * t;
+            float y = cosine ? MathF.Cos(ph) : MathF.Sin(ph);
+            if (negative) y = -y;
+            pts[i] = new Vector2(origin.X + width * t, origin.Y - amp * y);
+        }
+        return pts;
+    }
+
+    private static void CheckTrigWriteBack(StrokeKind kind, Vector2 origin, float width,
+        float amp, float cycles, bool cosine, bool negative, string label)
+    {
+        var ink = TrigInk(origin, width, amp, cycles, cosine, negative);
+        var g = ShapeRecognize.Recognize(ink);
+        Check.Equal(kind, g.Kind, $"{label} 应识别为 {kind}，实际 {g.Kind}，判据：{g.Rule}");
+        var style = new Stroke
+        {
+            Tool = Tool.Pen, Color = new Color4(0f, 0f, 0f, 1f), Width = 4f,
+        };
+        var s = DwellAssist.BuildShapeStroke(g, style);
+        Check.True(!s.ShowAxes && s.Points.Count == 2,
+            $"{label} 写回应为纯曲线（ShowAxes=false）且只存 2 点，实际 axes={s.ShowAxes} n={s.Points.Count}",
+            file: "ShapeRecognize");
+        Check.True(float.IsFinite(s.FuncNegHalfX) && MathF.Abs(s.FuncNegHalfX) <= 1e-4f
+                   && MathF.Abs(ElemFuncGeometry.BoxLocal(s).MinX - origin.X) <= 0.05f,
+            $"{label} 左边界应为 0（x=0 干净起笔），实际 negX={s.FuncNegHalfX} boxMin={ElemFuncGeometry.BoxLocal(s).MinX:F2}",
+            file: "ShapeRecognize");
+        var lines = ElemFuncGeometry.MainPolylines(s);
+        Check.True(lines.Count == 1 && lines[0].Count >= 60,
+            $"{label} MainPolylines 应为单支完整曲线，实际 branches={lines.Count}",
+            file: "ShapeRecognize");
+        float dev = lines.Count > 0 ? CurveFit.MaxDeviationToPolyline(ink, lines[0]) : 9999f;
+        float ix0 = float.MaxValue, iy0 = float.MaxValue, ix1 = float.MinValue, iy1 = float.MinValue;
+        foreach (var p in ink)
+        {
+            ix0 = MathF.Min(ix0, p.X); iy0 = MathF.Min(iy0, p.Y);
+            ix1 = MathF.Max(ix1, p.X); iy1 = MathF.Max(iy1, p.Y);
+        }
+        float px0 = float.MaxValue, py0 = float.MaxValue, px1 = float.MinValue, py1 = float.MinValue;
+        foreach (var line in lines)
+            foreach (var p in line)
+            {
+                px0 = MathF.Min(px0, p.X); py0 = MathF.Min(py0, p.Y);
+                px1 = MathF.Max(px1, p.X); py1 = MathF.Max(py1, p.Y);
+            }
+        Check.True(dev <= 1.5f
+                   && MathF.Abs(px0 - ix0) <= 1.2f && MathF.Abs(px1 - ix1) <= 1.2f
+                   && MathF.Abs(py0 - iy0) <= 1.2f && MathF.Abs(py1 - iy1) <= 1.2f,
+            $"{label} 写回曲线应逐点贴合墨迹且包围盒一致：maxDev={dev:F2} "
+            + $"curveX={px0:F1}..{px1:F1} inkX={ix0:F1}..{ix1:F1} "
+            + $"curveY={py0:F1}..{py1:F1} inkY={iy0:F1}..{iy1:F1}",
+            file: "ShapeRecognize");
+    }
+
+    [UnitTest]
+    internal static void ShapeRecognize_HandwrittenSineCosineWave_WriteBackFitsInk_AndNoAxes()
+    {
+        CheckTrigWriteBack(StrokeKind.Sine, new Vector2(400f, 600f), 360f, 90f, 1f,
+            cosine: false, negative: false, "+sin 一周期");
+        CheckTrigWriteBack(StrokeKind.Sine, new Vector2(400f, 600f), 360f, 90f, 1f,
+            cosine: false, negative: true, "-sin 一周期");
+        CheckTrigWriteBack(StrokeKind.Cosine, new Vector2(420f, 620f), 320f, 80f, 1f,
+            cosine: true, negative: false, "+cos 一周期");
+        CheckTrigWriteBack(StrokeKind.Cosine, new Vector2(420f, 620f), 320f, 80f, 1f,
+            cosine: true, negative: true, "-cos 一周期");
+        CheckTrigWriteBack(StrokeKind.Wave, new Vector2(380f, 640f), 480f, 60f, 3f,
+            cosine: false, negative: false, "3 周期波浪线");
     }
 }

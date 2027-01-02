@@ -79,28 +79,45 @@ internal static class ElemFuncHandles
             : new Vector2((b.MinX + b.MaxX) * 0.5f, b.MaxY);
     }
 
+    /// <summary>正弦 / 余弦 / 正弦型（同用四向窗口与 π 制视野读数）。</summary>
+    public static bool IsTrigWaveKind(StrokeKind kind)
+        => kind is StrokeKind.Sine or StrokeKind.Cosine or StrokeKind.Wave;
+
     /// <summary>
     /// 拖负 x / 负 y 轴端手柄：只改该侧半宽 / 半高，锁定单位格距，另一侧保持不动。
-    /// 返回新的正半宽 / 半高（写回 FuncNegHalfX / FuncNegHalfY）。
+    /// 有符号距离（横向 o.X - local.X、纵向 local.Y - o.Y，屏幕 y 向下）→ 越过原点不再反弹；
+    /// 三角函数横向 -x 允许收齐到 0；可选的 π/2 轻吸附（Alt 关闭）。
+    /// 返回新的负半宽 / 半高（写回 FuncNegHalfX / FuncNegHalfY）。
     /// </summary>
-    public static float RangeResizeNegHalf(Stroke s, Vector2 local, bool horizontal, float lockedUnit)
+    public static float RangeResizeNegHalf(Stroke s, Vector2 local, bool horizontal, float lockedUnit,
+        bool snap = true)
     {
         if (s == null || s.Points.Count < 2) return ElemFuncGeometry.MinHalfLocal;
         var o = ElemFuncGeometry.OriginLocal(s);
         float unit = float.IsFinite(lockedUnit) && lockedUnit >= 4f
             ? lockedUnit : ElemFuncGeometry.GridUnitLocal(s);
-        float minHalf = MathF.Max(ElemFuncGeometry.MinHalfLocal, unit * RangeMinUnits);
+        bool trigHorizontal = horizontal && IsTrigWaveKind(s.Kind);
+        float minHalf = trigHorizontal ? 0f
+            : MathF.Max(ElemFuncGeometry.MinHalfLocal, unit * RangeMinUnits);
         float maxHalf = unit * RangeMaxUnits;
-        float raw = horizontal ? MathF.Abs(local.X - o.X) : MathF.Abs(local.Y - o.Y);
+        float raw = horizontal ? o.X - local.X : local.Y - o.Y;
+        if (trigHorizontal)
+        {
+            if (raw <= 0f) return 0f;
+            float half = MathF.Min(raw, maxHalf);
+            if (snap) half = SnapTrigRangeHalf(s, half, unit);
+            return Math.Clamp(half, 0f, maxHalf);
+        }
         return Math.Clamp(raw, minHalf, maxHalf);
     }
 
     /// <summary>
-    /// 拖动 X/Y 视野范围手柄时的反解：保持原点、另一方向半宽、锁定单位格距与 FuncParam 不变，
-    /// 只把被拖方向的半宽夹到 [max(MinHalfLocal, unit × 1.2), unit × 20]。
+    /// 拖动 +x / -x (+y / -y) 视野范围手柄时的反解：保持原点、另一方向半宽、锁定单位格距与 FuncParam 不变，
+    /// 只把被拖方向的半宽夹到有效范围（横向有符号距离，越过原点不反弹；三角函数横向允许到 0 且带 π/2 轻吸附）。
     /// 返回写回 `Points[1]` 的新外角（只改正侧；负侧由 FuncNegHalfX/Y 独立管）。
     /// </summary>
-    public static Vector2 RangeResizeCorner(Stroke s, Vector2 local, bool horizontal, float lockedUnit)
+    public static Vector2 RangeResizeCorner(Stroke s, Vector2 local, bool horizontal, float lockedUnit,
+        bool snap = true)
     {
         if (s == null || s.Points.Count < 2) return local;
         var o = ElemFuncGeometry.OriginLocal(s);
@@ -109,15 +126,48 @@ internal static class ElemFuncHandles
         float halfY = o.Y - b.MinY;
         float unit = float.IsFinite(lockedUnit) && lockedUnit >= 4f
             ? lockedUnit : ElemFuncGeometry.GridUnitLocal(s);
-        float minHalf = MathF.Max(ElemFuncGeometry.MinHalfLocal, unit * RangeMinUnits);
+        bool trigHorizontal = horizontal && IsTrigWaveKind(s.Kind);
+        float minHalf = trigHorizontal ? 0f
+            : MathF.Max(ElemFuncGeometry.MinHalfLocal, unit * RangeMinUnits);
         float maxHalf = unit * RangeMaxUnits;
         if (horizontal)
         {
-            float newHalfX = Math.Clamp(MathF.Abs(local.X - o.X), minHalf, maxHalf);
+            float raw = local.X - o.X;
+            float newHalfX;
+            if (trigHorizontal)
+            {
+                if (raw <= 0f) newHalfX = 0f;
+                else
+                {
+                    newHalfX = MathF.Min(raw, maxHalf);
+                    if (snap) newHalfX = SnapTrigRangeHalf(s, newHalfX, unit);
+                    newHalfX = Math.Clamp(newHalfX, 0f, maxHalf);
+                }
+            }
+            else
+            {
+                newHalfX = Math.Clamp(raw, minHalf, maxHalf);
+            }
             return new Vector2(o.X + newHalfX, o.Y - halfY);
         }
-        float newHalfY = Math.Clamp(MathF.Abs(local.Y - o.Y), minHalf, maxHalf);
+        float rawY = o.Y - local.Y;
+        float newHalfY = Math.Clamp(rawY, minHalf, maxHalf);
         return new Vector2(o.X + halfX, o.Y - newHalfY);
+    }
+
+    /// <summary>三角函数横向轴端 π/2 轻吸附：把半宽 half 吸到最近的 k·π/(2ω)·unit（含 0）。</summary>
+    private static float SnapTrigRangeHalf(Stroke s, float half, float unit)
+    {
+        float omega = ElemFuncGeometry.EffectiveParamB(s);
+        if (!(omega > 1e-4f) || !(unit > 1e-4f)) return half;
+        float step = MathF.PI / (2f * omega);
+        if (!(step > 1e-5f)) return half;
+        float u = half / unit;
+        float tol = MathF.Min(MathF.Min(0.18f * step, 10f / unit), 0.25f);
+        int k = (int)MathF.Round(u / step);
+        if (k < 0) k = 0;
+        float snappedU = k * step;
+        return MathF.Abs(u - snappedU) <= tol ? snappedU * unit : half;
     }
 
     /// <summary>轴端视野胶囊读数：`+x = 5.2` / `-x = -4.0` / `+y = 4.5` / `-y = -3.5`。</summary>
@@ -128,11 +178,55 @@ internal static class ElemFuncHandles
         return (signedUnits >= 0f ? "+y = " : "-y = ") + v;
     }
 
-    /// <summary>隐藏坐标系裁剪时的实时范围胶囊：`x ∈ [-3.5, 3.5]` / `y ∈ [-2, 4]`。</summary>
-    public static string FormatClipRange(bool horizontal, float min, float max)
+    /// <summary>
+    /// 轴端视野胶囊读数（三角函数横向用 π 制：接近 k·π/2（容差 0.03）显示 2π / 3π/2 / -π 等，否则小数）。
+    /// <paramref name="negativeSide"/> 指定左侧 -x 手柄（值为 0 时显示 `-x = 0`）。
+    /// </summary>
+    public static string FormatRangeReadout(bool horizontal, float signedUnits, StrokeKind kind,
+        bool negativeSide = false)
     {
-        string lo = ElemFuncBatch2.FormatShort(min);
-        string hi = ElemFuncBatch2.FormatShort(max);
+        if (horizontal && IsTrigWaveKind(kind))
+        {
+            string pi = TryFormatPiHalf(signedUnits, 0.03f, out string label)
+                ? label
+                : signedUnits.ToString("F1", CultureInfo.InvariantCulture);
+            return (negativeSide ? "-x = " : "+x = ") + pi;
+        }
+        return FormatRangeReadout(horizontal, signedUnits);
+    }
+
+    /// <summary>值接近 k·π/2（容差 0.03）时格式化为美观的 π 形式（0 / π/2 / 3π/2 / 2π / -π）。</summary>
+    internal static bool TryFormatPiHalf(float value, float tol, out string label)
+    {
+        label = "";
+        if (!float.IsFinite(value)) return false;
+        float halfPi = MathF.PI * 0.5f;
+        int k = (int)MathF.Round(value / halfPi);
+        if (MathF.Abs(value - k * halfPi) > tol) return false;
+        if (k == 0) { label = "0"; return true; }
+        string sign = k < 0 ? "-" : "";
+        int n = Math.Abs(k);
+        if (n % 2 == 0)
+        {
+            int m = n / 2;
+            label = sign + (m == 1 ? "π" : m.ToString(CultureInfo.InvariantCulture) + "π");
+        }
+        else
+        {
+            label = sign + (n == 1 ? "π/2" : n.ToString(CultureInfo.InvariantCulture) + "π/2");
+        }
+        return true;
+    }
+
+    /// <summary>隐藏坐标系裁剪时的实时范围胶囊：`x ∈ [-3.5, 3.5]` / `y ∈ [-2, 4]`（三角函数横向 π 制）。</summary>
+    public static string FormatClipRange(bool horizontal, float min, float max,
+        StrokeKind kind = StrokeKind.Freehand)
+    {
+        bool trig = horizontal && IsTrigWaveKind(kind);
+        string lo = trig && TryFormatPiHalf(min, 0.03f, out string pl)
+            ? pl : ElemFuncBatch2.FormatShort(min);
+        string hi = trig && TryFormatPiHalf(max, 0.03f, out string ph)
+            ? ph : ElemFuncBatch2.FormatShort(max);
         return (horizontal ? "x" : "y") + " ∈ [" + lo + ", " + hi + "]";
     }
 

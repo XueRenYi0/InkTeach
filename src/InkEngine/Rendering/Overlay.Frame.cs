@@ -1822,7 +1822,7 @@ internal sealed partial class OverlayWindow
             InkEngine.VertexReadoutKind.FuncCheckVertex =>
                 $"拐点 ({ElemFuncBatch2.FormatShort(app.VertexReadoutValue)}, {ElemFuncBatch2.FormatShort(app.VertexReadoutSecondary)})",
             InkEngine.VertexReadoutKind.FuncRangeX =>
-                ElemFuncHandles.FormatRangeReadout(true, app.VertexReadoutValue),
+                app.VertexReadoutText ?? ElemFuncHandles.FormatRangeReadout(true, app.VertexReadoutValue),
             InkEngine.VertexReadoutKind.FuncRangeY =>
                 ElemFuncHandles.FormatRangeReadout(false, app.VertexReadoutValue),
             InkEngine.VertexReadoutKind.FuncIntervalA =>

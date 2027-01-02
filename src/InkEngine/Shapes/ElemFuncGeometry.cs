@@ -231,9 +231,9 @@ internal static partial class ElemFuncGeometry
         float unit = float.IsFinite(funcUnitLocal) && funcUnitLocal >= 4f
             ? funcUnitLocal
             : MathF.Max(8f, MathF.Min(halfX, halfY) / 3.5f);
-        float negX = float.IsFinite(funcNegHalfX) && funcNegHalfX >= MinHalfLocal
+        float negX = float.IsFinite(funcNegHalfX) && funcNegHalfX >= 0f
             ? funcNegHalfX : halfX;
-        float negY = float.IsFinite(funcNegHalfY) && funcNegHalfY >= MinHalfLocal
+        float negY = float.IsFinite(funcNegHalfY) && funcNegHalfY >= 0f
             ? funcNegHalfY : halfY;
         return SampleWindow(kind, o, unit, -negX / unit, halfX / unit, -negY / unit, halfY / unit,
             rawParam, segments, rawParamB, rawParamC, rawParamD, customExpr, customParamA);
