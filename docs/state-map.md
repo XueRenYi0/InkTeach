@@ -1,10 +1,10 @@
 # 状态地图（自动生成，勿手改）
 
-> 生成：2027-01-01 10:03 ／ 脚本：`tools/gen-state-map.ps1` ／ ADR-005 D4
+> 生成：2027-01-02 09:55 ／ 脚本：`tools/gen-state-map.ps1` ／ ADR-005 D4
 > 用法：改一个私有字段前，先在这里查它被哪些同族文件读写；只列被 >=2 个文件引用的字段。
 > 它降低定位成本，不降低验证成本；拆不拆类看 ADR-005 D4 的触发条件，不按行数。
 
-## Engine（24 文件 / 414 字段 / 313 个跨文件字段）
+## Engine（24 文件 / 413 字段 / 313 个跨文件字段）
 
 | 字段 | 引用文件 | 主要文件 | 写入点 |
 | --- | --- | --- | --- |
@@ -16,8 +16,8 @@
 | `_restoreToolAfterLibrarySelection` | 8 | Engine.Input.cs, Engine.Hotkey.cs, Engine.Radial.cs, Engine.Library.cs, Engine.Library.Input.cs, Engine.Library.Layout.cs …+2 | 4 |
 | `_selDragMoved` | 7 | Engine.cs, Engine.Selection.cs, Engine.Selection.Gesture.cs, Engine.Selection.Vertex.cs, Engine.SelectionBar.cs, Engine.TouchGestures.cs …+1 | 11 |
 | `_shapeOneShot` | 7 | Engine.Input.cs, Engine.Hotkey.cs, Engine.Radial.cs, Engine.Library.cs, Engine.Library.Menu.cs, Engine.Library.Pair.cs …+1 | 6 |
-| `_dragHandle` | 6 | Engine.cs, Engine.Selection.cs, Engine.Selection.Gesture.cs, Engine.Selection.Vertex.cs, Engine.Cursor.cs, Engine.Library.Pair.cs | 15 |
 | `_uiHover` | 6 | Engine.cs, Engine.Host.cs, Engine.Input.cs, Engine.Update.cs, Engine.Cursor.cs, Engine.UiBridge.cs | 15 |
+| `_dragHandle` | 6 | Engine.cs, Engine.Selection.cs, Engine.Selection.Gesture.cs, Engine.Selection.Vertex.cs, Engine.Cursor.cs, Engine.Library.Pair.cs | 15 |
 | `_quit` | 6 | Engine.cs, Engine.Host.cs, Engine.Selection.Beautify.cs, Engine.Hotkey.cs, Engine.Update.cs, Engine.UiBridge.cs | 9 |
 | `_libraryCategoryInfos` | 6 | Engine.Keyboard.cs, Engine.UiBridge.cs, Engine.Library.cs, Engine.Library.Input.cs, Engine.Library.Layout.cs, Engine.Library.Menu.cs | 2 |
 | `_camAnimating` | 5 | Engine.cs, Engine.Host.cs, Engine.Update.cs, Engine.Cursor.cs, Engine.UiBridge.cs | 11 |
@@ -25,9 +25,9 @@
 | `_dragIsMove` | 5 | Engine.cs, Engine.Selection.cs, Engine.Selection.Gesture.cs, Engine.Selection.Vertex.cs, Engine.Cursor.cs | 10 |
 | `_uiInputShown` | 5 | Engine.cs, Engine.Host.cs, Engine.Hotkey.cs, Engine.Keyboard.cs, Engine.Update.cs | 8 |
 | `_eraserKind` | 5 | Engine.Host.cs, Engine.TouchGestures.cs, Engine.Hotkey.cs, Engine.Keyboard.cs, Engine.UiBridge.cs | 8 |
-| `_selDragMatrix` | 5 | Engine.cs, Engine.Selection.cs, Engine.Selection.Gesture.cs, Engine.Selection.Vertex.cs, Engine.TouchGestures.cs | 7 |
-| `_stepIndex` | 5 | Engine.cs, Engine.Input.cs, Engine.Hotkey.cs, Engine.Library.Pair.cs, Engine.ShapeTools.cs | 7 |
 | `_autoSelCollapsed` | 5 | Engine.cs, Engine.Selection.Gesture.cs, Engine.Hotkey.cs, Engine.Library.Layout.cs, Engine.Library.Pair.cs | 7 |
+| `_stepIndex` | 5 | Engine.cs, Engine.Input.cs, Engine.Hotkey.cs, Engine.Library.Pair.cs, Engine.ShapeTools.cs | 7 |
+| `_selDragMatrix` | 5 | Engine.cs, Engine.Selection.cs, Engine.Selection.Gesture.cs, Engine.Selection.Vertex.cs, Engine.TouchGestures.cs | 7 |
 
 ## App（30 文件 / 21 字段 / 8 个跨文件字段）
 
@@ -42,7 +42,7 @@
 | `_clickLogFile` | 2 | App.Dev.ClickTarget.cs, App.cs | 1 |
 | `_panelShowMini` | 2 | App.Dev.PageShow.cs, App.cs | 1 |
 
-## Overlay（21 文件 / 114 字段 / 75 个跨文件字段）
+## Overlay（21 文件 / 111 字段 / 72 个跨文件字段）
 
 | 字段 | 引用文件 | 主要文件 | 写入点 |
 | --- | --- | --- | --- |
@@ -53,25 +53,25 @@
 | `_tiles` | 5 | Overlay.Capture.cs, Overlay.Content.cs, Overlay.cs, Overlay.Frame.cs, Overlay.Ui.cs | 1 |
 | `_tilesVersion` | 4 | Overlay.Content.cs, Overlay.cs, Overlay.Frame.cs, Overlay.Ui.cs | 4 |
 | `_inkStyle` | 4 | Overlay.Capture.cs, Overlay.cs, Overlay.PptBar.cs, Overlay.Ui.cs | 3 |
-| `_backBuffer` | 4 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs, Overlay.Ui.cs | 1 |
 | `_frameDirty` | 4 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs, Overlay.Ui.cs | 1 |
-| `_uiBounds` | 3 | Overlay.cs, Overlay.Frame.cs, Overlay.Ui.cs | 3 |
+| `_barText` | 4 | Overlay.Capture.cs, Overlay.cs, Overlay.PptBar.cs, Overlay.Readout.cs | 1 |
+| `_backBuffer` | 4 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs, Overlay.Ui.cs | 1 |
 | `_ctx2` | 3 | Overlay.cs, Overlay.PptBar.cs, Overlay.Ui.cs | 3 |
-| `_pageEdgeFmt` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Readout.cs | 3 |
-| `_readoutFormatSmall` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Readout.cs | 2 |
-| `_drewWetStrokeThisFrame` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs | 2 |
+| `_uiBounds` | 3 | Overlay.cs, Overlay.Frame.cs, Overlay.Ui.cs | 3 |
 | `_dcomp` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs | 2 |
 | `_readoutFormat` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Readout.cs | 2 |
-| `_presentRects` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs | 1 |
-| `_opacityFx` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs | 1 |
-| `_pageDirtyNow` | 3 | Overlay.Content.cs, Overlay.cs, Overlay.Frame.cs | 1 |
+| `_drewWetStrokeThisFrame` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs | 2 |
+| `_readoutFormatSmall` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Readout.cs | 2 |
 | `_uiBoundsHistory` | 3 | Overlay.cs, Overlay.Frame.cs, Overlay.Ui.cs | 1 |
+| `_opacityFx` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs | 1 |
+| `_presentRects` | 3 | Overlay.Capture.cs, Overlay.cs, Overlay.Frame.cs | 1 |
+| `_inkSegs` | 3 | Overlay.cs, Overlay.PptBar.cs, Overlay.Ui.cs | 1 |
 
-## FullUi（18 文件 / 206 字段 / 151 个跨文件字段）
+## FullUi（18 文件 / 207 字段 / 152 个跨文件字段）
 
 | 字段 | 引用文件 | 主要文件 | 写入点 |
 | --- | --- | --- | --- |
-| `_host` | 12 | FullUi.ApiSettings.cs, FullUi.BandCard.cs, FullUi.BandCard.Hit.cs, FullUi.BandCard.Test.cs, FullUi.Hide.Test.cs, FullUi.MorePanel.cs …+6 | 33 |
+| `_host` | 12 | FullUi.ApiSettings.cs, FullUi.BandCard.cs, FullUi.BandCard.Hit.cs, FullUi.BandCard.Test.cs, FullUi.Hide.Test.cs, FullUi.MorePanel.cs …+6 | 36 |
 | `_widgets` | 12 | FullUi.ApiSettings.cs, FullUi.BandCard.Capture.cs, FullUi.BandCard.Eraser.cs, FullUi.BandCard.Hit.cs, FullUi.BandCard.Select.cs, FullUi.BandCard.Text.cs …+6 | 9 |
 | `_dark` | 12 | FullUi.ApiSettings.cs, FullUi.BandCard.cs, FullUi.BandCard.Eraser.cs, FullUi.BandCard.Highlighter.cs, FullUi.BandCard.Hit.cs, FullUi.BandCard.Text.cs …+6 | 4 |
 | `_screen` | 9 | FullUi.BandCard.cs, FullUi.BandCard.Hit.cs, FullUi.BandCard.Test.cs, FullUi.Hide.Test.cs, FullUi.MorePanel.cs, FullUi.Settings.cs …+3 | 2 |
@@ -79,16 +79,16 @@
 | `_penPickerOpen` | 6 | FullUi.BandCard.Test.cs, FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 6 |
 | `_moreH` | 6 | FullUi.ApiSettings.cs, FullUi.MorePanel.cs, FullUi.Pages.cs, FullUi.Settings.cs, FullUi.cs, FullUi.Interaction.cs | 1 |
 | `_more` | 6 | FullUi.ApiSettings.cs, FullUi.MorePanel.cs, FullUi.Pages.cs, FullUi.Settings.cs, FullUi.cs, FullUi.Interaction.cs | 1 |
-| `_moreHover` | 5 | FullUi.ApiSettings.cs, FullUi.MorePanel.cs, FullUi.Pages.cs, FullUi.Settings.cs, FullUi.Interaction.cs | 65 |
+| `_moreHover` | 5 | FullUi.ApiSettings.cs, FullUi.MorePanel.cs, FullUi.Pages.cs, FullUi.Settings.cs, FullUi.Interaction.cs | 63 |
 | `_cardCtx` | 5 | FullUi.BandCard.cs, FullUi.BandCard.Hit.cs, FullUi.BandCard.Test.cs, FullUi.cs, FullUi.Interaction.cs | 28 |
 | `_press` | 5 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 21 |
 | `_bandCell` | 5 | FullUi.BandCard.cs, FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.cs, FullUi.Interaction.cs | 18 |
 | `_sliderDragging` | 5 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 9 |
 | `_textFontMenuOpen` | 5 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 5 |
-| `_pickerText` | 5 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 1 |
+| `_pickerHighlighter` | 5 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 1 |
 | `_barPlan` | 5 | FullUi.BandCard.cs, FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.cs, FullUi.Interaction.cs | 1 |
 | `_peek` | 5 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 1 |
-| `_pickerHighlighter` | 5 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 1 |
+| `_pickerText` | 5 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Settings.PenPicker.cs, FullUi.cs, FullUi.Interaction.cs | 1 |
 | `_morePress` | 4 | FullUi.ApiSettings.cs, FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.Interaction.cs | 30 |
 | `_railEnterAtMs` | 4 | FullUi.MorePanel.cs, FullUi.Settings.cs, FullUi.cs, FullUi.Interaction.cs | 21 |
 
