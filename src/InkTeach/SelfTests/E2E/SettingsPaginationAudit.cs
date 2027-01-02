@@ -1,6 +1,7 @@
 // [职责] 设置页「方案 B」分页自检块：8 分类收敛 / 切换分页 scroll 归零 / 短页无滚动条 / 跨分类不误命中 / AI 行始终可见。
 // [测试] --settingsaudit（由 SettingsAudit.Run 调用）
 using System;
+using System.Numerics;
 using InkEngine;
 using InkUi;
 
@@ -8,11 +9,93 @@ namespace InkTeach;
 
 internal static class SettingsPaginationAudit
 {
+    /// <summary>工具栏页分段子页签：默认页无几何重叠、命中码、点击切换、「浮动条布局」离屏出图。</summary>
+    public static void RunToolbarSubTabChecks(FullUi ui, Action<string, bool, string> check)
+    {
+        void Check(string name, bool ok, string detail = "") => check(name, ok, detail);
+        ui.SettingsSetCategoryForTest(0);
+        var track = ui.ToolbarSubTabTrackRectForTest;
+        var sub0 = ui.ToolbarSubTabRectForTest(0);
+        var sub1 = ui.ToolbarSubTabRectForTest(1);
+        var presets = new RectF[5];
+        for (int i = 0; i < presets.Length; i++) presets[i] = ui.ToolbarLayoutPresetRectForTest(i);
+        var profiles = new RectF[3];
+        for (int i = 0; i < profiles.Length; i++) profiles[i] = ui.ProfileRectForTest(i);
+        var controlCard = ui.ToolbarControlCardRectForTest;
+        var labelsSwitch = ui.ToolbarLabelsSwitchRectForTest;
+        var secondarySwitch = ui.ToolbarSecondarySwitchRectForTest;
+        int autoHideIdx = ui.SettingsRowIndexOfLabelForTest("贴边隐藏");
+        var firstRow = autoHideIdx >= 0 ? ui.SettingsRowRectForTest(autoHideIdx) : RectF.Empty;
+
+        static bool Overlap(RectF a, RectF b)
+            => a.MaxX > b.MinX + 0.01f && b.MaxX > a.MinX + 0.01f
+               && a.MaxY > b.MinY + 0.01f && b.MaxY > a.MinY + 0.01f;
+        static bool Inside(RectF inner, RectF outer)
+            => inner.MinX >= outer.MinX - 0.01f && inner.MaxX <= outer.MaxX + 0.01f
+               && inner.MinY >= outer.MinY - 0.01f && inner.MaxY <= outer.MaxY + 0.01f;
+
+        bool overlap = Overlap(sub0, sub1) || !Inside(sub0, track) || !Inside(sub1, track);
+        for (int i = 0; i < presets.Length; i++)
+        {
+            if (presets[i].IsEmpty) continue;
+            if (Overlap(presets[i], track) || Overlap(presets[i], controlCard)
+                || (!firstRow.IsEmpty && Overlap(presets[i], firstRow))) overlap = true;
+            for (int j = i + 1; j < presets.Length; j++)
+                if (!presets[j].IsEmpty && Overlap(presets[i], presets[j])) overlap = true;
+            for (int j = 0; j < profiles.Length; j++)
+                if (!profiles[j].IsEmpty && Overlap(presets[i], profiles[j])) overlap = true;
+        }
+        for (int i = 0; i < profiles.Length; i++)
+        {
+            if (profiles[i].IsEmpty) continue;
+            if (Overlap(profiles[i], track) || Overlap(profiles[i], controlCard)) overlap = true;
+            for (int j = i + 1; j < profiles.Length; j++)
+                if (!profiles[j].IsEmpty && Overlap(profiles[i], profiles[j])) overlap = true;
+        }
+        if (Overlap(controlCard, track) || (!firstRow.IsEmpty && Overlap(controlCard, firstRow)))
+            overlap = true;
+        if (Overlap(labelsSwitch, secondarySwitch)
+            || !Inside(labelsSwitch, controlCard) || !Inside(secondarySwitch, controlCard))
+            overlap = true;
+        if (!firstRow.IsEmpty && firstRow.MinY < track.MaxY - 0.01f) overlap = true;
+        Check("工具栏默认页（按钮配置）子页签与内容无几何重叠",
+              !overlap && !track.IsEmpty && !sub0.IsEmpty && !sub1.IsEmpty
+              && !firstRow.IsEmpty && ui.ToolbarSubTabForTest == 0,
+              $"track={track.MinY:F0}..{track.MaxY:F0} firstRow={firstRow.MinY:F0}..{firstRow.MaxY:F0}");
+
+        float s0x = (sub0.MinX + sub0.MaxX) * 0.5f, s0y = (sub0.MinY + sub0.MaxY) * 0.5f;
+        float s1x = (sub1.MinX + sub1.MaxX) * 0.5f, s1y = (sub1.MinY + sub1.MaxY) * 0.5f;
+        Check("工具栏子页签命中码 567 / 568",
+              ui.MoreHitAtForTest(s0x, s0y) == 567 && ui.MoreHitAtForTest(s1x, s1y) == 568,
+              $"按钮配置={ui.MoreHitAtForTest(s0x, s0y)} 浮动条布局={ui.MoreHitAtForTest(s1x, s1y)}");
+
+        var p1 = new UiPointerEvent(s1x, s1y, 1f, false, false);
+        ui.PointerDown(p1); ui.PointerUp(p1);
+        Check("工具栏 → 浮动条布局：点子页签切到 Toolbar + SubTab = 1",
+              ui.SettingsActiveCategoryForTest == 0 && ui.ToolbarSubTabForTest == 1
+              && ui.BarsTabShownForTest && ui.SettingsScrollValueForTest <= 0.01f,
+              $"cat={ui.SettingsActiveCategoryForTest} tab={ui.ToolbarSubTabForTest} "
+              + $"scroll={ui.SettingsScrollValueForTest:F1}");
+        var lockRect = ui.BarLockLabelRectForTest;
+        Check("浮动条布局内容在子页签栏下方",
+              !lockRect.IsEmpty && lockRect.MinY >= track.MaxY - 0.5f,
+              $"lockTop={lockRect.MinY:F0} trackBottom={track.MaxY:F0}");
+        Check("工具栏 → 浮动条布局离屏绘制",
+              SettingsAudit.RenderSettingsPng(ui, "settings-bars.png"), "reports/settings-bars.png");
+
+        var p0 = new UiPointerEvent(s0x, s0y, 1f, false, false);
+        ui.PointerDown(p0); ui.PointerUp(p0);
+        Check("工具栏子页签：点按钮配置切回 SubTab = 0",
+              ui.ToolbarSubTabForTest == 0 && !ui.BarsTabShownForTest,
+              $"tab={ui.ToolbarSubTabForTest}");
+    }
+
     public static void Run(FullUi ui, SettingsAudit.AuditHost host, Action<string, bool, string> check)
     {
         void Check(string name, bool ok, string detail = "") => check(name, ok, detail);
         int cats = ui.SettingsCategoryCountForTest;
         ui.OpenSettingsPageForTest();
+        Check("左栏恢复为 8 分类", cats == 8, $"实际 {cats}");
 
         int autoHideIdx = ui.SettingsRowIndexOfLabelForTest("贴边隐藏");
         int barOnlyIdx = ui.SettingsRowIndexOfLabelForTest("退出 PPT 后");
@@ -32,10 +115,21 @@ internal static class SettingsPaginationAudit
               + $"ai={ui.SettingsRowCategoryForTest(Math.Max(aiApiIdx, 0))}");
 
         var navVp = ui.SettingsViewportRectForTest;
-        Check("左侧 9 分类一屏全显（nav 底部不超过面板内容区）",
+        Check("左侧 8 分类一屏全显（nav 底部不超过面板内容区）",
               ui.SettingsNavBottomForTest <= ui.SettingsViewportBottomForTest + 0.5f,
               $"navBottom={ui.SettingsNavBottomForTest:F0} viewportBottom={ui.SettingsViewportBottomForTest:F0} "
               + $"h={navVp.MaxY - navVp.MinY:F0}");
+
+        ui.OpenBarsTabForTest();
+        Check("工具栏 → 浮动条布局：仍是工具栏分类、子页签 1",
+              ui.SettingsActiveCategoryForTest == 0 && ui.ToolbarSubTabForTest == 1
+              && ui.BarsTabShownForTest,
+              $"cat={ui.SettingsActiveCategoryForTest} tab={ui.ToolbarSubTabForTest}");
+        ui.SettingsSetCategoryForTest(0);
+        Check("点左栏「工具栏」回到按钮配置子页签",
+              ui.SettingsActiveCategoryForTest == 0 && ui.ToolbarSubTabForTest == 0
+              && !ui.BarsTabShownForTest,
+              $"cat={ui.SettingsActiveCategoryForTest} tab={ui.ToolbarSubTabForTest}");
 
         int switchBad = 0;
         string switchDetail = "";
@@ -51,7 +145,7 @@ internal static class SettingsPaginationAudit
                 switchDetail += $"{c}:active={ui.SettingsActiveCategoryForTest}/scroll={ui.SettingsScrollValueForTest:F1} ";
             }
         }
-        Check("9 分类切换分页且切后 _settingsScroll == 0", switchBad == 0, switchDetail);
+        Check("8 分类切换分页且切后 _settingsScroll == 0", switchBad == 0, switchDetail);
 
         int shortBad = 0;
         string shortDetail = "";

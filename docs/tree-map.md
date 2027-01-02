@@ -452,7 +452,7 @@
         - `SelfTestTemp.cs` 43 行 — 自检专用临时目录：转调 InkEngine.TempRoot（%TEMP% 不可写时自动退到可写目录）。
         - `SelMenuTest.cs` 341 行
         - `SettingsAudit.cs` 776 行 — 设置页后台自检：分类/行/宫格/重置顺序的几何与命中（不建窗口、不抢前台）。
-        - `SettingsPaginationAudit.cs` 115 行 — 设置页「方案 B」分页自检块：8 分类收敛 / 切换分页 scroll 归零 / 短页无滚动条 / 跨分类不误命中 / AI 行始终可见。
+        - `SettingsPaginationAudit.cs` 209 行 — 设置页「方案 B」分页自检块：8 分类收敛 / 切换分页 scroll 归零 / 短页无滚动条 / 跨分类不误命中 / AI 行始终可见。
         - `ShapeAudit.cs` 561 行
         - `ShapeConicVerify.cs` 755 行 — 2026-12-23 第二轮实机复测：圆锥曲线拖动回归（双曲线 a/b 手柄配套、椭圆演示拖 P 本体可见）+ 逐帧录屏验证。
         - `ShapeConicVerify.HighSchool.cs` 323 行 — 2026-12-23 第五轮：抛物线 M 控开口 / 常驻 P、双曲线焦点 c / 渐近线 θ 与辅助线配套的 E2E。
@@ -500,7 +500,7 @@
         - `UnitTests.BarLayout.cs` 251 行 — 浮动条中性布局契约（锚点/items 映射/旧默认等价/缓存）L1 纯逻辑单测。
         - `UnitTests.BarPlace.cs` 234 行 — 四个浮动条"老师定过的位置必须原样留着"的单测：重开 PPT、重启软件、开设置预览都不许挪。
         - `UnitTests.BarSetup.cs` 373 行 — 四个浮动条各自的大小 / 透明度 / 开关 / 位置（BarSetup）的单测：互不影响、老设置带过来、贴边的条放大后还贴边。
-        - `UnitTests.BarsSettings.cs` 224 行 — 设置 →「四个条」这一页的单测：四张卡一一对应、每个控件只动自己那条、重复的老选项真的撤掉了；外加条上数字的字号收缩。
+        - `UnitTests.BarsSettings.cs` 232 行 — 设置 →「工具栏 → 浮动条布局」单测：四张卡一一对应、每个控件只动自己那条、重复的老选项真的撤掉了；外加条上数字的字号收缩。
         - `UnitTests.Camera.cs` 414 行
         - `UnitTests.CaptureHotkeys.cs` 208 行 — L1 单测：截图贴当前白板页避让布局 + 全局热键默认/清空/落盘 + 两层冲突检测。
         - `UnitTests.Classroom.cs` 130 行 — L1 纯逻辑测试：课堂工具（计时卡 / 点名卡 / 自动穿透），不建窗口，用假的 IClassroomHost。
@@ -593,10 +593,10 @@
       - `FullUi.BandCard.Test.cs` 800 行 — 属性卡片的零输入自检（--cardtest / --cardstacktest）。
       - `FullUi.BandCard.Text.cs` 81 行 — 文本属性卡片：标题栏的实时文字样本（颜色 / 字号）＋ 5 档字号行。
       - `FullUi.Hide.Test.cs` 185 行 — 贴边隐藏四边自检（--hidetest）：底/顶/左/右四边露头把手与未锁定属性卡防误收。
-      - `FullUi.MorePanel.cs` 3,768 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
-      - `FullUi.Pages.cs` 665 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
+      - `FullUi.MorePanel.cs` 3,770 行 — 更多面板：首页/设置/说明/日志/AI 服务入口。
+      - `FullUi.Pages.cs` 671 行 — 更多面板的各页（启动器 / 设置 / 说明 / 日志 / AI 服务 / 最近文档）：绘制与命中。
       - `FullUi.PenShelf.cs` 680 行 — 属性卡片的 4 支"笔槽"（UI 侧预设）：每支笔独立记颜色 / 粗细 / 线型，
-      - `FullUi.Settings.cs` 5,002 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
+      - `FullUi.Settings.cs` 5,090 行 — 设置页：工具条/通用/书写/墨迹/AI/数据与隐私。
       - `FullUi.Settings.PenPicker.cs` 700 行 — 设置页的「色位取色板」：HSV 面板 + 吸管 + 常用色/最近色网格 + 荧光笔浓度 + Hex 输入。
       - `HelpUi.cs` 378 行
       - `PluginsPage.cs` 266 行 — 「更多 → 组件」独立页面：只读展示预装组件状态（10.5.3 起全量发布，取消下载/导入/卸载）。
@@ -604,7 +604,7 @@
     **InkUi/Shell/**
       - `Anim.cs` 89 行
       - `FullUi.cs` 3,281 行 — 工具条/球/上带/色带的主体布局与绘制。
-      - `FullUi.Interaction.cs` 3,372 行 — 界面命中、开合、换页、贴边隐藏。
+      - `FullUi.Interaction.cs` 3,374 行 — 界面命中、开合、换页、贴边隐藏。
 
     **Plugins/InkPlugin.Sdk/**
       - `PluginJsonContext.cs` 31 行 — NativeAOT 零反射 JSON 源生成上下文。

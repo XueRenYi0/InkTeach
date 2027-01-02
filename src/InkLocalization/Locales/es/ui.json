@@ -1,6 +1,7 @@
 ﻿{
   "strings": {
-    "四个条": "Cuatro barras",
+    "按钮配置": "Botones",
+    "浮动条布局": "Barras flotantes",
     "侧边翻页条": "Barras de página laterales",
     "底部翻页条": "Barra de página inferior",
     "放大条": "Barra de zoom",
@@ -17,7 +18,8 @@
     "不透明度": "Opacidad",
     "上课时锁定条位置": "Bloquear la posición de las barras en clase",
     "在本页可直接拖条挪位置、拖圆点或滚轮改大小；开启锁定后平时防误拖。": "En esta página, arrastra una barra para moverla, su punto o la rueda para cambiar el tamaño; con el bloqueo activado no se moverán por accidente en clase.",
-    "只管「更多」菜单和弹出的小面板；四个条各自的大小在「四个条」里调": "Solo afecta al menú «Más» y a los pequeños paneles emergentes; el tamaño de cada barra se ajusta en «Cuatro barras»",
+    "只管「更多」菜单和弹出的小面板；各浮动条大小在「工具栏 → 浮动条布局」里调": "Solo afecta al menú «Más» y a los pequeños paneles emergentes; el tamaño de cada barra flotante se ajusta en «Barra de herramientas → Barras flotantes»",
+    "开启后上课时防误拖；在「工具栏 → 浮动条布局」仍可直接拖动调整": "Al activarlo, evita movimientos accidentales durante la clase; las barras se siguen pudiendo arrastrar directamente en «Barra de herramientas → Barras flotantes»",
     "1A · 生成后用「选择」工具点卡片管理": "1A · tras generar, usa Seleccionar para gestionar la tarjeta",
     "1A 暂未接入语音 · 可直接输入或点预设": "La voz no está disponible en 1A · escribe o elige un preajuste",
     "22 种图形都在面板里挑": "Elige entre 22 formas en el panel",

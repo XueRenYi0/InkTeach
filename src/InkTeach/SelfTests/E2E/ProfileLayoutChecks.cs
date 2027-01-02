@@ -257,7 +257,7 @@ internal static class ProfileLayoutChecks
             "native.initial", $"{ui.ProfileIdForTest}/{ui.MainBarVerticalForTest}/{ui.VisibleCountForTest}");
 
         // 竖条：bottomCenter 自动联动到 midRight(16, 0)，实时生效并落盘
-        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        ui.OpenBarsTabForTest();
         ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Main, BarPart.Vertical));
         ok(store.TryLoad("layout-native", out var saved, out err), "native.vertical.load", err);
         ok(ui.MainBarVerticalForTest && !ui.HasAnchorForTest
@@ -362,8 +362,8 @@ internal static class ProfileLayoutChecks
     private static void RunNativePageBarAndRadialChecks(FullUi ui, ProfileTest.ProfileTestHost host,
         UiProfileStore store, Action<bool, string, string> ok)
     {
-        // 「四个条」：放大条单独关掉 → 只关它、写进 Profile；再点开回默认（不写项）
-        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        // 浮动条布局：放大条单独关掉 → 只关它、写进 Profile；再点开回默认（不写项）
+        ui.OpenBarsTabForTest();
         string pvCall = host.CallArgs.TryGetValue("SetPageBarPreview", out var pv) ? pv : "";
         ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Zoom, BarPart.Switch));
         store.TryLoad("layout-native", out var saved, out var err);
@@ -404,7 +404,7 @@ internal static class ProfileLayoutChecks
         store.TryLoad("layout-native", out saved, out err);
         bool side = saved.Surfaces["mainBar"].Placement?.Anchor == "midRight"
                     && saved.Preferences.TryGetValue(UiProfilePreferences.KeyPageBarPos, out var pp) && pp == "bottomCenter";
-        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        ui.OpenBarsTabForTest();
         ClickToolbarRectVisible(ui, () => ui.BarPartRectForTest(BarKind.Main, BarPart.Reset));
         store.TryLoad("layout-native", out saved, out err);
         var place = saved.Surfaces["mainBar"].Placement;

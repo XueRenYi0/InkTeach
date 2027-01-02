@@ -855,16 +855,24 @@ public sealed partial class FullUi
 
     private void BuildSettingsFocusTargets()
     {
-        var targets = new List<FocusTarget>(SettingsCatNames.Length + Rows.Length + 1);
+        var targets = new List<FocusTarget>(SettingsCatNames.Length + Rows.Length + 3);
         foreach (var cat in SettingsNavOrder)
             targets.Add(new FocusTarget(SettingsNavActionId((int)cat), SettingsNavItemRect((int)cat), true));
+        if (_settingsCat == SettingsCategory.Toolbar)
+        {
+            for (int t = 0; t < 2; t++)
+            {
+                var r = RectFromUi(ToolbarSubTabRect(t));
+                if (!r.IsEmpty) targets.Add(new FocusTarget(ToolbarSubTabActionId(t), r, true));
+            }
+        }
         for (int i = 0; i < Rows.Length; i++)
         {
             var rect = MoreRowRect(i);
             if (rect.IsEmpty) continue;
             targets.Add(new FocusTarget(RowActionId(Rows[i].Kind), rect, !IsGrayRow(i)));
         }
-        if (_settingsCat == SettingsCategory.Bars)
+        if (BarsSectionShown())
         {
             var lockRect = RectFromUi(EnsureBarsGeometry().LockSwitch);
             if (!lockRect.IsEmpty) targets.Add(new FocusTarget(BarsLockActionId, lockRect, true));
@@ -878,6 +886,10 @@ public sealed partial class FullUi
         for (int c = 0; c < SettingsCatNames.Length; c++)
             if (string.Equals(SettingsNavActionId(c), id, StringComparison.Ordinal))
                 return SettingsNavItemRect(c);
+        if (_settingsCat == SettingsCategory.Toolbar)
+            for (int t = 0; t < 2; t++)
+                if (string.Equals(ToolbarSubTabActionId(t), id, StringComparison.Ordinal))
+                    return RectFromUi(ToolbarSubTabRect(t));
         for (int i = 0; i < Rows.Length; i++)
             if (string.Equals(RowActionId(Rows[i].Kind), id, StringComparison.Ordinal))
             {
@@ -889,7 +901,7 @@ public sealed partial class FullUi
                     MaxX = r.MaxX - 6f, MaxY = r.MaxY - 2f,
                 };
             }
-        if (string.Equals(BarsLockActionId, id, StringComparison.Ordinal) && _settingsCat == SettingsCategory.Bars)
+        if (string.Equals(BarsLockActionId, id, StringComparison.Ordinal) && BarsSectionShown())
             return RectFromUi(EnsureBarsGeometry().LockSwitch);
         return RectF.Empty;
     }
@@ -1333,6 +1345,18 @@ public sealed partial class FullUi
             });
         }
 
+        for (int t = 0; t < 2; t++)
+        {
+            int tab = t;
+            _actions.Register(new UiAction
+            {
+                Id = ToolbarSubTabActionId(tab),
+                Label = ToolbarSubTabLabels[tab],
+                Kind = UiActionKind.Navigate,
+                Execute = () => SetToolbarSubTab(tab),
+            });
+        }
+
         for (int code = 0; code <= 7; code++)
         {
             int c = code;
@@ -1388,7 +1412,7 @@ public sealed partial class FullUi
         {
             Id = BarsLockActionId,
             Label = "上课时锁定条位置",
-            Hint = "开启后上课时防误拖；在「四个条」这一页仍可直接拖动调整",
+            Hint = "开启后上课时防误拖；在「工具栏 → 浮动条布局」仍可直接拖动调整",
             Kind = UiActionKind.Toggle,
             IsChecked = () => _host?.State.Bars.LockedInClass == true,
             Execute = ToggleBarsLock,
@@ -1815,7 +1839,6 @@ public sealed partial class FullUi
         Hotkeys = 5,        // 快捷键
         General = 6,        // 外观与常规（含 AI 服务入口）
         Backup = 7,         // 数据与隐私
-        Bars = 8,           // 四个条（左栏排第二，见 SettingsNavOrder；编号排最后，别的分类编号不动）
     }
 
     private readonly struct SettingsRowGroupSpec
@@ -1934,12 +1957,12 @@ public sealed partial class FullUi
     internal static float SettingsBodyHeightOverrideForTest = 0f;
 
     private static readonly string[] SettingsCatNames =
-        { "工具栏", "课件与白板", "书写", "手势与滚轮", "快捷呼出", "快捷键", "外观与常规", "数据与隐私", "四个条" };
+        { "工具栏", "课件与白板", "书写", "手势与滚轮", "快捷呼出", "快捷键", "外观与常规", "数据与隐私" };
 
-    /// <summary>左栏从上到下的次序：四个条紧跟着工具栏。</summary>
+    /// <summary>左栏从上到下的次序：恢复清爽的 8 项分类。</summary>
     private static readonly SettingsCategory[] SettingsNavOrder =
     {
-        SettingsCategory.Toolbar, SettingsCategory.Bars, SettingsCategory.Courseware, SettingsCategory.Writing,
+        SettingsCategory.Toolbar, SettingsCategory.Courseware, SettingsCategory.Writing,
         SettingsCategory.GesturesWheel, SettingsCategory.QuickRadial, SettingsCategory.Hotkeys,
         SettingsCategory.General, SettingsCategory.Backup,
     };
@@ -2410,7 +2433,7 @@ public sealed partial class FullUi
     }
 
     private float SettingsToolbarGroupsTopContent()
-        => MoreGroupHeadH + EnsureToolbarSettingsGeometry().ContentHeight;
+        => MoreGroupHeadH + ToolbarSubTabBandH + EnsureToolbarSettingsGeometry().ContentHeight;
 
     private static int SettingsRowCategory(Row kind)
     {
@@ -2446,9 +2469,10 @@ public sealed partial class FullUi
     /// <summary>当前分类页的总内容高度（单分类分页，只算选中的这一页）。</summary>
     private float SettingsContentH() => _settingsCat switch
     {
-        SettingsCategory.Toolbar =>
-            MoreGroupHeadH + EnsureToolbarSettingsGeometry().ContentHeight
-            + SettingsGroupsHeight(SettingsToolbarGroups),
+        SettingsCategory.Toolbar => _toolbarUi.SubTab == 1
+            ? MoreGroupHeadH + ToolbarSubTabBandH + EnsureBarsGeometry().ContentHeight
+            : MoreGroupHeadH + ToolbarSubTabBandH + EnsureToolbarSettingsGeometry().ContentHeight
+              + SettingsGroupsHeight(SettingsToolbarGroups),
         SettingsCategory.Courseware =>
             MoreGroupHeadH + SettingsGroupsHeight(SettingsCoursewareGroups),
         SettingsCategory.Writing =>
@@ -2462,7 +2486,6 @@ public sealed partial class FullUi
             MoreGroupHeadH + SettingsGroupsHeight(SettingsGeneralGroups),
         SettingsCategory.Backup =>
             MoreGroupHeadH + SettingsGroupsHeight(SettingsBackupGroups),
-        SettingsCategory.Bars => MoreGroupHeadH + EnsureBarsGeometry().ContentHeight,
         _ => 0f,
     };
 
@@ -2510,14 +2533,45 @@ public sealed partial class FullUi
         SyncRadialPreview();
     }
 
-    /// <summary>设置页只在「四个条」这一页开着时让条出来给老师摆；离开或关面板立刻收起。</summary>
+    /// <summary>设置页只在「工具栏 → 浮动条布局」子页签开着时让条出来给老师摆；离开或关面板立刻收起。</summary>
     private void SyncPageBarPreview()
     {
         _host?.Commands.SetPageBarPreview(_moreOpen && _morePage == MorePage.Settings && BarsSectionShown());
     }
 
-    /// <summary>正停在「四个条」这一页（离开就不再预览，也不再能拖）。</summary>
-    private bool BarsSectionShown() => _settingsCat == SettingsCategory.Bars;
+    /// <summary>正停在「工具栏 → 浮动条布局」（离开就不再预览，也不再能拖）。</summary>
+    private bool BarsSectionShown() => _settingsCat == SettingsCategory.Toolbar && _toolbarUi.SubTab == 1;
+
+    /// <summary>顶部子页签分段条轨道（逻辑坐标）。</summary>
+    private UiRect ToolbarSubTabTrackRect()
+    {
+        float w = MathF.Min(ToolbarSubTabW, SettingsContentW());
+        return UiRect.FromXYWH(SettingsContentLeft(), SettingsY(MoreGroupHeadH), w, ToolbarSubTabTrackH);
+    }
+
+    /// <summary>第 i 个分段子页签按钮（0 = 按钮配置，1 = 浮动条布局）。</summary>
+    private UiRect ToolbarSubTabRect(int i)
+    {
+        var track = ToolbarSubTabTrackRect();
+        const float inset = 3f, gap = 2f;
+        float w = MathF.Max(1f, (track.Width - inset * 2f - gap) * 0.5f);
+        return UiRect.FromXYWH(track.MinX + inset + (i == 0 ? 0f : w + gap),
+            track.MinY + 2f, w, MathF.Max(1f, track.Height - 4f));
+    }
+
+    private void SetToolbarSubTab(int next)
+    {
+        _toolbarUi.SubTab = Math.Clamp(next, 0, 1);
+        _settingsScroll = 0f;
+        SyncPageBarPreview();
+        Invalidate();
+    }
+
+    private void DrawToolbarSubTabs(ID2D1DeviceContext ctx)
+    {
+        DrawSegmentPair(ctx, ToolbarSubTabTrackRect(), ToolbarSubTabRect(0), ToolbarSubTabRect(1),
+            ToolbarSubTabLabels, _toolbarUi.SubTab, MoreHitToolbarSubTab0);
+    }
 
     /// <summary>设置页「快捷呼出」分类显示实时呼出盘预览；离开或关面板立刻收起。</summary>
     private void SyncRadialPreview()
@@ -2555,6 +2609,7 @@ public sealed partial class FullUi
         _settingsScrollDrag = false;
         _settingsFocusVisible = false;
         _settingsCat = cat;
+        if (cat == SettingsCategory.Toolbar) _toolbarUi.SubTab = 0;
         _settingsScroll = 0f;
         SyncPageBarPreview();
         SyncRadialPreview();
@@ -2852,10 +2907,16 @@ public sealed partial class FullUi
     private const int MoreHitToolbarLabels = 364;     // 显示文字开关
     private const int MoreHitToolbarSecondary = 365;  // 二级栏开关
     private const int MoreHitToolbarLayoutPreset = 366; // 366..370 5 套一键布局方案
-    private const int MoreHitBars = 530;              // 530..565「四个条」：条 × 9 + 控件（BarPart）
+    private const int MoreHitBars = 530;              // 530..565 浮动条：条 × 9 + 控件（BarPart）
     private const int MoreHitBarsEnd = MoreHitBars + 4 * BarsSettingsLayout.CodesPerBar;
-    private const int MoreHitBarsLock = 566;           // 「四个条」顶部：上课时锁定条位置
+    private const int MoreHitBarsLock = 566;           // 浮动条布局顶部：上课时锁定条位置
+    private const int MoreHitToolbarSubTab0 = 567;     // 工具栏页顶部分段子页签：按钮配置
+    private const int MoreHitToolbarSubTab1 = 568;     // 工具栏页顶部分段子页签：浮动条布局
     private const string BarsLockActionId = "settings.bars.lock";
+    private static readonly string[] ToolbarSubTabLabels = { "按钮配置", "浮动条布局" };
+    private const float ToolbarSubTabBandH = 38f;      // 顶部分段子页签总占位：30 高 + 8 间距
+    private const float ToolbarSubTabTrackH = 30f;
+    private const float ToolbarSubTabW = 240f;
     private const int MoreHitToolbarRadialLabels = 389; // 呼出盘显示文字开关
     private const int MoreHitToolbarAssistiveDot = 390; // 小白点开关
     private const int MoreHitToolbarRadialReset = 391;  // 呼出盘 8 扇区恢复默认
@@ -2865,6 +2926,8 @@ public sealed partial class FullUi
 
     private sealed class ToolbarSettingsUiState
     {
+        /// <summary>工具栏页顶部分段子页签：0 = 按钮配置，1 = 浮动条布局。</summary>
+        public int SubTab;
         public bool SyncLegacyMain;
         public int RadialSelectedSlot;
         public bool GeomValid;
@@ -2896,6 +2959,7 @@ public sealed partial class FullUi
 
     private static bool IsToolbarSettingsHit(int hit)
         => hit is MoreHitToolbarLabels or MoreHitToolbarSecondary or MoreHitBarsLock
+           or MoreHitToolbarSubTab0 or MoreHitToolbarSubTab1
            || (hit >= MoreHitBars && hit < MoreHitBarsEnd)
            || (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
            || hit == MoreHitToolbarRadialLabels
@@ -2906,10 +2970,15 @@ public sealed partial class FullUi
            || (hit >= MoreHitToolbarRadialPool
                && hit < MoreHitToolbarRadialPool + RadialCatalog.Candidates.Length);
 
+    private static string ToolbarSubTabActionId(int tab)
+        => tab == 1 ? "settings.toolbar.subTab1" : "settings.toolbar.subTab0";
+
     private static string ToolbarControlActionId(int hit) => hit switch
     {
         MoreHitToolbarLabels => "settings.toolbar.showLabels",
         MoreHitToolbarSecondary => "settings.toolbar.secondary",
+        MoreHitToolbarSubTab0 => ToolbarSubTabActionId(0),
+        MoreHitToolbarSubTab1 => ToolbarSubTabActionId(1),
         MoreHitToolbarRadialLabels => "settings.toolbar.radialLabels",
         MoreHitToolbarAssistiveDot => "settings.toolbar.assistiveDot",
         MoreHitToolbarRadialMaster => "settings.toolbar.radialPalette",
@@ -3082,8 +3151,8 @@ public sealed partial class FullUi
     {
         float left = SettingsContentLeft();
         float width = SettingsContentW();
-        float top = SetToolHeadY() + MoreGroupHeadH;
-        // 工具栏页只在当前分类是 Toolbar 时绘制/命中；几何绝对 top 仍按当前滚动位置算。
+        float top = SettingsY(MoreGroupHeadH + ToolbarSubTabBandH);
+        // 工具栏页只在当前分类是 Toolbar 且停在「按钮配置」子页签时绘制/命中；几何 top 仍按当前滚动位置算。
         bool pageBarEnabled = _host == null || _host.State.PageBarEnabled;
         var pageBarPos = _host != null ? _host.State.PageBarPosition : PageZoomBarPosition.BottomLeft;
         bool assistiveDot = _host?.State.AssistiveDotOn == true;
@@ -3124,7 +3193,8 @@ public sealed partial class FullUi
 
     private BarsSettingsGeometry EnsureBarsGeometry()
     {
-        float left = SettingsContentLeft(), width = SettingsContentW(), top = SettingsY(MoreGroupHeadH);
+        float left = SettingsContentLeft(), width = SettingsContentW();
+        float top = SettingsY(MoreGroupHeadH + ToolbarSubTabBandH);
         var g = _toolbarUi.BarsGeom;
         if (g != null && g.Left == left && g.Width == width && g.Top == top) return g;
         return _toolbarUi.BarsGeom = BarsSettingsLayout.Compute(left, width, top);
@@ -3392,6 +3462,8 @@ public sealed partial class FullUi
             case MoreHitToolbarRadialMaster: ActivateToolbarRadialMaster(); break;
             case MoreHitToolbarRadialReset: ResetToolbarRadialSectors(); break;
             case MoreHitBarsLock: ToggleBarsLock(); break;
+            case MoreHitToolbarSubTab0: SetToolbarSubTab(0); break;
+            case MoreHitToolbarSubTab1: SetToolbarSubTab(1); break;
             default:
                 if (hit >= MoreHitToolbarLayoutPreset && hit < MoreHitToolbarLayoutPreset + 5)
                     ActivateToolbarLayoutPreset(hit - MoreHitToolbarLayoutPreset);
@@ -3437,7 +3509,7 @@ public sealed partial class FullUi
         SyncRadialPreview();
     }
 
-    /// <summary>「四个条」卡片里点了一个控件：只动这一条，别的条原样。</summary>
+    /// <summary>浮动条卡片里点了一个控件：只动这一条，别的条原样。</summary>
     private void ActivateBarPart(BarKind kind, BarPart part)
     {
         if (_host == null) return;
@@ -3596,7 +3668,7 @@ public sealed partial class FullUi
 
     private int ToolbarChipAt(float x, float y)
     {
-        if (_settingsCat != SettingsCategory.Toolbar) return -1;
+        if (_settingsCat != SettingsCategory.Toolbar || _toolbarUi.SubTab != 0) return -1;
         var g = EnsureToolbarSettingsGeometry();
         for (int cell = 1; cell < ToolbarSettingsLayout.TotalChipSlotCount; cell++)
         {
@@ -3610,6 +3682,15 @@ public sealed partial class FullUi
     {
         if (_settingsCat == SettingsCategory.Toolbar)
         {
+            if (ToolbarSubTabRect(0).Contains(x, y)) return MoreHitToolbarSubTab0;
+            if (ToolbarSubTabRect(1).Contains(x, y)) return MoreHitToolbarSubTab1;
+            if (_toolbarUi.SubTab == 1)
+            {
+                var bars = EnsureBarsGeometry();
+                if (BarsSettingsLayout.LockHitAt(bars, x, y)) return MoreHitBarsLock;
+                int part = BarsSettingsLayout.HitAt(bars, x, y);
+                return part >= 0 ? MoreHitBars + part : MoreHitNone;
+            }
             var g = EnsureToolbarSettingsGeometry();
             if (g.ControlRows[0].Contains(x, y)) return MoreHitToolbarLabels;
             if (g.ControlRows[1].Contains(x, y)) return MoreHitToolbarSecondary;
@@ -3633,13 +3714,6 @@ public sealed partial class FullUi
                 if (!q.PoolButtons[i].IsEmpty && q.PoolButtons[i].Contains(x, y))
                     return MoreHitToolbarRadialPool + i;
             return MoreHitNone;
-        }
-        if (_settingsCat == SettingsCategory.Bars)
-        {
-            var bars = EnsureBarsGeometry();
-            if (BarsSettingsLayout.LockHitAt(bars, x, y)) return MoreHitBarsLock;
-            int part = BarsSettingsLayout.HitAt(bars, x, y);
-            return part >= 0 ? MoreHitBars + part : MoreHitNone;
         }
         return MoreHitNone;
     }
@@ -4401,14 +4475,28 @@ public sealed partial class FullUi
     }
 
     // ---- 自检钩子 ------------------------------------------------------------
-    /// <summary>自检用：「四个条」里某一条的某个控件（先切到那一页）。</summary>
+    /// <summary>自检用：切到「工具栏 → 浮动条布局」子页签，并立刻打开摆条预览。</summary>
+    internal void OpenBarsTabForTest()
+    {
+        _settingsCat = SettingsCategory.Toolbar;
+        _toolbarUi.SubTab = 1;
+        _settingsScroll = 0f;
+        SyncPageBarPreview();
+        SyncRadialPreview();
+        Invalidate();
+    }
+
+    /// <summary>自检用：浮动条里某一条的某个控件（先切到「工具栏 → 浮动条布局」）。</summary>
     internal RectF BarPartRectForTest(BarKind kind, BarPart part) => RectFromUi(EnsureBarsGeometry().Cards[(int)kind][part]);
     internal RectF BarCardRectForTest(BarKind kind) => RectFromUi(EnsureBarsGeometry().Cards[(int)kind].Card);
     internal RectF BarLockSwitchRectForTest => RectFromUi(EnsureBarsGeometry().LockSwitch);
     internal RectF BarLockLabelRectForTest => RectFromUi(EnsureBarsGeometry().LockLabel);
     internal RectF BarsHintRectForTest => RectFromUi(EnsureBarsGeometry().Hint);
     internal int MoreHitBarsLockForTest => MoreHitBarsLock;
-    internal const int BarsCategoryForTest = (int)SettingsCategory.Bars;
+    internal int ToolbarSubTabForTest => _toolbarUi.SubTab;
+    internal bool BarsTabShownForTest => BarsSectionShown();
+    internal RectF ToolbarSubTabTrackRectForTest => RectFromUi(ToolbarSubTabTrackRect());
+    internal RectF ToolbarSubTabRectForTest(int i) => RectFromUi(ToolbarSubTabRect(Math.Clamp(i, 0, 1)));
     internal RectF ToolbarLabelsSwitchRectForTest
         => RectFromUi(EnsureToolbarSettingsGeometry().ControlSwitches[0]);
     internal RectF ToolbarSecondarySwitchRectForTest

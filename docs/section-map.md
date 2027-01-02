@@ -2685,13 +2685,13 @@
 | 316 | 命中分区 |
 | 332 | 布局：4×2 网格 / 48 见方 / 内容不出卡片 |
 
-## src/InkUi/Panels/FullUi.MorePanel.cs（3,768 行）
+## src/InkUi/Panels/FullUi.MorePanel.cs（3,770 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 27 | `public sealed partial class FullUi` |
-| 2959 | `private sealed class SecondaryPanelCache` |
-| 3415 | `private sealed class QuickDiscCache` |
+| 2961 | `private sealed class SecondaryPanelCache` |
+| 3417 | `private sealed class QuickDiscCache` |
 
 | 行 | 段落 |
 | --- | --- |
@@ -2702,13 +2702,13 @@
 | 1680 | 自检钩子（开发期用；产品代码不碰） |
 | 1859 | A0 动作表/稳定命中的自检钩子（2026-11-08） |
 | 1894 | A1 PageHost 自检钩子（2026-11-08） |
-| 2029 | 设置页连续滚动的自检钩子（2026-11-07） |
-| 2224 | 自检用：悬停提示 |
-| 2455 | 「最近文档」页（2026-11-16：原主页那一条 ＋ 「历史板书」格合并成一个有名字的页） |
-| 2841 | 「最近文档」页自检 / 出图钩子 |
-| 3392 | 快捷圆盘（P3.4b）：Profile quickDisc 运行时 |
+| 2030 | 设置页连续滚动的自检钩子（2026-11-07） |
+| 2226 | 自检用：悬停提示 |
+| 2457 | 「最近文档」页（2026-11-16：原主页那一条 ＋ 「历史板书」格合并成一个有名字的页） |
+| 2843 | 「最近文档」页自检 / 出图钩子 |
+| 3394 | 快捷圆盘（P3.4b）：Profile quickDisc 运行时 |
 
-## src/InkUi/Panels/FullUi.Pages.cs（665 行）
+## src/InkUi/Panels/FullUi.Pages.cs（671 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2716,16 +2716,16 @@
 | 67 | `private abstract class MorePageBase : IPage` |
 | 113 | `private sealed class MoreHomePage : MorePageBase` |
 | 152 | `private sealed class SettingsPage : MorePageBase` |
-| 251 | `private sealed class HelpPage : MorePageBase` |
-| 285 | `private sealed class LogPage : MorePageBase` |
-| 395 | `private sealed class ApiPage : MorePageBase` |
-| 411 | `private sealed class RecentPage : MorePageBase` |
-| 651 | `private sealed class PressurePage : MorePageBase` |
+| 257 | `private sealed class HelpPage : MorePageBase` |
+| 291 | `private sealed class LogPage : MorePageBase` |
+| 401 | `private sealed class ApiPage : MorePageBase` |
+| 417 | `private sealed class RecentPage : MorePageBase` |
+| 657 | `private sealed class PressurePage : MorePageBase` |
 
 | 行 | 段落 |
 | --- | --- |
 | 62 | 「最近文档」（2026-11-15 主页那一条）已删除 |
-| 434 | 压感曲线子页（2026-12-12） |
+| 440 | 压感曲线子页（2026-12-12） |
 
 ## src/InkUi/Panels/FullUi.PenShelf.cs（680 行）
 
@@ -2744,16 +2744,16 @@
 | 428 | 画笔属性卡精调区（展开/收起 + 两行滑条 + 实时笔槽预览） |
 | 660 | 自检钩子 |
 
-## src/InkUi/Panels/FullUi.Settings.cs（5,002 行）
+## src/InkUi/Panels/FullUi.Settings.cs（5,090 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
 | 26 | `public sealed partial class FullUi` |
 | 40 | `private enum BandAction { None = 0, SelectAll, Copy, Paste, PasteImage }` |
-| 1808 | `private enum SettingsCategory` |
-| 1881 | `private sealed class HotkeyFeedback` |
-| 2008 | `private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6, Pressure = 7 }` |
-| 2866 | `private sealed class ToolbarSettingsUiState` |
+| 1832 | `private enum SettingsCategory` |
+| 1904 | `private sealed class HotkeyFeedback` |
+| 2031 | `private enum MorePage { Home = 0, Settings = 1, Help = 2, Log = 3, Api = 4, Recent = 5, Plugins = 6, Pressure = 7 }` |
+| 2927 | `private sealed class ToolbarSettingsUiState` |
 
 | 行 | 段落 |
 | --- | --- |
@@ -2761,22 +2761,22 @@
 | 263 | 粗细预览：数字 ＋ **真实大小** |
 | 467 | 写字与色带的边界（2026-10-09 二轮定稿，用户原话： |
 | 809 | 设置页键盘焦点（A0，2026-11-08） |
-| 1041 | 右栏：常用色 + 最近（荧光笔再多一段 5 档浓度） |
-| 1212 | 档位与钉住（「更多」面板「工具条」那一组在用） |
-| 1287 | UI 动作表：设置行（A0） |
-| 1833 | 设置页分组卡片尺度（逻辑像素，2026-12-29 方案 B） |
-| 1840 | 设置 → 快捷键（可视化改键） |
-| 1920 | UI 动作表（A0，2026-11-08） |
-| 1996 | 语言下拉（2026-11-13） |
-| 2130 | A1：PageHost 适配（现有绘制/命中仍读 _morePage） |
-| 2220 | 日志与反馈页 |
-| 2657 | 设置页双指纵滑（UI 自己记两根手指；见字段注释） |
-| 2845 | 原生「设置 → 工具栏」：状态 / 布局缓存 / 交互 / 绘制 |
-| 3665 | 统一分组卡片视觉（浅色 / 深色双适配，2026-12-29 方案 B） |
-| 4201 | 设置 → 手势与滚轮（2026-12-29） |
-| 4403 | 自检钩子 |
-| 4451 | 设置 → 快捷键（可视化自定义 + 实时双层冲突检测 + 录入态） |
-| 4951 | 设置 → 手势与滚轮：自检钩子（2026-12-29） |
+| 1053 | 右栏：常用色 + 最近（荧光笔再多一段 5 档浓度） |
+| 1224 | 档位与钉住（「更多」面板「工具条」那一组在用） |
+| 1299 | UI 动作表：设置行（A0） |
+| 1856 | 设置页分组卡片尺度（逻辑像素，2026-12-29 方案 B） |
+| 1863 | 设置 → 快捷键（可视化改键） |
+| 1943 | UI 动作表（A0，2026-11-08） |
+| 2019 | 语言下拉（2026-11-13） |
+| 2153 | A1：PageHost 适配（现有绘制/命中仍读 _morePage） |
+| 2243 | 日志与反馈页 |
+| 2712 | 设置页双指纵滑（UI 自己记两根手指；见字段注释） |
+| 2900 | 原生「设置 → 工具栏」：状态 / 布局缓存 / 交互 / 绘制 |
+| 3739 | 统一分组卡片视觉（浅色 / 深色双适配，2026-12-29 方案 B） |
+| 4275 | 设置 → 手势与滚轮（2026-12-29） |
+| 4477 | 自检钩子 |
+| 4539 | 设置 → 快捷键（可视化自定义 + 实时双层冲突检测 + 录入态） |
+| 5039 | 设置 → 手势与滚轮：自检钩子（2026-12-29） |
 
 ## src/InkUi/Panels/FullUi.Settings.PenPicker.cs（700 行）
 
@@ -2822,7 +2822,7 @@
 | 2876 | 白板那一格的色带（2026-09-27 重排） |
 | 2938 | 字号菜单（点按钮弹出） |
 
-## src/InkUi/Shell/FullUi.Interaction.cs（3,372 行）
+## src/InkUi/Shell/FullUi.Interaction.cs（3,374 行）
 
 | 行 | 顶层类型 |
 | --- | --- |
@@ -2832,19 +2832,19 @@
 | --- | --- |
 | 33 | 启动器几何（方案 B：紧凑壳 + 4×2 图标格 + 底部系统栏） |
 | 132 | 设置子页几何 |
-| 302 | 语言下拉（几何 / 命中 / 开合） |
-| 478 | 稳定命中目标（A0，2026-11-08） |
-| 644 | 开/关与换页 |
-| 878 | 启动器绘制 |
-| 1201 | 设置子页绘制 |
-| 1495 | 贴边隐藏 |
-| 2007 | 触摸/笔长按（2026-10-02 第二轮） |
-| 2141 | 设置页里摆批注栏：角上圆点 / 滚轮改大小（按住条身挪位置见 `_settingsBarDrag`） |
-| 2812 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
-| 3243 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
-| 3255 | 收藏弹窗开合：**不切换、不展开色带** |
-| 3266 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
-| 3290 | 进放映的那一刻：**展开，位置用老师定的那个** |
+| 303 | 语言下拉（几何 / 命中 / 开合） |
+| 479 | 稳定命中目标（A0，2026-11-08） |
+| 645 | 开/关与换页 |
+| 879 | 启动器绘制 |
+| 1202 | 设置子页绘制 |
+| 1497 | 贴边隐藏 |
+| 2009 | 触摸/笔长按（2026-10-02 第二轮） |
+| 2143 | 设置页里摆批注栏：角上圆点 / 滚轮改大小（按住条身挪位置见 `_settingsBarDrag`） |
+| 2814 | 触摸/笔长按的收尾（2026-10-02 第二轮） |
+| 3245 | 编辑文本框：**不再有编辑态色带**（2026-12-10 用户定：文本框只做简单输入） |
+| 3257 | 收藏弹窗开合：**不切换、不展开色带** |
+| 3268 | 穿透开的那一刻：上带收起（普通工具本来就没有上带） |
+| 3292 | 进放映的那一刻：**展开，位置用老师定的那个** |
 
 ---
 

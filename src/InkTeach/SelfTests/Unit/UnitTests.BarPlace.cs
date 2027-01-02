@@ -87,7 +87,7 @@ internal static class UnitTestsBarPlace
     [UnitTest]
     internal static void BarPlace_BarsOnlyMoveInsideSettings()
     {
-        // 批注栏（界面）：锁定后平时拖不动，滑出松手不触发；打开「四个条」设置页后照常能拖。
+        // 批注栏（界面）：锁定后平时拖不动，滑出松手不触发；打开「工具栏 → 浮动条布局」后照常能拖。
         var host = new ProfileTest.ProfileTestHost("", "");
         var ui = Attach(host);
         ui.FreeDragForTest = false;
@@ -112,9 +112,9 @@ internal static class UnitTestsBarPlace
             ui.PointerUp(new UiPointerEvent(x + dx, y + dy, 1f, false, false));
         }
 
-        // 打开「设置 → 四个条」：锁定状态下仍能摆批注栏并记住位置。
+        // 打开「设置 → 工具栏 → 浮动条布局」：锁定状态下仍能摆批注栏并记住位置。
         ui.OpenSettingsPageForTest();
-        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        ui.OpenBarsTabForTest();
         ui.Layout(host.Screen, host.DpiScale);
         ui.SetExpandForTest(1f);
         var beforeSettingsDrag = ui.BarRectForTest;

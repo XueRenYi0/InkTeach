@@ -258,6 +258,7 @@ public sealed partial class FullUi
         switch (_settingsCat)
         {
             case SettingsCategory.Toolbar:
+                if (_toolbarUi.SubTab != 0) return RectF.Empty;
                 return SettingsGroupRowRect(SettingsToolbarGroupsTopContent(), SettingsToolbarGroups, kind);
             case SettingsCategory.Courseware:
                 return SettingsGroupRowRect(MoreGroupHeadH, SettingsCoursewareGroups, kind);
@@ -1462,6 +1463,7 @@ public sealed partial class FullUi
         switch (i)
         {
             case 0: SetMorePage(MorePage.Settings, push: true); _settingsCat = SettingsCategory.Toolbar;
+                _toolbarUi.SubTab = 0;
                 _settingsScroll = 0f;
                 _settingsScrollDrag = false;
                 StopSettingsFling();
@@ -2142,7 +2144,7 @@ public sealed partial class FullUi
 
     private readonly BarGrip _barGrip = new();
 
-    /// <summary>设置页正停在"四个条"那一段、批注栏也开着：画边框和圆点，滚轮归条。</summary>
+    /// <summary>设置页正停在「工具栏 → 浮动条布局」子页签、批注栏也开着：画边框和圆点，滚轮归条。</summary>
     private bool EditingBars => _moreOpen && _morePage == MorePage.Settings && BarsSectionShown()
                                 && !BandSuppressed && !IsDocCamMode;
 
@@ -2410,7 +2412,7 @@ public sealed partial class FullUi
             // 触摸/笔长按已经弹过提示：这一次按下作废——不拖动、也不执行（等松手）。
             if (_tipHoldFired) return true;
             // **上课时锁定条位置**（2027-01-01 学校反馈；2027-01-02 起做成开关，默认关）：
-            // 没开锁定时照老习惯直接拖批注栏；开了锁定后平时拖不动，要挪位置去「四个条」设置页
+            // 没开锁定时照老习惯直接拖批注栏；开了锁定后平时拖不动，要挪位置去「工具栏 → 浮动条布局」设置页
             // （设置开着时按住条拖，见 `_settingsBarDrag`；`_barPlan.FreeDrag` 只给自检用）。
             bool draggable = (_barPlan.FreeDrag || !(_host?.State.Bars.LockedInClass ?? false))
                              && _press != -4 && _press < 1000 && !IsDocCamMode;

@@ -1993,6 +1993,7 @@ public sealed partial class FullUi
         SetMorePage(MorePage.Home, push: false);
         SetMorePage(MorePage.Settings, push: true);
         _settingsCat = SettingsCategory.Toolbar;
+        _toolbarUi.SubTab = 0;
         _settingsScroll = 0f;
         _settingsScrollDrag = false;
         ResetSettingsTouch();
@@ -2048,6 +2049,7 @@ public sealed partial class FullUi
         SetMorePage(MorePage.Home, push: false);
         SetMorePage(MorePage.Settings, push: true);
         _settingsCat = SettingsCategory.Toolbar;
+        _toolbarUi.SubTab = 0;
         _settingsScroll = 0f;
         _settingsScrollDrag = false;
         _moreHover = MoreHitNone;

@@ -1,6 +1,7 @@
 ﻿{
   "strings": {
-    "四个条": "Four bars",
+    "按钮配置": "Buttons",
+    "浮动条布局": "Floating bars",
     "侧边翻页条": "Side page bars",
     "底部翻页条": "Page bar",
     "放大条": "Zoom bar",
@@ -17,7 +18,8 @@
     "不透明度": "Opacity",
     "上课时锁定条位置": "Lock bar positions during class",
     "在本页可直接拖条挪位置、拖圆点或滚轮改大小；开启锁定后平时防误拖。": "On this page, drag a bar to move it, its dot or scroll to resize; when locked, normal use won't move them by accident.",
-    "只管「更多」菜单和弹出的小面板；四个条各自的大小在「四个条」里调": "Only the More menu and small pop-up panels; each bar has its own size under Four bars",
+    "只管「更多」菜单和弹出的小面板；各浮动条大小在「工具栏 → 浮动条布局」里调": "Only the More menu and small pop-up panels; adjust each floating bar's size in Toolbar → Floating bars",
+    "开启后上课时防误拖；在「工具栏 → 浮动条布局」仍可直接拖动调整": "When on, prevents accidental drags during class; bars can still be dragged directly in Toolbar → Floating bars",
     "1A · 生成后用「选择」工具点卡片管理": "1A · after generating, use Select to manage the card",
     "1A 暂未接入语音 · 可直接输入或点预设": "Voice is not available in 1A · type or pick a preset",
     "22 种图形都在面板里挑": "Pick from 22 shapes in the panel",

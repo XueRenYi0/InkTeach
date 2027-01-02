@@ -42,7 +42,7 @@ internal static class SettingsAudit
 
         int cats = ui.SettingsCategoryCountForTest;
         int rows = ui.SettingsRowCountForTest;
-        Check("分类数（稳定 9 项、无独立 AI 分类）", cats == 9, $"实际 {cats}");
+        Check("分类数（恢复 8 项、无独立 AI 分类）", cats == 8, $"实际 {cats}");
         Check("行数", rows > 0, $"实际 {rows}");
         Check("「定格当前画面」动作行已从设置撤除",
               ui.RowRectByLabelForTest("定格当前画面").IsEmpty
@@ -480,8 +480,8 @@ internal static class SettingsAudit
             Check("课件与白板页离屏绘制", RenderSettingsPng(ui, "settings-courseware.png"),
                   "reports/settings-courseware.png");
 
-            ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
-            Check("四个条页离屏绘制", RenderSettingsPng(ui, "settings-bars.png"), "reports/settings-bars.png");
+            // 8.7a 工具栏默认页几何 + 子页签命中/切换 + 「浮动条布局」离屏绘制。
+            SettingsPaginationAudit.RunToolbarSubTabChecks(ui, Check);
 
             ui.SettingsSetCategoryForTest(5);
             Check("快捷键页离屏绘制", RenderSettingsPng(ui, "settings-hotkeys.png"),

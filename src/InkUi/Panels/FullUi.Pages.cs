@@ -175,10 +175,19 @@ public sealed partial class FullUi
             switch (cat)
             {
                 case SettingsCategory.Toolbar:
-                    Ui.DrawResetOrderLink(ctx);
-                    Ui.DrawToolbarSettingsSection(ctx);
-                    Ui.DrawSettingsRowGroups(ctx, Ui.SettingsToolbarGroupsTopContent(),
-                        SettingsToolbarGroups);
+                    // 顶部共用分段子页签 [ 按钮配置 | 浮动条布局 ]，下面按子页签分发。
+                    Ui.DrawToolbarSubTabs(ctx);
+                    if (Ui._toolbarUi.SubTab == 1)
+                    {
+                        Ui.DrawBarsSection(ctx);
+                    }
+                    else
+                    {
+                        Ui.DrawResetOrderLink(ctx);
+                        Ui.DrawToolbarSettingsSection(ctx);
+                        Ui.DrawSettingsRowGroups(ctx, Ui.SettingsToolbarGroupsTopContent(),
+                            SettingsToolbarGroups);
+                    }
                     break;
                 case SettingsCategory.Courseware:
                     Ui.DrawSettingsRowGroups(ctx, MoreGroupHeadH, SettingsCoursewareGroups);
@@ -201,9 +210,6 @@ public sealed partial class FullUi
                 case SettingsCategory.Backup:
                     Ui.DrawSettingsRowGroups(ctx, MoreGroupHeadH, SettingsBackupGroups);
                     break;
-                case SettingsCategory.Bars:
-                    Ui.DrawBarsSection(ctx);
-                    break;
             }
 
             ctx.PopAxisAlignedClip();
@@ -223,7 +229,7 @@ public sealed partial class FullUi
             if (!Ui.SettingsViewportRect().Contains(x, y)) return MoreHitInside;
 
             var cat = Ui._settingsCat;
-            if (cat == SettingsCategory.Toolbar)
+            if (cat == SettingsCategory.Toolbar && Ui._toolbarUi.SubTab == 0)
             {
                 if (!Ui.OrderIsDefault() && Ui.ResetOrderRect().Contains(x, y)) return MoreHitResetOrder;
                 for (int i = 0; i < 3; i++)

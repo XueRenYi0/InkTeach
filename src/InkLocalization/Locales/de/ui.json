@@ -1,6 +1,7 @@
 ﻿{
   "strings": {
-    "四个条": "Vier Leisten",
+    "按钮配置": "Schaltflächen",
+    "浮动条布局": "Schwebende Leisten",
     "侧边翻页条": "Seitliche Seitenleisten",
     "底部翻页条": "Untere Seitenleiste",
     "放大条": "Zoomleiste",
@@ -17,7 +18,8 @@
     "不透明度": "Deckkraft",
     "上课时锁定条位置": "Leistenpositionen im Unterricht sperren",
     "在本页可直接拖条挪位置、拖圆点或滚轮改大小；开启锁定后平时防误拖。": "Auf dieser Seite Leisten ziehen zum Verschieben, Punkt ziehen oder scrollen zum Ändern der Größe; bei aktivierter Sperre bleibt die Leiste im Unterricht unverändert.",
-    "只管「更多」菜单和弹出的小面板；四个条各自的大小在「四个条」里调": "Gilt nur für das Menü „Mehr“ und kleine Popup-Panels; die Größe jeder Leiste legen Sie unter „Vier Leisten“ fest",
+    "只管「更多」菜单和弹出的小面板；各浮动条大小在「工具栏 → 浮动条布局」里调": "Gilt nur für das Menü „Mehr“ und kleine Popup-Panels; die Größe jeder schwebenden Leiste legen Sie unter „Werkzeugleiste → Schwebende Leisten“ fest",
+    "开启后上课时防误拖；在「工具栏 → 浮动条布局」仍可直接拖动调整": "Wenn aktiviert, verhindert es versehentliches Verschieben im Unterricht; unter „Werkzeugleiste → Schwebende Leisten“ lassen sich die Leisten weiterhin direkt ziehen",
     "1A · 生成后用「选择」工具点卡片管理": "1A · Verwenden Sie nach dem Generieren „Auswählen“, um die Karte zu verwalten",
     "1A 暂未接入语音 · 可直接输入或点预设": "Sprache ist in 1A nicht verfügbar · Geben Sie eine Voreinstellung ein oder wählen Sie eine aus",
     "22 种图形都在面板里挑": "Wählen Sie aus 22 Formen im Bedienfeld aus",

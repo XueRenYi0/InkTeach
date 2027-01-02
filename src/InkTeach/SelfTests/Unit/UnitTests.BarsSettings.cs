@@ -1,4 +1,4 @@
-// [职责] 设置 →「四个条」这一页的单测：四张卡一一对应、每个控件只动自己那条、重复的老选项真的撤掉了；外加条上数字的字号收缩。
+// [职责] 设置 →「工具栏 → 浮动条布局」单测：四张卡一一对应、每个控件只动自己那条、重复的老选项真的撤掉了；外加条上数字的字号收缩。
 // [测试] --unittest BarsSettings / --unittest BarText
 
 using InkEngine;
@@ -143,7 +143,7 @@ internal static class UnitTestsBarsSettings
         again.Bars.Load(again.GetUiPref);
         Check.True(again.Bars.LockedInClass, "重启后仍记得锁定");
 
-        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        ui.OpenBarsTabForTest();
         bool found = false;
         for (int i = 0; i < 200 && !found; i++)
         {
@@ -161,7 +161,7 @@ internal static class UnitTestsBarsSettings
         Check.True(!e.BarsSnapshot().LockedInClass, "点文字同样能切换");
     }
 
-    /// <summary>条只在「四个条」这一页进入摆条预览；重复的老选项（九宫格位置、主栏方向 / 默认位置、共用透明度）不再出现。</summary>
+    /// <summary>条只在「工具栏 → 浮动条布局」子页签进入摆条预览；重复的老选项（九宫格位置、主栏方向 / 默认位置、共用透明度）不再出现。</summary>
     [UnitTest]
     internal static void BarsSettings_EditOnlyHere_DuplicatesGone()
     {
@@ -170,8 +170,16 @@ internal static class UnitTestsBarsSettings
         for (int c = 0; c < ui.SettingsCategoryCountForTest; c++)
         {
             ui.SettingsSetCategoryForTest(c);
-            Check.Equal(c == FullUi.BarsCategoryForTest, e.BarLayout.PreviewActive, $"第 {c} 页能不能摆条");
+            Check.True(!e.BarLayout.PreviewActive, $"第 {c} 页默认不摆条");
         }
+        ui.OpenBarsTabForTest();
+        Check.True(e.BarLayout.PreviewActive, "切到「工具栏 → 浮动条布局」开启摆条预览");
+        ui.SettingsSetCategoryForTest(1);
+        Check.True(!e.BarLayout.PreviewActive, "切到别的分类立刻收起预览");
+        ui.OpenBarsTabForTest();
+        Check.True(e.BarLayout.PreviewActive, "再回浮动条布局又开启预览");
+        ui.SettingsSetCategoryForTest(0);
+        Check.True(!e.BarLayout.PreviewActive, "切回工具栏默认按钮配置也收起预览");
         Check.Equal(-1, ui.SettingsRowIndexOfLabelForTest("透明度"));
         Open(ui);
         ui.CloseMoreForTest();
@@ -197,7 +205,7 @@ internal static class UnitTestsBarsSettings
     private static void Open(FullUi ui)
     {
         ui.OpenSettingsPageForTest();
-        ui.SettingsSetCategoryForTest(FullUi.BarsCategoryForTest);
+        ui.OpenBarsTabForTest();
     }
 
     /// <summary>按屏幕上画的位置真点一下（卡片超出可见区就先滚过去）。</summary>
